@@ -27,6 +27,7 @@ export function bungieDrift(
   const changed: DriftEntry[] = [];
   let missingSnapshots = 0;
   for (const tooltip of tooltips) {
+    if (tooltip.hash === showcaseTooltipHash) continue;
     if (resolveAlias(tooltip.hash, aliases) !== tooltip.hash) continue;
     const item = items[tooltip.hash];
     if (!item) continue;

@@ -839,7 +839,7 @@ function TooltipWorkspace({
   const compendiumPane = batchEditing ? (
     // Batch text must never reach Compendium actions that write to Current drafts.
     <SavedCompendiumPane base={activeBase} name={item?.name} />
-  ) : readOnly ? null : lang !== 'en' ? (
+  ) : readOnly || isShowcase ? null : lang !== 'en' ? (
     <SavedCompendiumPane base={activeBase} name={item?.name} />
   ) : user?.role !== 'translator' ? (
     <SteppingCompendium

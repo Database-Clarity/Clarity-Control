@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CompendiumPage, compendiumPaneState } from './CompendiumPage';
 import { CompendiumViews } from './CompendiumViews';
-import { resolveAlias, type CompendiumData, type Tooltip } from '@clarity/core';
+import { resolveAlias, showcaseTooltipHash, type CompendiumData, type Tooltip } from '@clarity/core';
 import { apiUrl } from '../../services/api';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { bundleUrl } from '../../services/bundle';
@@ -194,7 +194,6 @@ function RelinkEntry({
   const { user, loading } = useAuthStore();
   const hydrated = useDraftStore((state) => state.hydrated);
   const draft = useDraftStore((state) => state.drafts[hash]);
-  const locked = useSaveState((state) => state.locked);
   const base = editor.bundle.tooltips[hash] ?? draft?.base;
   const link = (draft ? draft.next : base)?.compendium;
   const item = itemFor(hash, editor);
@@ -208,18 +207,16 @@ function RelinkEntry({
     else navigate(path, { replace: true, state: compendiumPaneState });
   };
   if (loading || !hydrated) return null;
-  const canEdit = mayDraftLink(user?.role, !!apiUrl, hydrated, locked);
+  const canEdit = mayDraftLink(user?.role, !!apiUrl, hydrated, false);
   return (
     <section className={styles.emptyState} aria-label={`${link ? 'Relink' : 'Link'} ${name}`}>
       <Link to={path} state={compendiumPaneState}>
         Return to editor
       </Link>
-      {!canEdit ? (
-        <p>
-          {locked
-            ? 'Finish or cancel the open save review first.'
-            : `Sign in as an editor to ${link ? 'relink' : 'link'}.`}
-        </p>
+      {hash === showcaseTooltipHash ? (
+        <p>The Feature showcase uses its own English text.</p>
+      ) : !canEdit ? (
+        <p>Sign in as an editor to {link ? 'relink' : 'link'}.</p>
       ) : !base ? (
         <p>This tooltip is not in the editor data.</p>
       ) : source ? (

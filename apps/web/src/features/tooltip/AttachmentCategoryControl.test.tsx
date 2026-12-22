@@ -75,6 +75,11 @@ it('prevents trial/translator/anonymous promotion and respects hydration/save lo
   useDraftStore.setState({ hydrated: true });
   useSaveState.setState({ locked: true });
   await act(async () => root.render(<AttachmentCategoryControl base={base} item={item} />));
+  expect(host.querySelector('button')!.disabled).toBe(false);
+  await act(async () => useSaveState.setState({ inFlight: true }));
   expect(host.querySelector('button')!.disabled).toBe(true);
+  expect(host.textContent).toContain('You can edit again when the save finishes.');
+  await act(async () => useSaveState.setState({ inFlight: false }));
+  expect(host.querySelector('button')!.disabled).toBe(false);
   expect(update).not.toHaveBeenCalled();
 });

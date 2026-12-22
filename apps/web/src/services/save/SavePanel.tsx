@@ -424,7 +424,7 @@ function SaveSession({
     // screen the field waits for a tap: opening the save review keeps the keyboard down.
     if (focusOnOpen(field.current)) field.current?.select();
   }, [visitingTooltip, key]);
-  const [pending, setPending] = useState(false);
+  const pending = useSaveState((state) => state.inFlight);
   const rememberRef = useRef(remember);
   rememberRef.current = remember;
   const visitTooltip = useCallback(
@@ -564,14 +564,14 @@ function SaveSession({
     if (
       !data ||
       !user ||
-      pending ||
+      useSaveState.getState().inFlight ||
       blocked ||
       reloadRequired ||
       accountChanged(generation) ||
       useSaveState.getState().review !== review
     )
       return;
-    setPending(true);
+    useSaveState.setState({ inFlight: true });
     setError(null);
     setLeaveOut(null);
     setLeftBehind(null);
@@ -819,7 +819,7 @@ function SaveSession({
         setError(failure);
       }
     } finally {
-      if (!accountChanged(generation)) setPending(false);
+      if (!accountChanged(generation)) useSaveState.setState({ inFlight: false });
     }
   }
   if (visitingTooltip) return null;

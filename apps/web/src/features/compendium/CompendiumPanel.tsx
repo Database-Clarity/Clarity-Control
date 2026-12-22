@@ -41,7 +41,7 @@ import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
 import { useSettingsStore } from '../../stores/settings';
 import { apiUrl } from '../../services/api';
 import { isPendingLink } from '../../services/pendingCopy';
-import { useSaveState } from '../../services/save/state';
+import { saveInProgressMessage, useSaveState } from '../../services/save/state';
 import { canonicalHash, itemFor } from '../navigation/catalog';
 import {
   CellScale,
@@ -479,7 +479,7 @@ const PaneContents = memo(function PaneContents({
   const updateDraft = useDraftStore((state) => state.updateDraft);
   const hydrated = useDraftStore((state) => state.hydrated);
   const user = useAuthStore((state) => state.user);
-  const saving = useSaveState((state) => state.locked);
+  const saving = useSaveState((state) => state.inFlight);
   const navigate = useNavigate();
   const location = useLocation();
   const scale = useSettingsStore((state) => state.device.compendiumScale);
@@ -505,7 +505,7 @@ const PaneContents = memo(function PaneContents({
   const roomy = !touch && (width === undefined || width >= headerMin + tabsExtra);
   // Disable pending actions in place. Removing them would dirty the old pane's
   // layout during the editor's read frame, defeating the content handoff.
-  const canEdit = mayDraftLink(user?.role, !!apiUrl, hydrated, saving);
+  const canEdit = mayDraftLink(user?.role, !!apiUrl, hydrated, false);
   useEffect(() => {
     void load();
   }, [load]);
@@ -550,9 +550,9 @@ const PaneContents = memo(function PaneContents({
   const warmCategory = item?.categoryId ?? 'other';
   const warmName = item?.name ?? base.custom?.name ?? '';
   useEffect(() => {
-    if (!canEdit || !compendium) return;
+    if (!canEdit || saving || !compendium) return;
     return warmLinkPicker(compendium, warmCategory, warmName, link);
-  }, [canEdit, compendium, warmCategory, warmName, link]);
+  }, [canEdit, saving, compendium, warmCategory, warmName, link]);
   const openRelink = async () => {
     // An enhanced override may be selected only in editor state. Put it in the
     // origin URL so the picker and browser both return to the same editor.
@@ -686,11 +686,11 @@ const PaneContents = memo(function PaneContents({
         <button
           type="button"
           className={styles.headerButton}
-          aria-disabled={locked || undefined}
+          aria-disabled={locked || saving || undefined}
           aria-label={linked ? 'Relink' : 'Link a row'}
           onClick={() => {
             // Link and Relink both open the Compendium tab's picker and return here.
-            if (!locked) openRelink();
+            if (!locked && !saving) openRelink();
           }}
         >
           {linked ? 'Relink' : 'Link'}
@@ -717,6 +717,7 @@ const PaneContents = memo(function PaneContents({
           matchError ? 'error' : loading || (!link && matching && !matched) ? 'loading' : 'ready'
         }
       >
+        {canEdit && saving && <p role="status">{saveInProgressMessage}</p>}
         {loading && <p role="status">Loading Compendium...</p>}
         {error && <InlineAlert onRetry={() => void load(true)}>{plainError(error)}</InlineAlert>}
         {!link && (

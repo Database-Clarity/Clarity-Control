@@ -303,14 +303,14 @@ it('runs a Find result shown before a lock with the current permissions', async 
   const { host, cell } = await mount();
   const input = await typeFind(host, 'alpha');
   expect(host.querySelector('[role=option]')?.textContent).toContain('Alpha');
-  // The save review locks while the result is on screen: browse only from then on.
-  await act(async () => useSaveState.setState({ locked: true }));
-  expect(host.textContent).toContain('Finish or cancel the open save review first.');
+  // A save starts while the result is on screen: browse only until it finishes.
+  await act(async () => useSaveState.setState({ inFlight: true }));
+  expect(host.textContent).toContain('You can edit again when the save finishes.');
   await findKey(input, 'Enter');
   expect(cell(2, 0).closest('td')?.getAttribute('data-anchor')).toBeNull();
   expect(cell(2, 1).getAttribute('aria-pressed')).toBe('false');
   expect(cell(3, 0).closest('td')?.getAttribute('data-anchor')).toBe('true');
-  act(() => useSaveState.setState({ locked: false }));
+  act(() => useSaveState.setState({ inFlight: false }));
 });
 
 it('keeps the keyboard-active Find result in view inside the list', async () => {

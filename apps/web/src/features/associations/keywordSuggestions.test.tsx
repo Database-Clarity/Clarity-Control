@@ -92,7 +92,7 @@ afterEach(async () => {
   useDataStore.setState({ data: null });
   useAuthStore.setState(originals.auth);
   useDraftStore.setState(originals.drafts);
-  useSaveState.setState({ locked: false });
+  useSaveState.getState().close();
   vi.unstubAllGlobals();
 });
 
@@ -199,7 +199,7 @@ it('is for people who can edit the list, in English', async () => {
   }
   await act(async () => {
     useAuthStore.setState({ user: { id: 1, login: 'ann', role: 'editor' } });
-    useSaveState.setState({ locked: true });
+    useSaveState.setState({ inFlight: true });
   });
   expect(host.textContent).not.toContain('suggested');
 });

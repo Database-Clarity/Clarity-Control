@@ -4,12 +4,18 @@ import {
   emptyAliasGroups,
   exportLegacy,
   globalsInPlacePath,
+  projectShowcase,
   publishableHash,
+  showcaseCategory,
+  showcaseName,
+  showcaseText,
   showcaseTooltipHash,
   usesEnglishFallback,
   type Permissions,
   type Tooltip,
 } from '@clarity/core';
+import publisherConfig from '../../../config/publisher.json';
+import { enrichTooltip } from '../../web/src/services/save/enrichers';
 import { config, Fixture, makePrivateKey, sha, tooltip } from './fixture.js';
 
 // The legacy /push-live exporter (switch OFF) under test; the checked-in switch is ON since
@@ -30,6 +36,60 @@ afterEach(() => {
 const change = (base = tooltip(), next = tooltip('mine')) => ({
   changes: [{ hash: 123, base, next }],
   message: 'Edit tooltip',
+});
+
+it('saves an English-only showcase edit through the web enrichers and Worker', async () => {
+  const hash = showcaseTooltipHash;
+  const base: Tooltip = {
+    ...tooltip(showcaseText),
+    hash,
+    custom: { name: showcaseName, categoryId: showcaseCategory },
+  };
+  const text = showcaseText + '\nAnother example.';
+  const next = { ...base, text: { en: { ...base.text.en!, text } } };
+  fixture.moveData({
+    [`tooltips/${hash}.json`]: base,
+    '.publisher/PIN': { publisherVersion: 1, capabilities: ['editableShowcaseV1'] },
+  });
+  const enriched = await enrichTooltip({
+    before: base,
+    next,
+    user: { id: 1, login: 'alice', role: 'maintainer' },
+    // The editor catalogue has an item entry for the showcase's synthetic identity.
+    item: {
+      hash,
+      name: showcaseName,
+      categoryId: showcaseCategory,
+      icon: '',
+      inGameDescription: '',
+    },
+  });
+  const changes = [{ hash, base, next: enriched }];
+  publisherConfig.enabled = true;
+  try {
+    const response = await fixture.request('/save', 'POST', { changes, message: 'Edit showcase' });
+    expect(response.status, await response.text()).toBe(200);
+    const saved = fixture.current()[`tooltips/${hash}.json`] as Tooltip;
+    expect(saved).not.toHaveProperty('bungieSnapshot');
+    expect(projectShowcase(saved)).toEqual({ name: showcaseName, text });
+    const invalid = {
+      ...saved,
+      bungieSnapshot: {
+        name: 'Item',
+        description: 'Game text',
+        snapshotAt: new Date().toISOString(),
+      },
+    };
+    const refused = await fixture.request('/save', 'POST', {
+      changes: [{ hash, base: saved, next: invalid }],
+      message: 'Attach item snapshot',
+    });
+    expect(refused.status).toBe(422);
+    expect((await refused.json()).error).toContain('a Bungie snapshot');
+    expect(fixture.current()[`tooltips/${hash}.json`]).toEqual(saved);
+  } finally {
+    publisherConfig.enabled = false;
+  }
 });
 
 describe('atomic Current save', () => {

@@ -31,22 +31,34 @@ export function projectShowcase(tooltip: Tooltip): PublishedShowcase {
   if (
     tooltip.hash !== showcaseTooltipHash ||
     tooltip.custom?.name !== showcaseName ||
-    tooltip.custom?.categoryId !== showcaseCategory ||
-    !text?.trim() ||
-    Object.keys(tooltip.text).length !== 1 ||
-    tooltip.associated.length ||
-    tooltip.archive ||
-    tooltip.compendium ||
-    tooltip.bungieSnapshot ||
-    tooltip.legacy
+    tooltip.custom?.categoryId !== showcaseCategory
   )
-    throw new Error('The Feature showcase requires its reserved identity and standalone English text.');
+    throw new Error('Restore the reserved Feature showcase name and category before saving.');
+  if (!text?.trim() || Object.keys(tooltip.text).length !== 1)
+    throw new Error(
+      'Keep one non-empty English version in the Feature showcase and remove any translations.',
+    );
+  const extra = [
+    tooltip.associated.length && 'associated tooltips',
+    tooltip.compendium && 'a Compendium link',
+    tooltip.bungieSnapshot && 'a Bungie snapshot',
+    tooltip.archive && 'archive data',
+    tooltip.legacy && 'legacy item data',
+  ].filter(Boolean);
+  if (extra.length)
+    throw new Error(
+      `The Feature showcase contains ${extra.join(', ')}. Copy your English edit, discard the draft, and paste the edit into a clean showcase.`,
+    );
   if (markupImports(text).length || text.includes('#{='))
-    throw new Error('Use local declarations in the Feature showcase.');
+    throw new Error(
+      'Replace imports and English number references with local declarations in the Feature showcase.',
+    );
   for (const type of ['Weapon Trait', showcaseGlobals.type]) {
     const { diagnostics, lines } = parseMarkup(text, { ...showcaseGlobals, type });
     if (diagnostics.length || !lines.length)
-      throw new Error('The Feature showcase must render in both base and enhanced previews.');
+      throw new Error(
+        'Check the markup and keep visible text in both the Base and Enhanced previews.',
+      );
   }
   return { name: showcaseName, text };
 }
