@@ -630,6 +630,67 @@ describe('Review save destination (scheduled changes)', () => {
     }
   });
 
+  it.each([
+    ['direct', false],
+    ['queued', true],
+  ])('retries a failed %s save into the batch it just created', async (_, prepared) => {
+    const view = await setup('editor');
+    const { useAuthStore } = await import('../../stores/auth');
+    await act(async () =>
+      useAuthStore.setState({
+        user: { ...useAuthStore.getState().user!, schedulePreparation: prepared },
+      }),
+    );
+    await view.settle(() => Boolean(view.button('New batch…')));
+    await view.click('New batch…');
+    await type(
+      host.querySelector<HTMLInputElement>('input[aria-label="New batch name"]')!,
+      'January',
+    );
+    saveHook = async (count, forward) =>
+      count === 1 ? Response.json({ error: 'Try later' }, { status: 503 }) : forward();
+    await view.click('Save to batch');
+    await view.settle(() => host.textContent!.includes('Created January, but nothing was'));
+    const [created] = [...fixture.batches.values()];
+    expect(view.button('Batch')?.getAttribute('aria-pressed')).toBe('true');
+    await view.settle(() => Boolean(host.querySelector('select[aria-label="Batch"] option')));
+    expect(host.querySelector<HTMLSelectElement>('select[aria-label="Batch"]')!.value).toBe(
+      created.id,
+    );
+    await view.click('Save to batch');
+    await view.settle(() => view.useSaveState.getState().review === null);
+    expect(saves).toBe(2);
+    expect([...fixture.batches.values()].map(({ name }) => name)).toEqual(['January']);
+    if (!prepared) {
+      expect(fixture.members.get(created.id)?.has(123)).toBe(true);
+      return;
+    }
+    expect([...fixture.requests.keys()]).toHaveLength(1);
+  });
+
+  it('keeps a new batch as the destination while its queued save has not landed', async () => {
+    const view = await setup('editor');
+    const { useAuthStore } = await import('../../stores/auth');
+    await act(async () =>
+      useAuthStore.setState({
+        user: { ...useAuthStore.getState().user!, schedulePreparation: true },
+      }),
+    );
+    await view.settle(() => Boolean(view.button('New batch…')));
+    await view.click('New batch…');
+    await type(
+      host.querySelector<HTMLInputElement>('input[aria-label="New batch name"]')!,
+      'January',
+    );
+    await view.click('Save to batch');
+    await view.settle(() => view.useSaveState.getState().review === null);
+    await view.review(view.useDraftStore.getState().drafts as never);
+    await view.settle();
+    expect(host.querySelector('[data-destination]')?.getAttribute('data-destination')).toBe(
+      'batch',
+    );
+  });
+
   it('offers no destination to translators, nor with the switch OFF', async () => {
     let view = await setup('translator');
     await view.settle(() => Boolean(view.button('Save changes')));
