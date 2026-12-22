@@ -3026,8 +3026,39 @@ export function registerPublisherContractTests(
     expect(f.bundle().pushed).toHaveProperty('123');
     expect((await f.publish(B, f.doc(200))).status).toBe('done');
     expect(f.live()[124]).toEqual(pointer);
-    // Stored markers stay as they are; scheduling still reads them.
-    expect(f.pub.read(tree(), 'live/pushed.json')).toHaveProperty('124');
+  });
+
+  it('alias groups: a publish clears the old markers of perks that show another text, once', async () => {
+    const f = await driftSetup();
+    const markers = () => data<Record<string, string>>(f, 'live/pushed.json')!;
+    const old = f.doc(124, 'Before grouping');
+    const own = f.doc(2000, 'Not in the live file');
+    const stale = await publishableHash(old, {});
+    f.change(D, {
+      'live/pushed.json': { ...markers(), 124: stale, 141: stale, 2000: stale },
+      'live/tooltips/124.json': old,
+      'tooltips/2000.json': own,
+    });
+    const before = { live: f.live(), pushed: markers() };
+    expect((await f.publish(B, f.doc(200))).status).toBe('done');
+    const rest = { ...before.pushed };
+    for (const hash of [124, 141]) delete rest[hash];
+    const cleared = markers();
+    // Every other marker stays, also of a perk without a published row, and so do the rows.
+    expect(cleared).toEqual({ ...rest, 200: expect.any(String) });
+    expect(cleared).toMatchObject({ 123: rest[123], 130: rest[130], 140: rest[140], 2000: stale });
+    expect(JSON.stringify({ ...f.live(), 200: undefined })).toBe(JSON.stringify(before.live));
+    expect(data(f, 'live/tooltips/124.json')).toEqual(old);
+    // Nothing is left for the next one.
+    expect((await f.publish(C, f.doc(200, 'Again'))).status).toBe('done');
+    expect(markers()).toEqual({ ...cleared, 200: expect.any(String) });
+    // A grouped perk that still shows its own text keeps its marker until its row changes.
+    f.rename(124);
+    expect((await f.publish(E, f.doc(124, 'Own text'))).status).toBe('done');
+    expect(markers()).toHaveProperty('124');
+    expect((await f.publish(G, f.doc(200, 'More'))).status).toBe('done');
+    expect(f.live()[124]).toMatchObject({ editor: { en: { main: 'Own text' } } });
+    expect(markers()).toHaveProperty('124');
   });
 
   it('alias groups: many real renames publish, a list without names does not', async () => {

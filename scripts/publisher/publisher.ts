@@ -2926,7 +2926,10 @@ export class Publisher {
           pushed[e.hash] = e.digest;
           tree[`live/tooltips/${e.hash}.json`] = e.tooltipBlob;
         }
-        tree['live/pushed.json'] = this.git.writeBlob(json(pushed));
+        // As the editor reads them (ownMarkers), so the stored ones stop misleading the Worker
+        // and the schedule. The rows apps get after this publish decide, not an older candidate's.
+        const perks = this.livePerks(atomicLive?.candidate);
+        tree['live/pushed.json'] = this.git.writeBlob(json(this.ownMarkers(pushed, perks)));
       }
       let duplicatePath: string | undefined;
       if (tree[p.request] && tree[p.request] !== blob) {
@@ -4486,9 +4489,9 @@ export class Publisher {
     );
   }
   /** The published rows. Unreadable live data must not stop the bundle or the queue. */
-  private livePerks(): LegacyInput['perks'] | undefined {
+  private livePerks(commit?: string): LegacyInput['perks'] | undefined {
     try {
-      return liveGlobalsInput(this, this.head(this.options.liveBranch)).perks;
+      return liveGlobalsInput(this, commit ?? this.head(this.options.liveBranch)).perks;
     } catch {
       return undefined;
     }
