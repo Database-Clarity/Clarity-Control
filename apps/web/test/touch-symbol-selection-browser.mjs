@@ -95,7 +95,12 @@ function checkPhone(phone) {
     await tick();
     for (let row = 0; row < view.state.doc.lines; row++) {
       for (let markerIndex = 0; markerIndex < markers(row).length; markerIndex++) {
-        for (const moveAnchor of [false, true]) {
+        for (const [moveAnchor, fixedAtStart] of [
+          [false, false],
+          [true, false],
+          [false, true],
+          [true, true],
+        ]) {
           for (const stops of [
             [-1, 0, 'inside', 1, 2],
             [2, 1, 'inside', 0, -1],
@@ -113,11 +118,11 @@ function checkPhone(phone) {
               )
                 continue;
               const stop = offset === 'inside' ? [marker, 0] : [parent, index + offset];
-              const fixed = moveAnchor
+              const fixed = fixedAtStart
                 ? [line(0).firstChild, 1]
                 : [line(view.state.doc.lines - 1).firstChild, 2];
               await step(
-                `line ${row + 1}, marker ${markerIndex + 1}, anchor ${moveAnchor}, offset ${offset}`,
+                `line ${row + 1}, marker ${markerIndex + 1}, anchor ${moveAnchor}, start ${fixedAtStart}, offset ${offset}`,
                 ...(moveAnchor ? [stop, fixed] : [fixed, stop]),
               );
             }
@@ -169,6 +174,21 @@ function checkPhone(phone) {
     if (wraps)
       for (const pos of [wrap - 1, wrap, wrap + 1, wrap, wrap - 1])
         await step(`slow step across the wrap at ${pos}`, at(wrapped.from), at(pos));
+    await step('before a newline edit', at(1), at(7), 'tart t');
+    let repaired = false;
+    const collapse = selection.collapse;
+    const lineEnd = view.state.doc.line(1).to;
+    selection.collapse = function (...args) {
+      repaired = true;
+      return collapse.apply(this, args);
+    };
+    try {
+      view.dispatch({ changes: { from: lineEnd, insert: '\n' } });
+    } finally {
+      selection.collapse = collapse;
+    }
+    if (!repaired) failures.push('CodeMirror skipped its native selection repair after an edit');
+    view.dispatch({ changes: { from: lineEnd, to: lineEnd + 1 } });
     await step('across wrapped line', at(wrapped.from), at(wrapped.to), wrapped.text);
     return { failures, wraps };
   });

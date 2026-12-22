@@ -64,11 +64,11 @@ export function preserveNativeSelection(view: EditorView): () => void {
   writer.updateSelection = function (mustRead, fromPointer) {
     // Widget buffers can give the same document offset two DOM positions. Replacing the
     // browser's endpoint with CodeMirror's preferred one interrupts a slow handle drag.
-    if (!view.state.selection.main.empty && !view.compositionStarted) {
+    // CodeMirror can still force a repair when a redraw invalidates the displayed selection.
+    if (!this.forceSelection && !view.state.selection.main.empty && !view.compositionStarted) {
       const selection = view.dom.ownerDocument.getSelection();
       if (selection && nativeSelectionMatches(view, selection)) {
         // These only carry information about a previous programmatic selection write.
-        this.forceSelection = false;
         this.impreciseAnchor = this.impreciseHead = null;
         return;
       }
