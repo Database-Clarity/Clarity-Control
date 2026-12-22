@@ -625,6 +625,33 @@ it('lists association changes with a word, filters them, and shows them in the d
   }
 });
 
+it.each([
+  ['matches', 'Published before', '30'],
+  ['does not match', 'Saved', '10'],
+])(
+  'a cold link with a kind filter stays on its tooltip until it is checked, when it %s',
+  async (_, text, end) => {
+    const { router, requests } = await mountDelayedReview();
+    try {
+      await act(async () => router.navigate('/review?kind=Text+changed&hash=30'));
+      await waitFor(() => expect(requests).toHaveLength(3));
+      const title = () => host.querySelector('article h2[title]')?.textContent;
+      const hash = () => new URLSearchParams(router.state.location.search).get('hash');
+      expect([hash(), title()]).toEqual(['30', 'Abacus 30']);
+      // Another row is checked first and matches the filter.
+      await act(async () => requests.find((entry) => entry.hash === 10)!.resolve('Published'));
+      await waitFor(() => expect(host.querySelector('a[data-review-hash="10"]')).not.toBeNull());
+      expect([hash(), title()]).toEqual(['30', 'Abacus 30']);
+      await act(async () => requests.find((entry) => entry.hash === 30)!.resolve(text));
+      await waitFor(() => expect([hash(), title()]).toEqual([end, `Abacus ${end}`]));
+      if (end === '30')
+        await waitFor(() => expect(host.querySelector('a[data-review-hash="30"]')).not.toBeNull());
+    } finally {
+      router.dispose();
+    }
+  },
+);
+
 it('labels the association diff and tells apart targets that share a name', async () => {
   // A stored custom tooltip named like Abacus 20 (no text, so not a change of its own).
   bundle.tooltips[40] = {
