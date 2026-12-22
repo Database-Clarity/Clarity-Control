@@ -2888,6 +2888,35 @@ it('manual Retry kicks, but not more than once per gap', async () => {
 });
 
 
+it('Retry on a grouped publish marks every waiting part and starts one run', async () => {
+  const h = harness();
+  const driver = h.make();
+  await driver.start('1');
+  const created = await driver.create(inputs);
+  await settle();
+  const part = {
+    ...h.store.records.get(created.opId)!,
+    groupId: created.opId,
+    groupSize: 2,
+    acceptedAt: Date.now() - publishTiming.waitingMs,
+    stalled: true as const,
+  };
+  h.store.records.set(part.opId, part);
+  h.store.records.set('B', { ...part, opId: 'B', hashes: [999_999], groupIndex: 1 });
+  h.api.status.mockResolvedValue('stalled');
+  await driver.tick();
+  const chip = () => {
+    const [group] = groupPublishes(ops(), Date.now());
+    return describeOp(group!.op, undefined, Date.now(), String).chip;
+  };
+  expect(chip()).toBe('Failed');
+  await driver.kickWaiting(part.opId);
+  await settle();
+  expect(chip()).toBe('Waiting');
+  expect(h.api.kick.mock.calls).toEqual([[part.opId]]);
+});
+
+
 it('a kick answered "not pending" re-checks the status at once', async () => {
   const h = harness();
   const driver = h.make();

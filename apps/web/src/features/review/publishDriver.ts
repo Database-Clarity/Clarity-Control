@@ -588,6 +588,19 @@ export class PublishDriver {
     );
     // The account, or its languages, can change while storage answers.
     if (!claimed || generation !== this.generation) return;
+    // One run handles the whole queue, so the other waiting parts of this publish count as kicked.
+    const group = this.current(opId)?.groupId;
+    if (group)
+      await Promise.all(
+        this.storedOps
+          .filter((op) => op.groupId === group && op.opId !== opId)
+          .map(({ opId: part }) =>
+            this.claim(part, (op, now) =>
+              op.status === 'pending' && !this.parked(op) ? { ...op, kickedAt: now } : undefined,
+            ),
+          ),
+      );
+    if (generation !== this.generation) return;
     // Show the new kick time at once (a stalled row reads Waiting again), here and in other tabs.
     this.deps.broadcast();
     void this.tick();
