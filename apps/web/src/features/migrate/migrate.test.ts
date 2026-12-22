@@ -363,6 +363,7 @@ describe('every kind of unsaved work', () => {
 
   it.each([
     'clarity-lost-text:v1:7',
+    'clarity-rejected-drafts:v1:7',
     'clarity-review-guidance:v1:x',
     'review-scope-restored:x',
     reviewStorageKey('x', '7'),
@@ -815,6 +816,7 @@ describe('moved page start', () => {
 /** Every file that writes browser storage, so that a new one is sorted before the release. */
 describe('storage census', () => {
   const carried = [
+    'features/ai/rejectedDrafts.ts',
     'features/associations/keywordSuggestions.ts',
     'features/compendium/CompendiumTab.tsx',
     'features/compendium/LinkPicker.tsx',

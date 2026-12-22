@@ -57,6 +57,7 @@ const workPrefixes = [
   'clarity-conflicts:v2:',
   'clarity:global-draft:',
   'clarity-lost-text:v1:',
+  'clarity-rejected-drafts:v1:',
   'clarity-keyword-dismissals:v1',
   'clarity-compendium-review:v1:',
   'review-scope-restored:',
