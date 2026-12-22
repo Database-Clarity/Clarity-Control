@@ -227,6 +227,38 @@ describe('notice strip', () => {
     }
   });
 
+  it('rises above the decision bar on Review', () => {
+    const rect = (top: number, bottom: number) =>
+      ({ top, bottom, left: 0, right: 768, width: 768, height: bottom - top }) as DOMRect;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const box = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+    box.mockImplementation(function (this: Element) {
+      if (this.hasAttribute('data-decision-bar')) return rect(980, 1024);
+      return this.hasAttribute('data-level') ? rect(950, 984) : rect(0, 0);
+    });
+    const bar = document.createElement('footer');
+    bar.setAttribute('data-decision-bar', '');
+    document.body.append(bar);
+    try {
+      render([warning]);
+      advance(20);
+      // Just above the bar: 980 - 4 = 976, from 984.
+      expect(
+        host.querySelector<HTMLElement>('[data-notice-strip]')!.style.getPropertyValue('--clear'),
+      ).toBe('8px');
+    } finally {
+      box.mockRestore();
+      bar.remove();
+    }
+  });
+
   it('moves off a panel when a notice widens at the same height', async () => {
     // jsdom has no layout: a notice reaches left by its text's length, at a fixed height.
     const rect = (top: number, bottom: number, left: number, right: number) =>

@@ -1038,7 +1038,7 @@ export function ReviewPage() {
               </span>
             )}
           </div>
-          <footer className={styles.bar} aria-label="Decide">
+          <footer className={styles.bar} aria-label="Decide" data-decision-bar>
             {pause && (
               <span
                 key={pause.token}
