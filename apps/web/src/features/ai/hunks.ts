@@ -18,7 +18,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { diffWords, type WordChange } from '../../ui/diff/diffWords';
 import { INLINE_MAX_SHARE } from '../compendium/compendiumDiffProjection';
 import { Drawn } from '../editor/help/Drawn';
-import { rawMode } from '../editor/symbols';
+import { linkTargetsDiffer } from '../editor/links';
+import { rawMode, showCode } from '../editor/symbols';
 import { changedInkShare } from '../manifest/manifestText';
 import { aiIcon } from './aiIcons';
 import { HunkNote } from './HunkNote';
@@ -352,22 +353,40 @@ function oldLine(text: string) {
   return line;
 }
 
+/**
+ * How the replaced text is written: as the editor draws it, with the code of its links and titles
+ * (when an address or a title's name changed), or all as stored (the raw toggle).
+ */
+type Code = 'none' | 'links' | 'all';
+
+/** Whether a hunk changes what a link or title points to, so its code shows. */
+const changesLinks = (doc: Text, hunk: Hunk) =>
+  linkTargetsDiffer(hunk.old, doc.sliceString(hunk.from, Math.min(hunk.to, doc.length)));
+
 /** Removed words inside a new line: read-only, drawn as the editor draws text (never text). */
 class RemovedWordsWidget extends WidgetType {
   constructor(
     readonly text: string,
-    readonly raw: boolean,
+    readonly code: Code,
   ) {
     super();
   }
   eq(other: RemovedWordsWidget) {
-    return other.text === this.text && other.raw === this.raw;
+    return other.text === this.text && other.code === this.code;
   }
   toDOM() {
     const span = document.createElement('span');
     span.className = 'cm-ai-del';
     span.setAttribute('aria-label', 'Removed text');
-    drawLater(span, createElement(Drawn, { text: this.text, raw: this.raw, showMarkup: false }));
+    drawLater(
+      span,
+      createElement(Drawn, {
+        text: this.text,
+        raw: this.code === 'all',
+        showMarkup: false,
+        showLinks: this.code === 'links',
+      }),
+    );
     return span;
   }
   destroy(dom: HTMLElement) {
@@ -386,7 +405,7 @@ class RemovedWordsWidget extends WidgetType {
 class OldLinesWidget extends WidgetType {
   constructor(
     readonly lines: readonly string[],
-    readonly raw: boolean,
+    readonly code: Code,
     /** The hunk's action row; null on a block below an inline part of the same hunk. */
     readonly actions: ActionsWidget | null,
   ) {
@@ -397,14 +416,14 @@ class OldLinesWidget extends WidgetType {
       this.actions === null
         ? other.actions === null
         : other.actions !== null && other.actions.eq(this.actions);
-    return other.raw === this.raw && other.lines.join('\n') === this.lines.join('\n') && actions;
+    return other.code === this.code && other.lines.join('\n') === this.lines.join('\n') && actions;
   }
   toDOM(view: EditorView) {
     const root = document.createElement('div');
     root.className = 'cm-ai-old';
     root.setAttribute('aria-label', 'Replaced text');
     if (this.actions) root.append(this.actions.toDOM(view));
-    if (this.raw) {
+    if (this.code === 'all') {
       for (const text of this.lines) root.append(oldLine(text));
     } else {
       const body = document.createElement('div');
@@ -418,7 +437,12 @@ class OldLinesWidget extends WidgetType {
             createElement(
               'div',
               { key: index, className: 'cm-ai-old-line' },
-              createElement(Drawn, { text: text || '​', raw: false, showMarkup: false }),
+              createElement(Drawn, {
+                text: text || '​',
+                raw: false,
+                showMarkup: false,
+                showLinks: this.code === 'links',
+              }),
             ),
           ),
         ),
@@ -481,13 +505,13 @@ function inlineChanges(
 }
 
 /** The added words marked green, the removed words as read-only widgets at their place. */
-function wordMarks(start: number, parts: readonly WordChange[], raw: boolean): Range<Decoration>[] {
+function wordMarks(start: number, parts: readonly WordChange[], code: Code): Range<Decoration>[] {
   const ranges: Range<Decoration>[] = [];
   let at = start;
   for (const part of parts) {
     if (part.kind === 'insert') ranges.push(insMark.range(at, at + part.text.length));
     else if (part.kind === 'delete')
-      ranges.push(Decoration.widget({ widget: new RemovedWordsWidget(part.text, raw) }).range(at));
+      ranges.push(Decoration.widget({ widget: new RemovedWordsWidget(part.text, code) }).range(at));
     if (part.kind !== 'delete') at += part.text.length;
   }
   return ranges;
@@ -502,6 +526,7 @@ function decorate(state: EditorState): DecorationSet {
     const span = newLines(state.doc, hunk);
     const actions = new ActionsWidget(hunk.id, index, hunks.length);
     const old = oldLines(hunk);
+    const code: Code = raw ? 'all' : changesLinks(state.doc, hunk) ? 'links' : 'none';
     const words = inlineChanges(state.doc, hunk, span);
     if (span && words) {
       const small = words.filter((line): line is LineWords => line !== null);
@@ -510,7 +535,7 @@ function decorate(state: EditorState): DecorationSet {
         ranges.push(
           Decoration.widget({ widget: actions, block: true, side: -1 }).range(small[0]!.at),
         );
-        for (const line of small) ranges.push(...wordMarks(line.at, line.parts, raw));
+        for (const line of small) ranges.push(...wordMarks(line.at, line.parts, code));
         return;
       }
       if (small.length) {
@@ -520,7 +545,7 @@ function decorate(state: EditorState): DecorationSet {
             Decoration.widget({ widget: actions, block: true, side: -1 }).range(small[0]!.at),
           );
         }
-        for (const line of small) ranges.push(...wordMarks(line.at, line.parts, raw));
+        for (const line of small) ranges.push(...wordMarks(line.at, line.parts, code));
         for (let start = 0; start < words.length;) {
           if (words[start]) {
             start++;
@@ -530,7 +555,7 @@ function decorate(state: EditorState): DecorationSet {
           while (end < words.length && !words[end]) end++;
           ranges.push(
             Decoration.widget({
-              widget: new OldLinesWidget(old.slice(start, end), raw, start === 0 ? actions : null),
+              widget: new OldLinesWidget(old.slice(start, end), code, start === 0 ? actions : null),
               block: true,
               side: -1,
             }).range(state.doc.line(span[0] + start).from),
@@ -551,7 +576,7 @@ function decorate(state: EditorState): DecorationSet {
       const side = hunk.lead ? 1 : -1;
       ranges.push(
         Decoration.widget({
-          widget: new OldLinesWidget(old, raw, actions),
+          widget: new OldLinesWidget(old, code, actions),
           block: true,
           side,
         }).range(hunk.lead ? state.doc.lineAt(at).to : state.doc.lineAt(at).from),
@@ -677,6 +702,9 @@ export function hunkExtensions(): Extension {
     loads,
     hunkHistory,
     EditorView.decorations.compute([hunkState, rawMode], decorate),
+    showCode.compute([hunkState, 'doc'], (state) =>
+      hunksOf(state).hunks.filter((hunk) => changesLinks(state.doc, hunk)),
+    ),
     theme,
     // Ahead of the conflict keys: F8 means AI changes while there are any (they come first,
     // a save cannot leave conflicts in text that still has undecided AI changes).

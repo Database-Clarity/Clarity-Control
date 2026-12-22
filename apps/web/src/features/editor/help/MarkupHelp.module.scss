@@ -623,6 +623,17 @@
   &[data-tint='bold'] {
     @include controls.code-bold;
   }
+  // As the editor draws a link's and a title's text (ClarityEditor.module.scss .cm-ref).
+  &[data-tint='link'] {
+    color: var(--link);
+    text-decoration: underline 1px;
+    text-underline-offset: 0.2em;
+  }
+  &[data-tint='title'] {
+    color: var(--tag-title);
+    text-decoration: underline dashed 1px;
+    text-underline-offset: 0.2em;
+  }
 }
 .elementTint {
   text-decoration-line: underline;

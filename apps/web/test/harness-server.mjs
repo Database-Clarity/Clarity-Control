@@ -14,6 +14,7 @@ export const harnessPages = [
   'shell.html',
   'history-hover.html',
   'reference-hover.html',
+  'link-fields.html',
   'managers.html',
   'draft-loader.html',
 ];

@@ -20,6 +20,7 @@ import { insertionMessages, insertionRejection } from '../markupInsertion';
 import { checkedNameTag, elementLabel, isElementName } from '../elementTags';
 import { groupChange, linePairs } from '../iconPairs';
 import type { SuggestItem } from '../suggest/source';
+import { linkEdit } from '../linkFields';
 import { insertItem, suggestState } from '../suggest/state';
 import {
   englishSymbols,
@@ -321,7 +322,8 @@ export const chipField = StateField.define<ChipState>({
     const typedKey =
       transaction.docChanged &&
       transaction.isUserEvent('input.type') &&
-      !transaction.isUserEvent('input.type.compose');
+      !transaction.isUserEvent('input.type.compose') &&
+      !transaction.isUserEvent(linkEdit);
     // An element icon just inserted before its keyword: the offer to tag them together.
     const icon = transaction.docChanged && !typedKey ? insertedIcon(transaction) : null;
     if (icon) {

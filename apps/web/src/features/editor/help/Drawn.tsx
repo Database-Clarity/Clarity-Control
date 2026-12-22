@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { elementTextTinted } from '@clarity/core';
 import previewStyles from '../../preview/TooltipPreview.module.scss';
+import { isLink } from '../links';
 import { enhancedArrowSymbol, findSymbols, findTags } from '../symbols';
 import styles from './MarkupHelp.module.scss';
 
@@ -15,10 +16,13 @@ export function Drawn({
   text,
   raw,
   showMarkup = true,
+  showLinks = showMarkup,
 }: {
   text: string;
   raw: boolean;
   showMarkup?: boolean;
+  /** The code of links and titles alone (their address is what a review has to show). */
+  showLinks?: boolean;
 }) {
   if (raw) return <>{text}</>;
   const symbols = findSymbols(text);
@@ -55,7 +59,8 @@ export function Drawn({
     const inner: ReactNode[] = [];
     plain(tag.openTo, tag.closeFrom, inner);
     // The help sheet keeps the tag's own markup (it teaches it); the editor hides it.
-    if (showMarkup) out.push(text.slice(tag.from, tag.openTo));
+    const markup = isLink(tag) ? showLinks : showMarkup;
+    if (markup) out.push(text.slice(tag.from, tag.openTo));
     else if (tag.element) out.push(icon(tag.name, tag.from));
     const tinted = !tag.element || elementTextTinted(text.slice(tag.openTo, tag.closeFrom));
     out.push(
@@ -69,7 +74,7 @@ export function Drawn({
         {inner}
       </span>,
     );
-    if (showMarkup) out.push(text.slice(tag.closeFrom, tag.to));
+    if (markup) out.push(text.slice(tag.closeFrom, tag.to));
     at = tag.to;
   }
   plain(at, text.length, out);

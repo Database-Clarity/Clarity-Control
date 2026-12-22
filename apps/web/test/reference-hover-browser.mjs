@@ -55,7 +55,7 @@ try {
     assert.match(variable, /25/);
     await page.mouse.move(5, 5);
     await page.locator('.clarity-reference-popover').waitFor({ state: 'detached' });
-    const title = await hover('[Details]', 'title');
+    const title = await hover('Hover for details', 'title');
     assert.match(title, /Stacks up/);
     await page.mouse.move(5, 5);
     await page.locator('.clarity-reference-popover').waitFor({ state: 'detached' });

@@ -1,5 +1,13 @@
-import { EditorSelection, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
+import {
+  EditorSelection,
+  Prec,
+  StateEffect,
+  StateField,
+  type EditorState,
+  type Extension,
+} from '@codemirror/state';
 import { Decoration, EditorView, keymap } from '@codemirror/view';
+import { closeLinkEffect, hiddenLinkAt, openLinkEffect } from '../linkFields';
 
 /**
  * Tab stops left over after a snippet is inserted. The first stop is selected by the insertion;
@@ -7,11 +15,13 @@ import { Decoration, EditorView, keymap } from '@codemirror/view';
  * ends it. On touch, Enter steps forward too (past the last stop it leaves the caret after the
  * snippet), and the on-screen keyboard's Enter reads "next" or "done" meanwhile. The stops are
  * marked with a background and underline only (no padding or border), so the text they sit in
- * never moves.
+ * never moves. A link's stops are its fields: arriving at one opens them (linkFields.ts).
  */
 export interface StopRange {
   from: number;
   to: number;
+  /** The text of a link or title whose fields the author still has to fill in. */
+  fields?: { text?: boolean; target?: boolean };
 }
 interface Stops {
   ranges: StopRange[];
@@ -39,6 +49,7 @@ export const stopsField = StateField.define<Stops | null>({
     const activated = transaction.effects.find((effect) => effect.is(activateStop));
     const ranges = transaction.docChanged
       ? value.ranges.map((range) => ({
+          ...range,
           from: transaction.changes.mapPos(range.from, -1),
           to: transaction.changes.mapPos(range.to, 1),
         }))
@@ -58,6 +69,43 @@ export const stopsField = StateField.define<Stops | null>({
   },
 });
 
+/**
+ * The stops of an insertion that hides its markup: a stop in a link's hidden code cannot be
+ * selected, so a link with stops is one stop, its text. `kept`: the selection the insertion put in.
+ */
+export function visibleStops(
+  state: EditorState,
+  ranges: readonly StopRange[],
+  kept: string,
+): StopRange[] {
+  const stops: StopRange[] = [];
+  for (const range of ranges) {
+    const link = hiddenLinkAt(state, range.from);
+    if (!link) {
+      stops.push(range);
+      continue;
+    }
+    const known = stops.find((stop) => stop.from === link.openTo);
+    const stop = known ?? { from: link.openTo, to: link.closeFrom, fields: {} };
+    if (!known) stops.push(stop);
+    if (range.from >= link.target.from) stop.fields = { ...stop.fields, target: true };
+    else if (!kept.trim() || state.sliceDoc(range.from, range.to) !== kept)
+      stop.fields = { ...stop.fields, text: true };
+  }
+  return stops;
+}
+
+/** Opens a link's fields when the stop is one with some to fill in. */
+export const stopEffects = (stop: StopRange | undefined) =>
+  stop?.fields?.text || stop?.fields?.target ? [openLinkEffect(stop.from, stop.fields)] : [];
+
+/** From a link's fields on to the snippet's next stop, or past its last. False without stops. */
+export const leaveStop = (view: EditorView) => {
+  if (!go(view, 1, 'snippet')) return false;
+  view.focus();
+  return true;
+};
+
 /** Step to the next or previous stop; past the last one, finish at `finish` (or the stop's end). */
 function go(view: EditorView, step: 1 | -1, finish?: 'snippet'): boolean {
   const stops = view.state.field(stopsField, false);
@@ -69,14 +117,15 @@ function go(view: EditorView, step: 1 | -1, finish?: 'snippet'): boolean {
     const last = stops.ranges[stops.ranges.length - 1]!;
     view.dispatch({
       selection: EditorSelection.cursor(finish === 'snippet' ? stops.end : last.to),
-      effects: clearStops.of(null),
+      // The snippet can end where a link does, which alone would keep the link's fields open.
+      effects: [clearStops.of(null), closeLinkEffect],
       scrollIntoView: true,
     });
     return step === 1;
   }
   view.dispatch({
     selection: EditorSelection.range(target.from, target.to),
-    effects: activateStop.of(next),
+    effects: [activateStop.of(next), closeLinkEffect, ...stopEffects(target)],
     scrollIntoView: true,
   });
   return true;

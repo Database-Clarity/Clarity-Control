@@ -214,11 +214,11 @@ export const editorKeys: readonly EditorKey[] = [
   {
     id: 'key-tag',
     group: 'Keys: write',
-    label: 'Open the caret’s tag',
+    label: 'Open the caret’s tag, link, or title',
     keys: 'Alt+Enter',
     about:
-      'On tagged text (also Alt+click). Enter then edits the text; Backspace removes the tag and keeps the text.',
-    words: 'tag colour color remove untag',
+      'On tagged text (also Alt+click), Enter then edits the text; Backspace removes the tag and keeps the text. On a link or title (also a click), its fields open.',
+    words: 'tag colour color remove untag link title address fields',
   },
   {
     id: 'key-comment',
@@ -257,7 +257,7 @@ export const editorKeys: readonly EditorKey[] = [
     group: 'Keys: find and go',
     label: 'Open a web address',
     keys: 'Ctrl+Click',
-    about: 'Of an http or https address, also inside <link />. It opens in a new tab.',
+    about: 'Of an http or https address, or on a link’s text. It opens in a new tab.',
     words: 'url link web address open browser',
   },
   {

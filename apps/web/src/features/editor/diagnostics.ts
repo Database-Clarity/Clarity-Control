@@ -10,6 +10,7 @@ import {
 import { StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { hasDiagnosticWorker, requestDiagnostics } from './diagnosticWorker';
+import { linkIssues, markedIssues } from './links';
 import { numberVariableIssues } from './numbers/diagnostics';
 
 const validation = new WeakMap<MarkupGlobals, Map<string, ReturnType<typeof validateText>>>();
@@ -46,14 +47,14 @@ export function validateEditorText(
 }
 
 const setDiagnostics = StateEffect.define<readonly ValidationIssue[]>();
-const decorationsFor = (issues: readonly ValidationIssue[]) =>
+const decorationsFor = (issues: readonly ValidationIssue[], text: string) =>
   Decoration.set(
-    issues
+    markedIssues(text, issues)
       .filter((issue) => issue.to > issue.from)
       .sort((a, b) => a.from - b.from || a.to - b.to)
       .map((issue) =>
         Decoration.mark({
-          class: `clarity-validation-${issue.severity}${issue.code === 'retired' ? ' clarity-validation-retired' : ''}`,
+          class: `clarity-validation-${issue.severity}${issue.code === 'retired' ? ' clarity-validation-retired' : ''}${issue.mark ? ` cm-ref-problem-${issue.mark}` : ''}`,
           attributes: { title: `${issue.severity}: ${issue.message}` },
         }).range(issue.from, issue.to),
       ),
@@ -63,7 +64,8 @@ const asyncDiagnostics = StateField.define({
   update(value, transaction) {
     const mapped = value.map(transaction.changes);
     for (const effect of transaction.effects)
-      if (effect.is(setDiagnostics)) return decorationsFor(effect.value);
+      if (effect.is(setDiagnostics))
+        return decorationsFor(effect.value, transaction.newDoc.toString());
     return mapped;
   },
   provide: (field) => EditorView.decorations.from(field),
@@ -78,12 +80,17 @@ export function validationDiagnostics(
   sourceNumbers: () => NumberMap | undefined = () => undefined,
 ) {
   if (!hasDiagnosticWorker())
-    return EditorView.decorations.compute(['doc'], (state) =>
-      decorationsFor([
-        ...validateEditorText(state.doc.toString(), lang, globals, requireEnglish, selfHash()),
-        ...numberVariableIssues(state.doc.toString(), sourceText(), sourceNumbers(), lang),
-      ]),
-    );
+    return EditorView.decorations.compute(['doc'], (state) => {
+      const text = state.doc.toString();
+      return decorationsFor(
+        [
+          ...validateEditorText(text, lang, globals, requireEnglish, selfHash()),
+          ...numberVariableIssues(text, sourceText(), sourceNumbers(), lang),
+          ...linkIssues(maskConflicts(text), globals),
+        ],
+        text,
+      );
+    });
   return [
     asyncDiagnostics,
     ViewPlugin.fromClass(

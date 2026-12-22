@@ -9,6 +9,7 @@ import {
 import { hasDiagnosticWorker, requestDiagnostics } from './diagnosticWorker';
 import { validateEditorText } from './diagnostics';
 import { translationParity } from './parity';
+import { linkIssues } from './links';
 import { numberVariableIssues } from './numbers/diagnostics';
 
 const empty: DiagnosticResult = { issues: [], glyphs: [], retired: [], parity: [] };
@@ -25,6 +26,7 @@ export function useEditorDiagnostics(input: DiagnosticInput, active = true) {
             issues: [
               ...validateEditorText(text, lang, globals, requireEnglish, selfHash),
               ...numberVariableIssues(text, sourceText, sourceNumbers, lang),
+              ...linkIssues(maskConflicts(text), globals),
             ],
             glyphs: glyphWarnings(text),
             retired: findRetiredMarkup(maskConflicts(text)),

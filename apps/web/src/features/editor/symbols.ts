@@ -1,6 +1,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import {
   EditorState,
+  Facet,
   Prec,
   StateEffect,
   StateField,
@@ -31,6 +32,7 @@ import {
   type RetiredOccurrence,
 } from '@clarity/core';
 import { elementLabel } from './elementTags';
+import { findLinks, isLink, lineTokens, type TagRange } from './links';
 import {
   askGroup,
   groupAsked,
@@ -52,8 +54,10 @@ import type { SymbolReveal } from '../../stores/settings';
 /**
  * Symbol view. An icon tag (`<arc/>`) is drawn as one fixed-width symbol widget. A colour tag
  * (`<yellow … />`, `<pve … />`, `<bold … />`) is hidden and the text it encloses is drawn in the tag's
- * colour, like a syntax highlighter. The document is never changed by drawing: only what is shown is
- * replaced, and search, spellcheck and copy all work on the raw text.
+ * colour, like a syntax highlighter. A link (`<link … [address] />`) and a title
+ * (`<title … [Name] />`) show only their text, styled as one; their fields open beside them
+ * (linkFields.ts). The document is never changed by drawing: only what is shown is replaced, and
+ * search, spellcheck and copy all work on the raw text.
  */
 export const symbolColours = ['exotic', 'yellow', 'pve', 'pvp', 'bold'] as const;
 const icons: ReadonlySet<string> = new Set(markupIcons);
@@ -70,37 +74,6 @@ export interface SymbolRange {
   kind: 'icon';
   /** The icon name (the same names the markup row uses). */
   name: string;
-}
-
-/** A paired colour tag: `from…openTo` is the opening markup, `closeFrom…to` the closing one. */
-export interface TagRange {
-  from: number;
-  openTo: number;
-  closeFrom: number;
-  to: number;
-  /** The colour name (`yellow`, `pve`, `bold`, …), or the element of element-tagged text. */
-  name: string;
-  /** Element-tagged text (`<solar Scorch />`): drawn as the icon, then the text in its tint. */
-  element?: boolean;
-}
-
-/**
- * The converter's own tokenizer (`<.+?\/>`, per line): a token runs from a `<` to the FIRST `/>`
- * after it, so colour tags do not nest. `<yellow a <blue b />` is one yellow token whose text is
- * `a <blue b`, and the ` c />` after it is plain text. The preview renders exactly this, so the
- * editor tints exactly this (UI-FIXES-2B 7). Icons are separate: they stay symbols wherever they
- * sit (PRODUCT.md "icons stay symbols"), so they are found on their own, not through these tokens.
- */
-const converterToken =
-  /<(?:blue|green|purple|yellow|exotic|center|bold|pve|pvp|background) (?:(?:<arrow\/>)|[^<>])*? \/>|<.+?\/>/g;
-
-function* lineTokens(text: string, offset: number) {
-  let lineFrom = offset;
-  for (const line of text.split('\n')) {
-    for (const match of line.matchAll(converterToken))
-      yield { text: match[0], from: lineFrom + (match.index ?? 0) };
-    lineFrom += line.length + 1;
-  }
 }
 
 /** The symbol name of the enhanced arrow, written `<enhanced/>` (or the legacy `#e`). */
@@ -124,9 +97,9 @@ export function findSymbols(text: string, offset = 0): SymbolRange[] {
 }
 
 /**
- * Finds every paired colour tag, sorted by position. A tag is one converter token, `<name … />`:
- * it closes at the first `/>` and does not nest. Tags pair per line, so an opening without its
- * ` />` (or a stray ` />`) is left raw, and so is a tag that encloses nothing.
+ * Finds every paired colour tag, link, and title, sorted by position. A tag is one converter token,
+ * `<name … />`: it closes at the first `/>` and does not nest. Tags pair per line, so an opening
+ * without its ` />` (or a stray ` />`) is left raw, and so is a tag that encloses nothing.
  */
 export function findTags(text: string, offset = 0): TagRange[] {
   const found: TagRange[] = [];
@@ -148,8 +121,36 @@ export function findTags(text: string, offset = 0): TagRange[] {
         ...(element && { element }),
       });
   }
-  return found;
+  const links = findLinks(text, offset);
+  return links.length ? [...found, ...links].sort((a, b) => a.from - b.from) : found;
 }
+
+/** The colour tags and element-tagged text alone: what the symbol popover acts on. */
+const findColourTags = (text: string, offset = 0) =>
+  findTags(text, offset).filter((tag) => !isLink(tag));
+
+/**
+ * Where links and titles show their code, whatever the view: their hidden part is what the reader
+ * has to see there (a conflict, or a change to an address alone).
+ */
+export const showCode = Facet.define<
+  readonly { from: number; to: number }[],
+  readonly { from: number; to: number }[]
+>({
+  combine: (lists) => lists.flat(),
+  compare: (a, b) =>
+    a.length === b.length &&
+    a.every((range, i) => range.from === b[i].from && range.to === b[i].to),
+});
+
+/** Whether a selected range ends inside the hidden code of a link or title (find, go to an issue). */
+const selectedInside = (state: EditorState, tag: TagRange) =>
+  state.selection.ranges.some(
+    (range) =>
+      !range.empty &&
+      [range.from, range.to].some((pos) => tag.closeFrom < pos && pos < tag.to) &&
+      range.from > tag.from,
+  );
 
 class SymbolWidget extends WidgetType {
   constructor(
@@ -200,14 +201,17 @@ const reveal = StateField.define<SymbolReveal>({
   },
 });
 
+/** Whether markup is hidden and edited in popovers: not in the raw view, nor with "show at caret". */
+export const editsInPopovers = (state: EditorState) =>
+  state.field(rawMode, false) === false && state.field(reveal, false) === 'popover';
+
 // Keep the markup that was already revealed while the browser is moving touch handles.
 // A collapsed caret, an explicit symbol tap, or an edit can still reveal another token.
 const touchRevealSelection = StateField.define<EditorSelection>({
   create: (state) => state.selection,
   update(value, transaction) {
     const selection = transaction.selection;
-    if (selection && (selection.main.empty || !transaction.isUserEvent('select')))
-      return selection;
+    if (selection && (selection.main.empty || !transaction.isUserEvent('select'))) return selection;
     return value.map(transaction.changes);
   },
 });
@@ -281,7 +285,7 @@ function selectedTag(state: EditorState): TagRange | null {
   if (from === to || !state.field(tagPinned)) return null;
   const line = state.doc.lineAt(from);
   if (to > line.to) return null;
-  const matching = findTags(line.text, line.from).filter(
+  const matching = findColourTags(line.text, line.from).filter(
     (t) => (t.from === from && t.to === to) || (t.openTo === from && t.closeFrom === to),
   );
   return matching.pop() ?? null;
@@ -290,13 +294,13 @@ function selectedTag(state: EditorState): TagRange | null {
 /** The colour tag (or element-tagged text) that starts at the position. */
 function tagStartingAt(state: EditorState, pos: number): TagRange | null {
   const line = state.doc.lineAt(pos);
-  return findTags(line.text, line.from).find((t) => t.from === pos) ?? null;
+  return findColourTags(line.text, line.from).find((t) => t.from === pos) ?? null;
 }
 
 /** The innermost colour tag whose enclosed text contains the position. */
 function tagAt(state: EditorState, pos: number): TagRange | null {
   const line = state.doc.lineAt(pos);
-  const around = findTags(line.text, line.from).filter(
+  const around = findColourTags(line.text, line.from).filter(
     (t) => t.openTo <= pos && pos <= t.closeFrom,
   );
   return around.pop() ?? null;
@@ -325,7 +329,23 @@ function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Rang
     );
     glue(symbol.from, symbol.to);
   }
+  const code = state.facet(showCode);
   for (const tag of findTags(text, from)) {
+    if (isLink(tag)) {
+      ranges.push(
+        Decoration.mark({ class: `cm-ref cm-ref-${tag.name}` }).range(tag.openTo, tag.closeFrom),
+      );
+      if (
+        !touched(tag.from, tag.to) &&
+        !selectedInside(state, tag) &&
+        !code.some((range) => range.from < tag.to && range.to > tag.from)
+      )
+        ranges.push(
+          Decoration.replace({}).range(tag.from, tag.openTo),
+          Decoration.replace({}).range(tag.closeFrom, tag.to),
+        );
+      continue;
+    }
     // Element-tagged text the preview draws untinted (a variable, formula, or comment in it) is
     // drawn the same way here: the icon, then the text with its own syntax colours.
     if (!tag.element || elementTextTinted(state.sliceDoc(tag.openTo, tag.closeFrom)))
@@ -355,7 +375,7 @@ function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Rang
 }
 
 /** Icons and colour tags are line-local. Rebuild only the lines an edit can change. */
-function changedLines(transaction: Transaction, revealMoved: boolean) {
+function changedLines(transaction: Transaction, revealMoved: boolean, codeMoved: boolean) {
   const lines: { from: number; to: number }[] = [];
   const add = (from: number, to: number) =>
     lines.push({
@@ -369,6 +389,15 @@ function changedLines(transaction: Transaction, revealMoved: boolean) {
       add(transaction.changes.mapPos(range.from, -1), transaction.changes.mapPos(range.to, 1));
     for (const range of selectionForReveal(transaction.state).ranges) add(range.from, range.to);
   }
+  if (codeMoved) {
+    const mapped = (range: { from: number; to: number }) =>
+      add(transaction.changes.mapPos(range.from, -1), transaction.changes.mapPos(range.to, 1));
+    transaction.startState.facet(showCode).forEach(mapped);
+    for (const range of transaction.state.facet(showCode)) add(range.from, range.to);
+    for (const range of transaction.startState.selection.ranges) if (!range.empty) mapped(range);
+    for (const range of transaction.state.selection.ranges)
+      if (!range.empty) add(range.from, range.to);
+  }
   lines.sort((a, b) => a.from - b.from);
   const merged: typeof lines = [];
   for (const line of lines) {
@@ -377,6 +406,20 @@ function changedLines(transaction: Transaction, revealMoved: boolean) {
     else merged.push(line);
   }
   return merged;
+}
+
+/** Whether the selection before or after a move ends inside a link's hidden code. */
+function selectionShowsCode({ startState, state }: Transaction): boolean {
+  return [startState, state].some((side) =>
+    side.selection.ranges.some(
+      (range) =>
+        !range.empty &&
+        [range.from, range.to].some((pos) => {
+          const line = side.doc.lineAt(pos);
+          return findLinks(line.text, line.from).some((link) => selectedInside(side, link));
+        }),
+    ),
+  );
 }
 
 /**
@@ -400,9 +443,12 @@ function lineDecorations(
         !!transaction.selection &&
         transaction.state.field(reveal) === 'caret' &&
         selectionForReveal(transaction.startState) !== selectionForReveal(transaction.state);
-      if (!transaction.docChanged && !revealMoved) return value;
+      const codeMoved =
+        transaction.startState.facet(showCode) !== transaction.state.facet(showCode) ||
+        (!!transaction.selection && selectionShowsCode(transaction));
+      if (!transaction.docChanged && !revealMoved && !codeMoved) return value;
       if (transaction.state.field(rawMode)) return Decoration.none;
-      const lines = changedLines(transaction, revealMoved);
+      const lines = changedLines(transaction, revealMoved, codeMoved);
       return value.map(transaction.changes).update({
         filterFrom: lines[0].from,
         filterTo: lines.at(-1)!.to,
@@ -465,7 +511,7 @@ export function drawnMarkup(
   return found;
 }
 
-/** The colour tags and element-tagged text on the lines of `from…to` whose markup is hidden now. */
+/** The tags (colours, element-tagged text, links, titles) on the lines of `from…to` whose markup is hidden now. */
 export function hiddenTags(state: EditorState, from: number, to = from): TagRange[] {
   const decorations = state.field(symbolDecorations, false);
   if (!decorations || state.field(rawMode)) return [];
@@ -545,7 +591,7 @@ function popoverDom(view: EditorView, popover: Popover) {
   const tag =
     popover.at === undefined
       ? null
-      : (findTags(
+      : (findColourTags(
           view.state.doc.lineAt(popover.from).text,
           view.state.doc.lineAt(popover.from).from,
         ).find((t) => t.from === popover.from && t.to === popover.to) ?? null);
@@ -588,6 +634,7 @@ function popoverDom(view: EditorView, popover: Popover) {
     });
     dom.append(button);
   }
+  const untaggable = tag !== null && !view.state.readOnly && canUntag(view.state, tag);
   if (popover.source === 'selected' && !view.state.readOnly) {
     if (tag && retired) {
       const actions = document.createComment('verified retired fixes');
@@ -615,6 +662,12 @@ function popoverDom(view: EditorView, popover: Popover) {
           });
           dom.insertBefore(button, actions);
           actionNodes.push(button);
+        }
+        // "Remove tag" does the same where it is among the fixes.
+        if (untaggable && !occurrence?.fixes.some((fix) => fix.id === 'remove-tag')) {
+          const untag = untagButton(view, tag);
+          dom.insertBefore(untag, actions);
+          actionNodes.push(untag);
         }
         if (reasons.length) {
           const manual = document.createElement('span');
@@ -645,6 +698,7 @@ function popoverDom(view: EditorView, popover: Popover) {
         );
     }
     if (tag?.element) dom.append(...elementActions(view, tag));
+    else if (untaggable && !retired) dom.append(untagButton(view, tag));
     const pair = tag ? null : selectedPair(view.state);
     const asking = pair !== null && view.state.field(groupAsked) === pair.iconFrom;
     if (pair) dom.append(...groupActions(view, pair, asking));
@@ -654,10 +708,13 @@ function popoverDom(view: EditorView, popover: Popover) {
     // The two fixes are buttons, so a retired tag's hint stays short (the popover must fit).
     hint.textContent = !tag
       ? 'Backspace remove'
-      : retired || tag.element
+      : retired || tag.element || untaggable
         ? 'Enter edit text'
         : 'Enter edit text · Backspace remove tag';
     dom.append(hint);
+  } else if (untaggable && nativeTouchSelection()) {
+    // A touch screen has no Alt+click to pin the tag: a tap on its text offers the button.
+    dom.append(untagButton(view, tag));
   } else if (retired) {
     const hint = document.createElement('span');
     hint.className = 'cm-symbol-hint';
@@ -762,8 +819,10 @@ const symbolEvents = EditorView.domEventHandlers({
   mouseout(event, view) {
     const related = event.relatedTarget instanceof Element ? event.relatedTarget : null;
     const leaving = closestIn(event, '.cm-symbol') ?? closestIn(event, '.cm-tint');
-    // Moving between the nested pieces of one tinted run keeps the popover.
-    if (leaving && !related?.closest('.cm-tint') && view.state.field(hovered)) {
+    // Moving between the nested pieces of one tinted run keeps the popover, and so does a tap on
+    // its button.
+    const kept = nativeTouchSelection() ? '.cm-tint, .cm-symbol-fix' : '.cm-tint';
+    if (leaving && !related?.closest(kept) && view.state.field(hovered)) {
       view.dispatch({ effects: setHover.of(null) });
     }
     return false;
@@ -810,28 +869,57 @@ const symbolEvents = EditorView.domEventHandlers({
   },
 });
 
+/** A popover's button. It never takes focus from the text, so the pinned selection stays put. */
+function actionButton(view: EditorView, label: string, title: string, run: () => void) {
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.className = 'cm-symbol-fix';
+  element.textContent = label;
+  element.title = title;
+  element.addEventListener('mousedown', (event) => event.preventDefault());
+  element.addEventListener('click', () => {
+    run();
+    view.focus();
+  });
+  return element;
+}
+
+/**
+ * Whether a colour tag's text reads the same without it. An unclosed `<` in it would take the text
+ * after the tag into its own markup, and a `#name` on one side would run on into the other.
+ */
+function canUntag(state: EditorState, tag: TagRange): boolean {
+  if (tag.element) return false;
+  const line = state.doc.lineAt(tag.from);
+  const words = state.sliceDoc(tag.openTo, tag.closeFrom);
+  const joins = (before: string, after: string) =>
+    /#[a-zA-Z0-9]*$/.test(before) && /^[a-zA-Z0-9]/.test(after);
+  return (
+    !words.replaceAll('<arrow/>', '').includes('<') &&
+    !joins(state.sliceDoc(line.from, tag.from), words) &&
+    !joins(words, state.sliceDoc(tag.to, line.to))
+  );
+}
+
+/** A colour tag's Untag: the tag goes, its text stays. */
+function untagButton(view: EditorView, tag: TagRange): HTMLElement {
+  const untag = actionButton(view, 'Untag', 'Remove the tag, keep the text', () =>
+    removeTag(view, tag, [pinTag.of(false)]),
+  );
+  untag.setAttribute('aria-keyshortcuts', 'Alt+Backspace');
+  return untag;
+}
+
 /**
  * Element-tagged text's actions: Untag (today's `<solar/>Scorch`: the icon stays, the tint goes),
  * Remove (the text alone), and the seven elements (Change element; the current one is pressed).
- * Buttons never take focus from the text, so the pinned selection stays put.
  */
 function elementActions(view: EditorView, tag: TagRange): HTMLElement[] {
-  const button = (label: string, title: string, run: () => void) => {
-    const element = document.createElement('button');
-    element.type = 'button';
-    element.className = 'cm-symbol-fix';
-    element.textContent = label;
-    element.title = title;
-    element.addEventListener('mousedown', (event) => event.preventDefault());
-    element.addEventListener('click', () => {
-      run();
-      view.focus();
-    });
-    return element;
-  };
-  const untag = button('Untag', 'Keep the icon, drop the colour', () => untagText(view, tag));
+  const untag = actionButton(view, 'Untag', 'Keep the icon, drop the colour', () =>
+    untagText(view, tag),
+  );
   untag.setAttribute('aria-keyshortcuts', 'Alt+Backspace');
-  const remove = button('Remove', 'Remove the icon and the colour, keep the text', () =>
+  const remove = actionButton(view, 'Remove', 'Remove the icon and the colour, keep the text', () =>
     removeTag(view, tag, [pinTag.of(false)]),
   );
   remove.setAttribute('aria-keyshortcuts', 'Backspace');
@@ -912,21 +1000,8 @@ function groupActions(view: EditorView, pair: IconPair, asking: boolean): HTMLEl
     reason.textContent = message;
     target.replaceWith(reason);
   };
-  const button = (label: string, title: string, run: () => void) => {
-    const element = document.createElement('button');
-    element.type = 'button';
-    element.className = 'cm-symbol-fix';
-    element.textContent = label;
-    element.title = title;
-    element.addEventListener('mousedown', (event) => event.preventDefault());
-    element.addEventListener('click', () => {
-      run();
-      view.focus();
-    });
-    return element;
-  };
   if (!asking) {
-    const group = button('Group with icon', `${groupTitle(pair)} (Alt+Enter)`, () =>
+    const group = actionButton(view, 'Group with icon', `${groupTitle(pair)} (Alt+Enter)`, () =>
       groupPair(view, pair, false, refuse(group)),
     );
     group.dataset.group = '';
@@ -937,12 +1012,12 @@ function groupActions(view: EditorView, pair: IconPair, asking: boolean): HTMLEl
   question.className = 'cm-symbol-ask';
   question.setAttribute('role', 'status');
   question.textContent = `Drop the space before “${pair.text}”?`;
-  const yes = button('Group', `${groupTitle(pair)} (Enter)`, () =>
+  const yes = actionButton(view, 'Group', `${groupTitle(pair)} (Enter)`, () =>
     groupPair(view, pair, true, refuse(answers)),
   );
   yes.dataset.groupConfirm = '';
   yes.setAttribute('aria-keyshortcuts', 'Enter');
-  const no = button('Cancel', 'Keep the space (Escape)', () =>
+  const no = actionButton(view, 'Cancel', 'Keep the space (Escape)', () =>
     view.dispatch({ effects: askGroup.of(null) }),
   );
   no.setAttribute('aria-keyshortcuts', 'Escape');
@@ -1006,17 +1081,22 @@ function changeElement(view: EditorView, tag: TagRange, name: string) {
   });
 }
 
-/** Alt+Backspace on pinned element-tagged text: untag it. */
+/** Alt+Backspace on a pinned tag: untag it. */
 function untagSelected(view: EditorView): boolean {
   if (view.state.readOnly || view.state.field(reveal) !== 'popover') return false;
   const tag = selectedTag(view.state);
-  if (!tag?.element) return false;
-  untagText(view, tag);
+  if (!tag || (!tag.element && !canUntag(view.state, tag))) return false;
+  if (tag.element) untagText(view, tag);
+  else removeTag(view, tag);
   return true;
 }
 
-/** Removes a colour tag's markup and keeps the text it enclosed (selected afterwards). */
-function removeTag(view: EditorView, tag: TagRange, effects: readonly StateEffect<unknown>[] = []) {
+/** Removes a tag's (or link's, or title's) markup and keeps the text it enclosed (selected afterwards). */
+export function removeTag(
+  view: EditorView,
+  tag: TagRange,
+  effects: readonly StateEffect<unknown>[] = [],
+) {
   view.dispatch({
     changes: [
       { from: tag.from, to: tag.openTo },
@@ -1024,6 +1104,7 @@ function removeTag(view: EditorView, tag: TagRange, effects: readonly StateEffec
     ],
     selection: { anchor: tag.from, head: tag.closeFrom - (tag.openTo - tag.from) },
     effects,
+    annotations: isolateHistory.of('full'),
   });
 }
 
@@ -1054,7 +1135,7 @@ export function pinTagAtCaret(view: EditorView): boolean {
   const { from, to } = state.selection.main;
   const line = state.doc.lineAt(from);
   if (to > line.to) return false;
-  const tag = findTags(line.text, line.from)
+  const tag = findColourTags(line.text, line.from)
     .filter((t) => t.openTo <= from && to <= t.closeFrom)
     .pop();
   if (!tag) return false;

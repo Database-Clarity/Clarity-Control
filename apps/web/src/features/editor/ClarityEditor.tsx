@@ -86,6 +86,8 @@ import { createCursorPosition } from './cursorPosition';
 import { createTagSelectionStore, tagSelection } from './elementTags';
 import { MarkupRow } from './markupRow/MarkupRow';
 import { SuggestChip } from './markupRow/SuggestChip';
+import { linkFieldsExtension, type OpenLink } from './linkFields';
+import { LinkPopover } from './LinkPopover';
 import { chipHost, chipsExtension, type Chip } from './markupRow/chips';
 import { useDataStore } from '../../stores/data';
 import { useSettingsStore, type SuggestAccept } from '../../stores/settings';
@@ -470,6 +472,7 @@ export function ClarityEditor({
   const [suggestion, setSuggestion] = useState<SuggestSnapshot | null>(null);
   const onSuggest = useRef((snapshot: SuggestSnapshot | null) => setSuggestion(snapshot));
   const [chip, setChip] = useState<Chip | null>(null);
+  const [openLink, setOpenLink] = useState<OpenLink | null>(null);
   const acceptKey = useSettingsStore((state) => state.settings.suggestAccept);
   const acceptKeyRef = useRef(acceptKey);
   acceptKeyRef.current = acceptKey;
@@ -552,6 +555,7 @@ export function ClarityEditor({
     sourceText: () => referenceLive.current.parityText,
     sourceNumbers: () => referenceLive.current.sourceNumbers,
   });
+  const linkHost = useMemo(() => ({ ...references.current, lang, globals }), [lang, globals]);
   const initial = useRef({ value, lang, globals, readOnly, requireEnglish });
   initial.current = { value, lang, globals, readOnly, requireEnglish };
   const document = useRef({ tooltipHash, lang });
@@ -830,6 +834,7 @@ export function ClarityEditor({
         ? [
             symbolExtensions({ mode: () => revealRef.current, raw: () => rawRef.current }),
             tagDeletion,
+            linkFieldsExtension(setOpenLink),
           ]
         : []),
       keymap.of([
@@ -978,6 +983,7 @@ export function ClarityEditor({
       setPanel((now) => (now === 'help' ? now : null));
       setSuggestion(null);
       setChip(null);
+      setOpenLink(null);
       setCompare(null);
       setConflictIndex(0);
       cursor.set(1, 1);
@@ -1316,10 +1322,15 @@ export function ClarityEditor({
           }}
         />
       )}
-      {chip && view.current && !suggestion && (
+      {openLink && view.current && !suspended && (
+        <LinkPopover open={openLink} view={view.current} host={linkHost} readOnly={readOnly} />
+      )}
+      {chip && view.current && !suggestion && !openLink && (
         <SuggestChip chip={chip} view={view.current} acceptKey={acceptKey} />
       )}
-      {!chip && !suggestion && numberData && <NumberReadout store={numberStore} view={view} />}
+      {!chip && !suggestion && !openLink && numberData && (
+        <NumberReadout store={numberStore} view={view} />
+      )}
       <CursorStatusBar
         validating={diagnostics.pending}
         readOnlyReason={readOnlyReason}

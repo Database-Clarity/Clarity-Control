@@ -1601,7 +1601,7 @@ describe('the colour-tag popover on a retired tag', () => {
   it('offers the same verified fixes as the status bar, and only for a retired colour', () => {
     mount(text);
     pin(text.indexOf('cd'));
-    expect(buttons()).toEqual([]);
+    expect(buttons()).toEqual(['Untag']);
     pin(text.indexOf('ab'));
     expect(host.querySelector('.cm-symbol-retired')?.textContent).toBe('Retired');
     expect(buttons()).toEqual(['Remove tag (keep the text)']);
@@ -2750,6 +2750,86 @@ describe('in the editor', () => {
     pin();
     click('Remove');
     expect(view.state.doc.toString()).toBe('Gain Scorch now');
+  });
+
+  it.each([
+    ...['bold', 'pve', 'pvp', 'exotic', 'yellow', 'blue'].map((name) => [
+      name,
+      'Untag',
+      'more #X <arrow/> now',
+    ]),
+    ...['blue', 'green', 'purple'].map((name) => [name, 'Remove tag (keep the text)', 'more']),
+  ])(
+    'on pinned %s text, %s keeps the words, and one undo brings the tag back',
+    (name, label, words) => {
+      const tagged = `Gain <${name} ${words} /> ok`;
+      const { view } = mount(tagged);
+      const pin = () =>
+        act(() => {
+          const [tag] = findTags(view.state.doc.toString());
+          view.dispatch({
+            selection: { anchor: tag!.openTo, head: tag!.closeFrom },
+            effects: pinTag.of(true),
+          });
+        });
+      pin();
+      act(() =>
+        [...host.querySelectorAll<HTMLButtonElement>('.cm-symbol-popover button')]
+          .find((button) => button.textContent === label)!
+          .click(),
+      );
+      expect(view.state.doc.toString()).toBe(`Gain ${words} ok`);
+      act(() => void undo(view));
+      expect(view.state.doc.toString()).toBe(tagged);
+      pin();
+      act(() => void key(view, { key: 'Backspace', altKey: true }));
+      expect(view.state.doc.toString()).toBe(`Gain ${words} ok`);
+    },
+  );
+
+  it.each(['bold', 'pve', 'pvp', 'exotic', 'yellow', 'blue', 'green', 'purple'])(
+    'on a touch screen, a tap on %s text offers Untag',
+    (name) => {
+      const { view } = mount(`Gain <${name} more /> ok`);
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }));
+      vi.spyOn(view, 'posAtCoords').mockReturnValue(`Gain <${name} m`.length);
+      const mouse = (type: string, relatedTarget?: Element) =>
+        act(() => {
+          host
+            .querySelector('.cm-tint')!
+            .dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget }));
+        });
+      try {
+        mouse('mouseover');
+        const untag = host.querySelector<HTMLButtonElement>('.cm-symbol-fix')!;
+        expect(untag.textContent).toBe('Untag');
+        // A tap on the button first leaves the text under it.
+        mouse('mouseout', untag);
+        act(() => untag.click());
+        expect(view.state.doc.toString()).toBe('Gain more ok');
+        expect(host.querySelector('.cm-symbol-popover')).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it.each(['Gain <bold a <pve b /> c />', 'Gain #damage<bold s />', 'Gain <bold #damage />s'])('offers no Untag where %s would then read as other markup', (text) => {
+    const { view } = mount(text);
+    act(() => {
+      const [tag] = findTags(view.state.doc.toString());
+      view.dispatch({
+        selection: { anchor: tag!.openTo, head: tag!.closeFrom },
+        effects: pinTag.of(true),
+      });
+    });
+    const popover = host.querySelector('.cm-symbol-popover')!;
+    expect(popover.textContent).toContain('Bold');
+    expect(popover.textContent).not.toContain('Untag');
   });
 
   it('the popover follows a change to an element of the same length, both ways', () => {
@@ -4181,7 +4261,7 @@ describe('symbol view', () => {
     act(() => view.dispatch({ selection: { anchor: 10, head: 11 }, effects: pinTag.of(true) }));
     // Named in words, its fix too.
     expect(host.querySelector('.cm-symbol-popover')?.textContent).toBe(
-      'YellowRetiredChange to ExoticEnter edit text',
+      'YellowRetiredChange to ExoticUntagEnter edit text',
     );
     act(() => {
       key(view, { key: 'Backspace' });
