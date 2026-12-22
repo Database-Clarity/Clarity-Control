@@ -22,26 +22,33 @@ const source = [
   'End text',
 ].join('\n');
 
-async function open(options) {
+async function open(options, reveal = 'popover') {
   const page = await browser.newPage(options);
+  page.on('pageerror', (error) => console.error(error));
+  await page.addInitScript((symbolReveal) => {
+    localStorage.setItem('clarity-settings:device:v1', JSON.stringify({ symbolReveal }));
+  }, reveal);
   await page.goto(`http://127.0.0.1:${port}/test/shell.html`, { waitUntil: 'commit' });
   await page.waitForFunction(() => window.shellFixture?.editor(), null, { timeout: 90000 });
   await page.evaluate((doc) => {
     const view = window.shellFixture.editor();
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc } });
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: doc },
+      selection: { anchor: 0 },
+    });
     view.focus();
   }, source);
   return page;
 }
 
-try {
-  const phone = await open(devices['Pixel 7']);
-  const result = await phone.evaluate(async () => {
+function checkPhone(phone) {
+  return phone.evaluate(async () => {
     const view = window.shellFixture.editor();
     const content = view.contentDOM;
     const line = (index) => content.querySelectorAll('.cm-line')[index];
     const markers = (index) =>
       line(index).querySelectorAll('.cm-symbol, span[contenteditable=false]:empty');
+    const symbolCount = content.querySelectorAll('.cm-symbol').length;
     const selection = getSelection();
     const tick = () =>
       new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -72,7 +79,9 @@ try {
         failures.push(`${label}: CodeMirror moved a native endpoint at ${mapped}`);
       if (expected !== undefined && copy() !== expected)
         failures.push(`${label}: clipboard returned ${JSON.stringify(copy())}`);
-      for (const icon of content.querySelectorAll('.cm-symbol')) {
+      const icons = content.querySelectorAll('.cm-symbol');
+      if (icons.length !== symbolCount) failures.push(`${label}: symbols changed during selection`);
+      for (const icon of icons) {
         const from = view.posAtDOM(icon);
         const to = view.posAtDOM(
           icon.parentNode,
@@ -145,16 +154,61 @@ try {
       '<stasis/><strand/>',
       false,
     );
+    await step(
+      'adjacent icons, fast move reversed',
+      boundary(second, 1),
+      boundary(first, 0),
+      '<stasis/><strand/>',
+      false,
+    );
     const wrapped = view.state.doc.line(7);
-    const wraps = view.coordsAtPos(wrapped.to).top > view.coordsAtPos(wrapped.from).top;
+    const firstRow = view.coordsAtPos(wrapped.from).top;
+    let wrap = wrapped.from;
+    while (wrap < wrapped.to && view.coordsAtPos(wrap, 1).top <= firstRow) wrap++;
+    const wraps = wrap < wrapped.to;
+    if (wraps)
+      for (const pos of [wrap - 1, wrap, wrap + 1, wrap, wrap - 1])
+        await step(`slow step across the wrap at ${pos}`, at(wrapped.from), at(pos));
     await step('across wrapped line', at(wrapped.from), at(wrapped.to), wrapped.text);
     return { failures, wraps };
   });
-  assert.deepEqual(result.failures, []);
-  assert.ok(result.wraps, 'phone fixture wraps the logical line');
-  if (process.env.TOUCH_SELECTION_SCREENSHOT)
-    await phone.screenshot({ path: process.env.TOUCH_SELECTION_SCREENSHOT });
-  await phone.close();
+}
+
+try {
+  for (const reveal of ['popover', 'caret']) {
+    const phone = await open(devices['Pixel 7'], reveal);
+    const result = await checkPhone(phone);
+    assert.deepEqual(result.failures, [], reveal);
+    assert.ok(result.wraps, 'phone fixture wraps the logical line');
+    if (reveal === 'popover' && process.env.TOUCH_SELECTION_SCREENSHOT)
+      await phone.screenshot({ path: process.env.TOUCH_SELECTION_SCREENSHOT });
+    if (reveal === 'caret') {
+      await phone.locator('.cm-symbol[data-symbol="arc"]').tap();
+      await phone.waitForFunction(() =>
+        window.shellFixture.editor().contentDOM.textContent.includes('<arc/>'),
+      );
+      await phone.evaluate(() => {
+        const view = window.shellFixture.editor();
+        const anchor = view.domAtPos(1);
+        const head = view.domAtPos(view.state.doc.line(3).to);
+        getSelection().setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
+      });
+      await phone.waitForFunction(() => {
+        const view = window.shellFixture.editor();
+        return view.state.selection.main.head === view.state.doc.line(3).to;
+      });
+      assert.equal(await phone.locator('.cm-symbol[data-symbol="arc"]').count(), 0);
+      assert.equal(await phone.locator('.cm-symbol[data-symbol="solar"]').count(), 2);
+      await phone.evaluate(() => {
+        const view = window.shellFixture.editor();
+        const caret = view.domAtPos(1);
+        getSelection().collapse(caret.node, caret.offset);
+      });
+      await phone.locator('.cm-symbol[data-symbol="arc"]').waitFor();
+    }
+    await phone.close();
+    console.log(`Touch selection and markup copy passed in ${reveal} mode.`);
+  }
 
   const desktop = await open({ viewport: { width: 1280, height: 900 } });
   const drag = await desktop.evaluate(() => {
@@ -179,7 +233,7 @@ try {
   assert.equal(await picked(), 'ord <solar/> in ');
   assert.ok(await desktop.locator('.cm-selectionBackground').count());
   await desktop.close();
-  console.log('Touch selection, markup copy, and desktop mouse and keyboard selection passed.');
+  console.log('Desktop mouse and keyboard selection passed.');
 } finally {
   await browser.close();
   await server.close();

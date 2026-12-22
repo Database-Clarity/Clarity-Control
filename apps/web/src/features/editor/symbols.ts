@@ -4,6 +4,7 @@ import {
   Prec,
   StateEffect,
   StateField,
+  type EditorSelection,
   type Extension,
   type Range,
   type Transaction,
@@ -44,6 +45,7 @@ import { insertionMessages } from './markupInsertion';
 import { tagInsertionRefusal } from './tagOracle';
 import { dockedBarHeight } from './markupRow/dock';
 import { hasDiagnosticWorker, requestDiagnostics } from './diagnosticWorker';
+import { nativeTouchSelection } from './selectedText';
 import previewStyles from '../preview/TooltipPreview.module.scss';
 import type { SymbolReveal } from '../../stores/settings';
 
@@ -198,6 +200,22 @@ const reveal = StateField.define<SymbolReveal>({
   },
 });
 
+// Keep the markup that was already revealed while the browser is moving touch handles.
+// A collapsed caret, an explicit symbol tap, or an edit can still reveal another token.
+const touchRevealSelection = StateField.define<EditorSelection>({
+  create: (state) => state.selection,
+  update(value, transaction) {
+    const selection = transaction.selection;
+    if (selection && (selection.main.empty || !transaction.isUserEvent('select')))
+      return selection;
+    return value.map(transaction.changes);
+  },
+});
+
+function selectionForReveal(state: EditorState) {
+  return state.field(touchRevealSelection, false) ?? state.selection;
+}
+
 interface Target {
   from: number;
   to: number;
@@ -285,9 +303,9 @@ const glueMark = Decoration.mark({ class: 'cm-glue', inclusiveStart: true });
 
 function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Range<Decoration>[] {
   const text = state.doc.sliceString(from, to);
-  const caret = state.field(reveal) === 'caret';
+  const caret = state.field(reveal) === 'caret' ? selectionForReveal(state) : null;
   const touched = (from: number, to: number) =>
-    caret && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+    caret?.ranges.some((r) => r.from <= to && r.to >= from);
   const ranges: Range<Decoration>[] = [];
   // An icon keeps its first word on its line: CodeMirror's caret buffers beside a widget are
   // break opportunities, so the icon and the word after it share one unbreakable mark.
@@ -334,7 +352,7 @@ function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Rang
 }
 
 /** Icons and colour tags are line-local. Rebuild only the lines an edit can change. */
-function changedLines(transaction: Transaction) {
+function changedLines(transaction: Transaction, revealMoved: boolean) {
   const lines: { from: number; to: number }[] = [];
   const add = (from: number, to: number) =>
     lines.push({
@@ -342,12 +360,11 @@ function changedLines(transaction: Transaction) {
       to: transaction.state.doc.lineAt(to).to,
     });
   transaction.changes.iterChangedRanges((_from, _to, from, to) => add(from, to));
-  const selection = transaction.selection;
-  if (selection && transaction.state.field(reveal) === 'caret') {
+  if (revealMoved) {
     // Moving the selection can reveal markup on its new lines and hide it on its former lines.
-    for (const range of transaction.startState.selection.ranges)
+    for (const range of selectionForReveal(transaction.startState).ranges)
       add(transaction.changes.mapPos(range.from, -1), transaction.changes.mapPos(range.to, 1));
-    for (const range of transaction.state.selection.ranges) add(range.from, range.to);
+    for (const range of selectionForReveal(transaction.state).ranges) add(range.from, range.to);
   }
   lines.sort((a, b) => a.from - b.from);
   const merged: typeof lines = [];
@@ -376,13 +393,13 @@ function lineDecorations(
         transaction.startState.field(rawMode) !== transaction.state.field(rawMode) ||
         transaction.startState.field(reveal) !== transaction.state.field(reveal);
       if (modeChanged) return build(transaction.state);
-      if (
-        !transaction.docChanged &&
-        !(transaction.selection && transaction.state.field(reveal) === 'caret')
-      )
-        return value;
+      const revealMoved =
+        !!transaction.selection &&
+        transaction.state.field(reveal) === 'caret' &&
+        selectionForReveal(transaction.startState) !== selectionForReveal(transaction.state);
+      if (!transaction.docChanged && !revealMoved) return value;
       if (transaction.state.field(rawMode)) return Decoration.none;
-      const lines = changedLines(transaction);
+      const lines = changedLines(transaction, revealMoved);
       return value.map(transaction.changes).update({
         filterFrom: lines[0].from,
         filterTo: lines.at(-1)!.to,
@@ -1123,6 +1140,7 @@ export function symbolExtensions(initial: { mode(): SymbolReveal; raw(): boolean
   return [
     rawMode.init(() => initial.raw()),
     reveal.init(() => initial.mode()),
+    ...(nativeTouchSelection() ? [touchRevealSelection] : []),
     hovered,
     editing,
     tagPinned,
