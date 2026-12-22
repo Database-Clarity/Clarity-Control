@@ -144,5 +144,5 @@ export function groupTransaction(state: EditorState, change: GroupChange): Trans
 
 /** "Group with icon" as a button title: what it writes. */
 export function groupTitle(pair: IconPair): string {
-  return `Tag “${pair.text}” as ${elementLabel(pair.element)}: <${pair.element} ${pair.text} />${pair.spaced ? ' (drops the space after the icon)' : ''}`;
+  return `Tag “${pair.text}” as ${elementLabel(pair.element)}${pair.spaced ? ' (drops the space after the icon)' : ''}`;
 }

@@ -621,7 +621,7 @@
     }
   }
   &[data-tint='bold'] {
-    font-weight: 700;
+    @include controls.code-bold;
   }
 }
 .elementTint {
