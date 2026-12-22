@@ -120,7 +120,13 @@ export function writeLinkField(view: EditorView, field: LinkFieldName, value: st
   const [read] = findLinks(markup);
   const end = read && (field === 'text' ? read.closeFrom : read.target.to);
   if (read?.from !== 0 || read.to !== markup.length || end !== start.length) return false;
-  view.dispatch({ changes: { from, to, insert: value }, userEvent: linkEdit });
+  // A selection in the replaced text (a new link's placeholder) cannot be kept: the caret ends it.
+  const { main } = state.selection;
+  view.dispatch({
+    changes: { from, to, insert: value },
+    ...(main.from <= to && main.to >= from && { selection: { anchor: from + value.length } }),
+    userEvent: linkEdit,
+  });
   return true;
 }
 

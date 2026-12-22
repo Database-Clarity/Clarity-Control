@@ -10,7 +10,7 @@ import {
 import { StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { hasDiagnosticWorker, requestDiagnostics } from './diagnosticWorker';
-import { linkIssues, onLinkText } from './links';
+import { linkIssues, markedIssues } from './links';
 import { numberVariableIssues } from './numbers/diagnostics';
 
 const validation = new WeakMap<MarkupGlobals, Map<string, ReturnType<typeof validateText>>>();
@@ -49,12 +49,12 @@ export function validateEditorText(
 const setDiagnostics = StateEffect.define<readonly ValidationIssue[]>();
 const decorationsFor = (issues: readonly ValidationIssue[], text: string) =>
   Decoration.set(
-    onLinkText(text, issues)
+    markedIssues(text, issues)
       .filter((issue) => issue.to > issue.from)
       .sort((a, b) => a.from - b.from || a.to - b.to)
       .map((issue) =>
         Decoration.mark({
-          class: `clarity-validation-${issue.severity}${issue.code === 'retired' ? ' clarity-validation-retired' : ''}`,
+          class: `clarity-validation-${issue.severity}${issue.code === 'retired' ? ' clarity-validation-retired' : ''}${issue.mark ? ` cm-ref-problem-${issue.mark}` : ''}`,
           attributes: { title: `${issue.severity}: ${issue.message}` },
         }).range(issue.from, issue.to),
       ),

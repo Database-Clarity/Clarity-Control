@@ -620,13 +620,16 @@
   text-underline-offset: 3px;
 }
 
-// A link or title with a problem: the warning's underline in place of its own.
-.editor :global(.clarity-validation-warning .cm-ref),
-.editor :global(.cm-ref:has(.clarity-validation-warning)) {
+// A link or title with a problem: a wavy warning under its text, in place of its own underline. The
+// mark on its code shows where the code does, and the one on its text where only the text does.
+.editor :global(.cm-ref-problem-text),
+.editor :global(.cm-ref-problem-code:has(.cm-ref)),
+.editor :global(.cm-ref:has(.cm-ref-problem-text)),
+.editor :global(.cm-ref-problem-text .cm-ref) {
   text-decoration-line: none;
 }
-.editor :global(.cm-ref .clarity-validation-warning),
-.editor :global(.clarity-validation-warning:has(.cm-ref)) {
+.editor :global(.cm-ref .cm-ref-problem-text),
+.editor :global(.cm-ref-problem-text:has(.cm-ref)) {
   text-decoration: underline wavy var(--diag-warn);
 }
 

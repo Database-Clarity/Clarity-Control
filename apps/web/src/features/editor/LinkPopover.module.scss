@@ -22,10 +22,14 @@
 .field {
   display: grid;
   grid-template-columns: 3.75rem minmax(0, 1fr);
-  align-items: center;
   gap: 0.25rem 0.5rem;
   label {
+    // Beside the field itself, also while its list is open under it.
+    line-height: 1.75rem;
     color: var(--text2);
+    @include theme.mobile-or-coarse {
+      line-height: var(--tap);
+    }
   }
   // Under the control, whatever follows it.
   > :not(label, .control) {
