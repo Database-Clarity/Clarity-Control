@@ -11,7 +11,7 @@ import {
 import { createPortal } from 'react-dom';
 import { redo, undo } from '@codemirror/commands';
 import type { EditorView } from '@codemirror/view';
-import { writeVariable, type Lang, type MarkupGlobals } from '@clarity/core';
+import { writeVariable, type MarkupGlobals } from '@clarity/core';
 import {
   applyPlacement,
   followPlacement,
@@ -21,14 +21,7 @@ import {
 } from '../../ui/anchorPlacement';
 import { focusOnOpen } from '../../ui/focus';
 import { MarkupSnippet } from '../preview';
-import {
-  closeLink,
-  leaveLink,
-  removeLink,
-  writeLinkField,
-  type LinkFieldName,
-  type OpenLink,
-} from './linkFields';
+import { closeLink, leaveLink, removeLink, writeLinkField, type OpenLink } from './linkFields';
 import { addressProblem, placeholderAddress, resolveAddress, webAddress } from './links';
 import {
   canOpen,
@@ -260,6 +253,7 @@ export function LinkPopover({
         write={writeTarget}
         problem={problem}
         about={(name) => {
+          if (name === '') return null;
           const chosen = name ?? (isTitle ? target : undefined);
           if (isTitle && chosen) {
             const found = resolveIn({ kind: 'title', name: chosen }, doc, host);
@@ -347,7 +341,7 @@ function Field({
   choicesLabel?: string;
   /** The list opens with the field (a title is always chosen from it). */
   listAtOnce?: boolean;
-  /** What a choice, or the value in the text, stands for. */
+  /** What a choice, or the value in the text, stands for (nothing for an empty or refused draft). */
   about?(choice?: string): ReactNode;
 }) {
   const id = useId();
@@ -494,5 +488,3 @@ function Field({
     </div>
   );
 }
-
-export type { LinkFieldName, Lang };
