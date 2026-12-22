@@ -2,11 +2,12 @@
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import type { Tooltip } from '@clarity/core';
-import { SaveController } from './SavePanel';
+import { SaveController, SavePanel } from './SavePanel';
 import { pendingCell } from '../pendingCopy';
 import { useSaveNotice } from './notice';
-import { useSaveState, reviewSaveChanges } from './state';
+import { useSaveState, reviewSaveChanges, visitSaveTooltip } from './state';
 import { openDraftSaveReview } from './openReview';
 import { useAuthStore } from '../../stores/auth';
 import { conflictSessionKey, useConflictStore } from '../../stores/conflicts';
@@ -19,6 +20,7 @@ import {
 } from '../../stores/savedOverlay';
 import { editorData, english, tooltip } from './fixtures.testSupport';
 import { recordDecisions, startProposal, useAiHunks } from '../../features/ai/hunkStore';
+import { AssociationsPanel } from '../../features/associations/AssociationsPanel';
 
 const mocks = vi.hoisted(() => ({
   save: vi.fn(),
@@ -49,6 +51,7 @@ vi.mock('../../ui/Dialog', () => ({
 
 const alice = { id: 1, login: 'alice', role: 'editor' as const };
 const edited = { ...tooltip, associated: [{ hash: 9, kind: 'related' as const }] };
+const originalUpdateDraft = useDraftStore.getState().updateDraft;
 let root: Root;
 let host: HTMLDivElement;
 
@@ -102,7 +105,7 @@ beforeEach(() => {
     external: false,
     flush: async () => {},
   });
-  useSaveState.setState({ locked: false, review: null });
+  useSaveState.getState().close();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -111,11 +114,63 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
-  useSaveState.setState({ locked: false, review: null });
+  useDraftStore.setState({ updateDraft: originalUpdateDraft });
+  useSaveState.getState().close();
 });
 
 describe('SaveController save submission', () => {
   const render = () => act(async () => root.render(createElement(SaveController)));
+
+  it('reviews association edits before sending the first save and Retry', async () => {
+    const next: Tooltip = {
+      ...edited,
+      text: { en: { ...english, text: 'Edited English' } },
+      associated: [...edited.associated, { hash: 10, kind: 'related' }],
+    };
+    useDraftStore.setState({
+      drafts: { 123: { base: tooltip, next } },
+      updateDraft: ({ hash }, update) =>
+        useDraftStore.setState(({ drafts }) => ({
+          drafts: { ...drafts, [hash]: { ...drafts[hash], next: update(drafts[hash].next) } },
+        })),
+    });
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <SaveController />
+          <SavePanel />
+          <AssociationsPanel hash={123} />
+        </MemoryRouter>,
+      ),
+    );
+    const click = (selector: string) =>
+      act(async () => host.querySelector<HTMLButtonElement>(selector)!.click());
+    const review = () => useSaveState.getState().review!;
+    const primary = () => host.querySelector<HTMLButtonElement>('[data-save-primary]')!;
+    await act(async () => {
+      openDraftSaveReview();
+      visitSaveTooltip();
+    });
+    await click('section[aria-label="Associations for 123"] button[aria-expanded]');
+    await click('[aria-label="Remove 9"]');
+    expect(review().changes[0].next.associated).toEqual(next.associated);
+    await click('[data-drafts-review]');
+    expect(review().changes[0].next.associated).toEqual(next.associated.slice(1));
+    expect(primary().disabled, host.textContent ?? '').toBe(false);
+    await act(async () => primary().click());
+    expect(mocks.save.mock.calls[0]?.[0][0].next.associated, host.textContent ?? '').toEqual(
+      next.associated.slice(1),
+    );
+    expect(primary().textContent).toBe('Retry');
+
+    await act(async () => visitSaveTooltip());
+    await click('[aria-label="Remove 10"]');
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    await click('[data-drafts-review]');
+    expect(review().changes[0].next.associated).toEqual([]);
+    await act(async () => primary().click());
+    expect(mocks.save.mock.calls[1][0][0].next.associated).toEqual([]);
+  });
 
   it('submits Enter only outside commit-message text composition', async () => {
     await render();

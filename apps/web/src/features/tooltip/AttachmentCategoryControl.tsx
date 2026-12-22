@@ -3,7 +3,7 @@ import type { Tooltip } from '@clarity/core';
 import type { Item } from '../../services/generator';
 import { useAuthStore } from '../../stores/auth';
 import { useDraftStore } from '../../stores/drafts';
-import { useSaveState } from '../../services/save/state';
+import { saveInProgressMessage, useSaveState } from '../../services/save/state';
 import { apiUrl } from '../../services/api';
 import {
   attachmentCategory,
@@ -45,7 +45,7 @@ export function setTooltipCategory(
 export function AttachmentCategoryControl({ base, item }: { base: Tooltip; item: Item }) {
   const user = useAuthStore((state) => state.user);
   const { drafts, hydrated, updateDraft } = useDraftStore((state) => state);
-  const saving = useSaveState((state) => state.locked);
+  const saving = useSaveState((state) => state.inFlight);
   const [confirming, setConfirming] = useState(false);
   const next = drafts[base.hash]?.next ?? base;
   const classification = classifyItem(item, next);
@@ -131,7 +131,7 @@ export function AttachmentCategoryControl({ base, item }: { base: Tooltip; item:
           </button>
         </div>
       )}
-      <small>{hint}</small>
+      <small>{saving ? saveInProgressMessage : hint}</small>
     </div>
   );
 }

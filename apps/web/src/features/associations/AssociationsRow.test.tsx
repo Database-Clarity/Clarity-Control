@@ -9,7 +9,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { associationTargetItems } from './associations';
-import { useSaveState } from '../../services/save/state';
+import { reviewSaveChanges, useSaveState, visitSaveTooltip } from '../../services/save/state';
 
 vi.mock('./associations', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./associations')>();
@@ -73,7 +73,7 @@ afterEach(async () => {
   useDataStore.setState(originals.data);
   useAuthStore.setState(originals.auth);
   useDraftStore.setState(originals.drafts);
-  useSaveState.setState({ locked: false });
+  useSaveState.getState().close();
 });
 function Route() {
   return <output>{useLocation().pathname}</output>;
@@ -122,6 +122,23 @@ it('is a compact row: count, the names, and Add; the list opens in place', async
   expect(host.querySelector('[aria-label="Remove Beta"]')).not.toBeNull();
 });
 
+it('edits associations when visiting a tooltip from an open or failed save review', async () => {
+  const base = tip(10, [20, 21]);
+  await render();
+  await act(async () => {
+    reviewSaveChanges([{ hash: 10, base, next: base }]);
+    visitSaveTooltip();
+  });
+  await click(toggleRow());
+  await click(host.querySelector<HTMLButtonElement>('[aria-label="Remove Beta"]')!);
+  expect(useDraftStore.getState().drafts[10]?.next.associated).toEqual(tip(10, [21]).associated);
+  await act(async () =>
+    useSaveState.setState({ progress: { phase: 'failed', done: 0, total: 1, failed: 'Retry' } }),
+  );
+  await click(host.querySelector<HTMLButtonElement>('[aria-label="Remove Gamma"]')!);
+  expect(useDraftStore.getState().drafts[10]?.next.associated).toEqual([]);
+});
+
 it('expanding the row never opens the picker, also after a collapsed add', async () => {
   await render();
   await click(toggleRow());
@@ -153,12 +170,12 @@ it('mounts Finder only while Add is available and the picker is shown', async ()
   await render(21, false);
   expect(options().map((row) => row.textContent)).toEqual(['Alpha', 'Beta×2']);
   expect(associationTargetItems).toHaveBeenCalledTimes(2);
-  await act(async () => useSaveState.setState({ locked: true }));
+  await act(async () => useSaveState.setState({ inFlight: true }));
   expect(field()).toBeNull();
   expect(options()).toHaveLength(0);
   expect(add()).toBeNull();
   await act(async () => {
-    useSaveState.setState({ locked: false });
+    useSaveState.setState({ inFlight: false });
     useAuthStore.setState({ user: null });
   });
   expect(field()).toBeNull();

@@ -1,11 +1,17 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { resolveAlias, type Association, type AssociationKind, type Lang } from '@clarity/core';
+import {
+  resolveAlias,
+  showcaseTooltipHash,
+  type Association,
+  type AssociationKind,
+  type Lang,
+} from '@clarity/core';
 import { apiUrl } from '../../services/api';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useAuthStore } from '../../stores/auth';
-import { useSaveState } from '../../services/save/state';
+import { saveInProgressMessage, useSaveState } from '../../services/save/state';
 import { canEditTooltipFields } from '../auth/permissions';
 import { canonicalHash, itemFor, tooltipFor } from '../navigation/catalog';
 import { TooltipSelectionFinder } from '../navigation/TooltipNavigation';
@@ -33,13 +39,15 @@ export function AssociationsPanel({
   const hydrated = useDraftStore((state) => state.hydrated);
   const updateDraft = useDraftStore((state) => state.updateDraft);
   const user = useAuthStore((state) => state.user);
-  const saving = useSaveState((state) => state.locked);
+  const saving = useSaveState((state) => state.inFlight);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   const tooltip = data ? (draft?.next ?? tooltipFor(hash, data)) : undefined;
   const membership = tooltip?.associated.map(({ hash }) => hash).join(',') ?? '';
-  const editable = Boolean(apiUrl && hydrated && !saving && canEditTooltipFields(user));
+  const editable = Boolean(
+    hash !== showcaseTooltipHash && apiUrl && hydrated && !saving && canEditTooltipFields(user),
+  );
   const suggesting = editable && lang === 'en';
   const suggested = useKeywordSuggestions(tooltip, suggesting && !suspended);
   const showPicker = !suspended && open && adding && editable;
@@ -58,7 +66,7 @@ export function AssociationsPanel({
     () => (data && showPicker ? associationTargetItems(data) : undefined),
     [data, showPicker],
   );
-  if (!data || !tooltip) return null;
+  if (!data || !tooltip || hash === showcaseTooltipHash) return null;
   function change(update: (associated: Association[]) => Association[]) {
     if (!editable || !data) return;
     updateDraft(tooltipFor(hash, data), (next) => ({ ...next, associated: update(next.associated) }));
@@ -244,7 +252,7 @@ export function AssociationsPanel({
         {!editable && user?.role !== 'translator' && (
           <p>
             {saving
-              ? 'Finish the open save review before editing associations.'
+              ? saveInProgressMessage
               : 'Association editing requires an editor account and a connected API.'}
           </p>
         )}
