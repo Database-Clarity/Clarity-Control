@@ -1,4 +1,4 @@
-/* global document, window, PerformanceObserver, getComputedStyle, requestAnimationFrame, innerWidth, innerHeight */
+/* global document, window, getComputedStyle, requestAnimationFrame, innerWidth, innerHeight */
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -382,6 +382,18 @@ async function desktop() {
     await page.keyboard.press('Enter');
     assert.equal(await text(page), 'See <title this [Refill] /> now');
   });
+  await check('bold text has an Untag button in its popover', async () => {
+    await reset(page);
+    await page.locator('.cm-tint-bold').first().click({ modifiers: ['Alt'] });
+    const untag = page.getByRole('button', { name: 'Untag' });
+    await untag.waitFor();
+    await shot(page, 'untag-1280');
+    await untag.click();
+    assert((await text(page)).includes('the magazine and heal you.'), await text(page));
+    await page.keyboard.press('Control+z');
+    assert.equal(await text(page), doc);
+    await reset(page);
+  });
   await check('the markup view shows the code and opens nothing', async () => {
     await reset(page);
     await page.keyboard.press('Control+Shift+.');
@@ -460,6 +472,24 @@ async function touch() {
       .first()
       .tap({ position: { x: 5, y: 8 } });
     await dialog(page).waitFor({ state: 'detached' });
+  });
+  await check('a tap on tagged text offers Untag, and a tap elsewhere closes it', async () => {
+    await reset(page);
+    const doc = await start(page);
+    const untag = page.getByRole('button', { name: 'Untag' });
+    await page.locator('.cm-tint-bold').first().tap();
+    await untag.waitFor();
+    assert.equal(await text(page), doc);
+    await page.locator('.cm-line').nth(1).tap({ position: { x: 5, y: 8 } });
+    await untag.waitFor({ state: 'detached' });
+    await page.locator('.cm-tint-bold').first().tap();
+    await untag.waitFor();
+    await shot(page, 'untag-390');
+    await untag.tap();
+    assert((await text(page)).includes('the magazine and heal you.'), await text(page));
+    await untag.waitFor({ state: 'detached' });
+    await page.keyboard.press('Control+z');
+    assert.equal(await text(page), doc);
   });
   await check('with the keyboard open, a long list scrolls under its field', async () => {
     const lines = Array.from({ length: 24 }, (_, at) => `title Entry${at} (\nShort words.\n)`);

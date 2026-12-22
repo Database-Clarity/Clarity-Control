@@ -634,6 +634,7 @@ function popoverDom(view: EditorView, popover: Popover) {
     });
     dom.append(button);
   }
+  const untaggable = tag !== null && !view.state.readOnly && canUntag(view.state, tag);
   if (popover.source === 'selected' && !view.state.readOnly) {
     if (tag && retired) {
       const actions = document.createComment('verified retired fixes');
@@ -661,6 +662,12 @@ function popoverDom(view: EditorView, popover: Popover) {
           });
           dom.insertBefore(button, actions);
           actionNodes.push(button);
+        }
+        // "Remove tag" does the same where it is among the fixes.
+        if (untaggable && !occurrence?.fixes.some((fix) => fix.id === 'remove-tag')) {
+          const untag = untagButton(view, tag);
+          dom.insertBefore(untag, actions);
+          actionNodes.push(untag);
         }
         if (reasons.length) {
           const manual = document.createElement('span');
@@ -691,6 +698,7 @@ function popoverDom(view: EditorView, popover: Popover) {
         );
     }
     if (tag?.element) dom.append(...elementActions(view, tag));
+    else if (untaggable && !retired) dom.append(untagButton(view, tag));
     const pair = tag ? null : selectedPair(view.state);
     const asking = pair !== null && view.state.field(groupAsked) === pair.iconFrom;
     if (pair) dom.append(...groupActions(view, pair, asking));
@@ -700,10 +708,13 @@ function popoverDom(view: EditorView, popover: Popover) {
     // The two fixes are buttons, so a retired tag's hint stays short (the popover must fit).
     hint.textContent = !tag
       ? 'Backspace remove'
-      : retired || tag.element
+      : retired || tag.element || untaggable
         ? 'Enter edit text'
         : 'Enter edit text · Backspace remove tag';
     dom.append(hint);
+  } else if (untaggable && nativeTouchSelection()) {
+    // A touch screen has no Alt+click to pin the tag: a tap on its text offers the button.
+    dom.append(untagButton(view, tag));
   } else if (retired) {
     const hint = document.createElement('span');
     hint.className = 'cm-symbol-hint';
@@ -808,8 +819,10 @@ const symbolEvents = EditorView.domEventHandlers({
   mouseout(event, view) {
     const related = event.relatedTarget instanceof Element ? event.relatedTarget : null;
     const leaving = closestIn(event, '.cm-symbol') ?? closestIn(event, '.cm-tint');
-    // Moving between the nested pieces of one tinted run keeps the popover.
-    if (leaving && !related?.closest('.cm-tint') && view.state.field(hovered)) {
+    // Moving between the nested pieces of one tinted run keeps the popover, and so does a tap on
+    // its button.
+    const kept = nativeTouchSelection() ? '.cm-tint, .cm-symbol-fix' : '.cm-tint';
+    if (leaving && !related?.closest(kept) && view.state.field(hovered)) {
       view.dispatch({ effects: setHover.of(null) });
     }
     return false;
@@ -856,28 +869,48 @@ const symbolEvents = EditorView.domEventHandlers({
   },
 });
 
+/** A popover's button. It never takes focus from the text, so the pinned selection stays put. */
+function actionButton(view: EditorView, label: string, title: string, run: () => void) {
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.className = 'cm-symbol-fix';
+  element.textContent = label;
+  element.title = title;
+  element.addEventListener('mousedown', (event) => event.preventDefault());
+  element.addEventListener('click', () => {
+    run();
+    view.focus();
+  });
+  return element;
+}
+
+/**
+ * Whether a colour tag's text reads the same without it. An unclosed `<` in it would take the text
+ * after the tag into its own markup.
+ */
+const canUntag = (state: EditorState, tag: TagRange) =>
+  !tag.element &&
+  !state.sliceDoc(tag.openTo, tag.closeFrom).replaceAll('<arrow/>', '').includes('<');
+
+/** A colour tag's Untag: the tag goes, its text stays. */
+function untagButton(view: EditorView, tag: TagRange): HTMLElement {
+  const untag = actionButton(view, 'Untag', 'Remove the tag, keep the text', () =>
+    removeTag(view, tag, [pinTag.of(false)]),
+  );
+  untag.setAttribute('aria-keyshortcuts', 'Alt+Backspace');
+  return untag;
+}
+
 /**
  * Element-tagged text's actions: Untag (today's `<solar/>Scorch`: the icon stays, the tint goes),
  * Remove (the text alone), and the seven elements (Change element; the current one is pressed).
- * Buttons never take focus from the text, so the pinned selection stays put.
  */
 function elementActions(view: EditorView, tag: TagRange): HTMLElement[] {
-  const button = (label: string, title: string, run: () => void) => {
-    const element = document.createElement('button');
-    element.type = 'button';
-    element.className = 'cm-symbol-fix';
-    element.textContent = label;
-    element.title = title;
-    element.addEventListener('mousedown', (event) => event.preventDefault());
-    element.addEventListener('click', () => {
-      run();
-      view.focus();
-    });
-    return element;
-  };
-  const untag = button('Untag', 'Keep the icon, drop the colour', () => untagText(view, tag));
+  const untag = actionButton(view, 'Untag', 'Keep the icon, drop the colour', () =>
+    untagText(view, tag),
+  );
   untag.setAttribute('aria-keyshortcuts', 'Alt+Backspace');
-  const remove = button('Remove', 'Remove the icon and the colour, keep the text', () =>
+  const remove = actionButton(view, 'Remove', 'Remove the icon and the colour, keep the text', () =>
     removeTag(view, tag, [pinTag.of(false)]),
   );
   remove.setAttribute('aria-keyshortcuts', 'Backspace');
@@ -958,21 +991,8 @@ function groupActions(view: EditorView, pair: IconPair, asking: boolean): HTMLEl
     reason.textContent = message;
     target.replaceWith(reason);
   };
-  const button = (label: string, title: string, run: () => void) => {
-    const element = document.createElement('button');
-    element.type = 'button';
-    element.className = 'cm-symbol-fix';
-    element.textContent = label;
-    element.title = title;
-    element.addEventListener('mousedown', (event) => event.preventDefault());
-    element.addEventListener('click', () => {
-      run();
-      view.focus();
-    });
-    return element;
-  };
   if (!asking) {
-    const group = button('Group with icon', `${groupTitle(pair)} (Alt+Enter)`, () =>
+    const group = actionButton(view, 'Group with icon', `${groupTitle(pair)} (Alt+Enter)`, () =>
       groupPair(view, pair, false, refuse(group)),
     );
     group.dataset.group = '';
@@ -983,12 +1003,12 @@ function groupActions(view: EditorView, pair: IconPair, asking: boolean): HTMLEl
   question.className = 'cm-symbol-ask';
   question.setAttribute('role', 'status');
   question.textContent = `Drop the space before “${pair.text}”?`;
-  const yes = button('Group', `${groupTitle(pair)} (Enter)`, () =>
+  const yes = actionButton(view, 'Group', `${groupTitle(pair)} (Enter)`, () =>
     groupPair(view, pair, true, refuse(answers)),
   );
   yes.dataset.groupConfirm = '';
   yes.setAttribute('aria-keyshortcuts', 'Enter');
-  const no = button('Cancel', 'Keep the space (Escape)', () =>
+  const no = actionButton(view, 'Cancel', 'Keep the space (Escape)', () =>
     view.dispatch({ effects: askGroup.of(null) }),
   );
   no.setAttribute('aria-keyshortcuts', 'Escape');
@@ -1052,12 +1072,13 @@ function changeElement(view: EditorView, tag: TagRange, name: string) {
   });
 }
 
-/** Alt+Backspace on pinned element-tagged text: untag it. */
+/** Alt+Backspace on a pinned tag: untag it. */
 function untagSelected(view: EditorView): boolean {
   if (view.state.readOnly || view.state.field(reveal) !== 'popover') return false;
   const tag = selectedTag(view.state);
-  if (!tag?.element) return false;
-  untagText(view, tag);
+  if (!tag || (!tag.element && !canUntag(view.state, tag))) return false;
+  if (tag.element) untagText(view, tag);
+  else removeTag(view, tag);
   return true;
 }
 
@@ -1074,6 +1095,7 @@ export function removeTag(
     ],
     selection: { anchor: tag.from, head: tag.closeFrom - (tag.openTo - tag.from) },
     effects,
+    annotations: isolateHistory.of('full'),
   });
 }
 
