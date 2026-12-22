@@ -33,9 +33,11 @@ import { globalsTrailer, type GlobalPlan } from '../../apps/worker/src/globals/p
 import { HttpError } from '../../apps/worker/src/http.js';
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-const pinSchema = z.object({
+export const pinSchema = z.object({
   sourceSha: z.string(),
   sha256: z.string(),
+  // Any value: pinVersion judges it, and reads an unknown one as no version at all.
+  publisherVersion: z.unknown().optional(),
   capabilities: z.array(z.string()),
 });
 
@@ -179,10 +181,7 @@ export async function drainCurrentSaves(pub: Publisher) {
             Object.keys(validated.writes).some((path) => globalAggregatePath.test(path)) &&
             hasGlobals(tree)
           )
-            throw new HttpError(
-              409,
-              'Shared text documents change only through their globals',
-            );
+            throw new HttpError(409, 'Shared text documents change only through their globals');
           const store = new GlobalsPublisher(pub);
           const merged = store.planSave(
             tree,

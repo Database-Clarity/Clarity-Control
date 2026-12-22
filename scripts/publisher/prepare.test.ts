@@ -14,6 +14,7 @@ import {
   globalsInPlaceCapability,
   globalsInPlacePath,
   globalsSaveCapability,
+  pinVersion,
   publishableHash,
   stableStringify,
   type Tooltip,
@@ -40,6 +41,7 @@ import { inventoryGlobals } from '../../packages/core/src/globals/projection.js'
 import { LocalRepository, RefRace, type Tree, type Repository } from './git.js';
 import { Publisher, paths, type Options } from './publisher.js';
 import { json } from './batch.js';
+import { exporter } from '../../apps/worker/src/elementTags.js';
 import { stampUploads } from '../../apps/worker/src/stamp.js';
 import { runPipeline } from './pipeline.js';
 import { newUlid, withIndexEntry } from '../../apps/worker/src/schedule/store.js';
@@ -445,6 +447,29 @@ async function stagedCurrentFixture(
   f.change({ [currentPaths.record(S)]: { ...staged, status: 'queued', envelope } });
   return { ...f, edits };
 }
+
+describe('the installed PIN', () => {
+  it('keeps its version where a save or a schedule reads it', async () => {
+    const f = await fixture();
+    const pin = { ...f.read<object>('.publisher/PIN'), publisherVersion: 2 };
+    f.change({ '.publisher/PIN': pin });
+    const tree = f.git.tree(f.pub.head(f.options.dataBranch));
+    expect(pinVersion(f.prep.pin(tree))).toBe(2);
+  });
+
+  it('is judged by that version for a staged Current save', async () => {
+    const f = await stagedCurrentFixture(2, true, (edits) => {
+      edits[1]!.next.text.en!.text += '\n<exotic Sunshot />';
+    });
+    // Only its version says that this publisher lowers the tag.
+    const pin = f.read<object>('.publisher/PIN');
+    f.change({ '.publisher/PIN': { ...pin, publisherVersion: 2 } });
+    vi.spyOn(exporter, 'publisherEnabled').mockReturnValue(true);
+    await drainCurrentSaves(f.pub);
+    vi.restoreAllMocks();
+    expect(f.read(currentPaths.record(S))).toMatchObject({ status: 'saved' });
+  });
+});
 
 describe('offline staged Current saves', () => {
   it.each([

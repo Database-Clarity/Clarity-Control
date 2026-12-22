@@ -42,6 +42,7 @@ import {
   paths,
   type Publisher,
 } from '../publisher/publisher.js';
+import { pinSchema } from '../publisher/currentSave.js';
 import { hasGlobals } from '../publisher/globals.js';
 import { activeGlobalsFence } from '../publisher/globalsInPlace.js';
 import {
@@ -102,9 +103,7 @@ export class SchedulePreparer {
     return access!;
   }
   pin(tree: Tree) {
-    const pin = z
-      .object({ sourceSha: z.string(), sha256: z.string(), capabilities: z.array(z.string()) })
-      .parse(this.pub.read(tree, '.publisher/PIN'));
+    const pin = pinSchema.parse(this.pub.read(tree, '.publisher/PIN'));
     if (
       pin.sourceSha !== this.pub.options.publisherSha ||
       pin.sha256 !== this.pub.options.publisherDigest ||
