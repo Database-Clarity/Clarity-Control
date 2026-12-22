@@ -41,7 +41,7 @@ import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
 import { useSettingsStore } from '../../stores/settings';
 import { apiUrl } from '../../services/api';
 import { isPendingLink } from '../../services/pendingCopy';
-import { useSaveState } from '../../services/save/state';
+import { saveInProgressMessage, useSaveState } from '../../services/save/state';
 import { canonicalHash, itemFor } from '../navigation/catalog';
 import {
   CellScale,
@@ -479,7 +479,8 @@ const PaneContents = memo(function PaneContents({
   const updateDraft = useDraftStore((state) => state.updateDraft);
   const hydrated = useDraftStore((state) => state.hydrated);
   const user = useAuthStore((state) => state.user);
-  const saving = useSaveState((state) => state.locked);
+  const saving = useSaveState((state) => state.inFlight);
+  const visitingTooltip = useSaveState((state) => state.visitingTooltip);
   const navigate = useNavigate();
   const location = useLocation();
   const scale = useSettingsStore((state) => state.device.compendiumScale);
@@ -505,7 +506,7 @@ const PaneContents = memo(function PaneContents({
   const roomy = !touch && (width === undefined || width >= headerMin + tabsExtra);
   // Disable pending actions in place. Removing them would dirty the old pane's
   // layout during the editor's read frame, defeating the content handoff.
-  const canEdit = mayDraftLink(user?.role, !!apiUrl, hydrated, saving);
+  const canEdit = mayDraftLink(user?.role, !!apiUrl, hydrated, false);
   useEffect(() => {
     void load();
   }, [load]);
@@ -550,9 +551,9 @@ const PaneContents = memo(function PaneContents({
   const warmCategory = item?.categoryId ?? 'other';
   const warmName = item?.name ?? base.custom?.name ?? '';
   useEffect(() => {
-    if (!canEdit || !compendium) return;
+    if (!canEdit || saving || !compendium) return;
     return warmLinkPicker(compendium, warmCategory, warmName, link);
-  }, [canEdit, compendium, warmCategory, warmName, link]);
+  }, [canEdit, saving, compendium, warmCategory, warmName, link]);
   const openRelink = async () => {
     // An enhanced override may be selected only in editor state. Put it in the
     // origin URL so the picker and browser both return to the same editor.
@@ -578,6 +579,7 @@ const PaneContents = memo(function PaneContents({
   const comparisonAfter = link && match ? match.row.cell : !link ? matched?.row.cell : undefined;
   const preparedDiff = usePreparedPaneDiff(comparisonBefore, comparisonAfter, diffMode, stepping);
   const pending = navigating || preparedDiff.pending;
+  const actionsDisabled = pending || saving;
   const waiting = stepping || pending || loading || (!link && matching && !matched);
   // The tab's dot: linked or matched text, or an entry that needs a decision. Quiet while loading.
   const setPaneStatus = usePaneStatus((state) => state.set);
@@ -686,11 +688,11 @@ const PaneContents = memo(function PaneContents({
         <button
           type="button"
           className={styles.headerButton}
-          aria-disabled={locked || undefined}
+          aria-disabled={locked || saving || undefined}
           aria-label={linked ? 'Relink' : 'Link a row'}
           onClick={() => {
             // Link and Relink both open the Compendium tab's picker and return here.
-            if (!locked) openRelink();
+            if (!locked && !saving) openRelink();
           }}
         >
           {linked ? 'Relink' : 'Link'}
@@ -717,6 +719,7 @@ const PaneContents = memo(function PaneContents({
           matchError ? 'error' : loading || (!link && matching && !matched) ? 'loading' : 'ready'
         }
       >
+        {canEdit && saving && <p role="status">{saveInProgressMessage}</p>}
         {loading && <p role="status">Loading Compendium...</p>}
         {error && <InlineAlert onRetry={() => void load(true)}>{plainError(error)}</InlineAlert>}
         {!link && (
@@ -796,7 +799,7 @@ const PaneContents = memo(function PaneContents({
               <div className={styles.actions}>
                 <button
                   type="button"
-                  disabled={pending}
+                  disabled={actionsDisabled}
                   onClick={() => {
                     if (!compendium) return;
                     const confirmed = confirmCompendiumSelection(matched, compendium);
@@ -887,7 +890,7 @@ const PaneContents = memo(function PaneContents({
                         <button
                           type="button"
                           disabled={
-                            pending ||
+                            actionsDisabled ||
                             !compendium ||
                             !confirmCompendiumSelection(candidate, compendium)
                           }
@@ -911,7 +914,7 @@ const PaneContents = memo(function PaneContents({
                   ))}
                 </ul>
                 {resolution.status === 'relink-suggested' && canEdit && (
-                  <button type="button" disabled={pending} onClick={openRelink}>
+                  <button type="button" disabled={actionsDisabled} onClick={openRelink}>
                     Choose another
                   </button>
                 )}
@@ -940,7 +943,7 @@ const PaneContents = memo(function PaneContents({
           <div className={styles.actions}>
             <button
               type="button"
-              disabled={pending || (!reviewStaged && (draft || match?.status === 'ok'))}
+              disabled={actionsDisabled || (!reviewStaged && (draft || match?.status === 'ok'))}
               onClick={() => {
                 const store = useDraftStore.getState();
                 if (reviewStaged) store.undoCompendiumReview(base.hash);
@@ -959,13 +962,13 @@ const PaneContents = memo(function PaneContents({
         {canEdit && link && (
           <div className={styles.actions}>
             {draft && combinedDraftBase(base.hash, data) === undefined && (
-              <button type="button" disabled={pending} onClick={openDraftSaveReview}>
-                Review &amp; save draft
+              <button type="button" disabled={actionsDisabled} onClick={openDraftSaveReview}>
+                {visitingTooltip ? 'Resume save review' : 'Review & save draft'}
               </button>
             )}
             <button
               type="button"
-              disabled={pending || isPendingLink(link)}
+              disabled={actionsDisabled || isPendingLink(link)}
               onClick={() =>
                 updateDraft(base, (tooltip) => {
                   const next = { ...tooltip };

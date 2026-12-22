@@ -1,6 +1,7 @@
 import {
   isMarkupOnly,
   resolveCompendiumLink,
+  showcaseTooltipHash,
   snapshotCompendium,
   type CompendiumData,
   type Tooltip,
@@ -15,7 +16,12 @@ import { loadCompendium } from '../../compendium';
 export function recordsCompendiumSnapshot(before: Tooltip | undefined, next: Tooltip): boolean {
   const previous = before?.text.en?.text;
   const current = next.text.en?.text;
-  return Boolean(next.compendium) && previous !== current && !isMarkupOnly(previous, current ?? '');
+  return (
+    next.hash !== showcaseTooltipHash &&
+    Boolean(next.compendium) &&
+    previous !== current &&
+    !isMarkupOnly(previous, current ?? '')
+  );
 }
 
 export async function compendiumEnricher({

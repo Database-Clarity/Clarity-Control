@@ -23,9 +23,11 @@ export interface SaveProgress {
 }
 
 const idleProgress: SaveProgress = { phase: 'idle', done: 0, total: 0, failed: null };
+export const saveInProgressMessage = 'Saving changes. You can edit again when the save finishes.';
 
 export const useSaveState = create<{
   locked: boolean;
+  inFlight: boolean;
   review: SaveReview | null;
   visitingTooltip: boolean;
   progress: SaveProgress;
@@ -36,6 +38,7 @@ export const useSaveState = create<{
   close(): void;
 }>((set) => ({
   locked: false,
+  inFlight: false,
   review: null,
   opener: null,
   openerRect: null,
@@ -44,6 +47,7 @@ export const useSaveState = create<{
   close: () =>
     set({
       locked: false,
+      inFlight: false,
       review: null,
       opener: null,
       openerRect: null,

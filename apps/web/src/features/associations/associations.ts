@@ -1,4 +1,4 @@
-import { isMovedInactive, resolveAlias, type Association, type Lang } from '@clarity/core';
+import { isMovedInactive, resolveAlias, showcaseTooltipHash, type Association, type Lang } from '@clarity/core';
 import type { Item } from '../../services/generator';
 import type { EditorData } from '../../stores/data';
 import { itemFor } from '../navigation/catalog';
@@ -13,6 +13,7 @@ export function associationTargetItems(data: EditorData) {
     const hash = Number(key);
     if (
       hash <= 3 ||
+      hash === showcaseTooltipHash ||
       !Number.isInteger(hash) ||
       hash > 0xffffffff ||
       data.aliases[hash] ||
@@ -56,6 +57,7 @@ export function isActiveTarget(data: EditorData, hash: number): boolean {
   const tooltip = data.bundle.tooltips[hash];
   return (
     hash > 3 &&
+    hash !== showcaseTooltipHash &&
     Boolean(data.items[hash] || tooltip) &&
     !tooltip?.archive &&
     !isMovedInactive(hash, data.bundle.inactiveMoves)
@@ -69,6 +71,7 @@ export function draftReferenceAdds(
   existing: readonly Association[],
   references: readonly Association[],
 ): Association[] {
+  if (self === showcaseTooltipHash) return [];
   const excluded = new Set([
     resolveAlias(self, data.aliases),
     ...existing.map(({ hash }) => resolveAlias(hash, data.aliases)),

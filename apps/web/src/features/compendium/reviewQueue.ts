@@ -4,6 +4,7 @@ import {
   normaliseCompendiumEnglish,
   resolveAlias,
   resolveCompendiumLink,
+  showcaseTooltipHash,
   type CompendiumData,
   type CompendiumLink,
 } from '@clarity/core';
@@ -52,7 +53,8 @@ export function reviewEvidence(
   return [...hashes]
     .flatMap((hash) => {
       // Enhanced tooltips can own distinct text; aliases never own a link.
-      if (hash <= 3 || resolveAlias(hash, editor.aliases) !== hash) return [];
+      if (hash <= 3 || hash === showcaseTooltipHash || resolveAlias(hash, editor.aliases) !== hash)
+        return [];
       if (isMovedInactive(hash, editor.bundle.inactiveMoves)) return [];
       const base = tooltipFor(hash, editor);
       if (base.archive) return [];

@@ -24,7 +24,7 @@ import { confirmedCompendiumMatch } from './selection';
 import { categorySuggestions, suggestionAnchor, type CompendiumSuggestion } from './suggestions';
 import { mayDraftLink } from './reviewQueue';
 import { useAuthStore } from '../../stores/auth';
-import { useSaveState } from '../../services/save/state';
+import { saveInProgressMessage, useSaveState } from '../../services/save/state';
 import { apiUrl } from '../../services/api';
 import { pickerRowDetail } from './pickerRows';
 import { pickerOccupancy } from './pickerGridMarkup';
@@ -262,8 +262,8 @@ export function LinkPicker({
   const data = useCompendiumStore((state) => state.data);
   const user = useAuthStore((state) => state.user);
   const hydrated = useDraftStore((state) => state.hydrated);
-  const locked = useSaveState((state) => state.locked);
-  const mayLink = mayDraftLink(user?.role, !!apiUrl, hydrated, locked);
+  const saving = useSaveState((state) => state.inFlight);
+  const mayLink = mayDraftLink(user?.role, !!apiUrl, hydrated, saving);
   const canEdit = !readOnly && (!!onReference || mayLink);
   const preferenceKey = `clarity-compendium-tab:${category}`;
   const initial = useMemo(() => {
@@ -535,8 +535,8 @@ export function LinkPicker({
     ? undefined
     : readOnly
       ? 'Linking is not available right now.'
-      : locked
-        ? 'Finish or cancel the open save review first.'
+      : saving
+        ? saveInProgressMessage
         : 'Sign in as an editor to link.';
   const verb = onReference ? 'Use as reference' : sourceLink ? 'Relink' : 'Link';
   const cursorCell = cursor && tab ? compendiumCellAt(tab, cursor) : undefined;

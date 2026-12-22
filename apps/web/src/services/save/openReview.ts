@@ -7,10 +7,16 @@ import { rowCounts, useConflictStore } from '../../stores/conflicts';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import type { Change } from '../api';
-import { isGlobalKey } from '../draftKeys';
+import { changeKey, isGlobalKey } from '../draftKeys';
 import { pendingDraft, type Drafts } from '../draftStorage';
 import { useSaveNotice } from './notice';
-import { openWithCopies, reviewSaveChanges } from './state';
+import {
+  currentOpener,
+  openWithCopies,
+  reviewSaveChanges,
+  useSaveState,
+  type SaveReview,
+} from './state';
 
 /** The editor that owns the text of a derived enhanced record. Real aliases have their own recovery. */
 export function combinedDraftBase(hash: number, data: EditorData | null): number | undefined {
@@ -36,7 +42,7 @@ export function hasRecoveryOnlyDraft(
 }
 
 /** The change a draft sends: nothing saved yet means no base, for a tooltip and a global alike. */
-export function draftChange(
+function draftChange(
   key: string,
   { base, next, translationRevisions }: Drafts[string],
   data: EditorData,
@@ -67,10 +73,35 @@ function saveBlocked(): string | undefined {
     return 'Resolve the open conflicts, then save again.';
 }
 
-/** Opens the "Review save" dialog for the current local drafts (shared by the dock and Compendium). */
+function resumeDraftSaveReview(review: SaveReview, data: EditorData): void {
+  const drafts = useDraftStore.getState().drafts;
+  const submitted: Drafts = {};
+  const changes = review.changes.flatMap((change) => {
+    const key = changeKey(change);
+    if (!review.submitted[key]) return [change];
+    const draft = drafts[key];
+    if (!draft || combinedDraftBase(change.hash, data) !== undefined) return [];
+    submitted[key] = draft;
+    return [draftChange(String(key), draft, data)];
+  });
+  if (changes.length)
+    useSaveState.setState({
+      review: { changes, submitted },
+      visitingTooltip: false,
+      locked: true,
+      ...currentOpener(),
+    });
+  else useSaveState.getState().close();
+}
+
+/** Opens or resumes the local draft review from the Drafts popover or Compendium. */
 export function openDraftSaveReview(): void {
   const data = useDataStore.getState().data;
   if (!data) return;
+  const { inFlight, locked, visitingTooltip, review } = useSaveState.getState();
+  if (inFlight) return;
+  if (visitingTooltip && review) return resumeDraftSaveReview(review, data);
+  if (locked) return;
   const submitted = Object.fromEntries(
     Object.entries(useDraftStore.getState().drafts).filter(
       ([, draft]) => combinedDraftBase(draft.next.hash, data) === undefined,
