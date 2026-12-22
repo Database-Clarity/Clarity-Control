@@ -229,7 +229,7 @@ const hovered = StateField.define<Target | null>({
   },
 });
 /**
- * Enter closes a pinned popover to type on, but the pointer that pinned it still rests there, and
+ * Enter or Escape closes a pinned popover, but the pointer that pinned it still rests there, and
  * redrawing the text under it counts as a hover. Hovering waits until the pointer really moves.
  */
 const setHoverPaused = StateEffect.define<boolean>();
@@ -1053,6 +1053,15 @@ export function pinTagAtCaret(view: EditorView): boolean {
 const symbolKeys = keymap.of([
   { key: 'Enter', run: confirmGroup },
   { key: 'Escape', run: cancelGroup },
+  {
+    key: 'Escape',
+    run(view) {
+      // The selection's own Escape closes the popover; the resting pointer must not reopen it.
+      if (selectedSymbol(view.state) || selectedTag(view.state))
+        view.dispatch({ effects: setHoverPaused.of(true) });
+      return false;
+    },
+  },
   {
     key: 'Enter',
     run(view) {

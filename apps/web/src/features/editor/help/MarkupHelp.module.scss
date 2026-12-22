@@ -621,8 +621,7 @@
     }
   }
   &[data-tint='bold'] {
-    font-weight: 700;
-    -webkit-text-stroke-width: var(--code-bold-stroke);
+    @include controls.code-bold;
   }
 }
 .elementTint {

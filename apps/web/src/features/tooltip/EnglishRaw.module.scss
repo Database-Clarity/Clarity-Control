@@ -1,3 +1,5 @@
+@use '../../ui/controls';
+
 // The English markup, read-only, on the editor's own surface and colours (ClarityEditor.module.scss
 // draws the same classes inside the editor).
 .raw {
@@ -31,8 +33,7 @@
     background: var(--editor-sel) !important;
   }
   :global(.cm-tint-bold) {
-    font-weight: 700;
-    -webkit-text-stroke-width: var(--code-bold-stroke);
+    @include controls.code-bold;
   }
   // A base/enhanced pair: base arm in the text colour, enhanced arm in the enhanced colour.
   :global(.cm-base-arm) {

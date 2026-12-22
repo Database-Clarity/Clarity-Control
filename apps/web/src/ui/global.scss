@@ -148,11 +148,6 @@ h1 {
   font-style: normal;
   font-display: swap;
 }
-:root {
-  // Bold text in the editor font: a code font's bold is only a little heavier than its regular, so
-  // a thin outline in the text's own colour thickens it. An outline takes no width: nothing moves.
-  --code-bold-stroke: 0.035em;
-}
 :root[data-editor-font='fira-code'] {
   --editor-font: 'Fira Code', Consolas, monospace;
 }
