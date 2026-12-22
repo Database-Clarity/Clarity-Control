@@ -1323,7 +1323,7 @@ export function ClarityEditor({
         />
       )}
       {openLink && view.current && !suspended && (
-        <LinkPopover open={openLink} view={view.current} host={linkHost} />
+        <LinkPopover open={openLink} view={view.current} host={linkHost} readOnly={readOnly} />
       )}
       {chip && view.current && !suggestion && !openLink && (
         <SuggestChip chip={chip} view={view.current} acceptKey={acceptKey} />

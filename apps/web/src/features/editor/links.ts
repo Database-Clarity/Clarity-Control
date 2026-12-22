@@ -1,5 +1,6 @@
 import {
   enhancedArrowMarkup,
+  markupCommentContext,
   markupTargetAndLabel,
   parseMarkup,
   type MarkupGlobals,
@@ -69,7 +70,7 @@ export function findLinks(text: string, offset = 0): LinkRange[] {
       !words.trim() ||
       !target.trim() ||
       /<|\[|\/\/|\/\*/.test(words) ||
-      target.includes('/*') ||
+      /\/\*|(?:^|\s)\/\//.test(target) ||
       read.target !== target ||
       read.label !== token.text.slice(0, at)
     )
@@ -146,8 +147,9 @@ export function addressNote(target: string, globals: MarkupGlobals): string | nu
 export function linkIssues(text: string, globals: MarkupGlobals): ValidationIssue[] {
   if (!text.includes('<link ')) return [];
   let known: MarkupGlobals | undefined;
-  return findLinks(text).flatMap(({ name, target }) => {
-    if (name !== 'link') return [];
+  const { comments } = markupCommentContext(text);
+  return findLinks(text).flatMap(({ name, from, target }) => {
+    if (name !== 'link' || comments.some((part) => part.from <= from && from < part.to)) return [];
     const own = text.match(/^var .+$/gm);
     known ??= own
       ? { ...globals, variables: [...own, globals.variables].filter(Boolean).join('\n') }

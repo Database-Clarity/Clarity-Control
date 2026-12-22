@@ -85,8 +85,11 @@ export const openLinkOf = (state: EditorState) => state.field(linkFields, false)
 export const openLinkEffect = (pos: number, blank: Blank = {}) =>
   open.of({ pos, blank, focus: blank.text ? 'text' : blank.target ? 'target' : null });
 
+/** Closes the fields, in the transaction that also moves away. */
+export const closeLinkEffect = close.of(null);
+
 export function closeLink(view: EditorView): void {
-  if (openLinkOf(view.state)) view.dispatch({ effects: close.of(null) });
+  if (openLinkOf(view.state)) view.dispatch({ effects: closeLinkEffect });
 }
 
 /** Closes the fields with the caret after the link, where writing goes on. */

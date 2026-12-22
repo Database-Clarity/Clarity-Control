@@ -886,11 +886,20 @@ function actionButton(view: EditorView, label: string, title: string, run: () =>
 
 /**
  * Whether a colour tag's text reads the same without it. An unclosed `<` in it would take the text
- * after the tag into its own markup.
+ * after the tag into its own markup, and a `#name` on one side would run on into the other.
  */
-const canUntag = (state: EditorState, tag: TagRange) =>
-  !tag.element &&
-  !state.sliceDoc(tag.openTo, tag.closeFrom).replaceAll('<arrow/>', '').includes('<');
+function canUntag(state: EditorState, tag: TagRange): boolean {
+  if (tag.element) return false;
+  const line = state.doc.lineAt(tag.from);
+  const words = state.sliceDoc(tag.openTo, tag.closeFrom);
+  const joins = (before: string, after: string) =>
+    /#[a-zA-Z0-9]*$/.test(before) && /^[a-zA-Z0-9]/.test(after);
+  return (
+    !words.replaceAll('<arrow/>', '').includes('<') &&
+    !joins(state.sliceDoc(line.from, tag.from), words) &&
+    !joins(words, state.sliceDoc(tag.to, line.to))
+  );
+}
 
 /** A colour tag's Untag: the tag goes, its text stays. */
 function untagButton(view: EditorView, tag: TagRange): HTMLElement {

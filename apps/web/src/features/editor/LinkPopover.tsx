@@ -94,14 +94,15 @@ export function LinkPopover({
   open,
   view,
   host,
+  readOnly,
 }: {
   open: OpenLink;
   view: EditorView;
   host: ReferenceHost;
+  readOnly: boolean;
 }) {
   const { link } = open;
   const { state } = view;
-  const { readOnly } = state;
   const isTitle = link.name === 'title';
   const surface = useRef<HTMLDivElement>(null);
   const textField = useRef<HTMLInputElement>(null);
@@ -266,6 +267,8 @@ export function LinkPopover({
         label="Text"
         input={textField}
         value={text}
+        stored={text}
+        restore={(stored) => writeLinkField(view, 'text', stored)}
         blank={!!open.blank.text}
         readOnly={readOnly}
         write={(value) =>
@@ -279,6 +282,8 @@ export function LinkPopover({
         label={isTitle ? 'Title' : 'Address'}
         input={targetField}
         value={shownTarget}
+        stored={target}
+        restore={(stored) => writeLinkField(view, 'target', stored)}
         blank={!!open.blank.target}
         readOnly={readOnly}
         choices={choices}
@@ -360,6 +365,8 @@ function Field({
   label,
   input,
   value,
+  stored,
+  restore,
   blank,
   readOnly,
   write,
@@ -375,6 +382,10 @@ function Field({
   label: string;
   input: React.RefObject<HTMLInputElement>;
   value: string;
+  /** The value as it is written in the text. */
+  stored: string;
+  /** Puts the text back as it was when the field opened. */
+  restore(stored: string): void;
   blank: boolean;
   readOnly: boolean;
   write(value: string): string | null;
@@ -398,12 +409,15 @@ function Field({
   const [listed, setListed] = useState(false);
   const [filter, setFilter] = useState('');
   const [active, setActive] = useState(-1);
-  const opened = useRef(value);
+  const opened = useRef(stored);
   // The value this field last saw in the text: any other one came from elsewhere (undo).
   const seen = useRef(value);
   if (seen.current !== value) {
     seen.current = value;
-    if (draft.trim() !== value && refusal === null && draft.trim()) setDraft(value);
+    if (draft.trim() !== value && draft.trim()) {
+      setDraft(value);
+      setRefusal(null);
+    }
   }
   const listbox = useRef<HTMLUListElement>(null);
   useEffect(() => showActive(listbox.current), [active]);
@@ -422,7 +436,8 @@ function Field({
   };
   const change = (next: string) => {
     setDraft(next);
-    const reason = next.trim() ? write(next) : write(opened.current) && null;
+    const reason = next.trim() ? write(next) : null;
+    if (!next.trim()) restore(opened.current);
     setRefusal(reason);
     return reason;
   };

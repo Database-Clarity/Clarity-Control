@@ -27,6 +27,7 @@ import {
   markedIssues,
 } from './links';
 import { drawnMarkup, findTags, symbolExtensions, toggleRaw } from './symbols';
+import { leaveStop, setStops, stopsExtension } from './suggest/stops';
 import { tagDeletion } from './tagDelete';
 import type { SymbolReveal } from '../../stores/settings';
 
@@ -58,6 +59,7 @@ function editor(text = doc, mode: SymbolReveal = 'popover') {
         symbolExtensions({ mode: () => mode, raw: () => false }),
         tagDeletion,
         linkFieldsExtension(() => undefined),
+        stopsExtension(),
         hunkExtensions(),
         keymap.of([...historyKeymap, ...defaultKeymap]),
       ],
@@ -234,6 +236,27 @@ describe('the fields', () => {
     expect(view.state.selection.main.head).toBe(link.to);
   });
 
+  it.each(['', ' ok'])('leaving them closes them at the end of a snippet (%j after it)', (rest) => {
+    const view = editor('gain X <link wiki [#Guide] />' + rest);
+    const at = text(view).indexOf('wiki');
+    const end = text(view).length;
+    view.dispatch({
+      selection: { anchor: 5, head: 6 },
+      effects: setStops.of({
+        ranges: [
+          { from: 5, to: 6 },
+          { from: at, to: at + 4, fields: { target: true } },
+        ],
+        end,
+      }),
+    });
+    key(view, { key: 'Tab' });
+    expect(openLinkOf(view.state)?.focus).toBe('target');
+    expect(leaveStop(view)).toBe(true);
+    expect(openLinkOf(view.state)).toBeNull();
+    expect(view.state.selection.main).toMatchObject({ from: end, to: end });
+  });
+
   it('replacing the selected text of a new link leaves a caret behind it', () => {
     const view = editor();
     caret(view, link.openTo);
@@ -297,6 +320,7 @@ describe('problems', () => {
     ]);
     expect(messages('javascript:alert(1)')).toHaveLength(1);
     expect(messages('https://example.com')).toEqual(['This link has no address yet.']);
+    expect(linkIssues('// <link a [todo] />', globals)).toEqual([]);
     expect(linkIssues('var Mine = https://a.test\n<link a [#Mine] />', globals)).toEqual([]);
   });
 

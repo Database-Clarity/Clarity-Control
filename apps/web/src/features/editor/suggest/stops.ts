@@ -7,7 +7,7 @@ import {
   type Extension,
 } from '@codemirror/state';
 import { Decoration, EditorView, keymap } from '@codemirror/view';
-import { hiddenLinkAt, openLinkEffect } from '../linkFields';
+import { closeLinkEffect, hiddenLinkAt, openLinkEffect } from '../linkFields';
 
 /**
  * Tab stops left over after a snippet is inserted. The first stop is selected by the insertion;
@@ -117,14 +117,15 @@ function go(view: EditorView, step: 1 | -1, finish?: 'snippet'): boolean {
     const last = stops.ranges[stops.ranges.length - 1]!;
     view.dispatch({
       selection: EditorSelection.cursor(finish === 'snippet' ? stops.end : last.to),
-      effects: clearStops.of(null),
+      // The snippet can end where a link does, which alone would keep the link's fields open.
+      effects: [clearStops.of(null), closeLinkEffect],
       scrollIntoView: true,
     });
     return step === 1;
   }
   view.dispatch({
     selection: EditorSelection.range(target.from, target.to),
-    effects: [activateStop.of(next), ...stopEffects(target)],
+    effects: [activateStop.of(next), closeLinkEffect, ...stopEffects(target)],
     scrollIntoView: true,
   });
   return true;
