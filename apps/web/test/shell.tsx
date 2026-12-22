@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createHashRouter, RouterProvider } from 'react-router-dom';
+import { EditorView } from '@codemirror/view';
 import type { CompendiumData, Tooltip } from '@clarity/core';
 import type { Marks } from '@clarity/core/marks';
 import { useMarksStore } from '../src/features/marks/store';
@@ -134,6 +135,11 @@ type Role = 'maintainer' | 'editor' | 'trial' | 'translator' | 'none' | 'out' | 
 const noop = async () => {};
 Object.assign(window, {
   shellFixture: {
+    editor() {
+      return [...document.querySelectorAll<HTMLElement>('.cm-editor')]
+        .map((element) => EditorView.findFromDOM(element))
+        .find((view) => view?.contentDOM.isContentEditable);
+    },
     markDiagnostics() {
       return {
         marks: useMarksStore.getState().marks,

@@ -4,6 +4,7 @@ import {
   Prec,
   StateEffect,
   StateField,
+  type EditorSelection,
   type Extension,
   type Range,
   type Transaction,
@@ -44,6 +45,7 @@ import { insertionMessages } from './markupInsertion';
 import { tagInsertionRefusal } from './tagOracle';
 import { dockedBarHeight } from './markupRow/dock';
 import { hasDiagnosticWorker, requestDiagnostics } from './diagnosticWorker';
+import { nativeTouchSelection } from './selectedText';
 import previewStyles from '../preview/TooltipPreview.module.scss';
 import type { SymbolReveal } from '../../stores/settings';
 
@@ -154,25 +156,17 @@ class SymbolWidget extends WidgetType {
     readonly name: string,
     /** The icon of element-tagged text: it stands for the tag's opening markup. */
     readonly tag = false,
-    /** The selection covers this symbol's markup: a widget gets a painted selection like text. */
-    readonly selected = false,
   ) {
     super();
   }
   eq(other: SymbolWidget) {
-    return other.name === this.name && other.tag === this.tag && other.selected === this.selected;
-  }
-  updateDOM(dom: HTMLElement, _view: EditorView, from: SymbolWidget) {
-    if (from.name !== this.name || from.tag !== this.tag) return false;
-    dom.classList.toggle('cm-symbol-selected', this.selected);
-    return true;
+    return other.name === this.name && other.tag === this.tag;
   }
   toDOM() {
     const element = document.createElement('span');
     element.className = this.tag
       ? 'cm-symbol cm-symbol-icon cm-symbol-tag'
       : 'cm-symbol cm-symbol-icon';
-    if (this.selected) element.classList.add('cm-symbol-selected');
     element.setAttribute('aria-hidden', 'true');
     element.dataset.symbol = this.name;
     // The icon classes are the preview's own, so the light theme's outlined copies come along. The
@@ -206,6 +200,22 @@ const reveal = StateField.define<SymbolReveal>({
   },
 });
 
+// Keep the markup that was already revealed while the browser is moving touch handles.
+// A collapsed caret, an explicit symbol tap, or an edit can still reveal another token.
+const touchRevealSelection = StateField.define<EditorSelection>({
+  create: (state) => state.selection,
+  update(value, transaction) {
+    const selection = transaction.selection;
+    if (selection && (selection.main.empty || !transaction.isUserEvent('select')))
+      return selection;
+    return value.map(transaction.changes);
+  },
+});
+
+function selectionForReveal(state: EditorState) {
+  return state.field(touchRevealSelection, false) ?? state.selection;
+}
+
 interface Target {
   from: number;
   to: number;
@@ -213,12 +223,10 @@ interface Target {
   at?: number;
 }
 interface Popover extends Target {
-  /** Where it came from: the pointer (hover) or a selected symbol/tag (pinned, can be edited). */
+  /** Where it came from: the pointer (hover) or a selected symbol/tag (pinned, with actions). */
   source: 'hover' | 'selected';
-  editing: boolean;
 }
 const setHover = StateEffect.define<Target | null>();
-const setEditing = StateEffect.define<boolean>();
 /** Pins the popover of the colour tag whose enclosed text is the selection (Alt+click or Alt+Enter only). */
 export const pinTag = StateEffect.define<boolean>();
 
@@ -230,11 +238,16 @@ const hovered = StateField.define<Target | null>({
     return value;
   },
 });
-const editing = StateField.define<boolean>({
+/**
+ * Enter or Escape closes a pinned popover, but the pointer that pinned it still rests there, and
+ * redrawing the text under it counts as a hover. Hovering waits until the pointer really moves.
+ */
+const setHoverPaused = StateEffect.define<boolean>();
+const hoverPaused = StateField.define<boolean>({
   create: () => false,
   update(value, transaction) {
-    for (const effect of transaction.effects) if (effect.is(setEditing)) return effect.value;
-    return value && !transaction.docChanged && !transaction.selection ? value : false;
+    for (const effect of transaction.effects) if (effect.is(setHoverPaused)) return effect.value;
+    return value;
   },
 });
 
@@ -293,12 +306,9 @@ const glueMark = Decoration.mark({ class: 'cm-glue', inclusiveStart: true });
 
 function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Range<Decoration>[] {
   const text = state.doc.sliceString(from, to);
-  const caret = state.field(reveal) === 'caret';
-  const selected = state.selection.ranges.filter((range) => !range.empty);
+  const caret = state.field(reveal) === 'caret' ? selectionForReveal(state) : null;
   const touched = (from: number, to: number) =>
-    caret && state.selection.ranges.some((r) => r.from <= to && r.to >= from);
-  const inSelection = (from: number, to: number) =>
-    selected.some((range) => range.from < to && range.to > from);
+    caret?.ranges.some((r) => r.from <= to && r.to >= from);
   const ranges: Range<Decoration>[] = [];
   // An icon keeps its first word on its line: CodeMirror's caret buffers beside a widget are
   // break opportunities, so the icon and the word after it share one unbreakable mark.
@@ -310,7 +320,7 @@ function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Rang
     if (touched(symbol.from, symbol.to)) continue;
     ranges.push(
       Decoration.replace({
-        widget: new SymbolWidget(symbol.name, false, inSelection(symbol.from, symbol.to)),
+        widget: new SymbolWidget(symbol.name),
       }).range(symbol.from, symbol.to),
     );
     glue(symbol.from, symbol.to);
@@ -332,7 +342,7 @@ function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Rang
       ranges.push(
         (tag.element
           ? Decoration.replace({
-              widget: new SymbolWidget(tag.name, true, inSelection(tag.from, tag.openTo)),
+              widget: new SymbolWidget(tag.name, true),
             })
           : Decoration.replace({})
         ).range(tag.from, tag.openTo),
@@ -345,7 +355,7 @@ function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Rang
 }
 
 /** Icons and colour tags are line-local. Rebuild only the lines an edit can change. */
-function changedLines(transaction: Transaction) {
+function changedLines(transaction: Transaction, revealMoved: boolean) {
   const lines: { from: number; to: number }[] = [];
   const add = (from: number, to: number) =>
     lines.push({
@@ -353,19 +363,11 @@ function changedLines(transaction: Transaction) {
       to: transaction.state.doc.lineAt(to).to,
     });
   transaction.changes.iterChangedRanges((_from, _to, from, to) => add(from, to));
-  const selection = transaction.selection;
-  if (
-    selection &&
-    (transaction.state.field(reveal) === 'caret' ||
-      transaction.startState.selection.ranges.some((range) => !range.empty) ||
-      transaction.state.selection.ranges.some((range) => !range.empty))
-  ) {
-    // Moving a caret can reveal its new tag and hide its previous one, including
-    // edits that move a selection somewhere outside the edited lines. A selection also paints
-    // the symbols it covers, so both its old and new lines are rebuilt as it grows or shrinks.
-    for (const range of transaction.startState.selection.ranges)
+  if (revealMoved) {
+    // Moving the selection can reveal markup on its new lines and hide it on its former lines.
+    for (const range of selectionForReveal(transaction.startState).ranges)
       add(transaction.changes.mapPos(range.from, -1), transaction.changes.mapPos(range.to, 1));
-    for (const range of transaction.state.selection.ranges) add(range.from, range.to);
+    for (const range of selectionForReveal(transaction.state).ranges) add(range.from, range.to);
   }
   lines.sort((a, b) => a.from - b.from);
   const merged: typeof lines = [];
@@ -394,18 +396,13 @@ function lineDecorations(
         transaction.startState.field(rawMode) !== transaction.state.field(rawMode) ||
         transaction.startState.field(reveal) !== transaction.state.field(reveal);
       if (modeChanged) return build(transaction.state);
-      if (
-        !transaction.docChanged &&
-        !(
-          transaction.selection &&
-          (transaction.state.field(reveal) === 'caret' ||
-            transaction.startState.selection.ranges.some((range) => !range.empty) ||
-            transaction.state.selection.ranges.some((range) => !range.empty))
-        )
-      )
-        return value;
+      const revealMoved =
+        !!transaction.selection &&
+        transaction.state.field(reveal) === 'caret' &&
+        selectionForReveal(transaction.startState) !== selectionForReveal(transaction.state);
+      if (!transaction.docChanged && !revealMoved) return value;
       if (transaction.state.field(rawMode)) return Decoration.none;
-      const lines = changedLines(transaction);
+      const lines = changedLines(transaction, revealMoved);
       return value.map(transaction.changes).update({
         filterFrom: lines[0].from,
         filterTo: lines.at(-1)!.to,
@@ -428,6 +425,29 @@ const symbolDecorations = lineDecorations(
     ),
   ],
 );
+
+// Paint the existing widgets after CodeMirror updates the DOM. Changing the replacement
+// decorations during a selection move can recreate caret buffers and move native endpoints.
+const paintSelectedSymbols = EditorView.updateListener.of((update) => {
+  if (
+    !update.selectionSet &&
+    !update.viewportChanged &&
+    update.startState.field(symbolDecorations) === update.state.field(symbolDecorations)
+  )
+    return;
+  const selected = update.state.selection.ranges.filter((range) => !range.empty);
+  if (!selected.length && update.startState.selection.ranges.every((range) => range.empty)) return;
+  for (const symbol of update.view.contentDOM.querySelectorAll('.cm-symbol')) {
+    const parent = symbol.parentNode!;
+    const index = Array.prototype.indexOf.call(parent.childNodes, symbol);
+    const from = update.view.posAtDOM(symbol);
+    const to = update.view.posAtDOM(parent, index + 1);
+    symbol.classList.toggle(
+      'cm-symbol-selected',
+      selected.some((range) => range.from < to && range.to > from),
+    );
+  }
+});
 
 /**
  * The markup drawn as something else now that touches `from…to`: icons and element-tagged text's
@@ -492,13 +512,12 @@ function popoverFor(state: EditorState): Popover | null {
   const asked = state.field(groupAsked);
   if (asked !== null) {
     const symbol = selectedSymbol(state);
-    if (symbol?.from === asked)
-      return { from: symbol.from, to: symbol.to, source: 'selected', editing: false };
+    if (symbol?.from === asked) return { from: symbol.from, to: symbol.to, source: 'selected' };
   }
   if (state.field(rawMode) || state.field(reveal) !== 'popover') return null;
   const symbol = selectedSymbol(state);
   if (symbol) {
-    return { from: symbol.from, to: symbol.to, source: 'selected', editing: state.field(editing) };
+    return { from: symbol.from, to: symbol.to, source: 'selected' };
   }
   const tag = selectedTag(state);
   if (tag) {
@@ -507,13 +526,18 @@ function popoverFor(state: EditorState): Popover | null {
       to: tag.to,
       at: tag.openTo,
       source: 'selected',
-      editing: state.field(editing),
     };
   }
-  const hover = state.field(hovered);
-  if (hover) return { ...hover, source: 'hover', editing: false };
+  const hover = state.field(hoverPaused) ? null : state.field(hovered);
+  if (hover) return { ...hover, source: 'hover' };
   return null;
 }
+
+/** What a tag or symbol is called in the popover: its plain name, never its markup. */
+const plainName = (name: string) =>
+  ({ pve: 'PvE', pvp: 'PvP', [enhancedArrowSymbol]: 'Enhanced arrow' })[name] ?? elementLabel(name);
+/** A retired fix's label, naming the replacement in words too. */
+const plainFix = (label: string) => label.replace('<exotic … />', 'Exotic');
 
 function popoverDom(view: EditorView, popover: Popover) {
   const dom = document.createElement('div');
@@ -525,179 +549,125 @@ function popoverDom(view: EditorView, popover: Popover) {
           view.state.doc.lineAt(popover.from).text,
           view.state.doc.lineAt(popover.from).from,
         ).find((t) => t.from === popover.from && t.to === popover.to) ?? null);
-  // An icon is edited whole; a colour tag shows as `<yellow … />` and its opening markup is edited.
-  const edited = tag ? { from: tag.from, to: tag.openTo } : { from: popover.from, to: popover.to };
-  const markup = view.state.sliceDoc(edited.from, edited.to);
-  if (popover.editing) {
-    const input = document.createElement('input');
-    input.className = 'cm-symbol-input';
-    input.value = tag ? markup.trimEnd() : markup;
-    input.spellcheck = false;
-    input.setAttribute('aria-label', tag ? 'Colour tag markup' : 'Symbol markup');
-    const finish = (commit: boolean) => {
-      // Emptying a colour tag's markup removes the tag and keeps its text, never a stray " />".
-      if (commit && tag && input.value.trim() === '') {
-        removeTag(view, tag, [setEditing.of(false)]);
-        view.focus();
-        return;
-      }
-      const next = tag ? `${input.value.trimEnd()} ` : input.value;
-      view.dispatch({
-        // The edited tag stays pinned: its enclosed text is still the selection.
-        effects: commit && tag ? [setEditing.of(false), pinTag.of(true)] : setEditing.of(false),
-        ...(commit && next !== markup
-          ? {
-              changes: { from: edited.from, to: edited.to, insert: next },
-              selection: tag
-                ? {
-                    anchor: edited.from + next.length,
-                    head: tag.closeFrom + next.length - markup.length,
-                  }
-                : { anchor: edited.from + next.length },
-            }
-          : {}),
-      });
+  const markup = view.state.sliceDoc(popover.from, popover.to);
+  const name = document.createElement('span');
+  name.className = 'cm-symbol-name';
+  name.textContent = plainName(tag?.name ?? findSymbols(markup)[0]?.name ?? '');
+  dom.append(name);
+  const retired = tag !== null && retiredColours.has(tag.name);
+  if (retired) {
+    const note = document.createElement('span');
+    note.className = 'cm-symbol-retired';
+    note.textContent = 'Retired';
+    dom.append(note);
+  }
+  // The legacy arrow `#e` still renders but is no longer offered (owner 2026-11-14).
+  const legacyArrow = !tag && markup === '#e';
+  if (legacyArrow) {
+    const note = document.createElement('span');
+    note.className = 'cm-symbol-legacy';
+    note.textContent = 'Old spelling';
+    note.title = 'This arrow is written the old way. It still works.';
+    dom.append(note);
+  }
+  if (popover.source === 'selected' && !view.state.readOnly && legacyArrow) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'cm-symbol-fix';
+    button.textContent = 'Update spelling';
+    button.title = 'Write this arrow the current way. It looks the same.';
+    button.addEventListener('mousedown', (event) => event.preventDefault());
+    button.addEventListener('click', () => {
+      if (view.state.sliceDoc(popover.from, popover.to) === '#e')
+        view.dispatch({
+          changes: { from: popover.from, to: popover.to, insert: enhancedArrowMarkup },
+          selection: { anchor: popover.from, head: popover.from + enhancedArrowMarkup.length },
+          userEvent: 'input.fix',
+        });
       view.focus();
-    };
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        finish(true);
-      } else if (event.key === 'Escape') {
-        event.preventDefault();
-        finish(false);
-      }
-      event.stopPropagation();
     });
-    dom.append(input);
-    queueMicrotask(() => {
-      input.focus();
-      input.select();
-    });
-  } else {
-    const code = document.createElement('code');
-    code.textContent = tag
-      ? `${markup.trimEnd()} … ${view.state.sliceDoc(tag.closeFrom, tag.to).trimStart()}`
-      : markup;
-    dom.append(code);
-    const retired = tag !== null && retiredColours.has(tag.name);
-    if (retired) {
-      const note = document.createElement('span');
-      note.className = 'cm-symbol-retired';
-      note.textContent = 'Retired';
-      dom.append(note);
-    }
-    // The legacy arrow `#e` still renders but is no longer offered (owner 2026-11-14).
-    const legacyArrow = !tag && markup === '#e';
-    if (legacyArrow) {
-      const note = document.createElement('span');
-      note.className = 'cm-symbol-legacy';
-      note.textContent = 'Old spelling';
-      note.title = `The enhanced arrow is now written ${enhancedArrowMarkup}.`;
-      dom.append(note);
-    }
-    if (popover.source === 'selected' && !view.state.readOnly && legacyArrow) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'cm-symbol-fix';
-      button.textContent = `Use ${enhancedArrowMarkup}`;
-      button.addEventListener('mousedown', (event) => event.preventDefault());
-      button.addEventListener('click', () => {
-        if (view.state.sliceDoc(popover.from, popover.to) === '#e')
-          view.dispatch({
-            changes: { from: popover.from, to: popover.to, insert: enhancedArrowMarkup },
-            selection: { anchor: popover.from, head: popover.from + enhancedArrowMarkup.length },
-            userEvent: 'input.fix',
+    dom.append(button);
+  }
+  if (popover.source === 'selected' && !view.state.readOnly) {
+    if (tag && retired) {
+      const actions = document.createComment('verified retired fixes');
+      dom.append(actions);
+      const actionNodes: HTMLElement[] = [];
+      const text = view.state.doc.toString();
+      const populate = (occurrence: RetiredOccurrence | undefined) => {
+        for (const node of actionNodes.splice(0)) node.remove();
+        const reasons = occurrence
+          ? (occurrence.manualFixes?.map((fix) => `${plainFix(fix.label)}: ${fix.reason}`) ??
+            (occurrence.refusalReason ? [occurrence.refusalReason] : []))
+          : ['An exact source token could not be mapped.'];
+        for (const fix of occurrence?.fixes ?? []) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'cm-symbol-fix';
+          button.textContent = plainFix(fix.label);
+          button.addEventListener('mousedown', (event) => event.preventDefault());
+          button.addEventListener('click', () => {
+            const live = findRetiredMarkup(view.state.doc.toString())
+              .find((item) => item.from === tag.from && item.to === tag.to)
+              ?.fixes.find((item) => item.id === fix.id);
+            if (live) view.dispatch({ changes: live.edits, effects: pinTag.of(false) });
+            view.focus();
           });
-        view.focus();
-      });
-      dom.append(button);
+          dom.insertBefore(button, actions);
+          actionNodes.push(button);
+        }
+        if (reasons.length) {
+          const manual = document.createElement('span');
+          manual.className = 'cm-symbol-hint';
+          manual.textContent = `Fix by hand: ${reasons.join(' ')}`;
+          dom.insertBefore(manual, actions);
+          actionNodes.push(manual);
+        }
+      };
+      if (hasDiagnosticWorker()) {
+        void requestDiagnostics({
+          text,
+          lang: 'en',
+          globals: { variables: '', titles: '' },
+          requireEnglish: false,
+        }).then(
+          (result) => {
+            if (actions.isConnected && view.state.doc.toString() === text)
+              populate(result.retired.find((item) => item.from === tag.from && item.to === tag.to));
+          },
+          () => {
+            if (actions.isConnected) populate(undefined);
+          },
+        );
+      } else
+        populate(
+          findRetiredMarkup(text).find((item) => item.from === tag.from && item.to === tag.to),
+        );
     }
-    if (popover.source === 'selected' && !view.state.readOnly) {
-      if (tag && retired) {
-        const actions = document.createComment('verified retired fixes');
-        dom.append(actions);
-        const actionNodes: HTMLElement[] = [];
-        const text = view.state.doc.toString();
-        const populate = (occurrence: RetiredOccurrence | undefined) => {
-          for (const node of actionNodes.splice(0)) node.remove();
-          const reasons = occurrence
-            ? (occurrence.manualFixes?.map((fix) => `${fix.label}: ${fix.reason}`) ??
-              (occurrence.refusalReason ? [occurrence.refusalReason] : []))
-            : ['An exact source token could not be mapped.'];
-          for (const fix of occurrence?.fixes ?? []) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'cm-symbol-fix';
-            button.textContent = fix.label;
-            button.addEventListener('mousedown', (event) => event.preventDefault());
-            button.addEventListener('click', () => {
-              const live = findRetiredMarkup(view.state.doc.toString())
-                .find((item) => item.from === tag.from && item.to === tag.to)
-                ?.fixes.find((item) => item.id === fix.id);
-              if (live) view.dispatch({ changes: live.edits, effects: pinTag.of(false) });
-              view.focus();
-            });
-            dom.insertBefore(button, actions);
-            actionNodes.push(button);
-          }
-          if (reasons.length) {
-            const manual = document.createElement('span');
-            manual.className = 'cm-symbol-hint';
-            manual.textContent = `Fix by hand: ${reasons.join(' ')}`;
-            dom.insertBefore(manual, actions);
-            actionNodes.push(manual);
-          }
-        };
-        if (hasDiagnosticWorker()) {
-          void requestDiagnostics({
-            text,
-            lang: 'en',
-            globals: { variables: '', titles: '' },
-            requireEnglish: false,
-          }).then(
-            (result) => {
-              if (actions.isConnected && view.state.doc.toString() === text)
-                populate(
-                  result.retired.find((item) => item.from === tag.from && item.to === tag.to),
-                );
-            },
-            () => {
-              if (actions.isConnected) populate(undefined);
-            },
-          );
-        } else
-          populate(
-            findRetiredMarkup(text).find((item) => item.from === tag.from && item.to === tag.to),
-          );
-      }
-      if (tag?.element) dom.append(...elementActions(view, tag));
-      const pair = tag ? null : selectedPair(view.state);
-      const asking = pair !== null && view.state.field(groupAsked) === pair.iconFrom;
-      if (pair) dom.append(...groupActions(view, pair, asking));
-      if (asking) return dom;
-      const hint = document.createElement('span');
-      hint.className = 'cm-symbol-hint';
-      // The two fixes are buttons, so a retired tag's hint stays short (the popover must fit).
-      hint.textContent = retired
-        ? 'Enter edit'
-        : tag?.element
-          ? 'Enter edit'
-          : tag
-            ? 'Enter edit · Backspace remove tag'
-            : 'Enter edit · Backspace remove';
-      dom.append(hint);
-    } else if (retired) {
-      const hint = document.createElement('span');
-      hint.className = 'cm-symbol-hint';
-      hint.textContent = view.state.readOnly ? '' : 'Alt+click to fix';
-      if (hint.textContent) dom.append(hint);
-    }
+    if (tag?.element) dom.append(...elementActions(view, tag));
+    const pair = tag ? null : selectedPair(view.state);
+    const asking = pair !== null && view.state.field(groupAsked) === pair.iconFrom;
+    if (pair) dom.append(...groupActions(view, pair, asking));
+    if (asking) return dom;
+    const hint = document.createElement('span');
+    hint.className = 'cm-symbol-hint';
+    // The two fixes are buttons, so a retired tag's hint stays short (the popover must fit).
+    hint.textContent = !tag
+      ? 'Backspace remove'
+      : retired || tag.element
+        ? 'Enter edit text'
+        : 'Enter edit text · Backspace remove tag';
+    dom.append(hint);
+  } else if (retired) {
+    const hint = document.createElement('span');
+    hint.className = 'cm-symbol-hint';
+    hint.textContent = view.state.readOnly ? '' : 'Alt+click to fix';
+    if (hint.textContent) dom.append(hint);
   }
   return dom;
 }
 
-// The tooltip object stays the same while nothing about it changed, so its DOM (and an open input) is kept.
+// The tooltip object stays the same while nothing about it changed, so its DOM is kept.
 const symbolPopover = StateField.define<{ key: string; tooltip: Tooltip } | null>({
   create: () => null,
   update(value, transaction) {
@@ -707,7 +677,7 @@ const symbolPopover = StateField.define<{ key: string; tooltip: Tooltip } | null
     // must rebuild the popover, or its pressed element and actions would act on the old one.
     const head = transaction.state.sliceDoc(popover.from, Math.min(popover.to, popover.from + 12));
     const asked = transaction.state.field(groupAsked);
-    const key = `${popover.source}:${popover.from}:${popover.to}:${popover.editing}:${asked}:${head}`;
+    const key = `${popover.source}:${popover.from}:${popover.to}:${asked}:${head}`;
     if (value?.key === key) return value;
     const anchor = popover.at ?? popover.from;
     // A pinned popover opens below the whole logical line (above it when the space below is
@@ -756,6 +726,11 @@ const closestIn = (event: Event, selector: string) =>
   event.target instanceof Element ? event.target.closest(selector) : null;
 
 const symbolEvents = EditorView.domEventHandlers({
+  mousemove(event, view) {
+    if (view.state.field(hoverPaused) && (event.movementX || event.movementY))
+      view.dispatch({ effects: setHoverPaused.of(false) });
+    return false;
+  },
   mouseover(event, view) {
     const tagIcon = closestIn(event, '.cm-symbol-tag');
     if (tagIcon) {
@@ -818,7 +793,7 @@ const symbolEvents = EditorView.domEventHandlers({
       view.focus();
       return true;
     }
-    // Alt+click on tinted text selects the tag's enclosed text; the popover then edits or removes the tag.
+    // Alt+click on tinted text selects the tag's enclosed text; the popover then acts on the tag.
     if (event.altKey && closestIn(event, '.cm-tint')) {
       const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
       const tag = pos === null ? null : tagAt(view.state, pos);
@@ -836,7 +811,7 @@ const symbolEvents = EditorView.domEventHandlers({
 });
 
 /**
- * Element-tagged text's actions: Unwrap (today's `<solar/>Scorch`: the icon stays, the tint goes),
+ * Element-tagged text's actions: Untag (today's `<solar/>Scorch`: the icon stays, the tint goes),
  * Remove (the text alone), and the seven elements (Change element; the current one is pressed).
  * Buttons never take focus from the text, so the pinned selection stays put.
  */
@@ -854,12 +829,9 @@ function elementActions(view: EditorView, tag: TagRange): HTMLElement[] {
     });
     return element;
   };
-  const text = view.state.sliceDoc(tag.openTo, tag.closeFrom);
-  const unwrap = button('Unwrap', `Keep the icon, drop the tint: <${tag.name}/>${text}`, () =>
-    unwrapTag(view, tag),
-  );
-  unwrap.setAttribute('aria-keyshortcuts', 'Alt+Backspace');
-  const remove = button('Remove', `Remove the icon and the tag, keep "${text}"`, () =>
+  const untag = button('Untag', 'Keep the icon, drop the colour', () => untagText(view, tag));
+  untag.setAttribute('aria-keyshortcuts', 'Alt+Backspace');
+  const remove = button('Remove', 'Remove the icon and the colour, keep the text', () =>
     removeTag(view, tag, [pinTag.of(false)]),
   );
   remove.setAttribute('aria-keyshortcuts', 'Backspace');
@@ -883,7 +855,7 @@ function elementActions(view: EditorView, tag: TagRange): HTMLElement[] {
     });
     group.append(choice);
   }
-  return [unwrap, remove, group];
+  return [untag, remove, group];
 }
 
 /** The pair whose icon is exactly the selection, when "Group with icon" can group it. */
@@ -1009,7 +981,7 @@ function cancelGroup(view: EditorView): boolean {
 }
 
 /** `<solar Scorch />` becomes `<solar/>Scorch` (its lowered form); the text stays selected. */
-function unwrapTag(view: EditorView, tag: TagRange) {
+function untagText(view: EditorView, tag: TagRange) {
   const icon = `<${tag.name}/>`;
   const start = tag.from + icon.length;
   view.dispatch({
@@ -1034,12 +1006,12 @@ function changeElement(view: EditorView, tag: TagRange, name: string) {
   });
 }
 
-/** Alt+Backspace on pinned element-tagged text: unwrap it. */
-function unwrapSelectedTag(view: EditorView): boolean {
+/** Alt+Backspace on pinned element-tagged text: untag it. */
+function untagSelected(view: EditorView): boolean {
   if (view.state.readOnly || view.state.field(reveal) !== 'popover') return false;
   const tag = selectedTag(view.state);
   if (!tag?.element) return false;
-  unwrapTag(view, tag);
+  untagText(view, tag);
   return true;
 }
 
@@ -1073,8 +1045,8 @@ export function toggleRawView(view: EditorView): boolean {
 /**
  * Alt+Enter: the keyboard twin of Alt+click. Pins the colour tag around the caret (or around a
  * selection inside one tag): its enclosed text is selected and the popover opens, where Enter edits
- * the tag and Backspace removes it. Without a tag there, the key falls through unhandled. Pressed
- * again while that tag is pinned it changes nothing, so an open edit input is never reset.
+ * its text and Backspace removes the tag. Without a tag there, the key falls through unhandled.
+ * Pressed again while that tag is pinned it changes nothing.
  */
 export function pinTagAtCaret(view: EditorView): boolean {
   const { state } = view;
@@ -1099,16 +1071,32 @@ const symbolKeys = keymap.of([
   { key: 'Enter', run: confirmGroup },
   { key: 'Escape', run: cancelGroup },
   {
+    key: 'Escape',
+    run(view) {
+      // The selection's own Escape closes the popover; the resting pointer must not reopen it.
+      if (selectedSymbol(view.state) || selectedTag(view.state))
+        view.dispatch({ effects: setHoverPaused.of(true) });
+      return false;
+    },
+  },
+  {
     key: 'Enter',
     run(view) {
       if (view.state.readOnly || view.state.field(reveal) !== 'popover') return false;
-      if (!selectedSymbol(view.state) && !selectedTag(view.state)) return false;
-      view.dispatch({ effects: setEditing.of(true) });
+      // A tag's text is edited in place, from its end. An icon has nothing to edit: the caret goes
+      // after it, so Enter never replaces the selected icon with a line break.
+      const end = selectedSymbol(view.state)?.to ?? selectedTag(view.state)?.closeFrom;
+      if (end === undefined) return false;
+      view.dispatch({
+        selection: { anchor: end },
+        effects: setHoverPaused.of(true),
+        scrollIntoView: true,
+      });
       return true;
     },
   },
   { key: 'Backspace', run: removeSelectedTag },
-  { key: 'Alt-Backspace', run: unwrapSelectedTag },
+  { key: 'Alt-Backspace', run: untagSelected },
   { key: 'Delete', run: removeSelectedTag },
   { key: 'Alt-Enter', run: (view) => pinTagAtCaret(view) || groupPairAtCaret(view) },
   { key: 'Mod-Shift-.', run: toggleRawView },
@@ -1123,12 +1111,14 @@ export function symbolExtensions(initial: { mode(): SymbolReveal; raw(): boolean
   return [
     rawMode.init(() => initial.raw()),
     reveal.init(() => initial.mode()),
+    ...(nativeTouchSelection() ? [touchRevealSelection] : []),
     hovered,
-    editing,
+    hoverPaused,
     tagPinned,
     groupAsked,
     symbolDecorations,
     glueDecorations,
+    paintSelectedSymbols,
     symbolPopover,
     symbolEvents,
     symbolKeys,

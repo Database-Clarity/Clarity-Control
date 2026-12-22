@@ -214,7 +214,7 @@ describe('in the editor', () => {
     // The row shows no tag label for a selected icon: its popover is where it is acted on.
     expect(host.querySelector('[data-markup-row] [data-tag-mode]')).toBeNull();
     expect(popoverButton('Group with icon')?.title).toBe(
-      'Tag “Scorch” as Solar: <solar Scorch /> (Alt+Enter)',
+      'Tag “Scorch” as Solar (Alt+Enter)',
     );
     act(() => popoverButton('Group with icon')!.click());
     expect(view.state.doc.toString()).toBe('Gain <solar Scorch /> and <arc/> Jolt.');

@@ -117,3 +117,15 @@ $on-states: "[aria-pressed='true'], [aria-selected='true'], [aria-checked='true'
   border: 1px solid var(--ctl-hover-edge);
   box-shadow: var(--shadow);
 }
+
+// Bold text in the editor font: a code font's bold is only a little heavier than its regular, so a
+// thin outline in the text's own colour thickens it. An outline takes no width: nothing moves.
+@mixin code-bold {
+  font-weight: 700;
+  -webkit-text-stroke-width: 0.035em;
+  // The browser recolours selected text but not its outline, which would fringe it.
+  &::selection,
+  & *::selection {
+    -webkit-text-stroke-width: 0;
+  }
+}
