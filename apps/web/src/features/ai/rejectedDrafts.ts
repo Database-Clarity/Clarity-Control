@@ -48,11 +48,20 @@ export function rejectedDrafts(): Record<string, string> {
 
 export const useRejectedDrafts = () => useSyncExternalStore(subscribe, rejectedDrafts);
 
-export function rejectDraftUpdate(hash: number, createdAt: string) {
+function store(rejected: Record<string, string>) {
   try {
-    localStorage.setItem(rejectedKey(), JSON.stringify({ ...rejectedDrafts(), [hash]: createdAt }));
+    localStorage.setItem(rejectedKey(), JSON.stringify(rejected));
   } catch {
-    return; // Storage is full or blocked: the draft stays listed.
+    return; // Storage is full or blocked: the list stays as it is.
   }
   window.dispatchEvent(new Event(changed));
+}
+
+export const rejectDraftUpdate = (hash: number, createdAt: string) =>
+  store({ ...rejectedDrafts(), [hash]: createdAt });
+
+/** Ctrl+Z reopened the draft: it is listed again. A rejection of another draft stays. */
+export function restoreDraftUpdate(hash: number, createdAt: string) {
+  const { [hash]: rejected, ...others } = rejectedDrafts();
+  if (rejected === createdAt) store(others);
 }

@@ -877,9 +877,10 @@ export function ClarityEditor({
           setRawView(raw);
         }
         if (remembersFind.current) rememberSearch(update);
-        if (update.docChanged && !loaded) {
+        // A draft's associations can go without a text change (its new lines were deleted by hand).
+        const references = draftReferencesIn(update.transactions);
+        if ((update.docChanged || references) && !loaded) {
           const value = update.state.doc.toString();
-          const references = draftReferencesIn(update.transactions);
           if (references) callback.current(value, references);
           else callback.current(value);
         }

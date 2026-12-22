@@ -17,7 +17,7 @@ export interface DraftReferences {
 }
 
 const changeDraftReferences = StateEffect.define<
-  | { add: true; entries: readonly Association[] }
+  | { add: true; entries: readonly Association[]; owner?: symbol }
   | { add: false; entries: readonly Association[]; redo: readonly Association[]; owner: symbol }
 >();
 const appendedDraftReferences = Annotation.define<DraftReferences>();
@@ -54,7 +54,8 @@ export function draftReferenceHistory(
             annotations: appendedDraftReferences.of({
               add: true,
               entries: resolveAdds(change.entries),
-              owner: Symbol(),
+              // Brought back by Undo or Redo: still the same draft's, so its own Undo takes them out.
+              owner: change.owner ?? Symbol(),
             }),
           }
         : null;
@@ -62,7 +63,10 @@ export function draftReferenceHistory(
     invertedEffects.of((transaction) => {
       const change = draftReferencesEffect(transaction);
       if (!change) return [];
-      if (!change.add) return [changeDraftReferences.of({ add: true, entries: change.redo })];
+      if (!change.add)
+        return [
+          changeDraftReferences.of({ add: true, entries: change.redo, owner: change.owner }),
+        ];
       const appended = transaction.annotation(appendedDraftReferences);
       return appended
         ? [changeDraftReferences.of({ ...appended, add: false, redo: change.entries })]

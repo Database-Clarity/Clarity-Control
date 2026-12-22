@@ -970,6 +970,7 @@ function TooltipWorkspace({
   // maintainers only.
   const draftable =
     !readOnly &&
+    !isShowcase &&
     lang === 'en' &&
     access.reason === null &&
     canPushLive(user) &&

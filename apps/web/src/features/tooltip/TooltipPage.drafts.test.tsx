@@ -13,6 +13,7 @@ import { useDraftStore } from '../../stores/drafts';
 import { useCompendiumStore } from '../compendium/store';
 import { resetSandboxPerkText } from '../manifest/manifestText';
 import { setEditorDraftFetch, type EditorDraft } from '../../services/editorDrafts';
+import { hunksOf, undoHunks } from '../ai/hunks';
 import { useAiHunks } from '../ai/hunkStore';
 import { rejectedDrafts } from '../ai/rejectedDrafts';
 import type { User } from '../../services/api';
@@ -649,6 +650,58 @@ describe('a draft for a tooltip that has text', () => {
     expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
     await press(page.host, label());
     await press(document.body, 'Undo all changes');
+    expect(local()).toBeUndefined();
+    await page.unmount();
+  });
+
+  it('undoes the load after a complete undo was reopened, and redoes both', async () => {
+    serve(update({ references: [keyContext(12)] }));
+    const page = await mount('/t/10');
+    await load(page);
+    await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
+    await press(document.body, 'Undo all changes');
+    expect(rejectedDrafts()).toEqual({ 10: stamp });
+    const step = (run: typeof undo) => act(async () => void run(editorOf(page)));
+    await step(undo);
+    expect(rejectedDrafts()).toEqual({});
+    await step(undo);
+    expect(editorOf(page).state.doc.toString()).toBe(saved);
+    expect(count()).toBe(0);
+    expect(local()).toBeUndefined();
+    expect(rejectedDrafts()).toEqual({});
+    await step(redo);
+    expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
+    await step(redo);
+    expect(local()).toBeUndefined();
+    expect(rejectedDrafts()).toEqual({ 10: stamp });
+    await page.unmount();
+  });
+
+  it('is rejected when a reopened change is undone last', async () => {
+    serve(update({ english: 'New first line, reworded.\nDeals 10 damage.\nLasts 6 seconds.' }));
+    const page = await mount('/t/10');
+    await load(page);
+    await press(page.host, 'Undo this change');
+    await act(async () => void undo(editorOf(page)));
+    const editor = editorOf(page);
+    const [first, second] = hunksOf(editor.state).hunks.map((hunk) => hunk.id);
+    await act(async () => void undoHunks(editor, [second!]));
+    expect(rejectedDrafts()).toEqual({});
+    await act(async () => void undoHunks(editor, [first!]));
+    expect(rejectedDrafts()).toEqual({ 10: stamp });
+    await page.unmount();
+  });
+
+  it('takes its association out when its only new line was already deleted by hand', async () => {
+    serve(update({ english: `${saved}\nAdded.`, references: [keyContext(12)] }));
+    const page = await mount('/t/10');
+    await load(page);
+    const editor = editorOf(page);
+    await act(async () =>
+      editor.dispatch({ changes: { from: saved.length, to: editor.state.doc.length } }),
+    );
+    expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
+    await act(async () => void undoHunks(editor));
     expect(local()).toBeUndefined();
     await page.unmount();
   });

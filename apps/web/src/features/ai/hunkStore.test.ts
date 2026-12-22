@@ -11,6 +11,7 @@ import {
   startProposal,
   useAiHunks,
 } from './hunkStore';
+import { rejectedDrafts } from './rejectedDrafts';
 
 const post = vi.hoisted(() => vi.fn());
 vi.mock('./archive', () => ({ postArchivedProposal: post }));
@@ -191,6 +192,31 @@ describe('a stored draft update', () => {
     archiveSavedProposals(new Map([[123, 'Typed.']]));
     expect(post).toHaveBeenCalledTimes(1);
     expect(useAiHunks.getState().sessions).toEqual({});
+  });
+
+  it('is listed again while Ctrl+Z has it open, and rejected again only by a redo or an Undo', () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+    });
+    vi.stubGlobal('window', new EventTarget());
+    const rejected = { 123: stored.createdAt };
+    start();
+    recordDecisions([1, 2], 'undone', 'A C');
+    expect(rejectedDrafts()).toEqual(rejected);
+    reopenChanges([1, 2]);
+    expect(rejectedDrafts()).toEqual({});
+    recoverDecisions([1, 2], true);
+    expect(rejectedDrafts()).toEqual(rejected);
+    reopenChanges([1, 2]);
+    recoverDecisions([1, 2]);
+    expect(rejectedDrafts()).toEqual({});
+    reopenChanges([1, 2]);
+    recordDecisions([1, 2], 'undone', 'A C');
+    expect(rejectedDrafts()).toEqual(rejected);
+    expect(post).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it('is archived with the save when a change is kept', () => {

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { postArchivedProposal, type ArchivedProposal } from './archive';
-import { rejectDraftUpdate } from './rejectedDrafts';
+import { rejectDraftUpdate, restoreDraftUpdate } from './rejectedDrafts';
 
 /** Both note fields stop here (the Worker refuses longer ones with 413). */
 export const aiNoteLimit = 500;
@@ -155,6 +155,7 @@ export function setDraftNote(hash: number, note: string): void {
 export function reopenChanges(ids: readonly number[]): void {
   const { sessions } = useAiHunks.getState();
   const reopened = new Set(ids);
+  const listed: ProposalSession[] = [];
   let changed = false;
   const next = Object.fromEntries(
     Object.entries(sessions).map(([hash, list]) => [
@@ -171,20 +172,24 @@ export function reopenChanges(ids: readonly number[]): void {
         }
         if (!edited) return session;
         changed = true;
+        if (session.rejected) listed.push(session);
         return { ...session, changes };
       }),
     ]),
   );
   if (changed) useAiHunks.setState({ sessions: next });
+  for (const { hash, stored } of listed) if (stored) restoreDraftUpdate(hash, stored.createdAt);
 }
 
 /**
  * A hunk the editor no longer shows (a redo of its Keep/Undo, or a deleted line): a fate a Ctrl+Z
  * reopened is what actually happened again. Keeps Save's record whole instead of dropping it.
+ * Only a redo (`redone`) rejects a stored draft again: undoing its load or a discard does not.
  */
-export function recoverDecisions(ids: readonly number[]): void {
+export function recoverDecisions(ids: readonly number[], redone = false): void {
   const { sessions } = useAiHunks.getState();
   const recovered = new Set(ids);
+  const rejected: ProposalSession[] = [];
   let changed = false;
   const next = Object.fromEntries(
     Object.entries(sessions).map(([hash, list]) => [
@@ -200,11 +205,15 @@ export function recoverDecisions(ids: readonly number[]): void {
         }
         if (!edited) return session;
         changed = true;
-        return { ...session, changes };
+        const recoveredSession = { ...session, changes };
+        if (redone && session.rejected && undoneCompletely(recoveredSession))
+          rejected.push(recoveredSession);
+        return recoveredSession;
       }),
     ]),
   );
   if (changed) useAiHunks.setState({ sessions: next });
+  for (const { hash, stored } of rejected) if (stored) rejectDraftUpdate(hash, stored.createdAt);
 }
 
 function archivedRow(session: ProposalSession, saved: string): ArchivedProposal | undefined {
