@@ -1,4 +1,9 @@
-import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import {
+  StreamLanguage,
+  HighlightStyle,
+  syntaxHighlighting,
+  type StreamParser,
+} from '@codemirror/language';
 import { Tag, tags } from '@lezer/highlight';
 import {
   baseEnhancedPairs,
@@ -28,30 +33,40 @@ function taggedAt(line: string, position: number) {
   return taggedLine.tags.find((tag) => tag.from === position && elementTextTinted(tag.text));
 }
 
-export const clarityLanguage = StreamLanguage.define({
+/** A bold tag from its `<` (sticky): it closes at the first ` />`, as symbols.ts findTags reads it. */
+const boldTag = /<bold ((?:<arrow\/>|(?!\/>).)+?) \/>/y;
+const boldText = Tag.define();
+
+interface MarkupState {
+  comment: boolean;
+  declaration: boolean;
+  /** Inside ${…}: the base number next, the enhanced rest of a formula, or the closing brace. */
+  math: 'base' | 'rest' | 'close' | null;
+  table: boolean;
+  /** Inside a {{base}{enhanced}} pair: where the base arm and the enhanced arm end. */
+  pair: { baseEnd: number; enhancedEnd: number } | null;
+  /** Inside element-tagged text: its element, where its text ends, and where the tag ends. */
+  tagged: { name: string; textEnd: number; end: number } | null;
+  /** The bold text (`<bold Note />`) the stream is in or last passed on this line. */
+  bold: { from: number; to: number } | null;
+}
+
+const markupParser: StreamParser<MarkupState> = {
   tokenTable: {
     baseArm: tags.special(tags.number),
     enhancedArm: tags.special(tags.variableName),
     pairMark: tags.special(tags.tagName),
+    boldText,
     ...Object.fromEntries(elementTagNames.map((name) => [`el-${name}`, elementTint[name]!])),
   },
-  startState: (): {
-    comment: boolean;
-    declaration: boolean;
-    /** Inside ${…}: the base number next, the enhanced rest of a formula, or the closing brace. */
-    math: 'base' | 'rest' | 'close' | null;
-    table: boolean;
-    /** Inside a {{base}{enhanced}} pair: where the base arm and the enhanced arm end. */
-    pair: { baseEnd: number; enhancedEnd: number } | null;
-    /** Inside element-tagged text: its element, where its text ends, and where the tag ends. */
-    tagged: { name: string; textEnd: number; end: number } | null;
-  } => ({
+  startState: () => ({
     comment: false,
     declaration: false,
     math: null,
     table: false,
     pair: null,
     tagged: null,
+    bold: null,
   }),
   token(stream, state) {
     if (stream.sol()) {
@@ -180,6 +195,24 @@ export const clarityLanguage = StreamLanguage.define({
     return null;
   },
   languageData: { commentTokens: { line: '//', block: { open: '/*', close: '*/' } } },
+};
+
+/** The markup's tokens; those in bold text are also bold, whatever else they are. */
+export const clarityLanguage = StreamLanguage.define<MarkupState>({
+  ...markupParser,
+  token(stream, state) {
+    if (stream.sol()) state.bold = null;
+    const from = stream.pos;
+    boldTag.lastIndex = from;
+    const bold = stream.peek() === '<' ? boldTag.exec(stream.string) : null;
+    if (bold) {
+      const text = from + '<bold '.length;
+      state.bold = { from: text, to: text + bold[1]!.length };
+    }
+    const style = markupParser.token(stream, state);
+    if (!state.bold || from >= state.bold.to || stream.pos <= state.bold.from) return style;
+    return style ? `${style} boldText` : 'boldText';
+  },
 });
 
 export const clarityHighlighting = syntaxHighlighting(
@@ -187,6 +220,7 @@ export const clarityHighlighting = syntaxHighlighting(
     { tag: tags.special(tags.number), class: 'cm-base-arm' },
     { tag: tags.special(tags.variableName), class: 'cm-enhanced-arm' },
     { tag: tags.special(tags.tagName), class: 'cm-pair-mark' },
+    { tag: boldText, class: 'cm-tint-bold' },
     ...elementTagNames.map((name) => ({ tag: elementTint[name]!, class: `cm-el-${name}` })),
     { tag: tags.comment, color: 'var(--syn-comment)' },
     { tag: tags.keyword, color: 'var(--syn-keyword)' },

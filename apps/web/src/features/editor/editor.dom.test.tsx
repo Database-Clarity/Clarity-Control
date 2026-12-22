@@ -577,12 +577,12 @@ describe('one-click fixes', () => {
     const view = mount('Up #e and <enhanced/> x');
     act(() => view.dispatch({ selection: { anchor: 3, head: 5 } }));
     expect(document.querySelector('.cm-symbol-legacy')?.textContent).toBe('Old spelling');
-    act(() => button('.cm-symbol-popover', 'Use <enhanced/>')!.click());
+    act(() => button('.cm-symbol-popover', 'Update spelling')!.click());
     expect(view.state.doc.toString()).toBe('Up <enhanced/> and <enhanced/> x');
     act(() => view.dispatch({ selection: { anchor: 19, head: 30 } }));
-    expect(document.querySelector('.cm-symbol-popover code')?.textContent).toBe('<enhanced/>');
+    expect(document.querySelector('.cm-symbol-name')?.textContent).toBe('Enhanced arrow');
     expect(document.querySelector('.cm-symbol-legacy')).toBeNull();
-    expect(button('.cm-symbol-popover', 'Use <enhanced/>')).toBeUndefined();
+    expect(button('.cm-symbol-popover', 'Update spelling')).toBeUndefined();
   });
 
   it('a merged variable offers the delimited form in its popover', () => {
@@ -2706,6 +2706,13 @@ describe('in the editor', () => {
     expect(host.querySelector('.cm-el-solar')?.textContent).toBe('Scorch');
   });
 
+  it('raw view draws bold text bold, over the syntax colours in it, and nothing around it', () => {
+    const { view } = mount('Gain <bold a #X 5% <arrow/> b /> now <pve c />');
+    act(() => view.dispatch({ effects: toggleRaw.of(true) }));
+    const bold = [...host.querySelectorAll('.cm-tint-bold')].map((el) => el.textContent).join('');
+    expect(bold.trim()).toBe('a #X 5% <arrow/> b');
+  });
+
   it('a multi-word tag: the icon and only its first word share one unbreakable run', () => {
     mount('Gain <void Void Breaches /> now and <solar/>Scorch stacks.');
     const [tagIcon, symbolIcon] = host.querySelectorAll<HTMLElement>('.cm-symbol');
@@ -2719,7 +2726,7 @@ describe('in the editor', () => {
     expect(host.querySelector('.cm-tint-el')).toBeNull();
   });
 
-  it('the popover of pinned tagged text: Unwrap, Remove, and Change element', () => {
+  it('the popover of pinned tagged text: Untag, Remove, and Change element', () => {
     const { view } = mount('Gain <solar Scorch /> now');
     const tag = findTags(view.state.doc.toString())[0]!;
     expect(tag).toMatchObject({ name: 'solar', element: true });
@@ -2742,7 +2749,7 @@ describe('in the editor', () => {
           .click(),
       );
     pin();
-    expect(popover().querySelector('code')?.textContent).toBe('<solar … />');
+    expect(popover().querySelector('.cm-symbol-name')?.textContent).toBe('Solar');
     expect(popover().querySelector('[aria-pressed="true"]')?.getAttribute('aria-label')).toBe(
       'Solar',
     );
@@ -2751,7 +2758,7 @@ describe('in the editor', () => {
     expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe(
       'Scorch',
     );
-    click('Unwrap');
+    click('Untag');
     expect(view.state.doc.toString()).toBe('Gain <arc/>Scorch now');
     act(() => void undo(view));
     expect(view.state.doc.toString()).toBe('Gain <arc Scorch /> now');
@@ -2779,16 +2786,16 @@ describe('in the editor', () => {
     act(() => button('Change to Strand').click());
     expect(view.state.doc.toString()).toBe('Gain <strand Scorch /> now');
     expect(pressed()).toBe('Strand');
-    expect(popover().querySelector('code')?.textContent).toBe('<strand … />');
+    expect(popover().querySelector('.cm-symbol-name')?.textContent).toBe('Strand');
     act(() => button('Change to Stasis').click());
     expect(view.state.doc.toString()).toBe('Gain <stasis Scorch /> now');
     expect(pressed()).toBe('Stasis');
     act(() => button('Change to Strand').click());
-    act(() => button('Unwrap').click());
+    act(() => button('Untag').click());
     expect(view.state.doc.toString()).toBe('Gain <strand/>Scorch now');
   });
 
-  it('keys on pinned tagged text: Alt+Backspace unwraps, Backspace removes', () => {
+  it('keys on pinned tagged text: Alt+Backspace untags, Backspace removes', () => {
     const { view } = mount('Gain <void Volatile /> now');
     const pin = () =>
       act(() => {
@@ -3833,9 +3840,9 @@ describe('findSymbols / findTags', () => {
       true,
       false,
     ]);
-    // Selecting it (a click or the arrows) opens the same popover with its markup.
+    // Selecting it (a click or the arrows) opens the same popover with its name.
     act(() => view.dispatch({ selection: { anchor: 3, head: 5 } }));
-    expect(document.querySelector('.cm-symbol-popover code')?.textContent).toBe('#e');
+    expect(document.querySelector('.cm-symbol-name')?.textContent).toBe('Enhanced arrow');
     act(() => view.dispatch({ effects: toggleRaw.of(true) }));
     expect(symbols()).toEqual([]);
     expect(content()).toBe('Up #e and <arc/>');
@@ -4112,22 +4119,19 @@ describe('symbol view', () => {
     expect(host.querySelectorAll('.cm-symbol-selected')).toHaveLength(0);
   });
 
-  it('popover mode: a selected symbol shows its markup, Enter edits it, Esc cancels', () => {
+  it('a selected icon shows its plain name; Enter keeps it and puts the caret after it', () => {
     const { view } = mount();
     const from = doc.indexOf('<arc/>');
     act(() => view.dispatch({ selection: { anchor: from, head: from + 6 } }));
-    expect(host.querySelector('.cm-symbol-popover code')?.textContent).toBe('<arc/>');
+    expect(host.querySelector('.cm-symbol-popover')?.textContent).toBe(
+      'ArcGroup with iconBackspace remove',
+    );
     act(() => {
       key(view, { key: 'Enter' });
     });
-    const input = host.querySelector<HTMLInputElement>('.cm-symbol-input')!;
-    expect(input.value).toBe('<arc/>');
-    input.value = '<void/>';
-    act(() => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
-    expect(view.state.doc.toString()).toBe(doc.replace('<arc/>', '<void/>'));
-    expect(host.querySelector('.cm-symbol-input')).toBeNull();
+    expect(host.querySelector('.cm-symbol-popover')).toBeNull();
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(view.state.selection.main).toMatchObject({ from: from + 6, to: from + 6 });
   });
 
   it('hover shows the popover without touching the document', () => {
@@ -4137,7 +4141,7 @@ describe('symbol view', () => {
       widget.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
     });
     expect(view.state.doc.toString()).toBe(doc);
-    expect(host.querySelector('.cm-symbol-popover code')?.textContent).toBe('<arc/>');
+    expect(host.querySelector('.cm-symbol-name')?.textContent).toBe('Arc');
     act(() => {
       widget.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
     });
@@ -4152,37 +4156,52 @@ describe('symbol view', () => {
       tint.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
     });
     expect(view.state.doc.toString()).toBe(doc);
-    expect(host.querySelector('.cm-symbol-popover code')?.textContent).toBe('<pve … />');
+    expect(host.querySelector('.cm-symbol-name')?.textContent).toBe('PvE');
     act(() => {
       tint.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
     });
     expect(host.querySelector('.cm-symbol-popover')).toBeNull();
   });
 
-  it('a pinned tag edits its colour with Enter and loses its markup (keeping the text) with Backspace', () => {
-    const { view } = mount();
-    const inner = doc.indexOf('3');
-    act(() =>
-      view.dispatch({ selection: { anchor: inner, head: inner + 1 }, effects: pinTag.of(true) }),
+  it('Enter on a pinned tag puts the caret at the end of its text', () => {
+    for (const name of ['bold', 'exotic', 'pve', 'pvp', 'solar', 'yellow']) {
+      const text = `x <${name} ab /> y`;
+      const { view } = mount(text);
+      const from = text.indexOf('ab');
+      act(() => view.dispatch({ selection: { anchor: from + 1 } }));
+      act(() => {
+        key(view, { key: 'Enter', altKey: true });
+      });
+      // The pointer rests on the text too, as after an Alt+click.
+      const at = vi.spyOn(view, 'posAtCoords').mockReturnValue(from + 1);
+      act(() => {
+        tints()[0]!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      });
+      at.mockRestore();
+      expect(host.querySelector('.cm-symbol-hint')?.textContent).toContain('Enter edit text');
+      act(() => {
+        key(view, { key: 'Enter' });
+      });
+      expect(host.querySelector('.cm-symbol-popover')).toBeNull();
+      expect(view.state.doc.toString()).toBe(text);
+      expect(view.state.selection.main).toMatchObject({ from: from + 2, to: from + 2 });
+      // What is typed there is in the tag.
+      act(() => view.dispatch(view.state.replaceSelection('c'), { userEvent: 'input.type' }));
+      expect(view.state.doc.toString()).toBe(`x <${name} abc /> y`);
+    }
+  });
+
+  it('a pinned tag loses its markup (keeping the text) with Backspace', () => {
+    const { view } = mount('x <yellow 3 /> y');
+    act(() => view.dispatch({ selection: { anchor: 10, head: 11 }, effects: pinTag.of(true) }));
+    // Named in words, its fix too.
+    expect(host.querySelector('.cm-symbol-popover')?.textContent).toBe(
+      'YellowRetiredChange to ExoticEnter edit text',
     );
-    expect(host.querySelector('.cm-symbol-popover code')?.textContent).toBe('<pve … />');
-    expect(host.querySelector('.cm-symbol-hint')?.textContent).toContain('Enter edit');
-    act(() => {
-      key(view, { key: 'Enter' });
-    });
-    const input = host.querySelector<HTMLInputElement>('.cm-symbol-input')!;
-    expect(input.value).toBe('<pve');
-    input.value = '<blue';
-    act(() => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
-    expect(view.state.doc.toString()).toBe(doc.replace('<pve 3 />', '<blue 3 />'));
-    expect(tints().map((t) => t.className)).toContain('cm-tint cm-tint-blue');
-    // The text stays selected, so Backspace now removes the tag around it.
     act(() => {
       key(view, { key: 'Backspace' });
     });
-    expect(view.state.doc.toString()).toBe(doc.replace('<pve 3 />', '3'));
+    expect(view.state.doc.toString()).toBe('x 3 y');
   });
 
   it('selecting a tinted word (a double-click) does not pin the tag: no popover, Backspace deletes it', () => {
@@ -4213,22 +4232,6 @@ describe('symbol view', () => {
     expect(host.querySelector('.cm-symbol-popover')).toBeNull();
   });
 
-  it('emptying a tag edit removes the tag cleanly, with no stray " />"', () => {
-    const { view } = mount('x <yellow ab /> y');
-    act(() => view.dispatch({ selection: { anchor: 10, head: 12 }, effects: pinTag.of(true) }));
-    act(() => {
-      key(view, { key: 'Enter' });
-    });
-    const input = host.querySelector<HTMLInputElement>('.cm-symbol-input')!;
-    input.value = '  ';
-    act(() => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
-    expect(view.state.doc.toString()).toBe('x ab y');
-    expect(host.querySelector('.cm-symbol-input')).toBeNull();
-    expect(view.state.selection.main).toMatchObject({ from: 2, to: 4 });
-  });
-
   it('Alt+click on tinted text pins the tag: it selects the tag text and shows its popover', () => {
     const { view } = mount('x <yellow ab /> y');
     vi.spyOn(view, 'posAtCoords').mockReturnValue(11);
@@ -4238,7 +4241,7 @@ describe('symbol view', () => {
       );
     });
     expect(view.state.selection.main).toMatchObject({ from: 10, to: 12 });
-    expect(host.querySelector('.cm-symbol-popover code')?.textContent).toBe('<yellow … />');
+    expect(host.querySelector('.cm-symbol-name')?.textContent).toBe('Yellow');
   });
 
   describe('Alt+Enter pins the tag at the caret', () => {
@@ -4254,8 +4257,8 @@ describe('symbol view', () => {
       expect(host.querySelector('.cm-symbol-popover')).toBeNull();
       altEnter(view);
       expect(view.state.selection.main).toMatchObject({ from: 10, to: 12 });
-      expect(host.querySelector('.cm-symbol-popover code')?.textContent).toBe('<yellow … />');
-      expect(host.querySelector('.cm-symbol-hint')?.textContent).toContain('Enter edit');
+      expect(host.querySelector('.cm-symbol-name')?.textContent).toBe('Yellow');
+      expect(host.querySelector('.cm-symbol-hint')?.textContent).toContain('Enter edit text');
       // The pinned tag edits and removes exactly like the Alt+click one.
       act(() => {
         key(view, { key: 'Backspace' });
@@ -4275,7 +4278,7 @@ describe('symbol view', () => {
       const three = text.indexOf('3');
       act(() => view.dispatch({ selection: { anchor: three, head: three + 1 } }));
       altEnter(view);
-      expect(host.querySelector('.cm-symbol-popover code')?.textContent).toBe('<pve … />');
+      expect(host.querySelector('.cm-symbol-name')?.textContent).toBe('PvE');
     });
 
     it('does nothing without a tag at the caret, or for a selection outside or spanning tags', () => {
@@ -4286,26 +4289,6 @@ describe('symbol view', () => {
       expect(key(view, { key: 'Enter', altKey: true })).toBe(false);
       expect(view.state.selection.main).toMatchObject({ from: 8, to: 22 });
       expect(host.querySelector('.cm-symbol-popover')).toBeNull();
-      expect(view.state.doc.toString()).toBe(text);
-    });
-
-    it('leaves an open pinned popover (and its edit input) alone when pressed again', () => {
-      const { view } = mount(text);
-      act(() => view.dispatch({ selection: { anchor: 11 } }));
-      altEnter(view);
-      act(() => {
-        key(view, { key: 'Enter' });
-      });
-      const input = host.querySelector<HTMLInputElement>('.cm-symbol-input')!;
-      input.value = '<blue';
-      altEnter(view);
-      expect(host.querySelector<HTMLInputElement>('.cm-symbol-input')).toBe(input);
-      expect(input.value).toBe('<blue');
-      act(() => {
-        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      });
-      // Esc closes the input without editing.
-      expect(host.querySelector('.cm-symbol-input')).toBeNull();
       expect(view.state.doc.toString()).toBe(text);
     });
 

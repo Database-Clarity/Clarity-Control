@@ -222,8 +222,8 @@ async function check(theme, width, height, phone, scale, name) {
     const hovered = await insideScroller(page);
     assert.equal(hovered, true, `${label}: line-1 popover stays inside the editor (${hovered})`);
     assert.ok(
-      (await page.locator('.cm-symbol-popover code').textContent()).startsWith('<'),
-      `${label}: hover popover shows the markup`,
+      !(await page.locator('.cm-symbol-popover').textContent()).includes('<'),
+      `${label}: hover popover shows a plain name`,
     );
     assert.deepEqual(await lineTops(page), before, `${label}: hover moved text`);
     await page.screenshot({ path: `${shots}/${name}-hover.png` });
@@ -232,12 +232,13 @@ async function check(theme, width, height, phone, scale, name) {
   }
 
   if (!phone) {
-    // Tinted text on line 1: hover shows `<pve … />`, Alt+click pins it (Enter edits, Esc cancels).
+    // Tinted text on line 1: hover shows its name, Alt+click pins it, and Enter puts
+    // the caret in its text.
     await page.locator('.cm-tint-pve').first().hover();
     await page.locator('.cm-symbol-popover').waitFor();
     assert.equal(
-      (await page.locator('.cm-symbol-popover code').textContent()).trim(),
-      '<pve … />',
+      await page.locator('.cm-symbol-name').textContent(),
+      'PvE',
       `${label}: tint hover popover`,
     );
     assert.ok(await insideScroller(page), `${label}: line-1 tint popover stays inside the editor`);
@@ -252,30 +253,26 @@ async function check(theme, width, height, phone, scale, name) {
     await page.locator('.cm-symbol-hint').waitFor();
     assert.ok(await insideScroller(page), `${label}: pinned tint popover stays inside the editor`);
     await page.keyboard.press('Enter');
-    await page.locator('.cm-symbol-input').waitFor();
-    assert.deepEqual(await lineTops(page), before, `${label}: the tint edit popover moved text`);
+    await page.locator('.cm-symbol-popover').waitFor({ state: 'detached' });
+    assert.deepEqual(await lineTops(page), before, `${label}: editing the tint text moved text`);
     await page.screenshot({ path: `${shots}/${name}-tint-edit.png` });
-    await page.keyboard.press('Escape');
-    await page.locator('.cm-symbol-input').waitFor({ state: 'detached' });
     await page.locator('.cm-content').click({ position: { x: 4, y: 4 } });
   }
 
-  // Click selects the symbol: popover with the hint, Enter edits, Esc cancels. Nothing moves.
+  // Click selects the symbol: popover with the hint, Enter puts the caret after it. Nothing moves.
   await page.locator('.cm-symbol').nth(1).click();
   await page.locator('.cm-symbol-popover').waitFor();
   const pinned = await insideScroller(page);
   assert.equal(pinned, true, `${label}: pinned line-1 popover stays inside the editor (${pinned})`);
   assert.deepEqual(await lineTops(page), before, `${label}: selecting a symbol moved text`);
+  await page.screenshot({ path: `${shots}/${name}-pinned.png` });
   await page.keyboard.press('Enter');
-  await page.locator('.cm-symbol-input').waitFor();
-  assert.deepEqual(await lineTops(page), before, `${label}: the edit popover moved text`);
-  await page.screenshot({ path: `${shots}/${name}-edit.png` });
-  await page.keyboard.press('Escape');
-  await page.locator('.cm-symbol-input').waitFor({ state: 'detached' });
+  await page.locator('.cm-symbol-popover').waitFor({ state: 'detached' });
+  assert.deepEqual(await lineTops(page), before, `${label}: Enter on a symbol moved text`);
   assert.equal(
     await page.locator('.cm-symbol').count(),
     widgets.length,
-    `${label}: Esc keeps the symbols`,
+    `${label}: Enter keeps the symbols`,
   );
 
   // Raw toggle: the markup shows, toggling back restores the exact layout.

@@ -216,8 +216,9 @@ export const editorKeys: readonly EditorKey[] = [
     group: 'Keys: write',
     label: 'Open the caret’s tag',
     keys: 'Alt+Enter',
-    about: 'On tagged text (also Alt+click). Backspace then removes the tag and keeps the text.',
-    words: 'tag colour color remove unwrap',
+    about:
+      'On tagged text (also Alt+click). Enter then edits the text; Backspace removes the tag and keeps the text.',
+    words: 'tag colour color remove untag',
   },
   {
     id: 'key-comment',

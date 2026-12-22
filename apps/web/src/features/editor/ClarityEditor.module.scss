@@ -238,6 +238,7 @@
   }
   :global(.cm-tint-bold) {
     font-weight: 700;
+    -webkit-text-stroke-width: var(--code-bold-stroke);
   }
   // Element-tagged text (`<solar Scorch />`): symbol view draws the element's icon, then the text in
   // the element tint with a thin underline (no box, so nothing moves); raw view tints the same text
@@ -290,11 +291,6 @@
     flex-wrap: wrap;
     max-width: calc(100vw - 2 * var(--page-x, 0.5rem));
     box-sizing: border-box;
-    code {
-      font-family: var(--editor-font, Consolas, monospace);
-      font-variant-ligatures: none;
-      color: var(--var);
-    }
   }
   :global(.cm-symbol-hint) {
     color: var(--text2);
@@ -328,14 +324,6 @@
       min-height: 2rem;
       padding: 0 0.625rem;
     }
-  }
-  :global(.cm-symbol-input) {
-    min-width: 10rem;
-    font: inherit;
-    font-family: var(--editor-font, Consolas, monospace);
-    color: var(--text);
-    background: var(--ctl);
-    border: 1px solid var(--ctl-edge);
   }
 
   // Tab stops left by a snippet: background and underline only, so the text never moves.
