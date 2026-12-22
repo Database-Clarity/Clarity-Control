@@ -22,7 +22,13 @@ import {
 import { focusOnOpen } from '../../ui/focus';
 import { MarkupSnippet } from '../preview';
 import { closeLink, leaveLink, removeLink, writeLinkField, type OpenLink } from './linkFields';
-import { addressProblem, placeholderAddress, resolveAddress, webAddress } from './links';
+import {
+  addressNote,
+  addressProblem,
+  placeholderAddress,
+  resolveAddress,
+  webAddress,
+} from './links';
 import {
   canOpen,
   openDefinition,
@@ -68,6 +74,15 @@ function choicesFor(name: string, doc: string, globals: MarkupGlobals): Choice[]
     add(globals.variables, false);
   }
   return [...found.values()];
+}
+
+/** Scrolls a list, and only the list, to its highlighted choice. */
+function showActive(list: Element | null) {
+  const option = list?.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
+  if (!list || !option) return;
+  const box = list.getBoundingClientRect();
+  if (option.top < box.top) list.scrollTop -= box.top - option.top;
+  else if (option.bottom > box.bottom) list.scrollTop += option.bottom - box.bottom;
 }
 
 /**
@@ -124,9 +139,12 @@ export function LinkPopover({
     return () => document.removeEventListener('pointerdown', press, true);
   }, [view]);
 
+  // The room the open list was last fitted to; 0 without a list.
+  const listRoom = useRef(0);
   const place = () => {
     const element = surface.current;
     if (!element) return;
+    const { scrollTop } = element;
     const first = view.coordsAtPos(link.openTo, 1);
     const last = view.coordsAtPos(link.closeFrom, -1);
     const scroller = view.scrollDOM.getBoundingClientRect();
@@ -136,16 +154,27 @@ export function LinkPopover({
     const area = visibleArea();
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     element.style.maxHeight = '';
-    applyPlacement(
-      element,
-      placeAnchored({
-        trigger: { top: first.top, bottom: last.bottom, left: first.left, right: last.right },
-        area,
-        width: isPhone() ? area.width : 23 * rem,
-        height: element.scrollHeight + 2,
-        align: 'start',
-      }),
-    );
+    const placement = placeAnchored({
+      trigger: { top: first.top, bottom: last.bottom, left: first.left, right: last.right },
+      area,
+      width: isPhone() ? area.width : 23 * rem,
+      height: element.scrollHeight + 2,
+      align: 'start',
+    });
+    applyPlacement(element, placement);
+    element.style.setProperty('--room', `${placement.maxHeight}px`);
+    element.scrollTop = scrollTop;
+    // Where not everything fits (a phone's keyboard), an open list keeps its field above it.
+    const list = element.querySelector('[role="listbox"]');
+    const room = list ? placement.maxHeight : 0;
+    if (list?.parentElement && room !== listRoom.current) {
+      element.scrollTop +=
+        list.parentElement.getBoundingClientRect().top -
+        element.getBoundingClientRect().top -
+        rem / 2;
+      showActive(list);
+    }
+    listRoom.current = room;
   };
   const placeNow = useRef(place);
   placeNow.current = place;
@@ -177,9 +206,15 @@ export function LinkPopover({
     } else if (event.key === 'Tab') {
       // Tab stays among the fields and buttons; Enter and Escape go back to the text.
       const stops = [
-        ...(surface.current?.querySelectorAll<HTMLElement>('input, button:not([tabindex="-1"])') ??
-          []),
-      ].filter((stop) => !stop.hasAttribute('disabled'));
+        ...(surface.current?.querySelectorAll<HTMLElement>(
+          'input, button:not([tabindex="-1"]), [role="group"]',
+        ) ?? []),
+      ].filter(
+        (stop) =>
+          !stop.hasAttribute('disabled') &&
+          // A long explanation scrolls by key.
+          (stop.role !== 'group' || stop.scrollHeight > stop.clientHeight),
+      );
       const at = stops.indexOf(document.activeElement as HTMLElement);
       stops[(at + (event.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus();
     } else return;
@@ -251,7 +286,9 @@ export function LinkPopover({
         listAtOnce={isTitle}
         placeholder={isTitle ? 'Choose a title' : 'https://'}
         write={writeTarget}
+        fit={() => placeNow.current()}
         problem={problem}
+        note={isTitle || problem ? null : addressNote(target, globals)}
         about={(name) => {
           if (name === '') return null;
           const chosen = name ?? (isTitle ? target : undefined);
@@ -259,7 +296,12 @@ export function LinkPopover({
             const found = resolveIn({ kind: 'title', name: chosen }, doc, host);
             if (found.status !== 'found') return null;
             return (
-              <div className={styles.explanation}>
+              <div
+                className={styles.explanation}
+                role="group"
+                aria-label="Explanation"
+                tabIndex={-1}
+              >
                 <MarkupSnippet
                   text={found.value ?? ''}
                   lang={found.lang ?? host.lang}
@@ -323,9 +365,11 @@ function Field({
   write,
   placeholder,
   problem = null,
+  note = null,
   choices,
   choicesLabel,
   listAtOnce = false,
+  fit,
   about,
 }: {
   label: string;
@@ -337,10 +381,14 @@ function Field({
   placeholder?: string;
   /** What is wrong with the value in the text. */
   problem?: string | null;
+  /** A warning about a value that works. */
+  note?: string | null;
   choices?: readonly Choice[];
   choicesLabel?: string;
   /** The list opens with the field (a title is always chosen from it). */
   listAtOnce?: boolean;
+  /** Fits the popover again when the list opens, closes, or changes its length. */
+  fit?(): void;
   /** What a choice, or the value in the text, stands for (nothing for an empty or refused draft). */
   about?(choice?: string): ReactNode;
 }) {
@@ -358,13 +406,14 @@ function Field({
     if (draft.trim() !== value && refusal === null && draft.trim()) setDraft(value);
   }
   const listbox = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    listbox.current?.children[active]?.scrollIntoView({ block: 'nearest' });
-  }, [active]);
+  useEffect(() => showActive(listbox.current), [active]);
 
   const wanted = filter.trim().replace(/^#\{?/, '').toLowerCase();
   const matching = (choices ?? []).filter((item) => item.name.toLowerCase().includes(wanted));
   const showList = listed && !readOnly && matching.length > 0;
+  const fitNow = useRef(fit);
+  fitNow.current = fit;
+  useLayoutEffect(() => fitNow.current?.(), [showList, matching.length]);
   const openList = () => {
     if (!choices?.length || readOnly) return;
     setFilter('');
@@ -384,27 +433,34 @@ function Field({
   };
   const keys = (event: KeyboardEvent) => {
     if (!choices?.length || event.nativeEvent.isComposing) return;
+    const picks = showList && matching[active];
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       const step = event.key === 'ArrowDown' ? 1 : -1;
       if (!showList) openList();
       else setActive((active + step + matching.length) % matching.length);
-    } else if (showList && event.key === 'Enter' && matching[active]) choose(matching[active]);
+    } else if (event.key === 'Enter' && picks) choose(picks);
     else if (showList && event.key === 'Escape') setListed(false);
     else return;
     event.preventDefault();
     event.stopPropagation();
   };
-  // An empty field says nothing until something was typed: the placeholder asks for it.
-  const reason = draft.trim() ? (refusal ?? problem) : blank ? null : problem;
+  // An empty field says nothing until something was typed: the placeholder asks for it. Neither
+  // does a name being typed while the list has a match, whose meaning shows instead.
+  const matched = showList && active >= 0;
+  const reason = matched || (blank && !draft.trim()) ? null : (refusal ?? problem);
+  const said = reason ?? (matched || !draft.trim() ? null : note);
 
   return (
     <div className={styles.field}>
       <label htmlFor={id}>{label}</label>
       <div
         className={styles.control}
-        // Leaving the field for anything but its list closes the list.
+        // Leaving the field for anything but its list closes the list, and an emptied field shows
+        // what the text has.
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setListed(false);
+          if (event.currentTarget.contains(event.relatedTarget)) return;
+          setListed(false);
+          if (!blank && !draft.trim()) setDraft(value);
         }}
       >
         <input
@@ -418,7 +474,7 @@ function Field({
           readOnly={readOnly}
           placeholder={placeholder}
           aria-invalid={reason ? true : undefined}
-          aria-describedby={reason ? `${id}-reason` : undefined}
+          aria-describedby={said ? `${id}-reason` : undefined}
           {...(choices?.length &&
             !readOnly && {
               role: 'combobox',
@@ -430,7 +486,11 @@ function Field({
             })}
           onFocus={() => listAtOnce && blank && !draft && openList()}
           onClick={() => listAtOnce && openList()}
-          onKeyDown={keys}
+          onKeyDown={(event) => {
+            // A refused value is not lost to Enter: the field stays, with the reason.
+            if (event.key === 'Enter' && refusal && !matched) event.stopPropagation();
+            else keys(event);
+          }}
           onChange={(event) => {
             const next = event.target.value;
             change(next);
@@ -479,9 +539,9 @@ function Field({
           </ul>
         )}
       </div>
-      {reason && (
+      {said && (
         <p id={`${id}-reason`} className={styles.problem} role="status">
-          {reason}
+          {said}
         </p>
       )}
       {about?.(showList ? matching[active]?.name : draft.trim() && !refusal ? undefined : '')}

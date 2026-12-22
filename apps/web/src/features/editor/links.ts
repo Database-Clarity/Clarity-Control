@@ -128,6 +128,18 @@ export function addressProblem(target: string, globals: MarkupGlobals): string |
 }
 
 /**
+ * What a working address holds that validation warns about: a `#name` no variable has, which stays
+ * as it is written (the `#gid=0` of a sheet's address). Null when there is none.
+ */
+export function addressNote(target: string, globals: MarkupGlobals): string | null {
+  const address = resolveAddress(target, globals);
+  for (const [, name] of target.matchAll(/#\{?([a-zA-Z0-9]+)\}?/g))
+    if (new RegExp(`#\\{?${name}\\b`).test(address))
+      return `There is no variable named ${name}, so #${name} stays in the address.`;
+  return null;
+}
+
+/**
  * Links whose address opens nothing. Their address is hidden, so the editor says it on the text
  * (`onLinkText`); a missing title or variable is already a validation warning.
  */

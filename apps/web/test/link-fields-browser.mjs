@@ -199,8 +199,12 @@ async function desktop() {
       await input.fill('a [b]');
       assert(await dialog(page).getByText('cannot hold').isVisible());
       assert.equal(await text(page), doc);
+      await page.keyboard.press('Enter');
+      assert(await dialog(page).getByText('cannot hold').isVisible(), 'Enter keeps a refused value');
       await input.fill('');
       assert.equal(await text(page), doc);
+      await page.keyboard.press('Tab');
+      assert.equal(await input.inputValue(), 'wiki', 'an emptied field shows what the text has');
       await page.keyboard.press('Escape');
       assert.equal(await text(page), doc);
     },
@@ -289,6 +293,18 @@ async function desktop() {
       assert(await dialog(page).getByText(reason).isVisible(), words);
       await page.keyboard.press('Escape');
     }
+  });
+  await check('an address that works says why it is marked, and opens', async () => {
+    await reset(page, 'See <link sheet [https://sheet.fixture.invalid/edit?gid=1#gid=1] />.');
+    await ref(page, 'sheet').click();
+    assert(await dialog(page).getByText('There is no variable named gid').isVisible());
+    await shot(page, 'desktop-sheet');
+    await dialog(page).getByRole('button', { name: 'Open address' }).click();
+    assert.deepEqual(await page.evaluate(() => window.opened.splice(0)), [
+      'https://sheet.fixture.invalid/edit?gid=1#gid=1',
+    ]);
+    await page.keyboard.press('Escape');
+    await reset(page);
   });
   await check('Ctrl+Click and F12 open the address or the definition', async () => {
     await ref(page, 'wiki').click({ modifiers: ['Control'] });
@@ -445,6 +461,31 @@ async function touch() {
       .tap({ position: { x: 5, y: 8 } });
     await dialog(page).waitFor({ state: 'detached' });
   });
+  await check('with the keyboard open, a long list scrolls under its field', async () => {
+    const lines = Array.from({ length: 24 }, (_, at) => `title Entry${at} (\nShort words.\n)`);
+    await reset(page, `${'Line.\n'.repeat(5)}See <title it [Entry20] /> now.\n${lines.join('\n')}`);
+    await ref(page, 'it').tap();
+    await page.setViewportSize({ width: 390, height: 430 });
+    const input = field(page, 'Title');
+    const both = async (step) => {
+      await settle(page);
+      const area = await dialog(page).boundingBox();
+      for (const item of [input, page.getByRole('option', { selected: true })]) {
+        const box = await item.boundingBox();
+        assert(
+          box.y >= area.y && box.y + box.height <= area.y + area.height,
+          `${step}: ${JSON.stringify([area, box])}`,
+        );
+      }
+    };
+    await input.tap();
+    await both('opened');
+    await shot(page, 'touch-list');
+    await input.fill('Entry1');
+    await both('typed');
+    for (let step = 0; step < 6; step++) await page.keyboard.press('ArrowDown');
+    await both('by key');
+  });
   await finish(run);
 }
 
@@ -465,8 +506,10 @@ async function screens() {
             await inside(page);
             await shot(page, `${theme}-${width}-${scale}-${words}`);
             await page.keyboard.press('Escape');
-            // Off the text, so its hover card goes too.
-            if (!phone) await page.mouse.move(2, 2);
+            // Off the text, so its hover card goes too, or never comes.
+            if (phone) await page.touchscreen.tap(2, 2);
+            else await page.mouse.move(2, 2);
+            await dialog(page).waitFor({ state: 'detached' });
             await page.locator('.cm-tooltip-hover').waitFor({ state: 'detached' });
           }
           assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

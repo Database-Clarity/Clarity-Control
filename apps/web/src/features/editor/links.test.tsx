@@ -18,7 +18,14 @@ import {
   removeLink,
   writeLinkField,
 } from './linkFields';
-import { findLinks, linkIssues, linkTargetsDiffer, markedIssues } from './links';
+import {
+  addressNote,
+  addressProblem,
+  findLinks,
+  linkIssues,
+  linkTargetsDiffer,
+  markedIssues,
+} from './links';
 import { drawnMarkup, findTags, symbolExtensions, toggleRaw } from './symbols';
 import { tagDeletion } from './tagDelete';
 import type { SymbolReveal } from '../../stores/settings';
@@ -291,6 +298,14 @@ describe('problems', () => {
     expect(messages('javascript:alert(1)')).toHaveLength(1);
     expect(messages('https://example.com')).toEqual(['This link has no address yet.']);
     expect(linkIssues('var Mine = https://a.test\n<link a [#Mine] />', globals)).toEqual([]);
+  });
+
+  it('explains the warning about a working address', () => {
+    const sheet = 'https://sheet.test/edit?gid=1#gid=1';
+    expect(addressProblem(sheet, globals)).toBeNull();
+    expect(addressNote(sheet, globals)).toContain('no variable named gid');
+    expect(addressNote('#{Guide}?x=1', globals)).toBeNull();
+    expect(addressNote('https://wiki.test', globals)).toBeNull();
   });
 
   it('marks an issue inside the hidden code, or about the whole link, on the text too', () => {

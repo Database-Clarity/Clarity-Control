@@ -3,6 +3,10 @@
 
 // The fields of a link or title, beside its text. Fixed, so nothing in the text moves.
 .popover {
+  --field: 1.75rem;
+  @include theme.mobile-or-coarse {
+    --field: var(--tap);
+  }
   position: fixed;
   z-index: 60;
   box-sizing: border-box;
@@ -93,7 +97,8 @@
 }
 
 .list {
-  max-height: 10.5rem;
+  // In a popover with little room (`--room`), what is left under the field.
+  max-height: clamp(var(--field), calc(var(--room, 100vh) - var(--field) - 1.25rem), 10.5rem);
   margin: 0.25rem 0 0;
   padding: 0;
   overflow-y: auto;
@@ -136,6 +141,9 @@
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line);
+  &:focus-visible {
+    @include controls.focus-ring;
+  }
 }
 
 .actions {
