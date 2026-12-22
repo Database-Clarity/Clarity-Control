@@ -196,6 +196,22 @@ function keptRows(
   };
 }
 
+/** The hash whose text a live pointer shows, through other pointers; none if it ends nowhere. */
+function shownText(
+  row: Record<string, unknown>,
+  merged: Readonly<Record<string, unknown>>,
+): number | undefined {
+  const seen = new Set<unknown>();
+  let hash = row.aliasOf;
+  for (;;) {
+    const target = merged[String(hash)];
+    if (!isRecord(target) || seen.has(hash)) return undefined;
+    if (!('aliasOf' in target)) return Number(hash);
+    seen.add(hash);
+    hash = target.aliasOf;
+  }
+}
+
 /**
  * Whether a live stub outlives a recompute that has no stub for it: the game's item list (the
  * catalog) no longer has the perk, the entry whose text it shows, or the one it goes through. Only a
@@ -208,10 +224,8 @@ function lostStub(
   { aliases, catalog }: { aliases: Aliases; catalog: LegacyCatalog },
 ): boolean {
   if (!isRecord(row) || row.aliasOf === undefined) return false;
-  const target = merged[String(row.aliasOf)];
   return (
-    isRecord(target) &&
-    !('aliasOf' in target) &&
+    shownText(row, merged) !== undefined &&
     ((row.aliasKind !== 'sandbox' && !catalog[key]) ||
       !catalog[String(row.aliasOf)] ||
       (!!aliases[key] && !catalog[aliases[key].to]))
@@ -274,23 +288,24 @@ export function mergeLivePerks(
       }),
       ...Object.keys(groups.aliases).filter((key) => groups.aliases[key]?.kind === 'name'),
     ]);
+    const unmatched: string[] = [];
     for (const key of keys) {
       if (Object.hasOwn(entries, key) || keeps(key)) continue;
       const stub = aliasStub(key, groups.aliases, groups.catalog);
       const target = stub && merged[String(stub.aliasOf)];
       if (stub && isRecord(target) && !('aliasOf' in target)) merged[key] = stub;
-      else if (!lostStub(key, merged[key], merged, groups)) delete merged[key];
+      else unmatched.push(key);
     }
+    const lost = new Set(unmatched.filter((key) => lostStub(key, merged[key], merged, groups)));
     // A pointer of a perk Bungie removed whose entry became a pointer in this publish follows it,
     // as every pointer shows its entry's text. Only its own published removal takes it out.
     for (const [key, row] of Object.entries(merged)) {
-      if (!isRecord(row) || row.aliasOf === undefined || groups.catalog[key]) continue;
-      const via = merged[String(row.aliasOf)];
-      if (!isRecord(via) || via.aliasOf === undefined || via.aliasOf === Number(key)) continue;
-      const target = merged[String(via.aliasOf)];
-      if (isRecord(target) && !('aliasOf' in target))
-        merged[key] = { ...row, aliasOf: via.aliasOf };
+      if (!isRecord(row) || row.aliasOf === undefined) continue;
+      if (groups.catalog[key] && !lost.has(key)) continue;
+      const shown = shownText(row, merged);
+      if (shown !== undefined && shown !== row.aliasOf) merged[key] = { ...row, aliasOf: shown };
     }
+    for (const key of unmatched) if (!lost.has(key)) delete merged[key];
   }
   return merged;
 }

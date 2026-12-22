@@ -123,6 +123,44 @@ test('a removed member keeps its live stubs until its own publish', () => {
   expect(mergeLivePerks(live, other, undefined, groups)).not.toHaveProperty('43');
 });
 
+test('a perk Bungie removed follows its entry when that becomes a pointer', () => {
+  const facts = { name: 'Perk', type: 'Weapon Trait' };
+  const catalog = { 42: facts, 50: facts };
+  const pointer = (hash: number, aliasOf: number, aliasKind = 'name') => ({
+    hash,
+    aliasOf,
+    aliasKind,
+    ...facts,
+  });
+  const [first, next] = [tooltip(), { ...tooltip(), hash: 50 }];
+  const text = exportLegacy([first, next], 0, catalog);
+  const aliases = { 42: { to: 50, kind: 'name' as const } };
+  const groups = { aliases, catalog };
+  const main = exportLegacy([next], 0, catalog, aliases);
+  // One step: 43 shows the text of 42, which this publish turns into a pointer to 50.
+  const live = { ...text, 43: pointer(43, 42) };
+  const merged = mergeLivePerks(live, main, undefined, groups);
+  expect(merged).toEqual({ 42: main[42], 43: pointer(43, 50), 50: main[50] });
+  expect(mergeLivePerks(merged, {}, undefined, groups)).toEqual(merged);
+  // More steps, whichever order they are read in.
+  const longer = { ...live, 41: pointer(41, 43), 44: pointer(44, 41) };
+  expect(mergeLivePerks(longer, main, undefined, groups)).toEqual({
+    ...merged,
+    41: pointer(41, 50),
+    44: pointer(44, 50),
+  });
+  // A perk still in the game follows too, when only the entry it shows is gone.
+  const gone = { aliases: {}, catalog: { 43: facts, 50: facts } };
+  const lost = { 43: pointer(43, 42), 42: pointer(42, 50), 50: text[50] };
+  expect(mergeLivePerks(lost, {}, undefined, gone)).toEqual({
+    ...lost,
+    43: pointer(43, 50),
+  });
+  // Pointers without a text at the end, or in a circle, still go.
+  const circle = { 50: text[50], 43: pointer(43, 44), 44: pointer(44, 43), 45: pointer(45, 46) };
+  expect(mergeLivePerks(circle, {}, undefined, gone)).toEqual({ 50: text[50] });
+});
+
 test.each(['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand', 'prismatic'])(
   'passes %s markup unchanged into both consumer editor fields',
   (icon) => {
