@@ -64,7 +64,10 @@ For base/enhanced pairs and set bonuses on production (publisher version 3), fir
 built with `--production-publish-holds` on `converter`, then the production publisher, then deploy
 the Worker with `LIVE_BRANCH` `converter`. Until all three agree, those rows are refused and nothing
 is written. `bundle.json` then has `setBonusesReleased: true`, which lets Review select set bonuses.
-Going back to TEST installs this same runtime with `--target=test`, so the version is not lowered.
+Before the first production publish, go back by reverting the installation and the shared text switch
+together, newest commit first: `editor-data` and `converter` in one atomic push. `--target=test` alone
+is refused after the switch ("belongs to another LIVE branch"). After a production publish, only go
+forward, and never lower the version.
 
 For schedule preparation (version 1), install the verified runtime and serialized workflow first,
 reconcile legacy in-flight operations, and never install a lower publisher version. Only then
@@ -271,7 +274,8 @@ Stop/recover (G8): first run `gh workflow disable main.yml` for the data repo, a
 pipeline's own builds do not use main.yml; a push to converter by hand builds nothing meanwhile.
 Stop intake and drain/reconcile before restoring approved artifacts.
 Keep receipts, request credits, and append-only export pins. Forward-revert data and workflow
-changes; never reset, force-push, overwrite held refs, or lower the publisher version. A target
+changes; never reset, force-push, overwrite held refs, or lower the publisher version (one exception:
+undoing the production installation before its first publish, see publisher version 3 above). A target
 rollback requires a deliberate `--target=test` plan, matching Worker/config changes, and
 reconciliation of every production-signed request first. Reverting config alone cannot undo
 already-published consumer output; restore it with an owner-approved forward publication.

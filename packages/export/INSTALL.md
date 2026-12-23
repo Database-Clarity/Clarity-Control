@@ -17,6 +17,9 @@ Nothing here is installed by this repository. Each step is a production change t
   packages/export and packages/core) and `PIN` names that source SHA; the script prints each file's sha256 for the
   install commit message. `config.json` holds the generator SHA used until the first publish receipt
   on `converter` names one (`--generator-sha`: the generator commit the publisher config pins).
+- After the production release, every later build for `converter` also needs
+  `--production-publish-holds`. Without it, every production publish is refused as soon as
+  production holds one base/enhanced pair.
 - `build-outputs.yml` has ONE canonical source: the S2 publisher template above. Do not
   restore an older workflow during an engine-only or kept-language install. The engine build
   script writes only `.exports/`; it never installs workflows. Workflow adoption follows the
