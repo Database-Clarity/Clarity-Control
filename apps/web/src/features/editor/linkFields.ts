@@ -87,7 +87,7 @@ export function rememberPlaceholders(
         stops.some((stop) => stop.from <= target.from && target.to <= stop.to),
       )
       .map(({ target }) => state.sliceDoc(target.from, target.to))
-      .filter((text) => text !== kept),
+      .filter((text) => !kept.includes(text)),
   );
 }
 

@@ -448,10 +448,18 @@ describe('the fields', () => {
       'https://d2clarity.com/guide',
       'https://d2clarity.com/guide',
     ],
+    [
+      'two selected lines that went into two links',
+      'https://a.test/1\nhttps://b.test/2',
+      'https://a.test/1',
+    ],
     ['a stop in a part of it', '', '123'],
   ])('an address with %s shows', (_, selected, stop) => {
     const view = editor(selected);
-    const insert = `<link Guide [${selected || 'https://light.gg/db/items/123'}] />`;
+    const insert = (selected || 'https://light.gg/db/items/123')
+      .split('\n')
+      .map((address) => `<link Guide [${address}] />`)
+      .join('\n');
     insertSnippet(view, insert, [stop], selected.length);
     expect(openLinkOf(view.state)).toMatchObject({ focus: 'target', blank: { target: false } });
     closeLink(view);
@@ -474,6 +482,8 @@ describe('the fields', () => {
   it.each(['link', 'title'])(
     'the first click on a new %s opens it, while its text is still selected',
     (id) => {
+      // jsdom has no text boxes; CodeMirror asks whether the press is on the selected text.
+      Range.prototype.getClientRects = (() => [new DOMRect(-1, -1, 9, 9)]) as never;
       const view = editor('');
       insertMarkup(
         view,
