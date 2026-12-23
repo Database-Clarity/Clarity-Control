@@ -56,64 +56,69 @@ interface NewerSave {
   at: number | undefined;
 }
 
-async function readNewer(
+/** A bundle this much newer than a save holds it, however long its build took. */
+const buildTimeMs = 60 * 60 * 1000;
+
+/**
+ * The newest save of a tooltip, and its text where this page shows another one. No `newest` when
+ * that is not known.
+ */
+async function readNewest(
   hash: number,
   name: string,
-  newest: HistoryCommit,
   signal?: AbortSignal,
-): Promise<NewerSave | undefined> {
+): Promise<{ shown: Tooltip | undefined; newest?: HistoryCommit; newer?: NewerSave }> {
+  // Taken before asking: a text that lands here meanwhile can be newer than the answer.
   const shown = shownText(hash);
+  const [newest, ...older] = (await getHistory(hash, 1, signal)).commits;
+  const { data } = useDataStore.getState();
+  if (!newest || !data) return { shown, newest };
+  const known = shown && savedTooltipCommit(shown);
+  if (known === newest.commit) return { shown, newest };
+  // This page holds a save the history does not list yet.
+  if (known && !older.some(({ commit }) => commit === known)) return { shown };
+  const at = (newest.date !== null && Date.parse(newest.date)) || undefined;
+  if (!known && at && at + buildTimeMs < Date.parse(data.bundle.generatedAt))
+    return { shown, newest };
   const saved = await versionAt(hash, newest.commit, signal);
-  if (publishes(saved) === publishes(shown)) return undefined;
-  const at = newest.date === null ? NaN : Date.parse(newest.date);
-  return { hash, name, shown, saved, commit: newest.commit, at: at || undefined };
+  return publishes(saved) === publishes(shown)
+    ? { shown, newest }
+    : { shown, newest, newer: { hash, name, shown, saved, commit: newest.commit, at } };
 }
 
 /**
  * Shows the newer texts. That takes them out of the selection, because a tick belongs to one
- * exact saved text. A tooltip this page changed while its text was being read is left alone;
- * false then.
+ * exact saved text. A tooltip this page changed while its text was being read is left alone.
  */
-function show(newer: readonly NewerSave[]): boolean {
+function show(newer: readonly NewerSave[]): void {
   const current = newer.filter(({ hash, shown }) => same(shownText(hash), shown));
   if (current.length)
     useNewerSaves.setState(({ names }) => ({
       names: new Map([...names, ...current.map(({ hash, name }) => [hash, name] as const)]),
     }));
   for (const { hash, saved, at, commit } of current) applyHeadToData(hash, saved, at, commit);
-  return current.length === newer.length;
 }
 
-/** A bundle this much newer than a save holds it, however long its build took. */
-const buildTimeMs = 60 * 60 * 1000;
-
 /**
- * Review names who saved the open tooltip last. True when the text on the page is that save's
- * text, or has now become it; false when that is not known, so no name may stand beside it.
+ * Who saved the open tooltip last, with that save's text on the page. Null when that is not known,
+ * so no name stands beside another text.
  */
-export async function showNewestSave(
+export async function newestSave(
   hash: number,
   name: string,
-  commits: readonly HistoryCommit[],
   signal: AbortSignal,
-): Promise<boolean> {
-  const newest = commits[0];
-  const { data } = useDataStore.getState();
-  const shown = shownText(hash);
-  if (!newest || !data) return true;
-  const known = shown && savedTooltipCommit(shown);
-  if (known === newest.commit) return true;
-  // This page holds a save the history does not list yet.
-  if (known && !commits.some(({ commit }) => commit === known)) return false;
-  if (
-    newest.date !== null &&
-    Date.parse(newest.date) + buildTimeMs < Date.parse(data.bundle.generatedAt)
-  )
-    return true;
+): Promise<HistoryCommit | null> {
   const { user } = useAuthStore.getState();
-  const newer = await readNewer(hash, name, newest, signal);
-  if (signal.aborted || !sameUser(useAuthStore.getState().user, user)) return false;
-  return !newer || show([newer]);
+  const { shown, newest, newer } = await readNewest(hash, name, signal);
+  if (
+    !newest ||
+    signal.aborted ||
+    !sameUser(useAuthStore.getState().user, user) ||
+    !same(shownText(hash), shown)
+  )
+    return null;
+  if (newer) show([newer]);
+  return newest;
 }
 
 const changedReason = /^(Saved text changed after review|The saved tooltip is missing)\b/;
@@ -137,13 +142,10 @@ export async function showChanged(rows: readonly { hash: number; name: string }[
   const { user } = useAuthStore.getState();
   const newer: NewerSave[] = [];
   for (let at = 0; at < rows.length; at += 6)
-    for (const found of await Promise.all(
-      rows.slice(at, at + 6).map(async ({ hash, name }) => {
-        const [newest] = (await getHistory(hash)).commits;
-        return newest && readNewer(hash, name, newest);
-      }),
+    for (const read of await Promise.all(
+      rows.slice(at, at + 6).map(({ hash, name }) => readNewest(hash, name)),
     ))
-      if (found) newer.push(found);
+      if (read.newer) newer.push(read.newer);
   if (sameUser(useAuthStore.getState().user, user)) show(newer);
 }
 

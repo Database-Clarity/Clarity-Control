@@ -59,7 +59,7 @@ let calls: { path: string; method: string; body?: unknown }[];
 let statusAnswer: string;
 let postAnswer: () => Response;
 /** What somebody else saved after the page loaded: the newest commit and its text. */
-let newerSave: { commit: string; date: string; tooltip: Tooltip } | undefined;
+let newerSave: { commit: string; date: string; author?: string; tooltip: Tooltip } | undefined;
 let inspectionIds: Set<string>;
 let inspectionResult: (opId: string, page: number) => Response | Promise<Response>;
 let inspectionAdmissionLost: boolean;
@@ -285,7 +285,7 @@ beforeEach(async () => {
                 commits: [
                   {
                     commit: newerSave.commit,
-                    author: 'Second editor',
+                    author: newerSave.author ?? 'Second editor',
                     date: newerSave.date,
                     message: 'Newer save',
                   },
@@ -662,7 +662,14 @@ const laterText = (text: string): NonNullable<typeof newerSave> => ({
 const detail = () => host.querySelector('section[aria-label="Selected change"]')!.textContent;
 
 it('shows the new text after a refused publish and never publishes it unseen', async () => {
+  newerSave = {
+    commit: 'b'.repeat(40),
+    date: '2026-01-01T00:02:00Z',
+    author: 'First editor',
+    tooltip,
+  };
   await mount();
+  await waitFor(() => expect(detail()).toContain('First editor'));
   await selectAll();
   await openPublish();
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -682,6 +689,8 @@ it('shows the new text after a refused publish and never publishes it unseen', a
   vi.setSystemTime(Date.now() + publishTiming.pollMs(0) + 500);
   await act(async () => void (await publishDriver.refresh()));
   await waitFor(() => expect(detail()).toContain('Their newer text'));
+  expect(detail()).not.toContain('First editor');
+  await waitFor(() => expect(detail()).toContain('Second editor'));
   expect(host.textContent).toContain(
     'Tooltip 10 changed after this list loaded. Review the new text before you publish it.',
   );

@@ -8,8 +8,8 @@ import { clearSavedOverlay, rememberSaved } from '../../stores/savedOverlay';
 import {
   followRefusals,
   newerSavesText,
+  newestSave,
   showChanged,
-  showNewestSave,
   useNewerSaves,
 } from './newerSave';
 
@@ -78,7 +78,7 @@ it('replaces an older text, and only that one', async () => {
   const other = shown(20);
   const newer = make(10, 'New', 5);
   server({ 10: { commit: commit('c', 5), tooltip: newer } });
-  expect(await showNewestSave(10, 'Ten', [commit('c', 5)], signal())).toBe(true);
+  expect(await newestSave(10, 'Ten', signal())).toEqual(commit('c', 5));
   expect(shown(10)).toEqual(newer);
   expect(shown(20)).toBe(other);
   expect(names()).toEqual(['Ten']);
@@ -87,11 +87,13 @@ it('replaces an older text, and only that one', async () => {
 it('says nothing and changes nothing where the text is the same or the save is old', async () => {
   const before = useDataStore.getState().data;
   server({ 10: { commit: commit('c', 5), tooltip: make(10, 'Old') } });
-  expect(await showNewestSave(10, 'Ten', [commit('c', 5)], signal())).toBe(true);
+  expect(await newestSave(10, 'Ten', signal())).toEqual(commit('c', 5));
   expect(getVersion).toHaveBeenCalledTimes(1);
   // The list was built an hour or more after that save: it holds it.
-  expect(await showNewestSave(10, 'Ten', [commit('d', -61)], signal())).toBe(true);
-  expect(await showNewestSave(10, 'Ten', [], signal())).toBe(true);
+  server({ 10: { commit: commit('d', -61), tooltip: make(10, 'Old') } });
+  expect(await newestSave(10, 'Ten', signal())).toEqual(commit('d', -61));
+  server({});
+  expect(await newestSave(10, 'Ten', signal())).toBeNull();
   expect(getVersion).toHaveBeenCalledTimes(1);
   expect(useDataStore.getState().data).toBe(before);
   expect(names()).toEqual([]);
@@ -103,17 +105,33 @@ it('never puts an older text over a save of this tab', async () => {
   put(mine);
   server({ 10: { commit: commit('c', 5), tooltip: make(10, 'Theirs before', 5) } });
   // The history does not list this tab's save yet: no name stands beside the text.
-  expect(await showNewestSave(10, 'Ten', [commit('c', 5)], signal())).toBe(false);
+  expect(await newestSave(10, 'Ten', signal())).toBeNull();
+  await showChanged([{ hash: 10, name: 'Ten' }]);
   expect(shown(10)).toBe(mine);
 
-  // A save that lands here while the text is being read also stays.
-  put(make(10, 'Old'));
-  vi.mocked(getVersion).mockImplementation(async (hash, id) => {
-    put(mine);
-    return { commit: id, tooltip: make(hash, 'Theirs', 5) };
-  });
-  expect(await showNewestSave(10, 'Ten', [commit('d', 5)], signal())).toBe(false);
-  expect(shown(10)).toBe(mine);
+  expect(names()).toEqual([]);
+});
+
+it.each([
+  ['the history', getHistory],
+  ['the text', getVersion],
+])('leaves a text alone that arrived while %s was being read', async (_, read) => {
+  const landed = make(10, 'Landed meanwhile', 6);
+  const run = [
+    () => newestSave(10, 'Ten', signal()),
+    () => showChanged([{ hash: 10, name: 'Ten' }]),
+  ];
+  for (const ask of run) {
+    put(make(10, 'Old'));
+    server({ 10: { commit: commit('c', 5), tooltip: make(10, 'Theirs before', 5) } });
+    const answer = vi.mocked(read).getMockImplementation() as (...args: unknown[]) => unknown;
+    vi.mocked(read).mockImplementation((async (...args: unknown[]) => {
+      put(landed);
+      return answer(...args);
+    }) as never);
+    expect((await ask()) ?? null).toBeNull();
+    expect(shown(10)).toBe(landed);
+  }
   expect(names()).toEqual([]);
 });
 
