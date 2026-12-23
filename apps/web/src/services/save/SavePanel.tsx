@@ -513,7 +513,7 @@ function SaveSession({
     changes.some((change) => changeKey(change) === changeKey(conflict)),
   );
   const paused = usePausedForOtherTab();
-  // AI changes in the editor wait for Keep or Undo before their text can be saved (spec 9.4).
+  // AI changes in the editor wait for Keep or Reject before their text can be saved (spec 9.4).
   const aiCounts = useAiHunks((state) => state.counts);
   const aiUndecided = changes.reduce(
     (total, { hash, global }) => total + (global ? 0 : (aiCounts[hash] ?? 0)),

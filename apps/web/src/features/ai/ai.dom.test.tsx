@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DraftStatus, type DraftTimingInfo, timingLine } from './DraftTiming';
 import type { Usage } from './adapters';
 import type { DraftProgress } from './run';
@@ -170,6 +170,11 @@ describe('DraftStatus', () => {
 
 describe("hunks", () => {
 let view: EditorView | undefined;
+
+beforeEach(() => {
+  // jsdom has no text layout; CodeMirror measures it in the first frame a slow test reaches.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+});
 
 afterEach(() => {
   view?.destroy();

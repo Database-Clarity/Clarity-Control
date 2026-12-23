@@ -25,13 +25,16 @@ const browser = await chromium.launch({
   headless: true,
 });
 
+// Where each line stands in the text: scrolling (at 125% the editor can scroll by 1 px) is not the
+// text moving.
 const lineTops = (page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll('.cm-line')].map((line) => {
+  page.evaluate(() => {
+    const scrolled = window.scrollY + document.querySelector('.cm-scroller').scrollTop;
+    return [...document.querySelectorAll('.cm-line')].map((line) => {
       const box = line.getBoundingClientRect();
-      return [Math.round(box.top * 10) / 10, Math.round(box.height * 10) / 10];
-    }),
-  );
+      return [Math.round((box.top + scrolled) * 10) / 10, Math.round(box.height * 10) / 10];
+    });
+  });
 const noOverflow = async (page, label) => {
   const overflow = await page.evaluate(() => {
     const wide = [...document.querySelectorAll('body *')].filter((el) => {
@@ -277,16 +280,16 @@ async function check(theme, width, height, phone, scale, name) {
 
   // Raw toggle: the markup shows, toggling back restores the exact layout.
   await page.locator('.cm-content').click({ position: { x: 4, y: 4 } });
-  // A pressed-state button naming the shortcut: in the markup row on a desktop, in the status bar
-  // on a phone, whose markup bar docks on the keyboard (092cdeaa: "Raw to the status bar").
+  // A pressed-state button naming the shortcut: in the markup row on a desktop, among the tools
+  // above the text on a phone, whose markup bar docks on the keyboard.
   const docked = (await page.locator('[data-markup-row][data-docked]').count()) > 0;
   const rawButton = docked
-    ? page.locator('[data-editor-status] button', { hasText: /^Raw$/ })
+    ? page.locator('[data-raw-toggle]')
     : page.locator('[data-markup-row] [data-raw-toggle]');
   assert.equal(
     await rawButton.isVisible(),
     true,
-    `${label}: raw button is in the ${docked ? 'status bar' : 'markup row'}`,
+    `${label}: raw button is in the ${docked ? 'phone tools' : 'markup row'}`,
   );
   if (docked)
     assert.equal(
@@ -294,7 +297,7 @@ async function check(theme, width, height, phone, scale, name) {
       0,
       `${label}: one raw button`,
     );
-  // Nothing in the bar covers Raw (at 390 an overflowing item once did): a tap at its centre
+  // Nothing covers Raw (at 390 an overflowing item once did): a tap at its centre
   // must reach it.
   await rawButton.scrollIntoViewIfNeeded();
   const cover = await rawButton.evaluate((button) => {
@@ -339,7 +342,7 @@ async function check(theme, width, height, phone, scale, name) {
     widgets.length,
     `${label}: back to symbols`,
   );
-  // Compared relative to line 1: tapping the status-bar button may scroll the page, which is not a reflow.
+  // Compared relative to line 1: tapping Raw may scroll the page, which is not a reflow.
   const relative = (tops) =>
     tops.map(([top, height]) => [Math.round((top - tops[0][0]) * 10) / 10, height]);
   assert.deepEqual(
@@ -362,7 +365,7 @@ try {
       await check(theme, width, height, phone, 0, `${theme}-${width}`);
     }
     await check(theme, 1280, 800, false, 85, `${theme}-1280-scale85`);
-    await check(theme, 1280, 800, false, 150, `${theme}-1280-scale150`);
+    await check(theme, 1280, 800, false, 125, `${theme}-1280-scale125`);
   }
   knownDefectSummary();
   console.log('symbols browser checks passed');

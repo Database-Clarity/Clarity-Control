@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dataVersion, type CompendiumData, type Tooltip } from '@clarity/core';
 import { checkDataVersion } from '../../services/dataVersion';
 import { DraftList, draftRows } from './DraftList';
-import { FinderIcon } from './FinderIcon';
+import { afterPaint, FinderIcon } from './FinderIcon';
 import { type EditorData, useDataStore } from '../../stores/data';
 import { clashError, useDraftStore } from '../../stores/drafts';
 import { upcomingStore } from '../tooltip/UpcomingSwitch.store';
@@ -31,6 +31,9 @@ import { TooltipNavigation } from './TooltipNavigation';
 import { exoticArmourRowIcon, previewPieceIcon } from './groupIcons';
 import { useConflictStore } from '../../stores/conflicts';
 import { useShellNotices } from './useShellNotices';
+
+/** Icons that wait for the paint show in one go: this ends with them, however late the frame is. */
+const iconsShown = () => act(() => new Promise<void>((resolve) => afterPaint(resolve)));
 
 describe("DraftList", () => {
 let host: HTMLDivElement;
@@ -252,8 +255,6 @@ let host: HTMLDivElement;
 
 let root: Root;
 
-const afterPaint = () => act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
-
 const image = () => host.querySelector('img');
 
 
@@ -271,17 +272,18 @@ afterEach(async () => {
 
 
 it('keeps the box and adds the image after the first paint', async () => {
-  await act(async () => root.render(<FinderIcon icon="/common/a.png" />));
+  // Not awaited: a slow machine could reach the next frame before the check for the empty box.
+  act(() => root.render(<FinderIcon icon="/common/a.png" />));
   expect(host.querySelector('span[aria-hidden]')).not.toBeNull();
   expect(image()).toBeNull();
-  await afterPaint();
+  await iconsShown();
   expect(image()?.getAttribute('src')).toBe('https://www.bungie.net/common/a.png');
 });
 
 
 it('a failed icon leaves the box empty; a recycled row with another icon shows it', async () => {
   await act(async () => root.render(<FinderIcon icon="/common/broken.png" />));
-  await afterPaint();
+  await iconsShown();
   await act(async () => void image()!.dispatchEvent(new Event('error')));
   expect(image()).toBeNull();
   expect(host.querySelector('span[aria-hidden]')).not.toBeNull();
@@ -1687,7 +1689,7 @@ describe('exotic armour in the finder', () => {
   it('shows the piece icon on a one-piece row and the perk icon on an Aeon row', async () => {
     await mount('/t/101');
     await act(async () => field().click());
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    await iconsShown();
     const icon = (text: string) =>
       options()
         .find((option) => option.textContent?.includes(text))!

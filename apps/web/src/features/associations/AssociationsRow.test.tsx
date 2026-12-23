@@ -11,6 +11,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { associationTargetItems } from './associations';
+import { afterPaint } from '../navigation/FinderIcon';
 import { reviewSaveChanges, useSaveState, visitSaveTooltip } from '../../services/save/state';
 
 vi.mock('./associations', async (importOriginal) => {
@@ -212,7 +213,8 @@ it('selects an icon row by click or key without changing the route, existing kin
   expect(options()).toHaveLength(0);
   await enterQuery('Alias for Delta');
   expect(options()[0]?.textContent).toContain('Delta');
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  // The icon comes after the row's first paint, however late that frame is.
+  await act(() => new Promise<void>((resolve) => afterPaint(resolve)));
   expect(options()[0]?.querySelector('img')?.src).toContain('/delta.png');
   await click(options()[0]);
   // It was the only match, so the search is done.
