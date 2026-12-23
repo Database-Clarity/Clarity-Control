@@ -3,12 +3,13 @@ import { markupCommentContext, type ValidationIssue } from '@clarity/core';
 const blockOpen = /^(?:enhanced|catalyst|exotic perk|(?:title|export) .+) \($/;
 
 export const blockEndMessage =
-  'The ) that ends an enhanced block must stand alone on its line. With anything after it, the block does not end, and base versions show the enhanced text.';
+  'The ) that ends an enhanced block must stand alone on its line. With anything after it, the block does not end: base versions show the enhanced text, or lose the text before the next block.';
 
 /**
  * Text after the `)` of an enhanced block: the converter ends a block only at a `)` alone on its
- * line, so the block stays open and its text shows everywhere. `fix` puts the text on a line of its
- * own. A block that still ends before the next one starts is read as written: no issue.
+ * line, so the block stays open: a base version shows its text, or loses what stands before the
+ * next block. `fix` puts the text on a line of its own. A block that still ends before the next one
+ * starts is read as written: no issue.
  */
 export function blockEndIssues(text: string): ValidationIssue[] {
   if (!/^\)[^\n]/m.test(text)) return [];

@@ -157,7 +157,12 @@ try {
       const typed = await page.evaluate(() => document.querySelector('.cm-content').textContent);
       assert.ok(typed.endsWith('<pv'), `${label}: typed text is in the document`);
       const options = page.locator('[role=option]');
-      assert.ok((await options.count()) >= 3, `${label}: menu lists options`);
+      // The pair of both is a team snippet, which the synthetic page has none of.
+      assert.deepEqual(
+        await options.allInnerTexts(),
+        ['<pve />', '<pvp />'],
+        `${label}: menu lists both tags`,
+      );
       const before = await metrics(page);
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
@@ -205,7 +210,17 @@ try {
         (await tintedText(page)).at(-1) === 'cm-tint-pve:value',
         `${label}: Enter inserted a pve tag (${await tintedText(page)})`,
       );
-      assert.ok(await page.locator('.cm-selectionBackground, .cm-suggestStop').count());
+      assert.equal(
+        await page.evaluate(() => window.getSelection().toString()),
+        'value',
+        `${label}: the first stop is selected`,
+      );
+      // A phone shows the browser's own selection; elsewhere the editor draws it.
+      if (!phone)
+        assert.ok(
+          await page.locator('.cm-selectionBackground, .cm-suggestStop').count(),
+          `${label}: the first stop is highlighted`,
+        );
       assert.equal(
         (await metrics(page)).line,
         settled.line,

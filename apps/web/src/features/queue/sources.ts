@@ -296,11 +296,12 @@ export const customSource: QueueSource = {
     return savedItems(list.items, data).map((item) => previous.get(item.key) ?? item);
   },
 };
+/** A Drafts run of corrections to saved texts, not of drafts for empty tooltips. */
+export const listsUpdates = (queue: WorkQueue): boolean =>
+  queue.source === 'drafts' && !!(queue.origin.restore as DraftsRestore | undefined)?.updates;
 /** The queue's own list name: its label, and "Draft updates" for a run of those. */
 export const queueLabel = (queue: WorkQueue): string =>
-  queue.source === 'drafts' && (queue.origin.restore as DraftsRestore | undefined)?.updates
-    ? 'Draft updates'
-    : queueSources[queue.source].label;
+  listsUpdates(queue) ? 'Draft updates' : queueSources[queue.source].label;
 interface DraftsRestore {
   category?: string;
   /** The run lists draft updates, not drafts for empty tooltips. */
