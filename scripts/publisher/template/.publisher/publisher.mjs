@@ -40881,7 +40881,8 @@ var Publisher = class _Publisher {
         const perks = this.livePerks(atomicLive?.candidate);
         const kept = this.ownMarkers(pushed, perks);
         const joined = this.read(tree, aliasGroupsPath)?.joined ?? {};
-        for (const hash2 of Object.keys(joined)) if (perks && !perks[hash2]) delete kept[hash2];
+        for (const hash2 of Object.keys(joined))
+          if (perks && !perks[hash2] && !tree[`tooltips/${hash2}.json`]) delete kept[hash2];
         tree["live/pushed.json"] = this.git.writeBlob(json6(kept));
       }
       let duplicatePath;
