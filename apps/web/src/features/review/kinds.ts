@@ -344,7 +344,8 @@ export function classifyRows(
     const check = isLane(entry)
       ? classifyLane(data, entry, before)
       : classifyTooltip(data, before, saved);
-    void check.then((value) => {
+    // A check that throws ends like one that failed: the row has no word.
+    void check.catch(() => undefined).then((value) => {
       // A newer check for this row (new saved text, published text, or imports) owns the result.
       if (running.get(key) !== request) return;
       running.delete(key);

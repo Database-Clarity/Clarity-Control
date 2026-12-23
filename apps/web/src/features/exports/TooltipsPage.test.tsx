@@ -6,10 +6,13 @@ import { expect, test, vi } from 'vitest';
 import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
 import { TooltipsPage } from './TooltipsPage';
 
+const failures = vi.hoisted(() => ({ left: 0 }));
 vi.mock('./useSite', () => {
   const site = { status: null, error: null };
   const client = {
-    published: async () => ({
+    published: async () => {
+      if (failures.left-- > 0) throw new Error('The preview stopped.');
+      return {
       variables: '',
       titles: '',
       texts: {
@@ -17,7 +20,8 @@ vi.mock('./useSite', () => {
         [showcaseTooltipHash]: 'Stale sample text.',
       },
       types: {},
-    }),
+      };
+    },
     sandboxNames: async () => ({
       '3703856239': 'Pinned sandbox perk',
       [showcaseTooltipHash]: 'Feature showcase',
@@ -91,6 +95,31 @@ test('a published sandbox deep link uses the pinned name when the editor has no 
     expect(host.querySelector('[aria-label="Pinned sandbox perk preview"]')).not.toBeNull();
     expect(host.textContent).toContain('Published sandbox text.');
   } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test('says when the published data cannot be read, and Retry reads it again', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  failures.left = 1;
+  try {
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/tooltips?hash=3703856239']}>
+          <TooltipsPage />
+        </MemoryRouter>,
+      );
+    });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('The preview stopped.');
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-retry]')!.click());
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.textContent).toContain('Published sandbox text.');
+  } finally {
+    failures.left = 0;
     await act(async () => root.unmount());
     host.remove();
   }

@@ -4,6 +4,8 @@ import { languageLabel } from '../../languageLabels';
 import { Popover } from '../../ui/Popover';
 import { WordDiff } from '../../ui/diff/WordDiff';
 import { When } from '../../ui/When';
+import { InlineAlert } from '../../ui/InlineAlert';
+import { plainError } from '../../services/httpError';
 import type { GlobalEntry, GlobalResult } from '../../services/globals';
 import {
   globalHistoryPageSize,
@@ -17,6 +19,10 @@ export interface GlobalHistoryReader {
   history(id: string, page: number): Promise<GlobalResult<GlobalHistoryPage>>;
   historyVersion(id: string, commit: string): Promise<GlobalResult<GlobalHistoryVersion>>;
 }
+
+/** A reply this page cannot read is an answer too: a message, and Retry. */
+const answered = <T,>(read: Promise<GlobalResult<T>>): Promise<GlobalResult<T>> =>
+  read.catch((error: unknown) => ({ kind: 'retry', message: plainError(error) }));
 
 /**
  * Commits that touched one entry, newest first. Restore only loads an older body into the draft:
@@ -60,6 +66,7 @@ export function GlobalHistory({
     loading: boolean;
   }>();
   const page = pages.key === key ? pages.count : 1;
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     setState((previous) => ({
@@ -69,7 +76,7 @@ export function GlobalHistory({
       error: '',
       loading: true,
     }));
-    void reader.history(entry.id, page).then((result) => {
+    void answered(reader.history(entry.id, page)).then((result) => {
       if (!active) return;
       setState((previous) => {
         const kept = previous?.key === key ? previous.commits : [];
@@ -81,17 +88,19 @@ export function GlobalHistory({
               error: '',
               loading: false,
             }
-          : { key, commits: kept, more: page > 1, error: result.message, loading: false };
+          : { key, commits: kept, more: false, error: result.message, loading: false };
       });
     });
     return () => {
       active = false;
     };
-  }, [reader, entry.id, key, page]);
+  }, [reader, entry.id, key, page, attempt]);
   const commits = state?.key === key ? state.commits : [];
   return (
     <div className={styles.paneBody}>
-      {state?.error && <p role="alert">{state.error}</p>}
+      {state?.error && (
+        <InlineAlert onRetry={() => setAttempt((count) => count + 1)}>{state.error}</InlineAlert>
+      )}
       {!commits.length && !state?.loading && !state?.error && <p>No saved versions.</p>}
       <ul ref={list} className={styles.history}>
         {commits.map((commit) => (
@@ -158,17 +167,22 @@ function HistoryVersion({
   onRestore(body: string): void;
 }) {
   const [result, setResult] = useState<GlobalResult<GlobalHistoryVersion>>();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    void reader.historyVersion(id, commit).then((value) => {
+    setResult(undefined);
+    void answered(reader.historyVersion(id, commit)).then((value) => {
       if (active) setResult(value);
     });
     return () => {
       active = false;
     };
-  }, [reader, id, commit]);
+  }, [reader, id, commit, attempt]);
   if (!result) return <p role="status">Loading version…</p>;
-  if (result.kind !== 'ok') return <p role="alert">{result.message}</p>;
+  if (result.kind !== 'ok')
+    return (
+      <InlineAlert onRetry={() => setAttempt((count) => count + 1)}>{result.message}</InlineAlert>
+    );
   const body = result.value.entry.definitions[lang]?.body;
   if (body === undefined) return <p>No {languageLabel(lang)} definition in this version.</p>;
   return (

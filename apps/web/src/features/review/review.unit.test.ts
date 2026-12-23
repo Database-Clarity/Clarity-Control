@@ -471,6 +471,32 @@ it('reads what goes live: a fallback flip and a number change are text changes',
 });
 
 
+it('a check that throws leaves the row without a word, and is not left running', async () => {
+  const saved = tooltip('New');
+  const row = entry(saved);
+  const published = { status: 'ready' as const, tooltip: tooltip('Old') };
+  const data = {
+    bundle: { tooltips: { 7: saved } },
+    get items(): never {
+      throw new Error('unreadable');
+    },
+    aliases: {},
+    get categories(): never {
+      throw new Error('unreadable');
+    },
+  } as unknown as EditorData;
+  Object.defineProperty(data.bundle, 'globalsPending', {
+    get() {
+      throw new Error('unreadable');
+    },
+  });
+  useKinds.setState({ byHash: {} });
+  classifyRows([{ entry: row, published }], data);
+  await expect.poll(() => Object.values(useKinds.getState().byHash)).toHaveLength(1);
+  expect(kindOf(row, published, useKinds.getState().byHash)).toBeUndefined();
+});
+
+
 it('keeps the answer for the latest imports when they change during a running check', async () => {
   // Code review 1 finding 1: hash 7 shows hash 8's text; hash 8 changes while 7 is checked.
   const published = { status: 'ready' as const, tooltip: tooltip('Old') };
