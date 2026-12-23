@@ -965,10 +965,10 @@ describe('the docked keyboard bar', () => {
     (isPhone) => {
       phone = isPhone;
       const view = mount({ tooltipHash: 1, value: 'entry text' });
-      mount({ tooltipHash: 1, value: 'entry text', stepping: true });
+      mount({ tooltipHash: 2, value: 'next text', stepping: true });
       act(() => view.dispatch({ selection: { anchor: 5 } }));
       const scrolls = vi.spyOn(EditorView, 'scrollIntoView');
-      mount({ tooltipHash: 1, value: 'entry text', stepping: false });
+      mount({ tooltipHash: 2, value: 'next text', stepping: false });
       expect(scrolls.mock.calls).toEqual([[0, { y: isPhone ? 'nearest' : 'start' }]]);
       expect(view.state.selection.main.head).toBe(0);
     },
