@@ -961,6 +961,7 @@ export function ReviewPage() {
           <p>No change matches.</p>
           <button
             type="button"
+            className={styles.textButton}
             data-perf-navigation="true"
             onClick={() =>
               setSearchParams(
