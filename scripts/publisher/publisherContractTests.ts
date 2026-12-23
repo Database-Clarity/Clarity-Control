@@ -2981,17 +2981,18 @@ export function registerPublisherContractTests(
       124: await clearedReviewHash(f.doc(124, ''), marker),
       200: await publishableHash(f.doc(200), f.aliases()),
     };
-    await f.request(B, [124, 200], expected, { selection: 'whole' });
-    await f.pub.run();
-    expect(f.log(B)).toMatchObject({
-      status: 'done',
-      held: [{ hash: 124, code: 'refused', reason: expect.stringContaining('Reload the editor') }],
-    });
+    // First: the publish below clears the old marker.
     await f.request(C, [124], { 124: expected[124] });
     await f.pub.run();
     expect(f.log(C)).toMatchObject({
       status: 'rejected',
       error: expect.stringContaining('Reload the editor'),
+    });
+    await f.request(B, [124, 200], expected, { selection: 'whole' });
+    await f.pub.run();
+    expect(f.log(B)).toMatchObject({
+      status: 'done',
+      held: [{ hash: 124, code: 'refused', reason: expect.stringContaining('Reload the editor') }],
     });
     expect(f.live()[124]).toEqual(pointer);
   });
