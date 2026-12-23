@@ -14,7 +14,9 @@ import {
   useSandboxPerkText,
 } from '../manifest/manifestText';
 import { itemFor } from '../navigation/catalog';
+import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
+import { useDraftStore } from '../../stores/drafts';
 import {
   editorDraft,
   editorDraftIndex,
@@ -26,7 +28,9 @@ import {
   sourceChanged,
   type EditorDraft,
 } from '../../services/editorDrafts';
+import { hasAiAccess } from '../ai/AiDraft';
 import { useAiHunks } from '../ai/hunkStore';
+import { phoneQuery, useMedia } from '../../ui/useMedia';
 import pageStyles from './TooltipPage.module.scss';
 import styles from './DraftLoader.module.scss';
 import { translationView } from '../terms/insert';
@@ -203,6 +207,8 @@ export function useEditorDraft(
   enabled: boolean,
   settled = true,
   saved = '',
+  /** The button's place in the row, also while an empty tooltip has typed text (not `enabled`). */
+  place = enabled,
 ): DraftOffer {
   const written = /\S/.test(saved);
   const [found, setFound] = useState<{ hash: number; draft: EditorDraft | null }>();
@@ -234,8 +240,17 @@ export function useEditorDraft(
       clearTimeout(timer);
     };
   }, [hash, fetching, written]);
-  if (!enabled) return { slot: 'none' };
   const draft = found?.hash === hash ? found.draft : undefined;
+  const phone = useMedia(phoneQuery);
+  const loaded = useDraftStore(
+    (state) => !!draft && state.drafts[hash]?.next.text.en?.text === draft.english,
+  );
+  // A phone's row has no line to spare: the room the tooltip opened with stays when its text comes.
+  if (!enabled)
+    return phone && place && (!knew || knownDraftIndex()?.has(hash))
+      ? { slot: 'reserve' }
+      : { slot: 'none' };
+  if (phone && loaded) return { slot: 'reserve' };
   if (written) {
     if (draft && draft.basedOn === saved) return { slot: 'draft', draft };
     if (knownDraftUpdates().has(hash)) return { slot: 'reserve' };
@@ -248,6 +263,7 @@ export function useEditorDraft(
 export function WithEditorDraft({
   hash,
   enabled,
+  place,
   settled,
   saved,
   children,
@@ -255,19 +271,25 @@ export function WithEditorDraft({
   hash: number;
   /** An English tooltip that an editor or maintainer can edit. */
   enabled: boolean;
+  /** Holds the button's room on a phone also while nothing can be offered; never offers. */
+  place: boolean;
   /** Its saved English. */
   saved: string;
   /** Not stepping: only then is the draft itself requested. */
   settled: boolean;
   children(offer: DraftOffer): ReactNode;
 }) {
-  return children(useEditorDraft(hash, enabled, settled, saved));
+  return children(useEditorDraft(hash, enabled, settled, saved, place));
 }
 
 /** The hidden stand-in for "Load draft…": the same button, so it takes exactly its room. */
 export function DraftSlot({ hash }: { hash: number }) {
-  // Undecided changes have their own control, in this place.
-  if (useAiHunks((state) => state.counts[hash] ?? 0)) return null;
+  const undecided = useAiHunks((state) => state.counts[hash] ?? 0) > 0;
+  const phone = useMedia(phoneQuery);
+  const ai = useAuthStore((state) => hasAiAccess(state.user));
+  // Undecided changes have their own control, in this place. With AI access that control was in the
+  // row before them, so on a phone the room stays too, or the row would lose a line.
+  if (undecided && !(phone && ai)) return null;
   return (
     <button
       type="button"
@@ -305,7 +327,8 @@ export function DraftLoader({
   /** False when the editor could not take the draft. */
   onLoad(draft: EditorDraft): boolean;
 }) {
-  if (useAiHunks((state) => (draft ? (state.counts[draft.hash] ?? 0) : 0))) return null;
+  if (useAiHunks((state) => (draft ? (state.counts[draft.hash] ?? 0) : 0)))
+    return <DraftSlot hash={draft!.hash} />;
   return (
     <Popover
       label="Draft for this tooltip"

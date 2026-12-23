@@ -34,7 +34,15 @@ const proposal = {
 async function open(
   theme,
   width,
-  { phone = false, scale = 100, replies = [proposal], ...server } = {},
+  {
+    phone = false,
+    scale = 100,
+    replies = [proposal],
+    fixture = 'shell',
+    hash = 1000,
+    role = 'maintainer',
+    ...server
+  } = {},
 ) {
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },
@@ -53,15 +61,15 @@ async function open(
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', collectPageErrors(errors));
-  await page.goto(url);
+  await page.goto(url.replace('shell', fixture));
   await page.locator('header').first().waitFor();
   await page.evaluate(
-    ([list, options]) => {
-      window.shellFixture.role('maintainer');
+    ([list, options, who, to]) => {
+      window.shellFixture.role(who);
       window.shellFixture.aiServer(list, options);
-      window.location.hash = '#/t/1000?lang=en';
+      window.location.hash = `#/t/${to}?lang=en`;
     },
-    [replies, server],
+    [replies, server, role, hash],
   );
   await page.locator('.cm-content').first().waitFor();
   await page.evaluate(() => {
@@ -128,7 +136,7 @@ const noOverflow = (page, label) =>
     .evaluate(() => {
       const ai = [
         ...[...document.querySelectorAll('button')].filter((button) =>
-          /^(Draft with AI|Drafting…|\d+ changes?)$/.test(button.textContent),
+          /^(Draft with AI|AI draft|Drafting…|\d+ changes?)$/.test(button.textContent),
         ),
         ...document.querySelectorAll('[role=dialog] *, #editor-panel-ai *, .cm-ai-actions button'),
       ];
@@ -286,6 +294,143 @@ for (const theme of ['light', 'dark']) {
         }
       });
     }
+  }
+}
+
+// The phone's tool row through a whole run: before it, while it drafts, with the changes waiting, and
+// after the last one is decided, the row keeps its height and the text its place. Without a draft,
+// with one (its dot and Discard are in the row from the start), and with a two-digit count.
+const many = Array.from({ length: 24 }, (_, index) => `Line ${index + 1} of a long draft.`);
+const runs = [
+  { name: 'no-draft', typed: '', reply: proposal, least: 2 },
+  {
+    name: 'empty',
+    typed: '',
+    reply: { append: ['Grants damage.'] },
+    least: 1,
+    from: { fixture: 'draft-loader', hash: 3002 },
+  },
+  { name: 'draft', typed: ' typed', reply: proposal, least: 2 },
+  {
+    name: 'many',
+    typed: `\n${many.join('\n')}`,
+    // Every other line of the typed text, so no two changes touch.
+    reply: {
+      replace: Object.fromEntries(
+        many.flatMap((_, index) => (index % 2 ? [] : [[index + 4, `New text ${index + 1}.`]])),
+      ),
+    },
+    least: 10,
+  },
+];
+/** The tool row's height and the text's place, with a picture of the row. */
+const place = async (page, name) => {
+  // The row measures its tools after a frame.
+  await page.waitForTimeout(150);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const row = page.getByRole('combobox', { name: 'Language' }).locator('..');
+  await row.screenshot({ path: `${shots}/row-${name}.png` });
+  return { row: (await row.boundingBox()).height, text: await textTop(page) };
+};
+const decide = async (page, all) => {
+  await changes(page).click();
+  await page.getByRole('button', { name: `${all} all changes` }).click();
+  await changes(page).waitFor({ state: 'detached' });
+};
+for (const theme of ['light', 'dark']) {
+  for (const scale of [100, 125]) {
+    for (const { name, typed, reply, least, from } of runs) {
+      const label = `${theme} 390 s${scale} ${name}`;
+      await check(`tool row ${label}`, async () => {
+        const { context, page } = await open(theme, 390, {
+          phone: true,
+          scale,
+          replies: [reply],
+          delay: 1000,
+          ...from,
+        });
+        try {
+          const at = (step) => place(page, `${theme}-s${scale}-${name}-${step}`);
+          await trigger(page).waitFor();
+          if (typed) {
+            await page.locator('.cm-content').click();
+            await page.keyboard.press('Control+End');
+            await page.keyboard.insertText(typed);
+            await page.getByRole('img', { name: 'Unsaved draft' }).waitFor();
+          }
+          const before = await at('1-before');
+          await draft(page);
+          await page.getByRole('button', { name: 'Drafting…' }).waitFor();
+          await page.keyboard.press('Escape');
+          assert.deepEqual(await at('2-drafting'), before, `${label} while it drafts`);
+          await changes(page).waitFor();
+          const count = parseInt(await changes(page).textContent(), 10);
+          assert.ok(count >= least, `${label}: ${count} changes`);
+          assert.deepEqual(await at('3-changes'), before, `${label} with ${count} changes`);
+          await decide(page, 'Keep');
+          assert.deepEqual(await at('4-decided'), before, `${label} after the last decision`);
+        } finally {
+          await context.close();
+        }
+      });
+    }
+    // The first typed letter in an empty tooltip, with a stored draft (3000) and without one (3002).
+    for (const hash of [3000, 3002]) {
+      const label = `${theme} 390 s${scale} ${hash}`;
+      await check(`first letter ${label}`, async () => {
+        const { context, page } = await open(theme, 390, {
+          phone: true,
+          scale,
+          fixture: 'draft-loader',
+          hash,
+        });
+        try {
+          const load = page.getByRole('button', { name: 'Load draft…' });
+          if (hash === 3000) await load.waitFor();
+          const before = await place(page, `${theme}-s${scale}-letter-${hash}-1-before`);
+          await page.locator('.cm-content').click();
+          await page.keyboard.insertText('a');
+          await page.getByRole('img', { name: 'Unsaved draft' }).waitFor();
+          const after = await place(page, `${theme}-s${scale}-letter-${hash}-2-typed`);
+          assert.deepEqual(after, before, label);
+          assert.equal(await load.count(), 0, `${label}: nothing is offered`);
+        } finally {
+          await context.close();
+        }
+      });
+    }
+    // A stored draft for a tooltip with text: "Load draft…" gives way to the changes. With AI access
+    // the AI button is in the row too; an editor without it has only the changes button.
+    for (const role of ['maintainer', 'editor'])
+      for (const all of ['Keep', 'Reject']) {
+        const label = `${theme} 390 s${scale} ${role} ${all}`;
+        await check(`load a stored draft ${label}`, async () => {
+          const { context, page } = await open(theme, 390, {
+            phone: true,
+            scale,
+            role,
+            fixture: 'draft-loader',
+            hash: 4001,
+          });
+          try {
+            const at = (step) => place(page, `${theme}-s${scale}-load-${role}-${all}-${step}`);
+            const first = await at('0-unknown');
+            const load = page.getByRole('button', { name: 'Load draft…' });
+            assert.equal(await load.count(), 0, `${label}: the held room is out of reach`);
+            await load.waitFor();
+            assert.deepEqual(await at('1-offer'), first, `${label} when the offer comes`);
+            await load.click();
+            await page.getByRole('button', { name: 'Load draft', exact: true }).click();
+            await changes(page).waitFor();
+            assert.deepEqual(await at('2-changes'), first, `${label} with the changes waiting`);
+            assert.equal(await load.count(), 0, `${label}: the held room is out of reach`);
+            await decide(page, all);
+            assert.deepEqual(await at('3-decided'), first, `${label} after the last decision`);
+          } finally {
+            await context.close();
+          }
+        });
+      }
   }
 }
 
