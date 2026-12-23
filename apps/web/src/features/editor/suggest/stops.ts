@@ -20,8 +20,8 @@ import { closeLinkEffect, hiddenLinkAt, openLinkEffect } from '../linkFields';
 export interface StopRange {
   from: number;
   to: number;
-  /** The text of a link or title whose fields the author still has to fill in. */
-  fields?: { text?: boolean; target?: boolean };
+  /** A link or title with fields to fill in: the placeholder each of them was inserted with. */
+  fields?: { text?: string; target?: string };
 }
 interface Stops {
   ranges: StopRange[];
@@ -88,16 +88,28 @@ export function visibleStops(
     const known = stops.find((stop) => stop.from === link.openTo);
     const stop = known ?? { from: link.openTo, to: link.closeFrom, fields: {} };
     if (!known) stops.push(stop);
-    if (range.from >= link.target.from) stop.fields = { ...stop.fields, target: true };
+    if (range.from >= link.target.from)
+      stop.fields = { ...stop.fields, target: state.sliceDoc(link.target.from, link.target.to) };
     else if (!kept.trim() || state.sliceDoc(range.from, range.to) !== kept)
-      stop.fields = { ...stop.fields, text: true };
+      stop.fields = { ...stop.fields, text: state.sliceDoc(link.openTo, link.closeFrom) };
   }
   return stops;
 }
 
-/** Opens a link's fields when the stop is one with some to fill in. */
-export const stopEffects = (stop: StopRange | undefined) =>
-  stop?.fields?.text || stop?.fields?.target ? [openLinkEffect(stop.from, stop.fields)] : [];
+/**
+ * Opens a link's fields when the stop is one with some to fill in. `state` holds the text as it is
+ * now: a field still on its placeholder opens empty, a filled one shows its value.
+ */
+export const stopEffects = (state: EditorState, stop: StopRange | undefined) => {
+  const { text, target } = stop?.fields ?? {};
+  const link = stop && (text || target) ? hiddenLinkAt(state, stop.from) : null;
+  if (!link) return [];
+  const blank = {
+    text: text === state.sliceDoc(link.openTo, link.closeFrom),
+    target: target === state.sliceDoc(link.target.from, link.target.to),
+  };
+  return [openLinkEffect(link.openTo, blank, text ? 'text' : 'target')];
+};
 
 /** From a link's fields on to the snippet's next stop, or past its last. False without stops. */
 export const leaveStop = (view: EditorView) => {
@@ -125,7 +137,7 @@ function go(view: EditorView, step: 1 | -1, finish?: 'snippet'): boolean {
   }
   view.dispatch({
     selection: EditorSelection.range(target.from, target.to),
-    effects: [activateStop.of(next), closeLinkEffect, ...stopEffects(target)],
+    effects: [activateStop.of(next), closeLinkEffect, ...stopEffects(view.state, target)],
     scrollIntoView: true,
   });
   return true;

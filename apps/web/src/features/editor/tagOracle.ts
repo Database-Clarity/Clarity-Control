@@ -2,6 +2,7 @@ import {
   extractBlocks,
   findElementTags,
   lowerConsumerMarkup,
+  markupCommentContext,
   parseMarkup,
   resolveNumberTokens,
   type MarkupGlobals,
@@ -20,17 +21,24 @@ export type TagOracleRefusal = 'tag-output' | 'tag-unresolved' | 'tag-invisible'
 /**
  * An unclosed maths block (`${` with no `}` after it on its line) or comment (`/*` with no later
  * `*\/`) can join text across what the tooltip shows, so tagging refuses while one is open in the
- * tooltip or anything it imports. Closed blocks never block.
+ * tooltip or anything it imports. Closed blocks never block, and neither does maths in a comment
+ * readers never see; a variable's value takes its comment along to where it is used.
  */
 function hasUnclosedBlock(text: string) {
-  for (const raw of text.split('\n')) {
-    // A braced reference's `}` closes the reference, not the maths block around it.
-    const line = raw.replace(/#\{(?:[a-zA-Z0-9]+|=[1-9]\d*)\}/g, '#');
-    const open = line.lastIndexOf('${');
-    if (open >= 0 && !line.includes('}', open + 2)) return true;
-  }
   const comment = text.lastIndexOf('/*');
-  return comment >= 0 && !text.includes('*/', comment + 2);
+  if (comment >= 0 && !text.includes('*/', comment + 2)) return true;
+  // A braced reference's `}` closes the reference, not the maths block around it.
+  const masked = text.replace(/#\{(?:[a-zA-Z0-9]+|=[1-9]\d*)\}/g, (found) =>
+    '#'.repeat(found.length),
+  );
+  const open = [...masked.matchAll(/\$\{(?!.*\})/g)];
+  if (!open.length) return false;
+  const { comments } = markupCommentContext(text);
+  return open.some(
+    ({ index }) =>
+      !comments.some(({ from, to }) => from <= index && index < to) ||
+      text.startsWith('var ', text.lastIndexOf('\n', index) + 1),
+  );
 }
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };

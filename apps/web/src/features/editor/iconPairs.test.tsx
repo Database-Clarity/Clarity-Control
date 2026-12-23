@@ -13,7 +13,8 @@ import { ClarityEditor } from './ClarityEditor';
 import { useSettingsStore } from '../../stores/settings';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { groupChange, linePairs, pairAt } from './iconPairs';
-import { insertMarkup, markupOptions } from './markupInsertion';
+import { insertionMessages, insertMarkup, markupOptions } from './markupInsertion';
+import { toggleRaw } from './symbols';
 import {
   acceptChip,
   chipHost,
@@ -206,6 +207,53 @@ describe('in the editor', () => {
     expect(view.state.doc.toString()).toBe('Gain <void Breach /> now');
     act(() => void undo(view));
     expect(view.state.doc.toString()).toBe('Gain <void/> Breach now');
+  });
+
+  it.each([
+    ['a joined pair', 'Gain <void/>Breach now.\nDeals ${2 damage.'],
+    ['a spaced pair', 'Gain <void/> Breach now.\nDeals ${2 damage.'],
+  ])('a refusal shows in the popover, however %s was grouped', (_, doc) => {
+    const reason = insertionMessages['tag-unclosed'];
+    const icon = { anchor: 5, head: 5 + '<void/>'.length };
+    const spaced = doc.includes('/> Breach');
+    const view = mount(doc);
+    const refused = () => {
+      expect(view.state.doc.toString()).toBe(doc);
+      expect(view.state.selection.main).toMatchObject(icon);
+      expect(popover()?.querySelector('.cm-symbol-ask')?.textContent).toBe(reason);
+      expect(popoverButton('Group with icon')).toBeUndefined();
+      expect(popoverButton('Group')).toBeUndefined();
+    };
+    // The buttons.
+    act(() => view.dispatch({ selection: icon }));
+    act(() => popoverButton('Group with icon')!.click());
+    if (spaced) act(() => popoverButton('Group')!.click());
+    refused();
+    // Escape takes the reason away, and moving on does too.
+    key(view, { key: 'Escape' });
+    expect(popoverButton('Group with icon')).toBeTruthy();
+    // Alt+Enter in the word, and Enter where it asks first.
+    act(() => view.dispatch({ selection: { anchor: doc.indexOf('Breach') + 2 } }));
+    key(view, { key: 'Enter', altKey: true });
+    if (spaced) key(view, { key: 'Enter' });
+    refused();
+    // Enter again leaves the icon alone.
+    key(view, { key: 'Enter' });
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(view.state.selection.main).toMatchObject({ anchor: icon.head, head: icon.head });
+    expect(popover()?.querySelector('.cm-symbol-ask')).toBeFalsy();
+  });
+
+  it.each(['caret', 'raw'])('Enter after a refusal keeps the icon in the %s view', (mode) => {
+    if (mode === 'caret') useSettingsStore.getState().update({ symbolReveal: 'caret' });
+    const doc = 'Gain <void/>Breach now.\nDeals ${2 damage.';
+    const view = mount(doc);
+    if (mode === 'raw') act(() => view.dispatch({ effects: toggleRaw.of(true) }));
+    act(() => view.dispatch({ selection: { anchor: doc.indexOf('Breach') + 2 } }));
+    key(view, { key: 'Enter', altKey: true });
+    expect(popover()?.textContent).toContain(insertionMessages['tag-unclosed']);
+    key(view, { key: 'Enter' });
+    expect(view.state.doc.toString()).toBe(doc);
   });
 
   it("the icon's popover offers Group with icon; a spaced pair's Cancel keeps it", () => {

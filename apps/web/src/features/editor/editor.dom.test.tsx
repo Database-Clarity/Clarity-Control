@@ -2319,6 +2319,29 @@ describe('wrap rules', () => {
     );
   });
 
+  it.each([
+    ['a line comment', '// was ${2\nGain Scorch.'],
+    ['a comment after text', 'Gain Scorch. // was ${2'],
+    ['a closed block comment', '/* was ${2\nand ${3 */\nGain Scorch.'],
+  ])('ignores an unclosed maths block in %s, here and in an import', (_, doc) => {
+    expect(wrapped(doc, 'Scorch')).toBe(doc.replace('Scorch', '<solar Scorch />'));
+    const importing = 'import main from 42\nGain Jolt.';
+    const g = { ...globals, imports: { '42': doc } };
+    expect(wrapTransaction(select(importing, 'Jolt'), 'arc', g)?.state.doc.toString()).toBe(
+      importing.replace('Jolt', '<arc Jolt />'),
+    );
+  });
+
+  it.each([
+    ['in an unclosed comment', 'Gain Scorch.\n/* was ${2'],
+    ['before a comment that holds another', 'Gain Scorch.\nDeals ${2 // was ${3'],
+    ['in the comment of a variable, which goes where the variable does', 'var x = 5 // ${2\nGain Scorch.'],
+  ])('still refuses an unclosed maths block %s', (_, doc) => {
+    expect(tryWrapTransaction(select(doc, 'Scorch'), 'solar', globals)).toEqual({
+      rejection: 'tag-unclosed',
+    });
+  });
+
   it('does not take a braced reference for the closing brace of a maths block', () => {
     const open = 'var damage = 20\nApplies Scorch.\nDeals ${#{damage}% damage.';
     expect(tryWrapTransaction(select(open, 'Scorch'), 'solar', globals)).toEqual({
@@ -2696,6 +2719,13 @@ describe('in the editor', () => {
     act(() => view.dispatch({ effects: toggleRaw.of(true) }));
     const bold = [...host.querySelectorAll('.cm-tint-bold')].map((el) => el.textContent).join('');
     expect(bold.trim()).toBe('a #X 5% <arrow/> b');
+  });
+
+  it('raw view draws no bold in a block comment, also at the start of a line', () => {
+    const { view } = mount('/*<bold a />\n<bold b />\n*/ <bold c />\n<bold d />');
+    act(() => view.dispatch({ effects: toggleRaw.of(true) }));
+    const bold = [...host.querySelectorAll('.cm-tint-bold')].map((el) => el.textContent);
+    expect(bold).toEqual([' c ', ' d ']);
   });
 
   it('a multi-word tag: the icon and only its first word share one unbreakable run', () => {
@@ -4385,6 +4415,45 @@ describe('symbol view', () => {
     expect(content()).not.toContain('<pve');
     expect(tints().map((t) => t.className)).toContain('cm-tint cm-tint-yellow');
   });
+
+  it('Enter on a selected icon keeps it, and starts a new line in the raw view', () => {
+    const { view } = mount();
+    const from = doc.indexOf('<arc/>');
+    const select = () => act(() => view.dispatch({ selection: { anchor: from, head: from + 6 } }));
+    select();
+    act(() => void key(view, { key: 'Enter' }));
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(view.state.selection.main).toMatchObject({ anchor: from + 6, head: from + 6 });
+    act(() => view.dispatch({ effects: toggleRaw.of(true) }));
+    select();
+    act(() => void key(view, { key: 'Enter' }));
+    expect(view.state.doc.line(1).text).toBe('Deal ');
+    expect(view.state.doc.line(2).text).toMatch(/^damage /);
+  });
+
+  it.each(['caret', 'popover'] as const)(
+    'on a touch screen with %s, Find opens a match only where code shows at the caret',
+    (symbolReveal) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(pointer: coarse)',
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }));
+      act(() => useSettingsStore.getState().update({ symbolReveal }));
+      const { view } = mount();
+      const at = doc.indexOf('5');
+      const select = (userEvent: string) =>
+        act(() => view.dispatch({ selection: { anchor: at, head: at + 1 }, userEvent }));
+      // Dragging the handles over the text never opens it.
+      for (const event of ['select', 'select.pointer']) {
+        select(event);
+        expect(content()).not.toContain('<yellow');
+      }
+      select('select.search');
+      expect(content().includes('<yellow 5 />')).toBe(symbolReveal === 'caret');
+    },
+  );
 
   it('are absent when the editor shows stored forms', () => {
     mount(doc, { symbols: false, readOnly: true });
