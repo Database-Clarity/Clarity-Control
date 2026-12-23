@@ -3379,8 +3379,8 @@ var init_schemas = __esm({
     setSize = (input2) => input2 instanceof Set ? input2.size : -1;
     $ZodArray = /* @__PURE__ */ $constructor("$ZodArray", (inst, def) => {
       $ZodType.init(inst, def);
-      const memo2 = globalConfig.memoizer;
-      memo2?.attach(inst);
+      const memo3 = globalConfig.memoizer;
+      memo3?.attach(inst);
       inst._zod.parse = (payload, ctx) => {
         const input2 = payload.value;
         if (!Array.isArray(input2)) {
@@ -3392,7 +3392,7 @@ var init_schemas = __esm({
           });
           return payload;
         }
-        payload.value = memo2 ? memo2.alloc(inst, payload, Array(input2.length), ctx) : Array(input2.length);
+        payload.value = memo3 ? memo3.alloc(inst, payload, Array(input2.length), ctx) : Array(input2.length);
         const proms = [];
         const abortEarly = ctx?.abortEarly;
         for (let i = 0; i < input2.length; i++) {
@@ -3452,8 +3452,8 @@ var init_schemas = __esm({
       const isObject2 = isObject;
       const catchall = def.catchall;
       let value2;
-      const memo2 = globalConfig.memoizer;
-      memo2?.attach(inst);
+      const memo3 = globalConfig.memoizer;
+      memo3?.attach(inst);
       inst._zod.parse = (payload, ctx) => {
         value2 ?? (value2 = _normalized.value);
         const input2 = payload.value;
@@ -3466,7 +3466,7 @@ var init_schemas = __esm({
           });
           return payload;
         }
-        payload.value = memo2 ? memo2.alloc(inst, payload, {}, ctx) : {};
+        payload.value = memo3 ? memo3.alloc(inst, payload, {}, ctx) : {};
         const proms = [];
         const shape = value2.shape;
         const abortEarly = ctx?.abortEarly;
@@ -3499,11 +3499,11 @@ var init_schemas = __esm({
       $ZodObject.init(inst, def);
       const superParse = inst._zod.parse;
       const _normalized = cached(() => normalizeDef(def));
-      const memo2 = globalConfig.memoizer;
+      const memo3 = globalConfig.memoizer;
       const generateFastpass = (shape) => {
         const normalized = _normalized.value;
         const syms = normalized.symbolKeys;
-        const doc = new Doc(["payload", "ctx"], { shape, inst, memo: memo2, syms });
+        const doc = new Doc(["payload", "ctx"], { shape, inst, memo: memo3, syms });
         const parseStr = (k) => `shape[${k}]._zod.run({ value: input[${k}], issues: [] }, ctx)`;
         const prefixStr = (id, k) => `
           let ${id}_ab = false;
@@ -3523,7 +3523,7 @@ var init_schemas = __esm({
         for (const key of normalized.allKeys) {
           ids[key] = `key_${counter++}`;
         }
-        doc.write(memo2 ? `const newResult = memo.alloc(inst, payload, {}, ctx);` : `const newResult = {};`);
+        doc.write(memo3 ? `const newResult = memo.alloc(inst, payload, {}, ctx);` : `const newResult = {};`);
         for (const key of normalized.allKeys) {
           if (key === "__proto__")
             continue;
@@ -3779,8 +3779,8 @@ var init_schemas = __esm({
     $ZodTuple = /* @__PURE__ */ $constructor("$ZodTuple", (inst, def) => {
       $ZodType.init(inst, def);
       const items = def.items;
-      const memo2 = globalConfig.memoizer;
-      memo2?.attach(inst);
+      const memo3 = globalConfig.memoizer;
+      memo3?.attach(inst);
       inst._zod.parse = (payload, ctx) => {
         const input2 = payload.value;
         if (!Array.isArray(input2)) {
@@ -3792,7 +3792,7 @@ var init_schemas = __esm({
           });
           return payload;
         }
-        payload.value = memo2 ? memo2.alloc(inst, payload, [], ctx) : [];
+        payload.value = memo3 ? memo3.alloc(inst, payload, [], ctx) : [];
         const proms = [];
         const optinStart = getTupleOptStart(items, "optin");
         const optoutStart = getTupleOptStart(items, "optout");
@@ -3861,8 +3861,8 @@ var init_schemas = __esm({
     });
     $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
       $ZodType.init(inst, def);
-      const memo2 = globalConfig.memoizer;
-      memo2?.attach(inst);
+      const memo3 = globalConfig.memoizer;
+      memo3?.attach(inst);
       inst._zod.parse = (payload, ctx) => {
         const input2 = payload.value;
         if (!isPlainObject(input2)) {
@@ -3877,7 +3877,7 @@ var init_schemas = __esm({
         const proms = [];
         const values = def.keyType._zod.values;
         if (values && !def.partial) {
-          payload.value = memo2 ? memo2.alloc(inst, payload, {}, ctx) : {};
+          payload.value = memo3 ? memo3.alloc(inst, payload, {}, ctx) : {};
           const recordKeys = /* @__PURE__ */ new Set();
           for (const key of values) {
             if (typeof key === "string" || typeof key === "number" || typeof key === "symbol") {
@@ -3941,7 +3941,7 @@ var init_schemas = __esm({
             });
           }
         } else {
-          payload.value = memo2 ? memo2.alloc(inst, payload, {}, ctx) : {};
+          payload.value = memo3 ? memo3.alloc(inst, payload, {}, ctx) : {};
           let unrecognized;
           for (const key of Reflect.ownKeys(input2)) {
             if (key === "__proto__")
@@ -4016,8 +4016,8 @@ var init_schemas = __esm({
     });
     $ZodMap = /* @__PURE__ */ $constructor("$ZodMap", (inst, def) => {
       $ZodType.init(inst, def);
-      const memo2 = globalConfig.memoizer;
-      memo2?.attach(inst);
+      const memo3 = globalConfig.memoizer;
+      memo3?.attach(inst);
       inst._zod.parse = (payload, ctx) => {
         const input2 = payload.value;
         if (!(input2 instanceof Map)) {
@@ -4030,7 +4030,7 @@ var init_schemas = __esm({
           return payload;
         }
         const proms = [];
-        payload.value = memo2 ? memo2.alloc(inst, payload, /* @__PURE__ */ new Map(), ctx) : /* @__PURE__ */ new Map();
+        payload.value = memo3 ? memo3.alloc(inst, payload, /* @__PURE__ */ new Map(), ctx) : /* @__PURE__ */ new Map();
         const abortEarly = ctx?.abortEarly;
         let seen = payload.issues.length;
         for (const [key, value2] of input2) {
@@ -4057,8 +4057,8 @@ var init_schemas = __esm({
     });
     $ZodSet = /* @__PURE__ */ $constructor("$ZodSet", (inst, def) => {
       $ZodType.init(inst, def);
-      const memo2 = globalConfig.memoizer;
-      memo2?.attach(inst);
+      const memo3 = globalConfig.memoizer;
+      memo3?.attach(inst);
       inst._zod.parse = (payload, ctx) => {
         const input2 = payload.value;
         if (!(input2 instanceof Set)) {
@@ -4071,7 +4071,7 @@ var init_schemas = __esm({
           return payload;
         }
         const proms = [];
-        payload.value = memo2 ? memo2.alloc(inst, payload, /* @__PURE__ */ new Set(), ctx) : /* @__PURE__ */ new Set();
+        payload.value = memo3 ? memo3.alloc(inst, payload, /* @__PURE__ */ new Set(), ctx) : /* @__PURE__ */ new Set();
         const abortEarly = ctx?.abortEarly;
         let seen = payload.issues.length;
         for (const item of input2) {
@@ -27270,7 +27270,7 @@ function resolveGlobalsInPlace(source2, language, { definitions, unavailable, on
     if (!entries || !Object.hasOwn(entries, name2)) return;
     const entry = entries[name2];
     if (needed) onRead?.(kind2, name2);
-    const selected = globalsInPlaceDefinition(entry, language);
+    const selected = onRead ? entry[language] ?? { body: "" } : globalsInPlaceDefinition(entry, language);
     if (!selected && needed)
       throw new MissingGlobalTranslation(
         kind2,
@@ -27285,6 +27285,7 @@ function resolveGlobalsInPlace(source2, language, { definitions, unavailable, on
     /^import ([A-z0-9 ]+?) from global *$/gm,
     (_line, rawName) => {
       const name2 = rawName.trim();
+      if (onRead && (active.has(name2) || !Object.hasOwn(definitions.exports ?? {}, name2))) return "";
       if (active.has(name2)) throw new Error(`Remove the cycle in shared export ${name2}.`);
       if (authored2) requirePublished("exports", name2);
       const body2 = lookup("exports", name2);
@@ -29110,6 +29111,10 @@ init_model();
 // packages/core/src/globals/translationAge.ts
 init_prepare();
 
+// packages/core/src/lineReaders.ts
+init_languages();
+init_prepare();
+
 // packages/core/src/removedLines.ts
 init_zod();
 init_languages();
@@ -29154,8 +29159,14 @@ function withoutExport(text, name2) {
   let result = "";
   let at2 = 0;
   for (const { from, to } of markupBlocks(text, exportOpen)) {
-    if (exportName(text.slice(from, to)) !== name2) continue;
+    const block = text.slice(from, to);
+    if (exportName(block) !== name2) continue;
     result += text.slice(at2, from);
+    if (!block.startsWith("export hidden ")) {
+      const words = block.split("\n").slice(1, -1).join("\n");
+      result += words && text[to] === "\n" ? `${words}
+` : words;
+    }
     at2 = text[to] === "\n" ? to + 1 : to;
   }
   return at2 ? (result + text.slice(at2)).trimEnd() : text;
@@ -29198,118 +29209,7 @@ function withKeptDefinitions(definitions, lines2) {
   return result;
 }
 
-// packages/core/src/globals/translationAge.ts
-function definitionsAt(definitions, expired, only) {
-  return Object.fromEntries(
-    Object.entries(definitions).map(([kind2, entries]) => [
-      kind2,
-      Object.assign(
-        /* @__PURE__ */ Object.create(null),
-        Object.fromEntries(
-          Object.entries(entries ?? {}).map(([name2, entry]) => {
-            const judged = !only || only(kind2, name2);
-            return [
-              name2,
-              Object.fromEntries(
-                Object.entries(entry).flatMap(
-                  ([lang, value2]) => lang !== "en" && judged && expired(kind2, name2, lang) ? [] : [[lang, lang === "en" ? value2 : { body: value2.body }]]
-                )
-              )
-            ];
-          })
-        )
-      )
-    ])
-  );
-}
-function withTranslationAge(options, {
-  at: at2,
-  source: source2,
-  replaces,
-  exportOptions,
-  expired = (kind2, name2, lang) => {
-    const entry = options.definitions[kind2]?.[name2];
-    return translationTooOld(entry?.en, entry?.[lang]?.sourceUpdatedAt, at2);
-  }
-}) {
-  const cells = /* @__PURE__ */ new Map();
-  let depth = 0;
-  let metOpen = false;
-  const cell = (hash2, lang, judge) => {
-    const key = `${hash2}/${lang}/${judge}`;
-    const cached2 = cells.get(key);
-    if (cached2 === "open") metOpen = true;
-    if (cached2) return cached2 === "open" ? "open" : cached2.text;
-    cells.set(key, "open");
-    const outer = metOpen;
-    metOpen = false;
-    depth++;
-    const input2 = source2(hash2);
-    const translation = input2?.document.text[lang];
-    let text;
-    if (input2 && translation) {
-      const { en } = input2.document.text;
-      const row = exportLegacy(
-        [{ ...input2.document, text: { ...en && { en }, [lang]: translation } }],
-        0,
-        void 0,
-        {},
-        {
-          ...exportOptions,
-          globalsInPlace: {
-            // The pending names govern authored text only.
-            definitions: options.definitions,
-            ...!input2.published && { unavailable: options.unavailable },
-            translationAge: () => rule(judge || !keeps(input2, lang))
-          }
-        }
-      )[input2.document.hash];
-      const entry = row && !isLegacyAliasStub(row) ? row.editor[lang] : void 0;
-      if (entry && !entry.englishFallback) text = entry.main;
-    }
-    depth--;
-    if (metOpen && depth) cells.delete(key);
-    else cells.set(key, { text });
-    metOpen = depth > 0 && (metOpen || outer);
-    return text;
-  };
-  const keeps = (input2, lang) => !!input2?.published?.(lang);
-  const imports = (judge) => (text, lang) => {
-    if (!text.includes("import ")) return void 0;
-    for (const line of markupImports(text)) {
-      const match = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
-      if (!match) continue;
-      const name2 = match[1].trim();
-      const found = cell(Number(match[2]), lang, judge);
-      const imported = found === "open" ? source2(Number(match[2]))?.document.text[lang]?.text : found;
-      if (imported === void 0 || name2 !== "main" && name2 !== "secondary" && !Object.hasOwn(exportsOf(imported), name2))
-        return new MissingGlobalTranslation("exports", name2, lang, "missing");
-    }
-  };
-  const judged = {
-    ...options,
-    definitions: definitionsAt(options.definitions, expired),
-    importFallback: imports(true)
-  };
-  const kept = {
-    ...options,
-    definitions: definitionsAt(options.definitions, expired, replaces ?? (() => false)),
-    importFallback: imports(false)
-  };
-  const rule = (judge) => judge ? { at: at2, options: judged } : { at: -Infinity, options: kept };
-  return {
-    ...options,
-    // The proof reads every reader with one library: all translations a reader may still use.
-    definitions: definitionsAt(options.definitions, expired, () => false),
-    translationAge: (hash2, lang) => rule(!keeps(source2(hash2), lang)),
-    translated: (hash2, lang) => typeof cell(hash2, lang, false) === "string",
-    rule
-  };
-}
-
 // packages/core/src/lineReaders.ts
-init_languages();
-init_prepare();
 function reader(view, lines2, lang) {
   const kinds = {
     exports: { ...view.definitions.exports },
@@ -29344,7 +29244,7 @@ function reader(view, lines2, lang) {
     return { found, text };
   };
   const resolved = /* @__PURE__ */ new Map();
-  const cellOf = (hash2, part) => {
+  const cellOf2 = (hash2, part) => {
     const key = `${hash2}/${part}`;
     let value2 = resolved.get(key);
     if (!value2) {
@@ -29371,7 +29271,7 @@ function reader(view, lines2, lang) {
       if (visited.has(node2)) continue;
       visited.add(node2);
       if (name2 === "main" || name2 === "secondary") {
-        follow(cellOf(target, name2), target, part, reads, visited);
+        follow(cellOf2(target, name2), target, part, reads, visited);
         continue;
       }
       const body2 = exportsOf(view.cell(target, lang)?.[other])[name2];
@@ -29383,9 +29283,9 @@ function reader(view, lines2, lang) {
       const reads = /* @__PURE__ */ new Set();
       const cell = view.cell(hash2, lang);
       if (!cell) return reads;
-      follow(cellOf(hash2, "main"), hash2, "main", reads, /* @__PURE__ */ new Set());
+      follow(cellOf2(hash2, "main"), hash2, "main", reads, /* @__PURE__ */ new Set());
       if (cell.secondary !== cell.main)
-        follow(cellOf(hash2, "secondary"), hash2, "secondary", reads, /* @__PURE__ */ new Set());
+        follow(cellOf2(hash2, "secondary"), hash2, "secondary", reads, /* @__PURE__ */ new Set());
       return reads;
     },
     shared: (body2) => {
@@ -29393,6 +29293,15 @@ function reader(view, lines2, lang) {
       follow(direct(body2), void 0, "main", reads, /* @__PURE__ */ new Set());
       return reads;
     }
+  };
+}
+function linesReadBy(view, lines2) {
+  const byLanguage = /* @__PURE__ */ new Map();
+  return (hash2, lang, body2) => {
+    if (!lines2.length) return /* @__PURE__ */ new Set();
+    let found = byLanguage.get(lang);
+    if (!found) byLanguage.set(lang, found = reader(view, lines2, lang));
+    return body2 === void 0 ? found.tooltip(view.canonical(hash2)) : found.shared(body2);
   };
 }
 function lineReaders(view, lines2, langs) {
@@ -29410,7 +29319,7 @@ function lineReaders(view, lines2, langs) {
       for (const [name2, entry] of Object.entries(entries ?? {})) {
         const body2 = entry[lang]?.body;
         const self = lines2.find((line) => line.kind === kind2 && line.name === name2);
-        if (!body2 || self) continue;
+        if (!body2 || self && !entry.en) continue;
         for (const key of find.shared(body2)) add(key).shared.push(name2);
       }
   }
@@ -29423,7 +29332,7 @@ function newLineUses({ hash: hash2, before, after }, lines2, canonical) {
     const text = after[lang]?.text;
     if (!text || text === before?.[lang]?.text) return [];
     const reads = (source2) => reader(
-      { hashes: [], canonical, cell: () => void 0, definitions: { exports: {}, variables: {}, titles: {} } },
+      { canonical, cell: () => void 0, definitions: { exports: {}, variables: {}, titles: {} } },
       others,
       lang
     ).shared(source2?.replace(/\r/g, "") ?? "");
@@ -29433,6 +29342,175 @@ function newLineUses({ hash: hash2, before, after }, lines2, canonical) {
       (line) => now.has(lineKey(line)) && !old.has(lineKey(line)) ? [{ line, lang }] : []
     );
   });
+}
+
+// packages/core/src/globals/translationAge.ts
+function definitionsAt(definitions, expired, only) {
+  return Object.fromEntries(
+    Object.entries(definitions).map(([kind2, entries]) => [
+      kind2,
+      Object.assign(
+        /* @__PURE__ */ Object.create(null),
+        Object.fromEntries(
+          Object.entries(entries ?? {}).map(([name2, entry]) => {
+            const judged = !only || only(kind2, name2);
+            return [
+              name2,
+              Object.fromEntries(
+                Object.entries(entry).flatMap(
+                  ([lang, value2]) => lang !== "en" && judged && expired(kind2, name2, lang) ? [] : [[lang, lang === "en" ? value2 : { body: value2.body }]]
+                )
+              )
+            ];
+          })
+        )
+      )
+    ])
+  );
+}
+function withTranslationAge(options, {
+  at: at2,
+  source: source2,
+  replaces,
+  past = [],
+  exportOptions,
+  expired = (kind2, name2, lang) => {
+    const entry = options.definitions[kind2]?.[name2];
+    return translationTooOld(entry?.en, entry?.[lang]?.sourceUpdatedAt, at2);
+  }
+}) {
+  const readsPast = linesReadBy(
+    {
+      canonical: (hash2) => source2(hash2)?.document.hash ?? hash2,
+      cell: (hash2, lang) => {
+        const main2 = source2(hash2)?.document.text[lang]?.text.replace(/\r/g, "");
+        return main2 === void 0 ? void 0 : { main: main2, secondary: main2 };
+      },
+      definitions: options.definitions
+    },
+    past.map((line) => ({ ...line, text: line.kept }))
+  );
+  const cells = /* @__PURE__ */ new Map();
+  let depth = 0;
+  let metOpen = false;
+  const cell = (hash2, lang, judge) => {
+    const key = `${hash2}/${lang}/${judge}`;
+    const cached2 = cells.get(key);
+    if (cached2 === "open") metOpen = true;
+    if (cached2) return cached2 === "open" ? "open" : cached2.text;
+    cells.set(key, "open");
+    const outer = metOpen;
+    metOpen = false;
+    depth++;
+    const input2 = source2(hash2);
+    const translation = input2?.document.text[lang];
+    let text;
+    try {
+      if (input2 && translation) {
+        const { en } = input2.document.text;
+        const row = exportLegacy(
+          [{ ...input2.document, text: { ...en && { en }, [lang]: translation } }],
+          0,
+          void 0,
+          {},
+          {
+            ...exportOptions,
+            globalsInPlace: {
+              // The pending names govern authored text only.
+              definitions: options.definitions,
+              ...!input2.published && { unavailable: options.unavailable },
+              translationAge: () => own2(judge, input2, hash2, lang)
+            }
+          }
+        )[input2.document.hash];
+        const entry = row && !isLegacyAliasStub(row) ? row.editor[lang] : void 0;
+        if (entry && !entry.englishFallback) text = entry.main;
+      }
+    } catch (error62) {
+      cells.delete(key);
+      depth--;
+      metOpen = outer;
+      throw error62;
+    }
+    depth--;
+    if (metOpen && depth) cells.delete(key);
+    else cells.set(key, { text });
+    metOpen = depth > 0 && (metOpen || outer);
+    return text;
+  };
+  const keeps = (input2, lang) => !!input2?.published?.(lang);
+  const imports = (judge) => (text, lang) => {
+    if (!text.includes("import ")) return void 0;
+    for (const line of markupImports(text)) {
+      const match = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
+      if (!match) continue;
+      const name2 = match[1].trim();
+      const found = cell(Number(match[2]), lang, judge);
+      const imported = found === "open" ? source2(Number(match[2]))?.document.text[lang]?.text : found;
+      if (imported === void 0 || name2 !== "main" && name2 !== "secondary" && !Object.hasOwn(exportsOf(imported), name2))
+        return new MissingGlobalTranslation("exports", name2, lang, "missing");
+    }
+  };
+  const judged = {
+    ...options,
+    definitions: definitionsAt(options.definitions, expired),
+    importFallback: imports(true)
+  };
+  const kept = {
+    ...options,
+    definitions: definitionsAt(options.definitions, expired, replaces ?? (() => false)),
+    importFallback: imports(false)
+  };
+  const ended = {
+    ...judged,
+    importFallback: (_text, lang) => new MissingGlobalTranslation("exports", "", lang, "missing")
+  };
+  const rule = (judge, hash2, lang) => judge ? { at: at2, options: past.length && readsPast(hash2, lang).size ? ended : judged } : { at: -Infinity, options: kept };
+  const own2 = (judge, input2, hash2, lang) => keeps(input2, lang) ? { at: judge ? at2 : -Infinity, options: judge ? judged : kept } : rule(true, hash2, lang);
+  const complete = (hash2, name2, lang) => {
+    const input2 = source2(hash2);
+    const { en, [lang]: translation } = input2?.document.text ?? {};
+    const body2 = exportsOf(translation?.text)[name2];
+    if (!input2 || !en || !translation || !body2 || !/import |#|<title/.test(body2)) return true;
+    const out = keeps(input2, lang);
+    if (!out && past.length && readsPast(hash2, lang, body2).size) return false;
+    try {
+      const row = exportLegacy(
+        [
+          {
+            ...input2.document,
+            // Its parts count here, not the age of the tooltip.
+            text: {
+              en: { ...en, text: "x" },
+              [lang]: { ...translation, text: body2, sourceUpdatedAt: en.updatedAt }
+            }
+          }
+        ],
+        0,
+        void 0,
+        {},
+        {
+          ...exportOptions,
+          globalsInPlace: {
+            definitions: options.definitions,
+            translationAge: () => out ? { at: -Infinity, options: kept } : { at: at2, options: judged }
+          }
+        }
+      )[input2.document.hash];
+      return !row || isLegacyAliasStub(row) || !row.editor[lang]?.englishFallback;
+    } catch {
+      return true;
+    }
+  };
+  return {
+    ...options,
+    // The proof reads every reader with one library: all translations a reader may still use.
+    definitions: definitionsAt(options.definitions, expired, () => false),
+    translationAge: (hash2, lang) => own2(false, source2(hash2), hash2, lang),
+    translated: (hash2, lang) => typeof cell(hash2, lang, false) === "string",
+    complete,
+    rule
+  };
 }
 
 // packages/core/src/index.ts
@@ -34381,7 +34459,7 @@ var releasedCanonical = (live, drafts, aliases, hash2) => {
   const canonical = resolveAlias(hash2, aliases);
   return drafts.has(canonical) || !live.perks[hash2] ? canonical : liveCanonical(live, hash2);
 };
-function ageOptions(options, live, published, lines2, scope, replaces, testNativeBaseEnhanced = false) {
+function ageOptions(options, live, published, lines2, scope, replaces, testNativeBaseEnhanced = false, out = live) {
   const drafts = new Map(scope.documents.map((document) => [document.hash, document]));
   const gone = new Set(scope.removed);
   const sources = /* @__PURE__ */ new Map();
@@ -34391,6 +34469,7 @@ function ageOptions(options, live, published, lines2, scope, replaces, testNativ
     {
       at: scope.at,
       replaces,
+      past: lines2.filter((line) => linePast(line, scope.at)),
       exportOptions: { testNativeBaseEnhanced },
       source: (hash2) => {
         if (sources.has(hash2)) return sources.get(hash2);
@@ -34399,7 +34478,7 @@ function ageOptions(options, live, published, lines2, scope, replaces, testNativ
         const document = draft ?? (gone.has(canonical) ? void 0 : published(canonical));
         const source2 = document && {
           document: released(document),
-          ...!draft && { published: (lang) => publishedIn(live, canonical, lang) }
+          ...!draft && { published: (lang) => publishedIn(out, canonical, lang) }
         };
         sources.set(hash2, source2);
         return source2;
@@ -34407,6 +34486,65 @@ function ageOptions(options, live, published, lines2, scope, replaces, testNativ
     }
   );
 }
+var cellOf = (live, document, hash2, lang, older) => {
+  const text = document?.text[lang]?.text;
+  if (text === void 0) return void 0;
+  const main2 = text.replace(/\r/g, "");
+  const row = older ? liveCell(live, hash2, lang) : void 0;
+  return {
+    main: main2,
+    secondary: row && !row.englishFallback && row.secondary !== row.main ? row.secondary : main2
+  };
+};
+var memo2 = (read) => {
+  const values = /* @__PURE__ */ new Map();
+  return (hash2, lang) => {
+    const key = `${hash2}/${lang}`;
+    if (!values.has(key)) values.set(key, read(hash2, lang));
+    return values.get(key);
+  };
+};
+function withHistorical(found, texts, langs, historical2, counts2) {
+  for (const use of historical2) {
+    const line = texts.find(({ kind: kind2, name: name2 }) => kind2 === use.kind && name2 === use.name);
+    if (!line || !langs.includes(use.lang) || !counts2(use.hash, use.lang)) continue;
+    const entry = found.get(lineKey(line))[use.lang] ??= { tooltips: [], shared: [] };
+    if (!entry.tooltips.includes(use.hash)) entry.tooltips.push(use.hash);
+  }
+  return found;
+}
+function publishedReaders({
+  live,
+  published,
+  lines: lines2,
+  texts = lines2.map((line) => ({
+    ...line,
+    text: { ...line.kind !== "tooltip" && { en: "x" }, ...line.kept }
+  })),
+  historical: historical2,
+  langs = languages2,
+  definitions
+}) {
+  const counts2 = (hash2, lang) => publishedIn(live, hash2, lang);
+  const documents = memo2((hash2) => {
+    const document = published.get(hash2);
+    return document && withRemovedLines(document, lines2);
+  });
+  const found = lineReaders(
+    {
+      hashes: [...published.keys()].filter((hash2) => globalsInPlaceLibraryText(hash2) === void 0),
+      canonical: (hash2) => liveCanonical(live, hash2),
+      cell: memo2(
+        (hash2, lang) => counts2(hash2, lang) ? cellOf(live, documents(hash2, "en"), hash2, lang, true) : void 0
+      ),
+      definitions
+    },
+    texts,
+    langs
+  );
+  return withHistorical(found, texts, langs, historical2, counts2);
+}
+var needsShared = (error62) => error62 instanceof UnpublishedGlobal || error62 instanceof MissingGlobalTranslation || error62 instanceof Error && !!error62.cause && needsShared(error62.cause);
 function planLines(input2) {
   const { live, scope, lines: lines2, selected, previous } = input2;
   const at2 = new Date(scope.at).toISOString();
@@ -34499,53 +34637,19 @@ function planLines(input2) {
   );
   const afterHashes = hashes.filter((hash2) => !gone.has(hash2));
   const afterCanonical = (hash2) => releasedCanonical(live, drafts, scope.aliases, hash2);
-  const cell = (document, hash2, lang, older) => {
-    const text = document?.text[lang]?.text;
-    if (text === void 0) return void 0;
-    const main2 = text.replace(/\r/g, "");
-    const row = older ? liveCell(live, hash2, lang) : void 0;
-    return {
-      main: main2,
-      secondary: row && !row.englishFallback && row.secondary !== row.main ? row.secondary : main2
-    };
-  };
-  const memo2 = (read) => {
-    const values = /* @__PURE__ */ new Map();
-    return (hash2, lang) => {
-      const key = `${hash2}/${lang}`;
-      if (!values.has(key)) values.set(key, read(hash2, lang));
-      return values.get(key);
-    };
-  };
-  const readers = (view, counts2) => {
-    const found = lineReaders({ ...view, cell: memo2(view.cell) }, texts, scoped);
-    for (const use of historical2) {
-      const line = texts.find(
-        ({ kind: kind2, name: name2 }) => kind2 === use.kind && name2 === use.name
-      );
-      if (!line || !scoped.includes(use.lang) || !counts2(use.hash, use.lang)) continue;
-      const entry = found.get(lineKey(line))[use.lang] ??= { tooltips: [], shared: [] };
-      if (!entry.tooltips.includes(use.hash)) entry.tooltips.push(use.hash);
-    }
-    return found;
-  };
+  const cell = (document, hash2, lang, older) => cellOf(live, document, hash2, lang, older);
+  const readers = (view, counts2) => withHistorical(lineReaders({ ...view, cell: memo2(view.cell) }, texts, scoped), texts, scoped, historical2, counts2);
   const beforeDefinitions = withKeptDefinitions(input2.before.definitions, lines2);
-  const beforeDocument = new Map(
-    hashes.flatMap((hash2) => {
-      const document = published.get(hash2);
-      return document ? [[hash2, withRemovedLines(document, lines2)]] : [];
-    })
-  );
   const isPublished = (hash2, lang) => publishedIn(live, hash2, lang);
-  const now = readers(
-    {
-      hashes,
-      canonical: (hash2) => liveCanonical(live, hash2),
-      cell: (hash2, lang) => isPublished(hash2, lang) ? cell(beforeDocument.get(hash2), hash2, lang, true) : void 0,
-      definitions: beforeDefinitions
-    },
-    isPublished
-  );
+  const now = publishedReaders({
+    live,
+    published,
+    lines: lines2,
+    texts,
+    historical: historical2,
+    langs: scoped,
+    definitions: beforeDefinitions
+  });
   const chosen = /* @__PURE__ */ new Set([...drafts.keys(), ...gone]);
   const changed2 = new Set(selected.map(({ id }) => id));
   const changedNames = new Set(selected.flatMap(({ id, name: name2 }) => [name2, previous.get(id)?.name]));
@@ -34583,10 +34687,28 @@ function planLines(input2) {
       (kind2, name2) => replaced.has(`${kind2}/${name2}`),
       input2.testNativeBaseEnhanced
     );
+    let retired2 = false;
+    const retire = (line, lang) => {
+      delete line.kept[lang];
+      retired2 = true;
+    };
+    for (const line of candidates)
+      if (line.kind === "tooltip") {
+        for (const lang of Object.keys(line.kept))
+          if (scoped.includes(lang) && !options.complete(line.hash, line.name, lang))
+            retire(line, lang);
+      }
+    if (retired2) continue;
     const document = (hash2) => drafts.get(hash2) ?? published.get(hash2);
-    const translated = memo2(
-      (hash2, lang) => lang === "en" ? !!document(hash2)?.text.en : options.translated(hash2, lang)
-    );
+    const translated = memo2((hash2, lang) => {
+      if (lang === "en") return !!document(hash2)?.text.en;
+      try {
+        return options.translated(hash2, lang);
+      } catch (error62) {
+        if (needsShared(error62)) return false;
+        throw error62;
+      }
+    });
     after = readers(
       {
         hashes: afterHashes,
@@ -34599,14 +34721,12 @@ function planLines(input2) {
       },
       (hash2, lang) => !chosen.has(hash2) && isPublished(hash2, lang) && translated(hash2, lang)
     );
-    let retired2 = false;
     for (const line of candidates)
       for (const lang of Object.keys(line.kept)) {
         if (!scoped.includes(lang)) continue;
         if (uses(after.get(lineKey(line))?.[lang]) && !(line.origin === "pending" && linePast(line, scope.at) && touched(line, lang)))
           continue;
-        delete line.kept[lang];
-        retired2 = true;
+        retire(line, lang);
       }
     if (!retired2) break;
   }
@@ -34690,7 +34810,8 @@ function planLines(input2) {
       if (lang in line.kept) continue;
       const readers2 = now.get(lineKey(line))[lang]?.tooltips ?? [];
       for (const hash2 of readers2) refill.add(hash2);
-      if (line.kind === "tooltip" && stored.has(`${lineKey(line)}/${lang}`)) refill.add(line.hash);
+      if (line.kind === "tooltip" && (line.origin === "english" || stored.has(`${lineKey(line)}/${lang}`)))
+        refill.add(line.hash);
     }
     const record3 = { ...line };
     delete record3.origin;
@@ -35033,8 +35154,9 @@ function authoredInPlaceOptions(pub, tree, live, plan, documents, aliases, testN
       (hash2) => plan.rewritten.get(hash2) ?? pub.read(tree, `live/tooltips/${hash2}.json`),
       age.lines,
       { ...age.scope, documents, aliases },
-      void 0,
-      testNativeBaseEnhanced
+      age.replaces,
+      testNativeBaseEnhanced,
+      age.out
     );
   const drafts = new Map(documents.map((doc) => [doc.hash, doc]));
   return withImportedGlobalsFallback(plan.options, (hash2) => {
@@ -35593,8 +35715,7 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
   const [oldOptions, publishedOptions] = lines2 ? lines2.age.options(
     { definitions: globalsInPlaceDefinitions(before.entries) },
     { definitions: options.definitions },
-    (hash2) => publishedDocs.get(hash2),
-    selected
+    (hash2) => publishedDocs.get(hash2)
   ) : [
     withImportedGlobalsFallback(
       { definitions: globalsInPlaceDefinitions(before.entries) },
@@ -35630,19 +35751,35 @@ function releaseLines(pub, tree, live, scope, input2) {
     source: (hash2) => live.perks[hash2] ? read(hash2) : void 0,
     historical: () => input2.secondaries ?? historicalSecondaries(pub, tree, live)
   });
-  const refill = !plan.refill.length ? [] : [...publicationReaders(live)(plan.refill)].map(Number).filter((hash2) => {
+  const refill = !plan.refill.length ? [] : [
+    .../* @__PURE__ */ new Set([
+      ...[...publicationReaders(live)(plan.refill)].map(Number),
+      ...hiddenImporters(live, input2.documents())
+    ])
+  ].filter((hash2) => {
     const row = live.perks[hash2];
     return row && "editor" in row;
   });
+  const between = [
+    ...plan.lines.map((line) => {
+      const old = line.kind === "tooltip" ? void 0 : input2.previous.get(line.id);
+      const en = old?.tombstone ? void 0 : old?.definitions.en;
+      return en ? { ...line, kept: { ...line.kept, en: en.body } } : line;
+    }),
+    ...plan.restored.filter(({ kind: kind2 }) => kind2 === "tooltip")
+  ];
+  const replaces = (kind2, name2) => input2.selected.some((entry) => entry.kind === kind2 && entry.name === name2);
   return {
     issue: plan.sharedIssue,
     refill,
     age: {
       scope,
+      out: live,
+      replaces,
       lines: plan.lines,
-      restored: plan.restored,
+      between,
       issues: plan.tooltipIssues,
-      options: (before, after, source2 = read, selected = []) => {
+      options: (before, after, source2 = read) => {
         const unselected = { ...scope, documents: [], removed: [], aliases: {} };
         const rule = (options, lines2, replace2) => ageOptions(
           options,
@@ -35650,10 +35787,10 @@ function releaseLines(pub, tree, live, scope, input2) {
           source2,
           lines2,
           unselected,
-          replace2 ? (kind2, name2) => selected.some((entry) => entry.kind === kind2 && entry.name === name2) : void 0,
+          replace2 ? replaces : void 0,
           input2.testNativeBaseEnhanced
         );
-        return [rule(before, stored, false), rule(after, [...plan.lines, ...plan.restored], true)];
+        return [rule(before, stored, false), rule(after, between, true)];
       }
     }
   };
@@ -35748,6 +35885,12 @@ function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions,
   }
   return refills;
 }
+var hiddenImporters = (live, documents) => documents.flatMap(({ hash: hash2, text }) => {
+  const row = live.perks[hash2];
+  return row && "editor" in row && languages2.some(
+    (lang) => row.editor[lang]?.englishFallback && text[lang]?.text.includes("import ")
+  ) ? [hash2] : [];
+});
 function refillImportedTooltips(pub, tree, plan, documents, aliases, exported) {
   const roots = documents.flatMap(({ hash: hash2 }) => {
     const previous = plan.live.perks[hash2];
@@ -35771,13 +35914,8 @@ function refillImportedTooltips(pub, tree, plan, documents, aliases, exported) {
   };
   const importers = affectedRows(plan.live, withAuthoredRows, roots);
   for (const hash2 of refilled) importers.add(hash2);
-  for (const document of publishedDocuments(pub, tree, plan.live, "optional")) {
-    const row = plan.live.perks[document.hash];
-    if ("editor" in row && languages2.some(
-      (lang) => row.editor[lang]?.englishFallback && document.text[lang]?.text.includes("import ")
-    ))
-      importers.add(String(document.hash));
-  }
+  for (const hash2 of hiddenImporters(plan.live, publishedDocuments(pub, tree, plan.live, "optional")))
+    importers.add(String(hash2));
   const selected = new Set(documents.map(({ hash: hash2 }) => hash2));
   const snapshots = [...importers].flatMap((key) => {
     const hash2 = Number(key);
@@ -35799,8 +35937,11 @@ function refillImportedTooltips(pub, tree, plan, documents, aliases, exported) {
       ...plan.age && {
         age: {
           ...plan.age,
-          lines: [...plan.age.lines, ...plan.age.restored],
-          scope: { ...plan.age.scope, removed: [] }
+          lines: plan.age.between,
+          scope: { ...plan.age.scope, removed: [] },
+          // The state in the middle of this publish.
+          out: void 0,
+          replaces: void 0
         }
       }
     },
@@ -35934,6 +36075,14 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
       }
   for (const entry of [...published.store.entries, ...saved.entries])
     for (const { body: body2 } of Object.values(entry.definitions)) collect(body2);
+  if (fence.translationAge)
+    for (const [hash2, { text }] of Object.entries(current2)) {
+      const path = `live/tooltips/${hash2}.json`;
+      if (!tree[path] || tree[path] === tree[`tooltips/${hash2}.json`]) continue;
+      const kept = exportsOf(text.en?.text);
+      const out = exportsOf(pub.read(tree, path)?.text.en?.text);
+      if (Object.keys(out).some((name2) => !Object.hasOwn(kept, name2))) targets.add(Number(hash2));
+    }
   const reviewImports = {};
   for (const hash2 of targets) {
     if (hash2 === showcaseTooltipHash || globalsInPlaceLibraryText(hash2) !== void 0) continue;
@@ -35945,7 +36094,10 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
       const document = pub.read(tree, `live/tooltips/${canonical}.json`);
       if (document?.hash !== canonical || !tooltipSchema.safeParse(document).success) continue;
       reviewImports[hash2] = document;
-      if (fence.translationAge) for (const { text } of Object.values(document.text)) collect(text);
+      if (fence.translationAge) {
+        for (const { text } of Object.values(document.text)) collect(text);
+        targets.add(canonical);
+      }
     } catch {
     }
   }
@@ -36052,6 +36204,22 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
       return found.length ? [[key(item), found]] : [];
     })
   );
+  const removedLines = scope ? removedLinesAt(pub, tree) : [];
+  const readers = removedLines.length ? publishedReaders({
+    live: input2,
+    published: new Map(
+      publishedDocuments(pub, tree, input2, "review").map((document) => [document.hash, document])
+    ),
+    lines: removedLines,
+    historical: historicalSecondaries(pub, tree, input2),
+    definitions: withKeptDefinitions(
+      globalsInPlaceDefinitions(published.store.entries),
+      removedLines
+    )
+  }) : /* @__PURE__ */ new Map();
+  const idsOf = (names) => published.store.entries.flatMap(
+    ({ id, name: name2, tombstone }) => !tombstone && names.includes(name2) ? [id] : []
+  );
   return {
     globalsPending,
     pushed,
@@ -36059,7 +36227,18 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
     reviewDefinitions,
     ...scope && {
       translationAge: {
-        removedLines: removedLinesAt(pub, tree),
+        removedLines,
+        readers: Object.fromEntries(
+          [...readers].map(([key, found]) => [
+            key,
+            Object.fromEntries(
+              Object.entries(found).map(([lang, { tooltips, shared }]) => [
+                lang,
+                [...tooltips, ...idsOf(shared)]
+              ])
+            )
+          ])
+        ),
         english: list(
           Object.values(input2.perks),
           ({ hash: hash2 }) => hash2,
@@ -39653,9 +39832,7 @@ function effectFacts(input2, hash2, lang, aliases, facts, lookup, lines2 = []) {
   if (unloweredEntry({ [hash2]: cell }) || cell.main.includes("{{") || cell.secondary.includes("{{"))
     throw new Error(`Tooltip ${hash2} (${lang}) contains markup held from publication.`);
   const language = cell.englishFallback ? "en" : lang;
-  const keepsLine = lines2.some(
-    (line) => line.kind === "tooltip" && line.kept[lang] !== void 0 && line.hash === (aliases[hash2]?.to ?? hash2)
-  );
+  const own2 = aliases[hash2]?.to ?? hash2;
   const reads = /* @__PURE__ */ new Set();
   let importWork;
   const importLanguages = /* @__PURE__ */ new Set([lang, "en"]);
@@ -39692,9 +39869,11 @@ function effectFacts(input2, hash2, lang, aliases, facts, lookup, lines2 = []) {
       lang: language
     };
     const checked = validateTextWithReads(expanded, language, globals2, false, hash2, aliases);
+    const keepsLine = lines2.some(
+      (line) => line.kind === "tooltip" && line.kept[lang] !== void 0 && (line.hash === own2 || reads.has(line.hash))
+    );
     const issue2 = checked.issues.find(
-      (value2) => value2.severity === "error" || // A kept line is published as a hidden export, which no author may write any more.
-      value2.code === "retired" && !(keepsLine && value2.message.includes("export hidden"))
+      (value2) => value2.severity === "error" || value2.code === "retired" && !(keepsLine && value2.message.includes("export hidden"))
     );
     if (issue2) throw new Error(`Tooltip ${hash2} (${lang}): ${issue2.message}`);
     const converted = convertDescription(args);
@@ -39768,7 +39947,7 @@ function context(pub, tree, live, at2) {
       options,
       rewritten: /* @__PURE__ */ new Map(),
       ...age && {
-        age: { scope: { at: at2, documents: drafts, aliases }, lines: [...lines2], restored: [], issues: /* @__PURE__ */ new Map() }
+        age: { scope: { at: at2, documents: drafts, aliases }, lines: [...lines2], between: [], issues: /* @__PURE__ */ new Map() }
       }
     },
     drafts,
@@ -39984,7 +40163,7 @@ function context(pub, tree, live, at2) {
             input2,
             next,
             snapshots(lang),
-            ...plan ? plan.age.options(beforeOptions, options, void 0, [global]) : [optionsFor(), optionsFor(options)],
+            ...plan ? plan.age.options(beforeOptions, options) : [optionsFor(), optionsFor(options)],
             lang
           )
         );
