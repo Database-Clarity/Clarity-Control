@@ -16,11 +16,19 @@ import {
   SnippetConflictError,
 } from '../../services/snippets';
 import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
-import { SnippetFields, saveError, type SnippetDraft, type SnippetErrors } from './SnippetFields';
+import {
+  draftOf,
+  sameDraft,
+  SnippetFields,
+  saveError,
+  type SnippetDraft,
+  type SnippetErrors,
+} from './SnippetFields';
 import { conflictMessage, SnippetScopeNote } from './SnippetManager';
 import styles from './Snippets.module.scss';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
+import { useUnsavedForm } from '../admin/useUnsavedForm';
 
 interface EnglishSnippet {
   id: string;
@@ -63,12 +71,15 @@ export function SnippetWords({
   lang,
   query = '',
   onCounts,
+  onUnsaved,
   showScope = false,
 }: {
   lang: Lang;
   /** Shows only the snippets whose label or text contains it. */
   query?: string;
   onCounts?(counts: SnippetCounts | null): void;
+  /** Hears of the open form's unsaved edits, in words (null: none); must be stable. */
+  onUnsaved?(what: string | null): void;
   showScope?: boolean;
 }) {
   const [english, setEnglish] = useState<EnglishSnippet[] | null>(null);
@@ -85,6 +96,13 @@ export function SnippetWords({
     text: string;
     kind: 'done' | 'conflict' | 'error';
   } | null>(null);
+
+  const { ask, dialog } = useUnsavedForm(
+    editing && !sameDraft(draft, draftOf(translations[editing.id] ?? editing))
+      ? `unsaved changes to the ${languageLabel(lang)} words for “${editing.label}”`
+      : null,
+    onUnsaved,
+  );
 
   // Where keyboard focus goes after an action, so it never drops out of the dialog.
   const root = useRef<HTMLDivElement>(null);
@@ -135,13 +153,8 @@ export function SnippetWords({
   }, [reload]);
 
   function start(snippet: EnglishSnippet) {
-    const current = translations[snippet.id];
     setEditing(snippet);
-    setDraft(
-      current
-        ? { label: current.label, keywords: current.keywords, template: current.template }
-        : { label: snippet.label, keywords: snippet.keywords, template: snippet.template },
-    );
+    setDraft(draftOf(translations[snippet.id] ?? snippet));
     setErrors({});
     setChecked(false);
     setNotice(null);
@@ -164,7 +177,8 @@ export function SnippetWords({
       });
       setTranslations(saved.translations);
       setOutdated((ids) => new Set([...ids].filter((id) => id !== snippet.id)));
-      setEditing(null);
+      // Removing another snippet's words leaves the open form alone.
+      setEditing((open) => (open?.id === snippet.id ? null : open));
       setRemoving(null);
       setNotice({ text: done, kind: 'done' });
       setFocus(`[data-edit="${snippet.id}"]`);
@@ -209,10 +223,13 @@ export function SnippetWords({
   );
   const needle = query.trim().toLowerCase();
   const shown = needle
-    ? ordered.filter((snippet) =>
-        [snippet.label, snippet.template, translations[snippet.id]?.label ?? ''].some((text) =>
-          text.toLowerCase().includes(needle),
-        ),
+    ? ordered.filter(
+        (snippet) =>
+          // The one being edited stays, whatever the search says.
+          snippet.id === editing?.id ||
+          [snippet.label, snippet.template, translations[snippet.id]?.label ?? ''].some((text) =>
+            text.toLowerCase().includes(needle),
+          ),
       )
     : ordered;
   const counts = english
@@ -232,6 +249,7 @@ export function SnippetWords({
 
   return (
     <div ref={root} className={styles.manager} aria-busy={busy || undefined}>
+      {dialog}
       <p className={styles.hintText}>
         While translating into {languageLabel(lang)}, Ctrl+Space and the markup menus use these
         words; snippets without a current translation show in English, marked EN. Change only the
@@ -276,6 +294,7 @@ export function SnippetWords({
                   {editing?.id === snippet.id ? (
                     <form
                       className={styles.form}
+                      tabIndex={-1}
                       onSubmit={(event) => void submit(event)}
                       noValidate
                     >
@@ -329,7 +348,7 @@ export function SnippetWords({
                           data-edit={snippet.id}
                           aria-label={`Translate ${snippet.label}`}
                           disabled={busy}
-                          onClick={() => start(snippet)}
+                          onClick={() => ask(() => start(snippet))}
                         >
                           {current ? 'Edit' : 'Translate'}
                         </button>

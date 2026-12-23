@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { languages, type Lang } from '@clarity/core';
 import { markColours, markRoles, newMarkScope, type MarkType } from '@clarity/core/marks';
 import type { MarksView } from '@clarity/core/markRows';
@@ -8,10 +8,12 @@ import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { useMarksStore } from './store';
 import styles from './marks.module.scss';
 import { plainError } from '../../services/httpError';
+import { focusOnOpen } from '../../ui/focus';
 import { InlineAlert } from '../../ui/InlineAlert';
 import { MarkSyncFailure } from './MarkSyncFailure';
 import { markTarget, type MarkEdit } from './optimistic';
 import { markRoleLabels } from './scope';
+import { useUnsavedForm } from '../admin/useUnsavedForm';
 
 const colourNames: Record<MarkType['colour'], string> = {
   neutral: 'Neutral',
@@ -110,7 +112,12 @@ const typeContent = (marks: MarksView, id: string) =>
  * Management → Marks: one line per mark type (who sees it, where, how often it is used); Edit
  * and New open in place between the rows. Saving is immediate through the marks store.
  */
-export function MarkTypes() {
+export function MarkTypes({
+  onUnsaved,
+}: {
+  /** Hears of an open form's unsaved edits, in words (null: none). */
+  onUnsaved?(what: string | null): void;
+}) {
   const user = useAuthStore((state) => state.user);
   const token = useAuthStore((state) => state.token);
   const phone = useMedia(phoneQuery);
@@ -122,6 +129,22 @@ export function MarkTypes() {
   const [scope, setScope] = useState<NonNullable<MarkType['scope']>>({});
   const [removing, setRemoving] = useState(false);
   const opened = useRef<string | undefined>(undefined);
+  /** The fields as the form opened, to tell whether anything was changed. */
+  const [untouched, setUntouched] = useState('');
+  const fields = JSON.stringify({ label, colour, scope });
+  const edited = marks.types.find((type) => type.id === editing);
+  const { ask, dialog } = useUnsavedForm(
+    editing && fields !== untouched
+      ? edited
+        ? `unsaved changes to the mark type “${edited.label}”`
+        : 'unsaved changes to a new mark type'
+      : null,
+    onUnsaved,
+  );
+  const nameField = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (editing) focusOnOpen(nameField.current, nameField.current?.form);
+  }, [editing]);
   /** The type whose form closed because the type or its marks changed elsewhere. */
   const [changed, setChanged] = useState<string | null>(null);
   const allowed = user?.role === 'maintainer';
@@ -160,15 +183,21 @@ export function MarkTypes() {
     setEditing(type === 'new' ? 'new' : type.id);
     opened.current = type === 'new' ? undefined : typeContent(marks, type.id);
     setChanged(null);
-    setLabel(type === 'new' ? '' : type.label);
-    setColour(type === 'new' ? 'neutral' : type.colour);
-    setScope(type === 'new' ? newMarkScope() : (type.scope ?? {}));
+    const start =
+      type === 'new'
+        ? { label: '', colour: 'neutral' as const, scope: newMarkScope() }
+        : { label: type.label, colour: type.colour, scope: type.scope ?? {} };
+    setLabel(start.label);
+    setColour(start.colour);
+    setScope(start.scope);
+    setUntouched(JSON.stringify(start));
     setRemoving(false);
   };
 
   const form = (type: MarkType | undefined) => (
     <form
       className={styles.band}
+      tabIndex={-1}
       aria-label={type ? `Edit ${type.label}` : 'New mark type'}
       onSubmit={(event) => {
         event.preventDefault();
@@ -185,7 +214,7 @@ export function MarkTypes() {
         <label className={styles.formRow}>
           <span>Name</span>
           <input
-            autoFocus
+            ref={nameField}
             required
             maxLength={64}
             value={label}
@@ -274,7 +303,18 @@ export function MarkTypes() {
 
   return (
     <section className={styles.types} aria-label="Mark types">
-      {error && <InlineAlert>{plainError(error)}</InlineAlert>}
+      {dialog}
+      {error &&
+        (ready ? (
+          <InlineAlert>{plainError(error)}</InlineAlert>
+        ) : (
+          <InlineAlert
+            retryLabel="Reload marks"
+            onRetry={() => void useMarksStore.getState().reload()}
+          >
+            {plainError(error)} Choose Reload marks to try again.
+          </InlineAlert>
+        ))}
       <MarkSyncFailure />
       {changed && !marks.types.some((type) => type.id === changed) && (
         <InlineAlert>This mark type was removed elsewhere.</InlineAlert>
@@ -283,7 +323,7 @@ export function MarkTypes() {
         <button
           type="button"
           disabled={!writable || saving || editing === 'new'}
-          onClick={() => start('new')}
+          onClick={() => ask(() => start('new'))}
         >
           New mark type
         </button>
@@ -324,7 +364,7 @@ export function MarkTypes() {
                     aria-label={`Edit ${type.label}`}
                     aria-expanded={editing === type.id}
                     disabled={!writable}
-                    onClick={() => (editing === type.id ? close() : start(type))}
+                    onClick={() => ask(() => (editing === type.id ? close() : start(type)))}
                   >
                     Edit
                   </button>
