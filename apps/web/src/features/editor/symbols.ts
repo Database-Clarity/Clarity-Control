@@ -32,7 +32,8 @@ import {
   type RetiredOccurrence,
 } from '@clarity/core';
 import { elementLabel } from './elementTags';
-import { findLinks, isLink, lineTokens, type TagRange } from './links';
+import { findLinks, isLink, type TagRange } from './links';
+import { enhancedArrowSymbol, findSymbols, findTags, type SymbolRange } from './visibleText';
 import {
   askGroup,
   groupAsked,
@@ -59,71 +60,8 @@ import type { SymbolReveal } from '../../stores/settings';
  * (linkFields.ts). The document is never changed by drawing: only what is shown is replaced, and
  * search, spellcheck and copy all work on the raw text.
  */
-export const symbolColours = ['exotic', 'yellow', 'pve', 'pvp', 'bold'] as const;
-const icons: ReadonlySet<string> = new Set(markupIcons);
+export { enhancedArrowSymbol, findSymbols, findTags, symbolColours } from './visibleText';
 const retiredColours: ReadonlySet<string> = new Set([...markupRetiredColors, 'yellow']);
-/**
- * The colours drawn as tints: the current ones plus the retired ones, which the parser and the
- * preview still render, so existing text looks as it always did until it is fixed (P0a).
- */
-const colours: ReadonlySet<string> = new Set([...symbolColours, ...markupRetiredColors]);
-
-export interface SymbolRange {
-  from: number;
-  to: number;
-  kind: 'icon';
-  /** The icon name (the same names the markup row uses). */
-  name: string;
-}
-
-/** The symbol name of the enhanced arrow, written `<enhanced/>` (or the legacy `#e`). */
-export const enhancedArrowSymbol = 'enhanced-arrow';
-
-/**
- * Finds every icon tag in a text, including one written inside another tag, and every enhanced
- * arrow (`<enhanced/>`, also the one in front of `<enhanced/>${base+#{d}}`), which is drawn as a
- * symbol like the icons. The legacy spelling `#e` is drawn the same way.
- */
-export function findSymbols(text: string, offset = 0): SymbolRange[] {
-  const found: SymbolRange[] = [];
-  for (const match of text.matchAll(/<(\w+)\/>|#e(?![A-Za-z0-9])/g)) {
-    const arrow = match[1] === undefined || match[1] === 'enhanced';
-    const name = arrow ? enhancedArrowSymbol : match[1]!;
-    if (!arrow && !icons.has(name)) continue;
-    const from = offset + (match.index ?? 0);
-    found.push({ from, to: from + match[0].length, kind: 'icon', name });
-  }
-  return found;
-}
-
-/**
- * Finds every paired colour tag, link, and title, sorted by position. A tag is one converter token,
- * `<name … />`: it closes at the first `/>` and does not nest. Tags pair per line, so an opening
- * without its ` />` (or a stray ` />`) is left raw, and so is a tag that encloses nothing.
- */
-export function findTags(text: string, offset = 0): TagRange[] {
-  const found: TagRange[] = [];
-  for (const token of lineTokens(text, offset)) {
-    const open = /^<(\w+) /.exec(token.text);
-    if (!open || !token.text.endsWith(' />')) continue;
-    const element = elementTagToken(token.text) !== undefined;
-    if (!element && !colours.has(open[1])) continue;
-    const openTo = token.from + open[0].length;
-    const to = token.from + token.text.length;
-    const closeFrom = to - ' />'.length;
-    if (closeFrom > openTo)
-      found.push({
-        from: token.from,
-        openTo,
-        closeFrom,
-        to,
-        name: open[1],
-        ...(element && { element }),
-      });
-  }
-  const links = findLinks(text, offset);
-  return links.length ? [...found, ...links].sort((a, b) => a.from - b.from) : found;
-}
 
 /** The colour tags and element-tagged text alone: what the symbol popover acts on. */
 const findColourTags = (text: string, offset = 0) =>
