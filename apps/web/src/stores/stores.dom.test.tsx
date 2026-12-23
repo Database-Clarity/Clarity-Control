@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defaultSyncedSettings, type Tooltip } from '@clarity/core';
+import { type Tooltip } from '@clarity/core';
 import { createDraftStore, useDraftStore } from './drafts';
 import { createIndexedDbStorage, type Drafts, draftsSchema, draftStorage, type DraftStorage } from '../services/draftStorage';
 import { reconcileDrafts } from '../features/conflicts/rebase';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useConflictStore, useOpenConflicts, usePausedForOtherTab } from './conflicts';
-import { appliedUiScale, applyDeviceSettings, createSettingsStore, deviceKey, editorFontSizes, layoutKey, normalizeEditorFontSize, type SettingsStorage } from './settings';
+import { appliedUiScale, applyDeviceSettings, createSettingsStore, defaultSyncedSettings, deviceKey, editorFontSizes, layoutKey, normalizeEditorFontSize, type SettingsStorage } from './settings';
 import { fakeServer, memoryStorage } from './settings.testSupport';
 
 describe("drafts", () => {

@@ -107,8 +107,8 @@ import { startProposal } from '../ai/hunkStore';
 import { useUpcoming } from './UpcomingSwitch';
 import type { BatchDestination } from './batchDestination';
 import batchStyles from './BatchDestination.module.scss';
-import { WorkThroughControl, leaveTarget } from '../queue/QueueControl';
-import { queueSources } from '../queue/sources';
+import { QueueSlot, WorkThroughControl, leaveTarget } from '../queue/QueueControl';
+import { queueLabel, queueSources } from '../queue/sources';
 import { useWorkThrough } from '../queue/useQueue';
 import { englishDiffFor } from '../translations/source';
 
@@ -495,6 +495,7 @@ function TooltipWorkspace({
       user,
       markup: markupRow,
       readOnly,
+      queue: work && <QueueSlot queue={work.queue} />,
     });
     // Keep the real VariantWorkspace at the same child position across readiness.
     return (
@@ -1119,8 +1120,8 @@ function TooltipWorkspace({
             (offer.slot !== 'none' || aiDraftable) && (
               <>
                 {
-                  // A listed draft whose file failed, or whose text is already in the editor, keeps
-                  // the button's room, hidden.
+                  // A listed draft whose file failed keeps the button's room, hidden. Once its text is
+                  // in the editor there is nothing to hold: the room is Discard's.
                   offer.slot === 'draft' &&
                   offer.draft !== null &&
                   offer.draft?.english !== textOf(activeHash) ? (
@@ -1129,10 +1130,16 @@ function TooltipWorkspace({
                       name={nameOf(activeHash)}
                       categoryLabel={baseCategory?.label}
                       globals={globalsFor(activeHash)}
+                      enhancedGlobals={
+                        activeHash === hash
+                          ? [selectedView, ...enhancedViews].find((view) => view?.derived)?.globals
+                          : undefined
+                      }
                       onLoad={loadDraft}
                     />
                   ) : (
-                    offer.slot !== 'none' && <DraftSlot hash={activeHash} />
+                    offer.slot !== 'none' &&
+                    !(offer.slot === 'draft' && offer.draft) && <DraftSlot hash={activeHash} />
                   )
                 }
                 {(aiDraftable || draftable) && (
@@ -1171,7 +1178,7 @@ function TooltipWorkspace({
                   label:
                     work.queue.destination?.batchName ??
                     (work.queue.origin.restore as { summary?: string }).summary ??
-                    queueSources[work.queue.source].label,
+                    queueLabel(work.queue),
                 }
               : undefined
           }

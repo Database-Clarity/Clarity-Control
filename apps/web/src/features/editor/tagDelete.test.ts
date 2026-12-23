@@ -5,7 +5,6 @@ import { defaultKeymap, history, historyKeymap, isolateHistory, undo } from '@co
 import { afterEach, describe, expect, it } from 'vitest';
 import { drawnMarkup, findTags, symbolExtensions, toggleRaw } from './symbols';
 import { tagDeletion } from './tagDelete';
-import type { SymbolReveal } from '../../stores/settings';
 
 // x <solar Scorch /> and <yellow ab /> y
 //   2      9     15 18    23       31 33 36
@@ -16,14 +15,14 @@ const yellow = { from: 23, openTo: 31, closeFrom: 33, to: 36 };
 const views: EditorView[] = [];
 afterEach(() => views.splice(0).forEach((view) => view.destroy()));
 
-function editor(text = doc, mode: SymbolReveal = 'popover') {
+function editor(text = doc) {
   const view = new EditorView({
     state: EditorState.create({
       doc: text,
       extensions: [
         EditorState.allowMultipleSelections.of(true),
         history(),
-        symbolExtensions({ mode: () => mode, raw: () => false }),
+        symbolExtensions({ raw: () => false }),
         tagDeletion,
         keymap.of([...historyKeymap, ...defaultKeymap]),
       ],
@@ -271,13 +270,6 @@ describe('left alone', () => {
     expect(text(view)).toBe('x <solar Scorch / and <yellow ab /> y');
     input(view, yellow.openTo - 1, yellow.closeFrom - 1);
     expect(text(view)).toBe('x <solar Scorch / and <yellow  /> y');
-  });
-
-  it('caret reveal: a tag shown as markup at the caret edits as plain text', () => {
-    const view = editor(doc, 'caret');
-    caret(view, solar.to);
-    key(view, { key: 'Backspace' });
-    expect(text(view)).toBe('x <solar Scorch / and <yellow ab /> y');
   });
 });
 

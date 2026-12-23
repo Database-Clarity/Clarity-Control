@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { redo, undo } from '@codemirror/commands';
@@ -40,7 +40,9 @@ vi.mock('../editor', async (original) => {
 });
 vi.mock('../preview', () => ({
   PreviewColumn: () => null,
-  TooltipPreview: ({ text }: { text: string }) => <div data-draft-preview="">{text}</div>,
+  TooltipPreview: ({ text, children }: { text: string; children?: ReactNode }) => (
+    <div data-draft-preview="">{children || text}</div>
+  ),
 }));
 vi.mock('../history/HistoryPanel', () => ({ HistoryPanel: () => null }));
 vi.mock('../compendium/CompendiumPanel', () => ({ CompendiumPanel: () => null }));
@@ -629,9 +631,56 @@ describe('a draft for a tooltip that has text', () => {
     expect(count()).toBe(0);
     expect(local()?.text.en?.text).toBe(english);
     expect(rejectedDrafts()).toEqual({});
-    // Its text is in the editor already: nothing to load.
+    // Its text is in the editor already: nothing to load, and no room held for it.
     expect(page.trigger()).toBeUndefined();
+    expect(page.slot()).toBeUndefined();
     await page.unmount();
+  });
+
+  it('shows base and enhanced when only the enhanced values change', async () => {
+    const offer = async (basedOn: string, english: string) => {
+      const data = useDataStore.getState().data!;
+      setData({ 10: tooltip(10, basedOn), 13: tooltip(13, basedOn), 12: tooltip(12, '') });
+      useDataStore.setState((state) => ({
+        data: {
+          ...state.data!,
+          categories: [
+            { ...data.categories[0]!, legacyType: 'Weapon Trait' },
+            {
+              id: 'enhanced',
+              label: 'Enhanced',
+              group: 'Weapons',
+              order: 2,
+              legacyType: 'Weapon Trait Enhanced',
+            },
+          ],
+          items: {
+            ...data.items,
+            10: { ...data.items[10]!, enhancedHashes: [13] },
+            13: {
+              ...data.items[11]!,
+              hash: 13,
+              name: 'Enhanced perk',
+              categoryId: 'enhanced',
+              baseHash: 10,
+            },
+          },
+        },
+      }));
+      serve(update({ basedOn, english }));
+      const page = await mount('/t/10');
+      await page.settle();
+      const text = (await page.open()).querySelector('[data-draft-preview]')!.textContent;
+      await page.unmount();
+      document.body.innerHTML = '';
+      return text;
+    };
+    const base = 'Deals 10 damage.\nenhanced (\nLasts 4 seconds.\n)';
+    const only = await offer(base, base.replace('4', '6'));
+    expect(only).toContain('Lasts 6 seconds.');
+    expect(only).not.toContain('enhanced (');
+    // A change the base render shows needs no comparison.
+    expect(await offer(base, base.replace('10', '20'))).toContain('enhanced (');
   });
 
   it('leaves no run for the archive when the kept draft is discarded', async () => {
@@ -656,7 +705,7 @@ describe('a draft for a tooltip that has text', () => {
     expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
     const label = () => (count() === 1 ? '1 change' : `${count()} changes`);
     await press(page.host, label());
-    await press(document.body, 'Undo all changes');
+    await press(document.body, 'Reject all changes');
     expect(editorOf(page).state.doc.toString()).toBe(saved);
     expect(local()).toBeUndefined();
     expect(rejectedDrafts()).toEqual({ 10: stamp });
@@ -664,7 +713,7 @@ describe('a draft for a tooltip that has text', () => {
     expect(count()).toBeGreaterThan(0);
     expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
     await press(page.host, label());
-    await press(document.body, 'Undo all changes');
+    await press(document.body, 'Reject all changes');
     expect(local()).toBeUndefined();
     await page.unmount();
   });
@@ -674,7 +723,7 @@ describe('a draft for a tooltip that has text', () => {
     const page = await mount('/t/10');
     await load(page);
     await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
-    await press(document.body, 'Undo all changes');
+    await press(document.body, 'Reject all changes');
     expect(rejectedDrafts()).toEqual({ 10: stamp });
     const step = (run: typeof undo) => act(async () => void run(editorOf(page)));
     await step(undo);
@@ -696,7 +745,7 @@ describe('a draft for a tooltip that has text', () => {
     serve(update({ english: 'New first line, reworded.\nDeals 10 damage.\nLasts 6 seconds.' }));
     const page = await mount('/t/10');
     await load(page);
-    await press(page.host, 'Undo this change');
+    await press(page.host, 'Reject this change');
     await act(async () => void undo(editorOf(page)));
     const editor = editorOf(page);
     const [first, second] = hunksOf(editor.state).hunks.map((hunk) => hunk.id);
@@ -732,7 +781,7 @@ describe('a draft for a tooltip that has text', () => {
       })),
     );
     await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
-    await press(document.body, 'Undo all changes');
+    await press(document.body, 'Reject all changes');
     expect(local()?.associated).toEqual([keyContext(11), ...related(12)]);
     await page.unmount();
   });
@@ -748,7 +797,7 @@ describe('a draft for a tooltip that has text', () => {
     await load(page);
     expect(count()).toBe(2);
     await press(page.host, 'Keep this change');
-    await press(page.host, 'Undo this change');
+    await press(page.host, 'Reject this change');
     expect(count()).toBe(0);
     expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
     expect(rejectedDrafts()).toEqual({});
@@ -772,7 +821,7 @@ describe('a draft for a tooltip that has text', () => {
     await load(page);
     expect(editorOf(page).state.doc.toString()).toBe(english);
     await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
-    await press(document.body, 'Undo all changes');
+    await press(document.body, 'Reject all changes');
     expect(local()?.text.en?.text).toBe(`${saved}\nTyped.`);
     await page.unmount();
   });

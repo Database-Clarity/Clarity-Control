@@ -10,7 +10,6 @@ import { history, undo } from '@codemirror/commands';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lowerElementTags, type MarkupGlobals } from '@clarity/core';
 import { ClarityEditor } from './ClarityEditor';
-import { useSettingsStore } from '../../stores/settings';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { groupChange, linePairs, pairAt } from './iconPairs';
 import { insertionMessages, insertMarkup, markupOptions } from './markupInsertion';
@@ -141,7 +140,6 @@ describe('in the editor', () => {
   let root: Root;
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    useSettingsStore.getState().update({ symbolReveal: 'popover' });
     // jsdom draws nothing: CodeMirror's caret measurements get empty boxes.
     const rects = () => Object.assign([] as DOMRect[], { item: () => null });
     Range.prototype.getClientRects = rects as unknown as Range['getClientRects'];
@@ -256,11 +254,10 @@ describe('in the editor', () => {
     expect(popover()).toBeNull();
   });
 
-  it.each(['caret', 'raw'])('Enter after a refusal keeps the icon in the %s view', (mode) => {
-    if (mode === 'caret') useSettingsStore.getState().update({ symbolReveal: 'caret' });
+  it('Enter after a refusal keeps the icon in the raw view', () => {
     const doc = 'Gain <void/>Breach now.\nDeals ${2 damage.';
     const view = mount(doc);
-    if (mode === 'raw') act(() => view.dispatch({ effects: toggleRaw.of(true) }));
+    act(() => view.dispatch({ effects: toggleRaw.of(true) }));
     act(() => view.dispatch({ selection: { anchor: doc.indexOf('Breach') + 2 } }));
     key(view, { key: 'Enter', altKey: true });
     expect(popover()?.textContent).toContain(insertionMessages['tag-unclosed']);

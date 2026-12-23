@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defaultSyncedSettings } from '@clarity/core';
+import type { SyncedSettings } from './api';
 
 describe('worker client', () => {
   beforeEach(() => {
@@ -193,11 +195,23 @@ describe('worker client', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('drops the removed setting from the answers of the server', async () => {
+    const kept: Partial<typeof defaultSyncedSettings> = { ...defaultSyncedSettings };
+    delete kept.symbolReveal;
+    const settings = { ...kept, symbolReveal: 'caret' };
+    const answer = () => new Response(JSON.stringify({ settings, revision: 'r1' }));
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => answer()));
+    vi.resetModules();
+    vi.stubEnv('VITE_API_URL', 'https://api.example');
+    const api = await import('./api');
+    expect((await api.getSettings()).settings).toEqual(kept);
+    expect(await api.putSettings(kept as SyncedSettings, 'r1')).toMatchObject({ kind: 'synced', remote: { settings: kept } });
+  });
+
   it('reports settings sync failures in plain words, keeping the technical cause apart', async () => {
     const settings = {
       editorFont: 'default',
       suggestAccept: 'enter',
-      symbolReveal: 'popover',
       finderWheel: 'entries',
       worklistStepping: true,
       dateFormat: 'auto',

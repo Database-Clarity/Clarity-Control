@@ -574,8 +574,8 @@ export function DraftWorklistsView({
       <p>Bulk drafts without saved English text, by category. Save English to finish an entry.</p>
       {drafts?.some((group) => group.updates) && (
         <p>
-          Draft updates change text that is already saved. Keep or undo each change; saving, or
-          undoing them all, finishes an entry.
+          Draft updates change text that is already saved. Keep or reject each change; saving, or
+          rejecting them all, finishes an entry.
         </p>
       )}
     </>

@@ -12,6 +12,7 @@ import {
   type ValidationIssue,
 } from '@clarity/core';
 import { translationParity, type ParityGap } from './parity';
+import { blockEndIssues } from './blockEnd';
 import { linkIssues } from './links';
 import { numberVariableIssues } from './numbers/diagnostics';
 import type { GlossaryEntry } from '../../../../../packages/core/src/glossary/schema';
@@ -54,6 +55,7 @@ export function computeDiagnostics(input: DiagnosticInput): DiagnosticResult {
       ),
       ...numberVariableIssues(input.text, input.sourceText, input.sourceNumbers, input.lang),
       ...linkIssues(maskConflicts(input.text), input.globals),
+      ...blockEndIssues(maskConflicts(input.text)),
     ],
     glyphs: glyphWarnings(input.text),
     retired: findRetiredMarkup(maskConflicts(input.text)),

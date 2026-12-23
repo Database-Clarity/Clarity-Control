@@ -56,6 +56,7 @@ import {
   type RetiredFix,
   type RetiredOccurrence,
   type RequireEnglish,
+  type ValidationIssue,
 } from '@clarity/core';
 import { clarityHighlighting, clarityLanguage } from './language';
 import { numberSource } from './numbers/model';
@@ -73,7 +74,7 @@ import { followKeyboard, visibleBand } from '../../ui/useKeyboardInset';
 import { findWidgetExtension, findWidgetPanel, openReplace } from './findWidget';
 import { globalFindExtension } from './globalFind/host';
 import { rememberSearch, restoreSearch } from './searchMemory';
-import { rawMode, setSymbolReveal, symbolExtensions, toggleRaw, toggleRawView } from './symbols';
+import { rawMode, switchedOnTag, symbolExtensions, toggleRaw, toggleRawView } from './symbols';
 import { tagDeletion } from './tagDelete';
 import { hasImportDependencies, validationDiagnostics } from './diagnostics';
 import { useEditorDiagnostics } from './useEditorDiagnostics';
@@ -476,9 +477,6 @@ export function ClarityEditor({
   const acceptKey = useSettingsStore((state) => state.settings.suggestAccept);
   const acceptKeyRef = useRef(acceptKey);
   acceptKeyRef.current = acceptKey;
-  const symbolReveal = useSettingsStore((state) => state.settings.symbolReveal);
-  const revealRef = useRef(symbolReveal);
-  revealRef.current = symbolReveal;
   const rawRef = useRef(false);
   const [rawView, setRawView] = useState(false);
   const flipRawView = useCallback(() => view.current && toggleRawView(view.current), []);
@@ -682,6 +680,21 @@ export function ClarityEditor({
     editor.focus();
   }
 
+  /** One undo step: an issue's own replacement, while the text is the one it was found in. */
+  function fixIssue({ from, to, fix }: ValidationIssue) {
+    const editor = view.current;
+    if (!editor || editor.state.readOnly || fix === undefined) return;
+    if (editor.state.doc.toString() !== value) return;
+    editor.dispatch({
+      changes: { from, to, insert: fix },
+      selection: { anchor: from + fix.length },
+      annotations: isolateHistory.of('full'),
+      userEvent: 'input.fix',
+      scrollIntoView: true,
+    });
+    editor.focus();
+  }
+
   /** One undo step; the occurrence is found again on the live text, so a late click is harmless. */
   function applyRetired(occurrence: RetiredOccurrence, fix: RetiredFix) {
     const editor = view.current;
@@ -773,10 +786,6 @@ export function ClarityEditor({
       editor.requestMeasure();
     }
   }, [suspended]);
-  useEffect(() => {
-    if (!suspended && view.current && symbolsOn.current)
-      setSymbolReveal(view.current, symbolReveal);
-  }, [symbolReveal, suspended]);
   useLayoutEffect(() => {
     referenceLive.current = {
       tooltipHash,
@@ -832,7 +841,7 @@ export function ClarityEditor({
       numberConfig.current.of(numberHost.of(numberLive.current)),
       ...(symbolsOn.current
         ? [
-            symbolExtensions({ mode: () => revealRef.current, raw: () => rawRef.current }),
+            symbolExtensions({ raw: () => rawRef.current }),
             tagDeletion,
             linkFieldsExtension(setOpenLink),
           ]
@@ -889,6 +898,8 @@ export function ClarityEditor({
           if (references) callback.current(value, references);
           else callback.current(value);
         }
+        if (update.transactions.length)
+          tagMode.setSwitchedOn(switchedOnTag(update.state)?.name ?? null);
         if (update.docChanged || update.selectionSet) {
           if (!loaded) historyUsed.current = true;
           const head = update.state.selection.main.head;
@@ -1228,7 +1239,13 @@ export function ClarityEditor({
             onClose={closeAndFocus}
           />
         )}
-        {open === 'issues' && <IssuesPanel issues={issues} onClose={closeAndFocus} />}
+        {open === 'issues' && (
+          <IssuesPanel
+            issues={issues}
+            onFix={readOnly || diagnostics.pending ? undefined : fixIssue}
+            onClose={closeAndFocus}
+          />
+        )}
         {open === 'parity' && <ParityPanel gaps={diagnostics.parity} onClose={closeAndFocus} />}
         {open === 'terms' && (
           <TermsPanel

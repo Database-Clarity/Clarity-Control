@@ -9,7 +9,7 @@ import { collectPageErrors } from './known-defects.mjs';
 
 // AI draft S2 in the real shell on synthetic data, with the stub provider behind a fake relay
 // (shellFixture.aiServer): Draft with AI, the hunks (new lines in place, old lines above in red,
-// the per-change icon buttons, F8, Keep all / Undo all), Save and leaving blocked until every
+// the per-change icon buttons, F8, Keep all / Reject all), Save and leaving blocked until every
 // change is decided, a reload keeping the text as a plain draft, repair and refusal, the missing
 // style guide. Render matrix: 390 / 768 / 1280, both themes, UI scale 100 and 125: no horizontal
 // overflow, nothing clipped, new lines exactly as tall as plain ones, and no long task over 100 ms.
@@ -240,12 +240,12 @@ for (const theme of ['light', 'dark']) {
               `${label} two keep buttons`,
             );
             assert.equal(
-              await page.locator('.cm-ai-actions [aria-label="Undo this change"]').count(),
+              await page.locator('.cm-ai-actions [aria-label="Reject this change"]').count(),
               2,
-              `${label} two undo buttons`,
+              `${label} two reject buttons`,
             );
             await changes(page).click();
-            await oneRow(page, ['Keep all changes', 'Undo all changes'], label);
+            await oneRow(page, ['Keep all changes', 'Reject all changes'], label);
             await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-changes.png` });
             assert.equal(
               await page.getByRole('button', { name: 'Next change' }).count(),
@@ -267,14 +267,14 @@ for (const theme of ['light', 'dark']) {
             assert.equal(await hunkCount(page), 1);
             await page
               .locator('.cm-ai-actions')
-              .getByRole('button', { name: 'Undo this change' })
+              .getByRole('button', { name: 'Reject this change' })
               .click();
             assert.equal(await hunkCount(page), 0);
           } else {
-            // The header's count opens Next change, the draft note, Keep all, and Undo all.
+            // The header's count opens Next change, the draft note, Keep all, and Reject all.
             await changes(page).click();
             await page.getByText('<b>check</b>', { exact: false }).waitFor();
-            await oneRow(page, ['Next change', 'Keep all changes', 'Undo all changes'], label);
+            await oneRow(page, ['Next change', 'Keep all changes', 'Reject all changes'], label);
             await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-changes.png` });
             await noOverflow(page, `${label} changes`);
             await page.keyboard.press('Escape');
@@ -331,7 +331,7 @@ await check(
   },
 );
 
-await check('pointer: Keep, Undo, Keep all, Undo all', async () => {
+await check('pointer: Keep, Reject, Keep all, Reject all', async () => {
   const { context, page } = await open('light', 1280, { replies: [proposal, proposal] });
   try {
     const before = await doc(page);
@@ -340,7 +340,7 @@ await check('pointer: Keep, Undo, Keep all, Undo all', async () => {
     await page
       .locator('.cm-ai-actions')
       .first()
-      .getByRole('button', { name: 'Undo this change' })
+      .getByRole('button', { name: 'Reject this change' })
       .click();
     assert.equal(await hunkCount(page), 1);
     await page
@@ -363,7 +363,7 @@ await check('pointer: Keep, Undo, Keep all, Undo all', async () => {
       'Next change goes to the second change',
     );
     await changes(page).click();
-    await page.getByRole('button', { name: 'Undo all changes' }).click();
+    await page.getByRole('button', { name: 'Reject all changes' }).click();
     assert.equal(await doc(page), before);
     await draft(page);
     await page.locator('.cm-ai-new').first().waitFor();

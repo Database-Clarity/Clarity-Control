@@ -18,8 +18,10 @@ import {
   establishedSnippets,
   leadEntries,
   markupEntries,
+  pressEntry,
   rowEntries,
   rowSeparator,
+  tagEntryId,
   type MarkupEntry,
 } from './entries';
 import { observeDock } from './dock';
@@ -39,6 +41,7 @@ import { useSnippetCatalogue } from '../suggest/custom';
 const noSubscription = () => () => {};
 const untagged: TagSelection = { kind: 'none' };
 const noTagSelection = () => untagged;
+const noneSwitchedOn = () => null;
 const isElementIcon = (entry: MarkupEntry) =>
   entry.id.startsWith('icon:') && isElementName(entry.id.slice('icon:'.length));
 
@@ -95,6 +98,10 @@ export const MarkupRow = memo(function MarkupRow({
     tagSelection?.subscribe ?? noSubscription,
     tagSelection?.getSnapshot ?? noTagSelection,
   );
+  const switchedOn = useSyncExternalStore(
+    tagSelection?.subscribe ?? noSubscription,
+    tagSelection?.getSwitchedOn ?? noneSwitchedOn,
+  );
   // The toolbar catalogue depends only on variable definitions. Its insertion actions
   // receive the live globals separately; import snapshot edits must not rebuild every entry.
   const variables = globals.variables;
@@ -132,7 +139,7 @@ export const MarkupRow = memo(function MarkupRow({
     const editor = view.current;
     if (!editor || waits(entry)) return;
     const refusal = tagMode.kind === 'refused' && isElementIcon(entry) ? tagMode.reason : '';
-    const result = entry.run(editor, globals);
+    const result = pressEntry(entry, editor, globals);
     // A selection that cannot be tagged: the icon went in at the caret as before; say why.
     setMessage(
       refusal && (result === 'inserted' || result === 'context' || result === 'expansion')
@@ -326,6 +333,7 @@ export const MarkupRow = memo(function MarkupRow({
             const own = index;
             const key = own < numbered ? own + 1 : undefined;
             const wraps = tagMode.kind === 'wrap' && isElementIcon(item);
+            const on = switchedOn !== null && tagEntryId(switchedOn) === item.id;
             return (
               <button
                 key={item.id}
@@ -337,11 +345,14 @@ export const MarkupRow = memo(function MarkupRow({
                 tabIndex={own === active ? 0 : -1}
                 aria-disabled={waits(item) || undefined}
                 aria-label={wraps ? `Tag selection as ${elementLabel(item.label)}` : item.label}
+                aria-pressed={on || undefined}
                 aria-keyshortcuts={key ? String(key) : undefined}
                 title={
-                  wraps
-                    ? `Tag selection as ${elementLabel(item.label)}: <${item.label} … />${key ? `  ·  key ${key} while here` : ''}`
-                    : `${item.id === 'inline:exotic' ? `${item.label}: ` : ''}${item.markup}${key ? `  ·  key ${key} while here` : ''}`
+                  on
+                    ? `${elementLabel(item.label)}: remove the tag, keep the text${key ? `  ·  key ${key} while here` : ''}`
+                    : wraps
+                      ? `Tag selection as ${elementLabel(item.label)}: <${item.label} … />${key ? `  ·  key ${key} while here` : ''}`
+                      : `${item.id === 'inline:exotic' ? `${item.label}: ` : ''}${item.markup}${key ? `  ·  key ${key} while here` : ''}`
                 }
                 // Pressing never moves focus out of the text, so the selection stays put.
                 onMouseDown={(event) => event.preventDefault()}

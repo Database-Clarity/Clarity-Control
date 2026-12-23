@@ -1,5 +1,4 @@
-import type { SyncedSettings } from '@clarity/core';
-import type { RemoteSettings } from '../services/api';
+import type { RemoteSettings, SyncedSettings } from '../services/api';
 import type { SettingsApi, SettingsStorage } from './settings';
 
 export function memoryStorage(initial: Record<string, string> = {}) {

@@ -49,6 +49,8 @@ export function LegacyHistorySection({
     !readOnly && hydrated && Boolean(base && user?.role && user.role !== 'translator');
   const translator = user?.role === 'translator';
   const [notice, setNotice] = useState<string>();
+  // The loaded version was saved or discarded: the notice was about that draft.
+  if (notice && !draft) setNotice(undefined);
   const onRestore = (version: Tooltip) => {
     if (!base || !current || !user || !canRestore) return;
     replaceDraft(base, restoreLegacyText(current, version, user, version.hash === hash));

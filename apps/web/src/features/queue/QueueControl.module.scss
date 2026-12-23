@@ -179,6 +179,9 @@
     background: var(--accent);
     border-color: var(--accent);
   }
+  [data-status='kept'] & {
+    border-color: var(--accent);
+  }
   [data-status='skipped'] & {
     border-style: dashed;
   }

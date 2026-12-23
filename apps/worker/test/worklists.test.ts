@@ -207,3 +207,77 @@ it('applies add, remove, and move to the server row and keeps repeats idempotent
   result = await synced(await put({ type: 'remove', hashes: [11, 99] }, result.revision));
   expect(result.worklist!.hashes).toEqual([13, 12]);
 });
+
+// ---- Draft updates an account turned down (`/worklists/rejected-drafts`) ----
+
+const rejectedPath = '/worklists/rejected-drafts';
+const [day20, day21] = ['2026-12-20T10:00:00.000Z', '2026-12-21T10:00:00.000Z'];
+type Rejected = Record<string, string>;
+async function change(add: Rejected, remove: Rejected = {}, user = 1) {
+  const response = await fixture.request(rejectedPath, 'PUT', { add, remove }, user);
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { rejected: Rejected }).rejected;
+}
+async function turnedDown(user = 1) {
+  const response = await fixture.request(rejectedPath, 'GET', undefined, user);
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { rejected: Rejected }).rejected;
+}
+
+it('keeps turned-down drafts per account, encrypted, and never as a worklist', async () => {
+  expect(await turnedDown()).toEqual({});
+  expect(db.prepare('SELECT count(*) AS n FROM user_worklists').get()!.n).toBe(0);
+  await change({ 11: day20 });
+  await change({ 12: day20 }, {}, 2);
+  expect(await turnedDown()).toEqual({ 11: day20 });
+  expect(await turnedDown(2)).toEqual({ 12: day20 });
+  expect(await (await fixture.request('/worklists', 'GET')).json()).toEqual({ lists: [] });
+  // Not under the account's own id, so a Worker from before this list never meets the row.
+  const account = await worklistsFileId(fixture.env.SESSION_SECRET, 1);
+  const rows = db.prepare('SELECT * FROM user_worklists').all();
+  expect(rows.map((row) => row.account_id)).not.toContain(account);
+  expect(JSON.stringify(rows)).not.toContain('2026-12-20');
+  // A row moved to another account is refused.
+  const own = (user: number) =>
+    worklistsFileId(fixture.env.SESSION_SECRET, `${user}:rejected-drafts`);
+  const [one, two] = [await own(1), await own(2)];
+  const { iv, ct, revision } = rows.find((row) => row.account_id === one)!;
+  db.prepare('UPDATE user_worklists SET iv=?, ct=?, revision=? WHERE account_id=?').run(
+    iv!,
+    ct!,
+    revision!,
+    two,
+  );
+  expect((await fixture.request(rejectedPath, 'GET', undefined, 2)).status).toBe(503);
+  expect(await turnedDown()).toEqual({ 11: day20 });
+});
+it('leaves the 50-list limit to the person’s worklists', async () => {
+  await change({ 11: day20 });
+  for (let index = 0; index < 50; index++)
+    await synced(
+      await put(mine, null, 1, `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`),
+    );
+  expect(await change({ 12: day20 })).toEqual({ 11: day20, 12: day20 });
+});
+it.each([false, true])('keeps both entries of two devices at once (existing: %s)', async (old) => {
+  if (old) await change({ 10: day20 });
+  beforeWrite = async () => void (await change({ 11: day20 }));
+  const both = { ...(old ? { 10: day20 } : {}), 11: day20, 12: day20 };
+  expect(await change({ 12: day20 })).toEqual(both);
+  expect(await turnedDown()).toEqual(both);
+});
+it('never replaces or removes a newer draft, and writes nothing for a repeat', async () => {
+  await change({ 11: day21, 12: day20 });
+  const row = db.prepare('SELECT * FROM user_worklists').get();
+  expect(await change({ 11: day20 }, { 11: day20, 13: day20 })).toEqual({ 11: day21, 12: day20 });
+  expect(db.prepare('SELECT * FROM user_worklists').get()).toEqual(row);
+  expect(await change({}, { 11: day21 })).toEqual({ 12: day20 });
+});
+it('refuses other roles, other methods, and malformed changes', async () => {
+  expect((await fixture.request(rejectedPath, 'GET', undefined, 5)).status).toBe(403);
+  expect((await fixture.request(rejectedPath, 'PUT', { add: {}, remove: {} }, 5)).status).toBe(403);
+  expect((await fixture.request(rejectedPath, 'DELETE')).status).toBe(405);
+  for (const add of [{ x: day20 }, { 11: 'yesterday' }])
+    expect((await fixture.request(rejectedPath, 'PUT', { add, remove: {} })).status).toBe(400);
+  expect((await fixture.request(rejectedPath, 'PUT', { op: { type: 'delete' } })).status).toBe(400);
+});

@@ -283,7 +283,7 @@ class ActionsWidget extends WidgetType {
     caption.className = 'cm-ai-actions-label';
     caption.textContent = `AI change ${this.index + 1} of ${this.count}`;
     root.append(caption);
-    // The note control comes first so Keep and Undo keep their places at the right edge.
+    // The note control comes first so Keep and Reject keep their places at the right edge.
     const note = document.createElement('span');
     note.className = 'cm-ai-note';
     root.append(note);
@@ -302,7 +302,7 @@ class ActionsWidget extends WidgetType {
     add('keep', 'Keep this change', 'Keep this change (Ctrl+Enter)', () =>
       keepHunks(view, [this.id]),
     );
-    add('undo', 'Undo this change', 'Undo this change (Ctrl+Shift+Enter)', () =>
+    add('undo', 'Reject this change', 'Reject this change (Ctrl+Shift+Enter)', () =>
       undoHunks(view, [this.id]),
     );
     return root;
