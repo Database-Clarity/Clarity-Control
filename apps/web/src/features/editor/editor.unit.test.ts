@@ -3,6 +3,7 @@ import { type Lang, type MarkupGlobals, markupLanguage, maskConflicts, parseMark
 import type { EditorData } from '../../stores/data';
 import { useGlobalIdentities } from '../../stores/globalIdentities';
 import { definitionPath } from './definitionPath';
+import { insertionRejection } from './markupInsertion';
 import { computeDiagnostics, type DiagnosticInput, type DiagnosticResult } from './diagnosticRequest';
 import { diagnosticGlobals, requestDiagnostics } from './diagnosticWorker';
 import { validateEditorText } from './diagnostics';
@@ -939,4 +940,24 @@ describe('go to definition', () => {
     expect(referenceAtPosition(state.doc, 3)).toBeNull();
   });
 });
+});
+
+describe('new text around or in place of a whole base and enhanced pair', () => {
+  const pair = '{{15}{17}}';
+  const check = (insert: string, doc = `Deals ${pair} damage`) => {
+    const from = doc.indexOf('{{');
+    return insertionRejection(
+      EditorState.create({ doc }),
+      { from, to: from + pair.length },
+      { variables: '', titles: '' },
+      { insert },
+    );
+  };
+  it.each([`${pair} or {{1}{2}}`, '{{1}{2}} and {{3}{4}}', 'plain text', `<bold ${pair} />`])(
+    'accepts %s',
+    (insert) => expect(check(insert)).toBeNull(),
+  );
+  it.each([`{{${pair}}{enhanced}}`, '<enhanced/>${' + pair + '+#{d}}'])('refuses %s', (insert) =>
+    expect(check(insert)).toBe('context'),
+  );
 });

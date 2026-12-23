@@ -82,6 +82,18 @@ test('offers tags around a whole base and enhanced pair, and no pair around it',
   }
 });
 
+test.each([
+  ['{{}{17}}', 2],
+  ['{{base}{17}}', 6],
+  ['{{15}{}}', 6],
+  ['{{15}{base}}', 10],
+])('offers no pair inside the half of %s', (doc, caret) => {
+  const { items } = requested(doc, caret);
+  const pairs = items.filter((item) => item.insert.includes('{{'));
+  expect(pairs.length).toBeGreaterThan(0);
+  for (const pair of pairs) expect(pair.unavailable, pair.id).toBe(unavailableReasons.context);
+});
+
 /** Every option the registry holds. The Format wraps and the PvE/PvP snippets are the same markup as a tag, which lists them. */
 const registry = [
   ...markupTransforms.map((transform) => `transform:${transform.id}`),

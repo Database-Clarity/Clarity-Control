@@ -282,7 +282,9 @@ export function switchOffTag(view: EditorView, tag: TagRange) {
     made.text.slice(from - tag.from, to - tag.from),
     made.text.slice(to - tag.from),
   ];
-  const at = view.state.sliceDoc(tag.openTo, tag.to).indexOf(words) + tag.openTo;
+  // PvP writes its own brackets around them, which can look like the words.
+  const inner = view.state.sliceDoc(tag.openTo, tag.closeFrom);
+  const at = tag.openTo + (inner === `[${words}]` ? 1 : inner.indexOf(words));
   view.dispatch({
     changes: [
       { from: tag.from, to: at, insert: before },
