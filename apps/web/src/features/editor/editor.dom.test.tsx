@@ -4386,6 +4386,21 @@ describe('symbol view', () => {
     expect(tints().map((t) => t.className)).toContain('cm-tint cm-tint-yellow');
   });
 
+  it('Enter on a selected icon keeps it, and starts a new line in the raw view', () => {
+    const { view } = mount();
+    const from = doc.indexOf('<arc/>');
+    const select = () => act(() => view.dispatch({ selection: { anchor: from, head: from + 6 } }));
+    select();
+    act(() => void key(view, { key: 'Enter' }));
+    expect(view.state.doc.toString()).toBe(doc);
+    expect(view.state.selection.main).toMatchObject({ anchor: from + 6, head: from + 6 });
+    act(() => view.dispatch({ effects: toggleRaw.of(true) }));
+    select();
+    act(() => void key(view, { key: 'Enter' }));
+    expect(view.state.doc.line(1).text).toBe('Deal ');
+    expect(view.state.doc.line(2).text).toMatch(/^damage /);
+  });
+
   it.each(['caret', 'popover'] as const)(
     'on a touch screen with %s, Find opens a match only where code shows at the caret',
     (symbolReveal) => {

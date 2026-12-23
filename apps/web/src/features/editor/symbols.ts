@@ -1164,7 +1164,7 @@ const symbolKeys = keymap.of([
   {
     key: 'Enter',
     run(view) {
-      if (view.state.readOnly || view.state.field(reveal) !== 'popover') return false;
+      if (view.state.readOnly || !editsInPopovers(view.state)) return false;
       // A tag's text is edited in place, from its end. An icon has nothing to edit: the caret goes
       // after it, so Enter never replaces the selected icon with a line break.
       const end = selectedSymbol(view.state)?.to ?? selectedTag(view.state)?.closeFrom;
