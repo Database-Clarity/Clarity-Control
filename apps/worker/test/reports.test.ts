@@ -310,6 +310,57 @@ describe('reports local D1', () => {
     expect(await (await call('/reports/public?hash=123&lang=en')).json()).toEqual([]);
   });
 
+  it.each([
+    ['a current translation', '2026-12-01T00:00:00Z', 'Schaden 4.5.', 'Schaden 4,5.', '4,5'],
+    ['an old translation', '2026-01-01T00:00:00Z', 'Schaden 4.5.', 'Schaden 4.5.', '4.5'],
+    [
+      'a linked number',
+      '2026-12-01T00:00:00Z',
+      'Schaden #{=1} und 7.5.',
+      'Schaden 4,5 und 7,5.',
+      '4,5',
+    ],
+  ])(
+    'checks a note against the numbers shown in %s',
+    async (_name, source, german, shown, exact) => {
+      const upstream = globalThis.fetch;
+      const at = { updatedAt: '2026-12-01T00:00:00Z', updatedBy: 'fixture' };
+      vi.stubGlobal('fetch', (url: string | URL | Request, init?: RequestInit) =>
+        String(url).endsWith('/tooltips/123.json')
+          ? Promise.resolve(
+              Response.json({
+                hash: 123,
+                associated: [],
+                text: {
+                  en: { text: 'Damage 4.5.', ...at },
+                  de: { text: german, ...at, sourceUpdatedAt: source },
+                },
+              }),
+            )
+          : upstream(url, init),
+      );
+      const send = async (display: string, quote: string) => {
+        const input = { ...payload(), lang: 'de' };
+        const rev = await displayRevision(display);
+        const start = display.indexOf(quote);
+        const anchor = {
+          ...input.notes[0].anchor,
+          rev,
+          exact: quote,
+          prefix: display.slice(0, start),
+          suffix: display.slice(start + quote.length),
+          start,
+          end: start + quote.length,
+        };
+        const note = { ...input.notes[0], anchor, source: { viewed_hash: 123, variant: 'base' } };
+        return (await call('/reports', 'POST', { ...input, rev, notes: [note] })).status;
+      };
+      const other = exact === '4,5' ? '4.5' : '4,5';
+      expect(await send(shown.replace(exact, other), other)).toBe(422);
+      expect(await send(shown, exact)).toBe(201);
+    },
+  );
+
   it.each(['owner', 'variant', 'revision', 'quote', 'prefix', 'suffix'] as const)(
     'rejects a mixed note with the wrong %s',
     async (field) => {

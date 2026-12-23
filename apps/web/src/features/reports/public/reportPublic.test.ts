@@ -247,6 +247,31 @@ describe('loadReportRender', () => {
     };
     expect((await loadReportRender(111, 'de', old))!.display).toBe('Verursacht 4.5 Schaden.');
   });
+  it('shows linked numbers from the English of the text they stand in', async () => {
+    stubFetch();
+    const { fetch: plain } = globalThis;
+    const at = '2026-12-01T00:00:00Z';
+    const file = (en: string, de: string, sourceUpdatedAt = at) => ({
+      text: { en: { text: en, updatedAt: at }, de: { text: de, sourceUpdatedAt } },
+    });
+    const own = 'import main from 121\nVerursacht #{=1} Schaden und 7.5.';
+    const linked: Record<number, unknown> = {
+      120: file('Deals 4.5 damage.', own),
+      121: file('Shared 2.25.', 'Geteilt #{=1}.'),
+      122: file('Deals 4.5 damage.', own, '2026-01-01T00:00:00Z'),
+    };
+    vi.stubGlobal('fetch', async (url: string) => {
+      const hash = Number(/tooltips\/(\d+)\.json$/.exec(url)?.[1]);
+      return linked[hash] ? new Response(JSON.stringify(linked[hash])) : plain(url);
+    });
+    const items = { ...catalog.items };
+    for (const hash of [120, 121, 122]) items[hash] = { ...catalog.items[100], owner: hash };
+    const shown = async (hash: number) =>
+      (await loadReportRender(hash, 'de', { ...catalog, items }))!.display;
+    expect(await shown(120)).toBe('Geteilt 2,25.\nVerursacht 4,5 Schaden und 7,5.');
+    // An old translation with a linked number shows its English, as the editor preview does.
+    expect(await shown(122)).toBe('Deals 4.5 damage.');
+  });
   it('follows imports for overrides and falls back to English', async () => {
     stubFetch();
     const override = (await loadReportRender(200, 'de', catalog))!;

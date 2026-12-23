@@ -13,7 +13,6 @@ import {
   pushedSchema,
   displayRevision,
   displayText,
-  usesEnglishFallback,
   type Lang,
   type ReportAnchor,
   type Tooltip,
@@ -270,7 +269,6 @@ async function validateNoteAnchors(
     }
     return pending;
   };
-  const read = async (hash: number) => (await readFile(hash))?.text[lang]?.text ?? '';
   const renders = new Map<number, Promise<{ display: string; rev: string }>>();
   function render(source: ReportNoteSource) {
     let pending = renders.get(source.viewed_hash);
@@ -284,15 +282,14 @@ async function validateNoteAnchors(
         const hash = source.variant.startsWith('override:')
           ? Number(source.variant.slice(9))
           : owner;
-        const text = await read(hash);
-        if (!text.trim()) throw new HttpError(422, 'Invalid note rendition');
         const file = await readFile(hash);
-        const numbers = file && usesEnglishFallback(file, lang) ? 'en' : lang;
+        const text = file?.text[lang]?.text ?? '';
+        if (!text.trim()) throw new HttpError(422, 'Invalid note rendition');
         const globals = await reportMarkupInputs(
-          text,
+          file,
           item.data.type,
-          numbers,
-          read,
+          lang,
+          readFile,
           (imported) => {
             const entry = catalogItemSchema.safeParse(reportCatalogEntry(current, imported));
             return entry.success ? entry.data.owner : imported;

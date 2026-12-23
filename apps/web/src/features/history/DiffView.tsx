@@ -6,11 +6,12 @@ import {
   type MarkupGlobals,
   type MarkupLine,
   type MarkupSpan,
+  type Tooltip,
 } from '@clarity/core';
 import type { Drafts } from '../../services/draftStorage';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import { tooltipImports } from '../../services/tooltipImports';
+import { tooltipImports, versionNumberGlobals } from '../../services/tooltipImports';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/RightPane';
 import { SkeletonBoundary } from '../../ui/Skeleton';
@@ -144,6 +145,9 @@ export interface DiffViewProps {
   globals?: MarkupGlobals;
   /** The render context of the old text, when it differs (Review's live globals). */
   previous?: MarkupGlobals;
+  /** The tooltip each text belongs to: a linked number shows its own version's English number. */
+  beforeVersion?: Tooltip | null;
+  afterVersion?: Tooltip | null;
   /** The switch on this diff's label line; false where a list header carries it. */
   toggle?: boolean;
   /** No label line (rows under a list header that already names both sides). */
@@ -509,7 +513,9 @@ function RenderedView({
   beforeLabel,
   afterLabel,
   globals: given,
-  previous,
+  previous: givenPrevious,
+  beforeVersion,
+  afterVersion,
   toggle = true,
   caption = true,
   lead,
@@ -518,10 +524,18 @@ function RenderedView({
   // Read when the comparison receives a source snapshot; do not subscribe this
   // renderer to every authoring keystroke (the Changes view already waits for idle).
   const drafts = useDraftStore.getState().drafts;
-  const globals = useMemo(
+  const shared = useMemo(
     () => given ?? diffGlobals(data, previewDrafts(drafts), lang, hash),
     [given, lang, hash, data, drafts],
   );
+  const { globals, previous } = useMemo(() => {
+    const globals = versionNumberGlobals(afterVersion, lang, after, shared);
+    const old = versionNumberGlobals(beforeVersion, lang, before, givenPrevious ?? shared);
+    const same =
+      old.lang === globals.lang && old.numberInput?.values === globals.numberInput?.values;
+    // One context for both sides where they read the same numbers.
+    return { globals, previous: givenPrevious || !same ? old : undefined };
+  }, [shared, givenPrevious, beforeVersion, afterVersion, lang, before, after]);
   const state = useRenderedDiff(before, after, globals, previous);
   return (
     <RenderedDiffView

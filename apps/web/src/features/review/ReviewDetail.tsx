@@ -13,6 +13,7 @@ import { associationKindLabels } from '../associations/associations';
 import { languageLabel } from '../../languageLabels';
 import type { HistoryCommit } from '../../services/history';
 import { apiUrl } from '../../services/api';
+import { versionNumberGlobals } from '../../services/tooltipImports';
 import { errorMessage } from '../../services/http';
 import { replaceDraft } from '../../services/save/drafts';
 import { useSaveState } from '../../services/save/state';
@@ -296,19 +297,23 @@ export function PlainText({
   hash,
   side,
   selected,
+  version,
 }: {
   text: string;
   lang: Lang;
   hash: number;
   side: 'live' | 'next';
   selected?: ReadonlySet<number>;
+  /** The tooltip `text` belongs to. */
+  version?: Tooltip;
 }) {
   const data = useDataStore((state) => state.data);
   const [all, setAll] = useState(false);
   const { base, enhanced } = useMemo(() => {
-    const globals = data?.bundle.globalsPending
+    const shared = data?.bundle.globalsPending
       ? reviewGlobals(data, lang, hash, side, selected)
       : diffGlobals(data, {}, lang, hash);
+    const globals = versionNumberGlobals(version, lang, text, shared);
     const render = (variant: boolean) => parseMarkup(text, variantGlobals(globals, variant)).lines;
     const base = render(false),
       enhanced = render(true);
@@ -316,7 +321,7 @@ export function PlainText({
       base,
       enhanced: JSON.stringify(base) === JSON.stringify(enhanced) ? undefined : enhanced,
     };
-  }, [data, lang, hash, text, side, selected]);
+  }, [data, lang, hash, text, side, selected, version]);
   const cut = (lines: MarkupLine[]) => (all ? lines : lines.slice(0, 12));
   const longest = Math.max(base.length, enhanced?.length ?? 0);
   return (
@@ -375,6 +380,7 @@ export function TextChange({
   previousLanguage,
   currentLanguage,
   selected,
+  versions,
   lang,
   hash,
   side = 'next',
@@ -388,6 +394,8 @@ export function TextChange({
   previousLanguage: Lang;
   currentLanguage: Lang;
   selected?: ReadonlySet<number>;
+  /** The tooltip each text belongs to. */
+  versions?: { before: Tooltip; after: Tooltip };
   lang: Lang;
   hash: number;
   /** Kept for callers; the diff finds Base and Enhanced changes itself. */
@@ -422,6 +430,8 @@ export function TextChange({
         hash={hash}
         globals={globals}
         previous={previous}
+        beforeVersion={versions?.before}
+        afterVersion={versions?.after}
         beforeLabel={beforeLabel}
         afterLabel={afterLabel}
         lead={lead}
@@ -585,6 +595,7 @@ function WholeDetail({
                   hash={entry.tooltip.hash}
                   side={side}
                   selected={selected}
+                  version={tooltip}
                 />
               </section>
             );
@@ -660,6 +671,7 @@ function WholeDetail({
             after={after.text}
             previousLanguage={before.language}
             currentLanguage={after.language}
+            versions={{ before: live, after: entry.tooltip }}
             selected={selected}
             lang={lang}
             hash={entry.tooltip.hash}

@@ -178,6 +178,7 @@ export function LaneDetail({
               after={raw ? (change.source.after ?? '') : change.after.text}
               previousLanguage={change.before.language}
               currentLanguage={change.after.language}
+              versions={change.versions}
               lang={lang}
               hash={hash}
               classification={classification}
@@ -186,13 +187,25 @@ export function LaneDetail({
             />
           ) : plain ? (
             plain.text && (
-              <PlainText text={plain.text} lang={plain.language} hash={hash} side="live" />
+              <PlainText
+                text={plain.text}
+                lang={plain.language}
+                hash={hash}
+                side="live"
+                version={change?.versions?.after}
+              />
             )
           ) : (
             // Judged by its saved text while a blocked row has no comparison.
             (entry.unpublishable || published?.status !== 'loading') &&
             entry.tooltip.text[lang] && (
-              <PlainText text={entry.tooltip.text[lang].text} lang={lang} hash={hash} side="live" />
+              <PlainText
+                text={entry.tooltip.text[lang].text}
+                lang={lang}
+                hash={hash}
+                side="live"
+                version={entry.tooltip}
+              />
             )
           )}
         </section>

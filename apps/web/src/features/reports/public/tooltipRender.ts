@@ -3,7 +3,6 @@ import {
   displayRevision,
   displayText,
 } from '../../../../../../packages/core/src/reports/displayText';
-import { usesEnglishFallback } from '../../../../../../packages/core/src/englishFallback';
 import { reportMarkupInputs } from '../../../../../../packages/core/src/reports/markupInputs';
 import { parseMarkup } from '../../../../../../packages/core/src/markup/parse';
 import type {
@@ -80,11 +79,10 @@ export async function loadReportRender(
   const lang: Lang = fallback ? 'en' : seenLang;
   const text = textOf(file, lang);
   const markupGlobals = await reportMarkupInputs(
-    text,
+    file as unknown as Tooltip | undefined,
     item.type,
-    // As the reports pane does: an old translation is published as English, with its numbers.
-    file && usesEnglishFallback(file as unknown as Tooltip, lang) ? 'en' : lang,
-    async (hash) => textOf(await tooltipFile(commit, hash), lang),
+    lang,
+    async (hash) => (await tooltipFile(commit, hash)) as unknown as Tooltip | undefined,
     (hash) => catalog.items[String(hash)]?.owner ?? hash,
   );
   const display = displayText(text, markupGlobals);

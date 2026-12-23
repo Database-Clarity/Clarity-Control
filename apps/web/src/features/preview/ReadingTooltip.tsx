@@ -1,15 +1,16 @@
-import { createContext, memo, useContext } from 'react';
+import { createContext, memo, useContext, useMemo } from 'react';
 import {
   categoryMarkupType,
   markupLanguage,
   parseMarkup,
   type Lang,
   type MarkupGlobals,
+  type Tooltip,
 } from '@clarity/core';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import type { Drafts } from '../../services/draftStorage';
-import { tooltipImports } from '../../services/tooltipImports';
+import { tooltipImports, versionNumberGlobals } from '../../services/tooltipImports';
 import { previewDrafts, previewText } from '../conflicts/previewDrafts';
 import { archivedItemFor } from '../archive/archive';
 import { Lines } from './TooltipPreview';
@@ -117,17 +118,24 @@ export const ReadingTooltip = memo(function ReadingTooltip({
   lang = 'en',
   hash,
   sourceHash = hash,
+  version,
 }: {
   text: string;
   lang?: Lang;
   hash?: number;
   sourceHash?: number;
+  /** The tooltip `text` belongs to: a linked number shows this version's English number. */
+  version?: Tooltip;
 }) {
   const data = useDataStore((state) => state.data);
   const drafts = useDraftStore((state) => languageRevision(data, state.drafts, lang));
   const supplied = useContext(ReadingGlobals);
   const slots = useContext(ReadingSlots);
-  const globals = supplied ?? globalsFor(data, drafts, lang);
+  const shared = supplied ?? globalsFor(data, drafts, lang);
+  const globals = useMemo(
+    () => versionNumberGlobals(version, lang, text, shared),
+    [version, lang, text, shared],
+  );
   const ids = readingSlotsFor(slots, text, sourceHash);
   const parsed = readingParse(data, globals, text, hash, ids);
   const nativePopovers = hasNativePopovers();
