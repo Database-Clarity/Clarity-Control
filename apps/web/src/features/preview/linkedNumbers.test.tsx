@@ -12,7 +12,7 @@ import { WorkingDiffPanel } from '../editor/WorkingDiffPanel';
 import { DiffView } from '../history/DiffView';
 import { TooltipDiff } from '../history/TooltipDiff';
 import { RecoveredDrafts } from '../navigation/DraftButton';
-import { ReviewDetail } from '../review/ReviewDetail';
+import { ReviewDetail, TextChange } from '../review/ReviewDetail';
 import { LaneDetail } from '../review/TranslationDetail';
 import { UpcomingDetail } from '../translations/upcomingDetail';
 import { ReadingTooltip } from './ReadingTooltip';
@@ -123,6 +123,21 @@ describe('comparisons show each version with its own English numbers', () => {
     // Both sides stand on the published English.
     expect(text).toContain('Schaden 9,5 und 4,5.');
     expect(text).toContain('Schaden 9,5 und 7,5.');
+  });
+
+  it('a shared text that goes from English to German', async () => {
+    const text = await shown(
+      <TextChange
+        before="Shared 1.5"
+        after="Geteilt 1.5"
+        previousLanguage="en"
+        currentLanguage="de"
+        lang="de"
+        hash={-1}
+      />,
+    );
+    expect(text).toContain('Shared 1.5');
+    expect(text).toContain('Geteilt 1,5');
   });
 
   it("a translator's row that has no comparison", async () => {

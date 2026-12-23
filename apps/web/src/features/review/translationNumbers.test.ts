@@ -157,6 +157,21 @@ describe.each([
   });
 });
 
+it('judges an import with a linked number by the same date as the publisher', async () => {
+  const w = await world();
+  w.save(140, { en: 'Shared 1.5', de: 'Geteilt #{=1}' });
+  w.save(page, { en: 'import main from 140\nDamage 4.5', de: 'import main from 140\nSchaden 4.5' });
+  await publish(w, 'Geteilt 1,5Schaden 4,5', [140, page]);
+  // The older rule calls the import too old here. The 90 days only start now.
+  w.pass(91 * day);
+  w.save(140, { en: 'Shared 2.5' });
+  await publish(w, 'Geteilt 2,5Schaden 4,5', [140]);
+  expect(preview(w)).toBe('Geteilt 2,5Schaden 4,5');
+  w.pass(91 * day);
+  w.save(140, { en: 'Shared 3.5' });
+  await publish(w, 'Shared 3.5Damage 4.5', [140, page]);
+});
+
 it('keeps German numbers on the live side of Review when a page is now too old', async () => {
   const w = await world();
   w.save(page, { ...english, de: kinds[0]![1] });
