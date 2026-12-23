@@ -55,6 +55,7 @@ beforeEach(() => {
       const spill = (element as HTMLElement).dataset?.spill;
       if (spill === 'marksLabels') return 200;
       if (spill === 'marks') return 50;
+      if (spill === 'discard') return 140;
       if (element.hasAttribute('data-tool-fit'))
         return [...element.children].reduce((sum, child) => sum + width(child), 0);
       return 0;
@@ -127,4 +128,31 @@ it('keeps the compact Marks popover open with Undo when its only mark is resolve
     { type: 'contradiction', note: 'Burst radius' },
   ]);
   expect(button('Resolve Compendium contradiction')).toBeDefined();
+});
+
+it('puts Discard in More where the line has no room, so the first edit adds no row', async () => {
+  const discard = vi.fn();
+  useMarksStore.getState().accept({ types: [], entries: {} });
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <EditorPaneHeader
+          lang="en"
+          onLanguage={() => {}}
+          draft
+          saving={false}
+          onDiscard={discard}
+          reason={null}
+          onSwitch={() => {}}
+          overrides={[]}
+          activeOverride={undefined}
+          onEditOverride={() => {}}
+          onBack={() => {}}
+        />
+      </MemoryRouter>,
+    ),
+  );
+  expect(host.querySelector('[data-spill="discard"]')).toBeNull();
+  await click(button('More editor tools'));
+  expect(button('Discard draft')).toBeDefined();
 });

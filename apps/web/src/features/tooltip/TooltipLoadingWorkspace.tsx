@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { seesReports, reportLanguages } from '../reports/pane/indexStore';
 import { VariantWorkspace } from './VariantWorkspace';
 import { EditorPaneHeader } from './EditorPaneHeader';
@@ -24,6 +25,7 @@ export function loadingWorkspace({
   user,
   markup,
   readOnly,
+  queue,
 }: {
   hash: number;
   lang: Lang;
@@ -31,6 +33,8 @@ export function loadingWorkspace({
   user: ReturnType<typeof useAuthStore.getState>['user'];
   markup: ReturnType<typeof useMarkupRow>;
   readOnly: boolean;
+  /** Queue mode: holds the queue control's row. */
+  queue?: ReactNode;
 }) {
   const preview = (
     <PreviewColumn
@@ -58,22 +62,22 @@ export function loadingWorkspace({
       initialPanel={readOnly ? 'preview' : undefined}
       source={lang === 'en' ? undefined : pane('English')}
       header={
-        <fieldset disabled style={{ display: 'contents', border: 0, margin: 0, padding: 0 }}>
-          <EditorPaneHeader
-            lang={lang}
-            onLanguage={noop}
-            draft={false}
-            saving={false}
-            onDiscard={noop}
-            reason={null}
-            onSwitch={noop}
-            overrides={[]}
-            activeOverride={undefined}
-            onEditOverride={noop}
-            onBack={noop}
-            markup={markup}
-          />
-        </fieldset>
+        <EditorPaneHeader
+          loading
+          lang={lang}
+          onLanguage={noop}
+          draft={false}
+          saving={false}
+          onDiscard={noop}
+          reason={null}
+          onSwitch={noop}
+          overrides={[]}
+          activeOverride={undefined}
+          onEditOverride={noop}
+          onBack={noop}
+          markup={markup}
+          queue={queue}
+        />
       }
       editor={
         <section className={styles.editorSection} aria-label="Loading editor">

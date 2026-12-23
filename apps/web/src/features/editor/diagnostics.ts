@@ -10,6 +10,7 @@ import {
 import { StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { hasDiagnosticWorker, requestDiagnostics } from './diagnosticWorker';
+import { blockEndIssues } from './blockEnd';
 import { linkIssues, markedIssues } from './links';
 import { numberVariableIssues } from './numbers/diagnostics';
 
@@ -87,6 +88,7 @@ export function validationDiagnostics(
           ...validateEditorText(text, lang, globals, requireEnglish, selfHash()),
           ...numberVariableIssues(text, sourceText(), sourceNumbers(), lang),
           ...linkIssues(maskConflicts(text), globals),
+          ...blockEndIssues(maskConflicts(text)),
         ],
         text,
       );

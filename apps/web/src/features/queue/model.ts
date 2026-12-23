@@ -7,10 +7,11 @@
  * source list again, explicitly. Each item's status is
  * - done: the list's own completion test says the work is finished (saved, marked reviewed,
  *   recovered or dismissed, staged...). It is read live, so a discarded draft reopens the item.
+ * - kept: a stored draft's change is in the text and waits for Save (the Drafts lists only).
  * - skipped: stepped past with Next while still open.
  * - open: neither.
  *
- * Positions count the items still to do (open and skipped), as the translator queue always did:
+ * Positions count the items still to do (all but done), as the translator queue always did:
  * "12 of 148" is the 12th of 148 left, and an item finished while open reads "Done · 147 left".
  */
 import {
@@ -35,7 +36,7 @@ export type QueueSourceId =
   | 'marks'
   | 'reports';
 
-export type ItemStatus = 'open' | 'done' | 'skipped';
+export type ItemStatus = 'open' | 'done' | 'kept' | 'skipped';
 
 export interface QueueItem {
   /** Unique within the queue (a tooltip can be listed once per language). */
@@ -106,15 +107,17 @@ export function statusOf(
   queue: Pick<WorkQueue, 'skipped'>,
   item: QueueItem,
   isDone: (item: QueueItem) => boolean,
+  isKept?: (item: QueueItem) => boolean,
 ): ItemStatus {
   if (isDone(item)) return 'done';
+  if (isKept?.(item)) return 'kept';
   return queue.skipped.includes(item.key) ? 'skipped' : 'open';
 }
 
 export interface QueuePlace {
   /** 1-based position among the items still to do; 0 when the current item is done. */
   index: number;
-  /** Items still to do (open and skipped). */
+  /** Items still to do (all but done). */
   left: number;
   skipped: number;
   previous: QueueItem | undefined;
@@ -134,8 +137,9 @@ export function queuePlace(
   queue: WorkQueue,
   key: string,
   isDone: (item: QueueItem) => boolean,
+  isKept?: (item: QueueItem) => boolean,
 ): QueuePlace {
-  const statuses = queue.items.map((item) => statusOf(queue, item, isDone));
+  const statuses = queue.items.map((item) => statusOf(queue, item, isDone, isKept));
   const at = queue.items.findIndex((item) => item.key === key);
   let left = 0;
   let skipped = 0;
