@@ -9,7 +9,8 @@ import { useLostDecisions } from '../lost-text/decisions';
 import { useAiHunks } from '../ai/hunkStore';
 import { useRejectedDrafts } from '../ai/rejectedDrafts';
 import { visitOf, type QueueItem, type QueueVisit, type WorkQueue } from './model';
-import { queueSources, type SourceContext } from './sources';
+import { keptKey, useKeptDrafts } from './keptDrafts';
+import { listsUpdates, queueSources, type SourceContext } from './sources';
 import { useWorkQueues } from './store';
 import { useMarkedQueueBits } from '../marks/queue';
 import { useReportsIndex } from '../reports/pane/indexStore';
@@ -83,16 +84,24 @@ export function useQueueDone(queue: WorkQueue | undefined): (item: QueueItem) =>
 
 /**
  * Which items of a Drafts run hold their stored draft in the text, unsaved, with nothing left to
- * Keep or Undo. Renders again only when an answer changes.
+ * Keep or Reject. A correction counts only once it was decided (keptDrafts.ts). Renders again only
+ * when an answer changes.
  */
 export function useQueueKept(queue: WorkQueue): (item: QueueItem) => boolean {
   const undecided = useAiHunks((state) => state.counts);
+  const decided = useKeptDrafts((state) => state.kept);
   const items = queue.source === 'drafts' ? queue.items : undefined;
+  const updates = listsUpdates(queue);
   const kept = useDraftStore((state) =>
     (items ?? [])
       .filter(({ hash }) => {
         const draft = state.drafts[hash];
-        return draft && draft.next.text.en?.text !== draft.base.text.en?.text && !undecided[hash];
+        return (
+          draft &&
+          draft.next.text.en?.text !== draft.base.text.en?.text &&
+          !undecided[hash] &&
+          (!updates || decided.has(keptKey(state.owner, hash)))
+        );
       })
       .map((item) => item.key)
       .join('|'),
