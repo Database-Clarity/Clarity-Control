@@ -64,19 +64,17 @@ export function parseCompendiumGrid(html: string): GridRow[] {
     if (node.tagName === 'br') return [{ ...style, text: '\n' }];
     return node.childNodes.flatMap((child) => runs(child, style));
   }
+  // The cells of a row share their ancestors, so each ancestor's style is worked out once.
+  const styles = new Map<HtmlElement, CompendiumStyle>();
+  function styleOf(node: HtmlElement['parentNode']): CompendiumStyle {
+    if (!node || !('tagName' in node)) return {};
+    let style = styles.get(node);
+    if (!style) styles.set(node, (style = resolveStyle(node, styleOf(node.parentNode), rules)));
+    return style;
+  }
   function cell(element: HtmlElement): CompendiumCell {
-    const ancestors: HtmlElement[] = [];
-    let parent = element.parentNode;
-    while (parent) {
-      if ('tagName' in parent) ancestors.unshift(parent);
-      parent = 'parentNode' in parent ? parent.parentNode : null;
-    }
-    const inherited = ancestors.reduce(
-      (style, ancestor) => resolveStyle(ancestor, style, rules),
-      {},
-    );
     return withBackground(
-      normaliseRuns(runs(element, inherited)),
+      normaliseRuns(runs(element, styleOf(element.parentNode))),
       resolveBackground(element, rules),
     );
   }

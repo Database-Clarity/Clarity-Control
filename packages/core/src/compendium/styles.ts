@@ -2,8 +2,15 @@ import { attr, type HtmlElement } from './html.js';
 import type { CompendiumStyle } from './types.js';
 
 type Declarations = Record<string, string>;
+/** One part of a selector, such as `td.s1`. */
+interface SimpleSelector {
+  tag?: string;
+  ids: string[];
+  classes: string[];
+}
 interface Rule {
-  selector: string;
+  /** The selector's parts, ancestors first; undefined for a kind that never matches. */
+  parts: (SimpleSelector | undefined)[];
   declarations: Declarations;
   weight: number;
 }
@@ -29,7 +36,7 @@ export function cssRules(css: string): Rule[] {
   return [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .flatMap(([, selectors, body]) =>
       selectors.split(',').map((selector) => ({
-        selector: selector.trim(),
+        parts: selector.trim().split(/\s+/).map(simpleSelector),
         declarations: declarations(body),
         weight:
           (selector.match(/#/g)?.length ?? 0) * 100 +
@@ -39,23 +46,38 @@ export function cssRules(css: string): Rule[] {
     )
     .sort((a, b) => a.weight - b.weight);
 }
-function simpleMatch(node: HtmlElement, selector: string): boolean {
-  if (!/^(?:[a-z][\w-]*|\*)?(?:[.#][\w-]+)*$/i.test(selector)) return false;
-  const tag = /^[a-z][\w-]*/i.exec(selector)?.[0];
-  if (tag && node.tagName !== tag.toLowerCase()) return false;
-  return [...selector.matchAll(/([.#])([\w-]+)/g)].every(([, kind, value]) =>
-    kind === '#' ? attr(node, 'id') === value : attr(node, 'class').split(/\s+/).includes(value),
+function simpleSelector(selector: string): SimpleSelector | undefined {
+  if (!/^(?:[a-z][\w-]*|\*)?(?:[.#][\w-]+)*$/i.test(selector)) return undefined;
+  const names = [...selector.matchAll(/([.#])([\w-]+)/g)];
+  return {
+    tag: /^[a-z][\w-]*/i.exec(selector)?.[0].toLowerCase(),
+    ids: names.filter(([, kind]) => kind === '#').map(([, , value]) => value),
+    classes: names.filter(([, kind]) => kind === '.').map(([, , value]) => value),
+  };
+}
+const classNames = (node: HtmlElement) => attr(node, 'class').split(/\s+/);
+function simpleMatch(node: HtmlElement, classes: string[], part?: SimpleSelector): boolean {
+  return (
+    !!part &&
+    (!part.tag || node.tagName === part.tag) &&
+    part.ids.every((id) => attr(node, 'id') === id) &&
+    part.classes.every((name) => classes.includes(name))
   );
 }
-function matches(node: HtmlElement, selector: string): boolean {
-  const parts = selector.split(/\s+/);
-  if (!simpleMatch(node, parts.pop() ?? '')) return false;
+function ancestorsMatch(node: HtmlElement, parts: Rule['parts']): boolean {
+  let left = parts.length - 1;
   let parent = node.parentNode;
-  while (parts.length && parent) {
-    if ('tagName' in parent && simpleMatch(parent, parts.at(-1)!)) parts.pop();
+  while (left && parent) {
+    if ('tagName' in parent && simpleMatch(parent, classNames(parent), parts[left - 1])) left--;
     parent = 'parentNode' in parent ? parent.parentNode : null;
   }
-  return !parts.length;
+  return !left;
+}
+function matchingRules(node: HtmlElement, rules: Rule[]): Rule[] {
+  const classes = classNames(node);
+  return rules.filter(
+    ({ parts }) => simpleMatch(node, classes, parts.at(-1)) && ancestorsMatch(node, parts),
+  );
 }
 export function colour(value: string): string | undefined {
   const variable = /^var\(--[^,]+,\s*(.+)\)$/.exec(value);
@@ -145,8 +167,7 @@ export function resolveStyle(
   if (['i', 'em'].includes(node.tagName)) style.italic = true;
   if (node.tagName === 'u') style.underline = true;
   if (['s', 'strike', 'del'].includes(node.tagName)) style.strike = true;
-  for (const rule of rules)
-    if (matches(node, rule.selector)) style = apply(style, rule.declarations);
+  for (const rule of matchingRules(node, rules)) style = apply(style, rule.declarations);
   return apply(style, declarations(attr(node, 'style')));
 }
 
@@ -164,7 +185,7 @@ export function resolveBackground(node: HtmlElement, rules: Rule[]): string | un
     // colour() drops a fully opaque alpha, so an 8-digit result is translucent: not a sheet colour.
     background = resolved?.length === 7 ? resolved : undefined;
   };
-  for (const rule of rules) if (matches(node, rule.selector)) take(rule.declarations);
+  for (const rule of matchingRules(node, rules)) take(rule.declarations);
   take(declarations(attr(node, 'style')));
   return background;
 }
