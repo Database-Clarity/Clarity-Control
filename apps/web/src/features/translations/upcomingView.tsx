@@ -492,7 +492,7 @@ export default function UpcomingTranslations({
                   ? 'No upcoming translations match these filters.'
                   : failed.length
                     ? 'Nothing to translate in the batches that loaded.'
-                    : 'No open batch changes English that needs translating.'}
+                    : 'No open batch changes English that needs translating.'}{' '}
                 {filtered && (
                   <button
                     type="button"
