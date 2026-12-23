@@ -77,9 +77,12 @@ export function HistoryPanel({
   const user = useAuthStore((state) => state.user);
   const tooltip = data?.bundle.tooltips[hash];
   const draft = useDraftStore((state) => state.drafts[hash]);
-  const value = draft?.next ?? tooltip;
-  const shown = projectHistory(value ?? null, scope) ?? { hash, text: {}, associated: [] };
-  const edit = lastEdit(language === 'en' ? { ...shown, legacy: value?.legacy } : shown);
+  const editOf = (value: Tooltip | undefined) => {
+    const shown = projectHistory(value ?? null, scope) ?? { hash, text: {}, associated: [] };
+    return lastEdit(language === 'en' ? { ...shown, legacy: value?.legacy } : shown);
+  };
+  // Saved edits only: an unsaved draft is not one.
+  const edit = editOf(tooltip);
   const signedIn = Boolean(apiUrl && user?.role);
   const cache = useRevisionCache(viewed);
   useEffect(() => {
@@ -108,6 +111,8 @@ export function HistoryPanel({
           <>
             Edited <When value={edit.at} nowrap /> by {edit.by ?? 'unknown author'}
           </>
+        ) : editOf(draft?.next).at !== undefined ? (
+          'Not saved yet'
         ) : undefined
       }
     >
@@ -202,6 +207,8 @@ function HistoryContent({
   const [error, setError] = useState<string>();
   const loadingSkeleton = useSkeletonVisible(loading && !error, cache, true);
   const [notice, setNotice] = useState<string>();
+  // The loaded version was saved or discarded: the notice was about that draft.
+  if (notice && !draft) setNotice(undefined);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (suspended) return;

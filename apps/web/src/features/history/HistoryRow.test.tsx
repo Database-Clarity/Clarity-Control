@@ -195,6 +195,30 @@ it('loads published text into a local draft while preserving current association
   ]);
   expect(useDataStore.getState().data!.bundle.tooltips[10]).toEqual(base);
   expect(host.textContent).toContain('nothing was saved automatically');
+  // Saved: the draft is gone, and so is the notice about it.
+  await act(async () => useDraftStore.setState({ drafts: {} }));
+  expect(host.textContent).not.toContain('nothing was saved automatically');
+});
+
+it('names the last saved edit, never an unsaved draft', async () => {
+  getHistory.mockResolvedValue({ page: 1, commits: [] });
+  const typed = (by: string) => ({
+    ...tooltip,
+    text: { en: { text: 'Typed', updatedAt: '2026-12-01T00:00:00Z', updatedBy: by } },
+  });
+  useDraftStore.setState({
+    drafts: { 10: { base: tooltip, next: typed('typist'), updatedAt: '2026-12-01T00:00:00Z' } },
+  } as never);
+  await act(async () => root.render(<HistoryPanel hash={10} />));
+  expect(host.textContent).toContain('by ann');
+  expect(host.textContent).not.toContain('typist');
+  await act(async () =>
+    useDataStore.setState((state) => ({
+      data: { ...state.data!, bundle: { ...state.data!.bundle, tooltips: {} } },
+    })),
+  );
+  expect(host.textContent).toContain('Not saved yet');
+  expect(host.textContent).not.toContain('typist');
 });
 
 it('does not ask the server when signed out, and says so when expanded', async () => {
