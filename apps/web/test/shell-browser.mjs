@@ -49,10 +49,8 @@ const noOverflow = async (page, label) => {
         const r = el.getBoundingClientRect();
         if (!(r.width > 0 && r.right > window.innerWidth + 1) || el.closest('[hidden]'))
           return false;
-        // What a row that scrolls sideways (the markup bar) holds past its own edge is reachable.
-        for (let box = el.parentElement; box; box = box.parentElement)
-          if (/auto|scroll/.test(getComputedStyle(box).overflowX)) return false;
-        return true;
+        // The markup bar scrolls its buttons sideways; the bar itself must fit.
+        return !el.parentElement?.closest('[data-markup-row] [role=toolbar]');
       })
       .slice(0, 5)
       .map((el) => `${el.tagName}.${String(el.className).slice(0, 40)}`),
