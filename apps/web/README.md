@@ -111,11 +111,13 @@ The control hides once the tooltip has text.
 
 A **draft update** is a draft for a tooltip that already has text. The same control offers it
 while the saved English is exactly the text it was written for, and its popover says why the text
-changed. It loads as changes against the text as it is now, each to keep or undo as in Draft with
-AI, and Save waits until all are decided. Undoing every change also removes the associations the
-draft added (ones edited since stay) and takes the entry off this account's worklist in this
-browser (`clarity-rejected-drafts:v1:<user id>` in localStorage). Decisions and notes go to the
-AI proposal archive. The worklists show these entries as "Draft updates · <category>".
+changed. It loads as changes against the text as it is now, each to keep or reject as in Draft with
+AI, and Save waits until all are decided. Rejecting every change also removes the associations the
+draft added (ones edited since stay) and takes the entry off this account's worklist, on every
+device: the browser keeps the list (`clarity-rejected-drafts:v1:<user id>` in localStorage, so it
+works offline and signed out) and exchanges single additions and removals with the Worker
+(`/worklists/rejected-drafts`) on load, on focus, and after each change. Decisions and notes go to
+the AI proposal archive. The worklists show these entries as "Draft updates · <category>".
 
 Drafts live on the `editor-drafts` branch of `Database-Clarity/Live-Clarity-Database` (no
 workflow runs there), read from raw.githubusercontent.com:

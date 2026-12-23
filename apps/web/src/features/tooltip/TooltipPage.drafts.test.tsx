@@ -656,7 +656,7 @@ describe('a draft for a tooltip that has text', () => {
     expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
     const label = () => (count() === 1 ? '1 change' : `${count()} changes`);
     await press(page.host, label());
-    await press(document.body, 'Undo all changes');
+    await press(document.body, 'Reject all changes');
     expect(editorOf(page).state.doc.toString()).toBe(saved);
     expect(local()).toBeUndefined();
     expect(rejectedDrafts()).toEqual({ 10: stamp });
@@ -664,7 +664,7 @@ describe('a draft for a tooltip that has text', () => {
     expect(count()).toBeGreaterThan(0);
     expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
     await press(page.host, label());
-    await press(document.body, 'Undo all changes');
+    await press(document.body, 'Reject all changes');
     expect(local()).toBeUndefined();
     await page.unmount();
   });
@@ -674,7 +674,7 @@ describe('a draft for a tooltip that has text', () => {
     const page = await mount('/t/10');
     await load(page);
     await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
-    await press(document.body, 'Undo all changes');
+    await press(document.body, 'Reject all changes');
     expect(rejectedDrafts()).toEqual({ 10: stamp });
     const step = (run: typeof undo) => act(async () => void run(editorOf(page)));
     await step(undo);
@@ -696,7 +696,7 @@ describe('a draft for a tooltip that has text', () => {
     serve(update({ english: 'New first line, reworded.\nDeals 10 damage.\nLasts 6 seconds.' }));
     const page = await mount('/t/10');
     await load(page);
-    await press(page.host, 'Undo this change');
+    await press(page.host, 'Reject this change');
     await act(async () => void undo(editorOf(page)));
     const editor = editorOf(page);
     const [first, second] = hunksOf(editor.state).hunks.map((hunk) => hunk.id);
@@ -732,7 +732,7 @@ describe('a draft for a tooltip that has text', () => {
       })),
     );
     await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
-    await press(document.body, 'Undo all changes');
+    await press(document.body, 'Reject all changes');
     expect(local()?.associated).toEqual([keyContext(11), ...related(12)]);
     await page.unmount();
   });
@@ -748,7 +748,7 @@ describe('a draft for a tooltip that has text', () => {
     await load(page);
     expect(count()).toBe(2);
     await press(page.host, 'Keep this change');
-    await press(page.host, 'Undo this change');
+    await press(page.host, 'Reject this change');
     expect(count()).toBe(0);
     expect(local()?.associated).toEqual([keyContext(11), keyContext(12)]);
     expect(rejectedDrafts()).toEqual({});
@@ -772,7 +772,7 @@ describe('a draft for a tooltip that has text', () => {
     await load(page);
     expect(editorOf(page).state.doc.toString()).toBe(english);
     await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
-    await press(document.body, 'Undo all changes');
+    await press(document.body, 'Reject all changes');
     expect(local()?.text.en?.text).toBe(`${saved}\nTyped.`);
     await page.unmount();
   });

@@ -107,7 +107,7 @@ describe('SaveController review dialog', () => {
     useAiHunks.setState({ counts: { [tooltip.hash]: 2, 999: 5 } });
     try {
       const html = render();
-      expect(html).toContain('Decide the 2 AI changes first: Keep or Undo each one');
+      expect(html).toContain('Decide the 2 AI changes first: Keep or Reject each one');
       expect(html).toMatch(
         /<button[^>]*disabled[^>]*data-save-primary|data-save-primary[^>]*disabled/,
       );

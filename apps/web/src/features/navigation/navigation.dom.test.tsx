@@ -892,7 +892,7 @@ describe('PreviewLeaveGuard', () => {
     setUnsavedWork({
       what: '2 AI changes',
       keeps: (to) => to === '/t/12',
-      refusal: { title: 'Decide the AI changes first', body: 'Keep or Undo each one.' },
+      refusal: { title: 'Decide the AI changes first', body: 'Keep or Reject each one.' },
     });
     try {
       click('Review');
