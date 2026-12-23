@@ -555,11 +555,12 @@ export function drawnSymbolAt(state: EditorState, pos: number): boolean {
 }
 
 function popoverFor(state: EditorState): Popover | null {
-  // A spaced pair's "Group with icon" asks in the icon's popover, whatever the reveal mode.
+  // "Group with icon" asks, or says why not, in the icon's popover, whatever the reveal mode.
   const asked = state.field(groupAsked);
   if (asked !== null) {
     const symbol = selectedSymbol(state);
-    if (symbol?.from === asked) return { from: symbol.from, to: symbol.to, source: 'selected' };
+    if (symbol?.from === asked.icon)
+      return { from: symbol.from, to: symbol.to, source: 'selected' };
   }
   if (state.field(rawMode) || state.field(reveal) !== 'popover') return null;
   const symbol = selectedSymbol(state);
@@ -701,9 +702,9 @@ function popoverDom(view: EditorView, popover: Popover) {
     if (tag?.element) dom.append(...elementActions(view, tag));
     else if (untaggable && !retired) dom.append(untagButton(view, tag));
     const pair = tag ? null : selectedPair(view.state);
-    const asking = pair !== null && view.state.field(groupAsked) === pair.iconFrom;
-    if (pair) dom.append(...groupActions(view, pair, asking));
-    if (asking) return dom;
+    const asked = view.state.field(groupAsked);
+    if (pair) dom.append(...groupActions(view, pair));
+    if (pair && asked && !asked.refusal) return dom;
     const hint = document.createElement('span');
     hint.className = 'cm-symbol-hint';
     // The two fixes are buttons, so a retired tag's hint stays short (the popover must fit).
@@ -735,7 +736,7 @@ const symbolPopover = StateField.define<{ key: string; tooltip: Tooltip } | null
     // must rebuild the popover, or its pressed element and actions would act on the old one.
     const head = transaction.state.sliceDoc(popover.from, Math.min(popover.to, popover.from + 12));
     const asked = transaction.state.field(groupAsked);
-    const key = `${popover.source}:${popover.from}:${popover.to}:${asked}:${head}`;
+    const key = `${popover.source}:${popover.from}:${popover.to}:${asked && (asked.refusal ?? 'ask')}:${head}`;
     if (value?.key === key) return value;
     const anchor = popover.at ?? popover.from;
     // A pinned popover opens below the whole logical line (above it when the space below is
@@ -957,21 +958,21 @@ function selectedPair(state: EditorState): IconPair | null {
 }
 
 /** Groups the pair now (a joined pair) or after the author agrees (a spaced pair drops its space). */
-function groupPair(
-  view: EditorView,
-  pair: IconPair,
-  confirmed: boolean,
-  onRefuse?: (message: string) => void,
-): boolean {
+function groupPair(view: EditorView, pair: IconPair, confirmed: boolean): boolean {
   const change = groupChange(view.state, pair);
   if (!change) return false;
-  if (change.dropsSpace && !confirmed) {
-    // Asked beside the button, in the icon's popover: the icon is selected so it shows.
+  // Said beside the button, in the icon's popover: the icon is selected so it shows.
+  const say = (refusal?: string) =>
     view.dispatch({
       selection: { anchor: pair.iconFrom, head: pair.iconTo },
-      effects: askGroup.of(pair.iconFrom),
+      effects: [
+        askGroup.of({ icon: pair.iconFrom, refusal }),
+        ...(refusal ? [EditorView.announce.of(refusal)] : []),
+      ],
       scrollIntoView: true,
     });
+  if (change.dropsSpace && !confirmed) {
+    say();
     return true;
   }
   const source = view.state.doc.toString();
@@ -980,8 +981,7 @@ function groupPair(
     : source;
   const refusal = tagInsertionRefusal(source, change, view.state.facet(chipHost).globals, expected);
   if (refusal) {
-    view.dispatch({ effects: EditorView.announce.of(insertionMessages[refusal]) });
-    onRefuse?.(insertionMessages[refusal]);
+    say(insertionMessages[refusal]);
     return true;
   }
   view.dispatch(groupTransaction(view.state, change));
@@ -990,20 +990,14 @@ function groupPair(
 
 /**
  * The icon popover's "Group with icon": one button, or, for a spaced pair once pressed, what it
- * drops and the two answers right beside it (Enter groups, Escape cancels).
+ * drops and the two answers right beside it (Enter groups, Escape cancels). A refusal shows its
+ * reason in their place.
  */
-function groupActions(view: EditorView, pair: IconPair, asking: boolean): HTMLElement[] {
-  // A refusal replaces the answers with its reason, in the same place.
-  const refuse = (target: HTMLElement) => (message: string) => {
-    const reason = document.createElement('span');
-    reason.className = 'cm-symbol-ask';
-    reason.setAttribute('role', 'status');
-    reason.textContent = message;
-    target.replaceWith(reason);
-  };
-  if (!asking) {
+function groupActions(view: EditorView, pair: IconPair): HTMLElement[] {
+  const asked = view.state.field(groupAsked);
+  if (!asked) {
     const group = actionButton(view, 'Group with icon', `${groupTitle(pair)} (Alt+Enter)`, () =>
-      groupPair(view, pair, false, refuse(group)),
+      groupPair(view, pair, false),
     );
     group.dataset.group = '';
     group.setAttribute('aria-keyshortcuts', 'Alt+Enter');
@@ -1012,9 +1006,10 @@ function groupActions(view: EditorView, pair: IconPair, asking: boolean): HTMLEl
   const question = document.createElement('span');
   question.className = 'cm-symbol-ask';
   question.setAttribute('role', 'status');
-  question.textContent = `Drop the space before “${pair.text}”?`;
+  question.textContent = asked.refusal ?? `Drop the space before “${pair.text}”?`;
+  if (asked.refusal) return [question];
   const yes = actionButton(view, 'Group', `${groupTitle(pair)} (Enter)`, () =>
-    groupPair(view, pair, true, refuse(answers)),
+    groupPair(view, pair, true),
   );
   yes.dataset.groupConfirm = '';
   yes.setAttribute('aria-keyshortcuts', 'Enter');
@@ -1040,16 +1035,18 @@ export function groupPairAtCaret(view: EditorView): boolean {
   return pair !== null && groupPair(view, pair, false);
 }
 
-/** Enter while a spaced pair is asked about: group it. */
+/** Enter while a spaced pair is asked about: group it. After a refusal: past the icon, which stays. */
 function confirmGroup(view: EditorView): boolean {
   const asked = view.state.field(groupAsked);
   if (asked === null) return false;
   const pair = selectedPair(view.state);
-  if (!pair || pair.iconFrom !== asked) return false;
-  return groupPair(view, pair, true);
+  if (!pair || pair.iconFrom !== asked.icon) return false;
+  if (!asked.refusal) return groupPair(view, pair, true);
+  view.dispatch({ selection: { anchor: pair.iconTo }, scrollIntoView: true });
+  return true;
 }
 
-/** Escape while asking: keep the space. */
+/** Escape while asking, or after a refusal: keep the pair as it is. */
 function cancelGroup(view: EditorView): boolean {
   if (view.state.field(groupAsked) === null) return false;
   view.dispatch({ effects: askGroup.of(null) });

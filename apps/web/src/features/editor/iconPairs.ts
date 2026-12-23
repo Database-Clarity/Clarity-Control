@@ -32,11 +32,15 @@ export interface IconPair {
 
 /**
  * "Group with icon" on a spaced pair asks first, in the icon's popover beside the button (symbols.ts):
- * grouping drops the space. Holds the icon's position while asking; any edit or selection change,
- * Escape, or Cancel ends it.
+ * grouping drops the space. A pair that cannot be grouped says why there (`refusal`). Holds the
+ * icon's position meanwhile; any edit or selection change, Escape, or Cancel ends it.
  */
-export const askGroup = StateEffect.define<number | null>();
-export const groupAsked = StateField.define<number | null>({
+interface GroupAsked {
+  icon: number;
+  refusal?: string;
+}
+export const askGroup = StateEffect.define<GroupAsked | null>();
+export const groupAsked = StateField.define<GroupAsked | null>({
   create: () => null,
   update(value, transaction) {
     for (const effect of transaction.effects) if (effect.is(askGroup)) return effect.value;

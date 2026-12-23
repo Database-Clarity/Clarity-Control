@@ -320,7 +320,7 @@ export function insertItem(
       // It drops the space: the icon's popover asks first (symbols.ts), with the icon selected.
       view.dispatch({
         selection: { anchor: pair.iconFrom, head: pair.iconTo },
-        effects: [closeEffect.of(null), askGroup.of(pair.iconFrom)],
+        effects: [closeEffect.of(null), askGroup.of({ icon: pair.iconFrom })],
         scrollIntoView: true,
       });
       rememberSuggestion(item.id);
