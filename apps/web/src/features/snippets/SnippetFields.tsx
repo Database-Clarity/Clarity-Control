@@ -1,5 +1,6 @@
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { snippetContentSchema } from '../../../../../packages/core/src/customSnippets';
+import { focusOnOpen } from '../../ui/focus';
 import styles from './Snippets.module.scss';
 
 // The character count reads the same in every browser locale ("1,234 of 2,000").
@@ -12,6 +13,31 @@ export interface SnippetDraft {
 }
 
 export type SnippetErrors = Partial<Record<keyof SnippetDraft | 'form', string>>;
+
+export const blankSnippet: SnippetDraft = { label: '', keywords: '', template: '' };
+export const draftOf = (snippet: {
+  label: string;
+  keywords?: string;
+  template: string;
+}): SnippetDraft => ({
+  label: snippet.label,
+  keywords: snippet.keywords ?? '',
+  template: snippet.template,
+});
+export const sameDraft = (a: SnippetDraft, b: SnippetDraft) =>
+  a.label === b.label && a.keywords === b.keywords && a.template === b.template;
+
+/** An open form's edits in words, for the question before they are dropped; null: none. */
+export function unsavedSnippet(
+  editing: { label: string; keywords?: string; template: string } | 'new' | null,
+  draft: SnippetDraft,
+): string | null {
+  if (!editing) return null;
+  if (sameDraft(draft, editing === 'new' ? blankSnippet : draftOf(editing))) return null;
+  return editing === 'new'
+    ? 'unsaved changes to a new snippet'
+    : `unsaved changes to the snippet “${editing.label}”`;
+}
 
 /** The shared validator's verdict on a draft, one message per field, by the field's name. */
 export function snippetErrors(draft: SnippetDraft, takenLabels: readonly string[] = []) {
@@ -71,6 +97,12 @@ export function SnippetFields({
   english?: SnippetDraft;
 }) {
   const id = useId();
+  const labelField = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (autoFocus) focusOnOpen(labelField.current, labelField.current?.form);
+    // Once, as the form opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const field = (
     name: keyof SnippetDraft,
     label: string,
@@ -106,7 +138,7 @@ export function SnippetFields({
           value={draft.label}
           maxLength={40}
           disabled={disabled}
-          autoFocus={autoFocus}
+          ref={labelField}
           autoComplete="off"
           {...described('label')}
           onChange={(event) => onChange({ ...draft, label: event.target.value })}

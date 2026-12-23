@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Permissions } from '@clarity/core';
-import { changeAccess, translatorAccess } from './permissions';
+import { changeAccess, changeWorklistRoles, keepEdits, translatorAccess } from './permissions';
 
 const initial: Permissions = { users: { 1: { login: 'owner', role: 'maintainer' } } };
 
@@ -94,4 +94,53 @@ it('cannot stage Compendium parity for translators (shared schema)', async () =>
   expect(changeWorklistRoles(team, 'drafts', ['translator']).worklists?.drafts).toEqual([
     'translator',
   ]);
+});
+
+describe('keepEdits', () => {
+  const base = {
+    permissions: {
+      users: {
+        1: { login: 'boss', role: 'maintainer' as const },
+        2: { login: 'ed', role: 'editor' as const },
+        3: { login: 'co', role: 'maintainer' as const },
+      },
+    },
+    grants: {},
+  };
+  const withUsers = (users: object, grants = {}) => ({
+    permissions: { users: { ...base.permissions.users, ...users } } as Permissions,
+    grants,
+  });
+
+  it('puts back added, changed, and granted people, and keeps what others added', () => {
+    const mine = withUsers({ 4: { login: 'new', role: 'trial' } }, { 2: 'own-key', 4: 'own-key' });
+    const theirs = withUsers({ 5: { login: 'other', role: 'trial' } }, { 5: 'own-key' });
+    const { edited, dropped } = keepEdits(base, mine, theirs);
+    expect(dropped).toEqual([]);
+    expect(Object.keys(edited.permissions.users)).toEqual(['1', '2', '3', '4', '5']);
+    expect(edited.grants).toEqual({ 2: 'own-key', 4: 'own-key', 5: 'own-key' });
+  });
+  it('never brings back a person someone else removed', () => {
+    const mine = withUsers({ 2: { login: 'ed', role: 'trial' } });
+    const theirs = withUsers({ 2: undefined });
+    delete theirs.permissions.users[2];
+    const { edited, dropped } = keepEdits(base, mine, theirs);
+    expect(edited.permissions.users[2]).toBeUndefined();
+    expect(dropped).toEqual(['ed']);
+  });
+  it('drops my edits when together they would leave no maintainer', () => {
+    const mine = withUsers({ 1: { login: 'boss', role: 'trial' } });
+    const theirs = withUsers({ 3: { login: 'co', role: 'trial' } });
+    expect(keepEdits(base, mine, theirs)).toEqual({ edited: theirs, dropped: ['boss'] });
+  });
+  it('keeps a worklist change beside a change to the other worklist', () => {
+    const mine = {
+      ...base,
+      permissions: changeWorklistRoles(base.permissions, 'parity', ['editor', 'trial']),
+    };
+    const theirs = { ...base, permissions: changeWorklistRoles(base.permissions, 'drafts', []) };
+    const { edited, dropped } = keepEdits(base, mine, theirs);
+    expect(dropped).toEqual([]);
+    expect(edited.permissions.worklists).toEqual({ drafts: [], parity: ['editor', 'trial'] });
+  });
 });

@@ -124,3 +124,66 @@ export function worksInEnglish(access: Access): boolean {
     ? true
     : (access.languages ?? []).includes('en');
 }
+
+/** A permissions document with its AI grants (absent from an older Worker). */
+export interface Edited {
+  permissions: Permissions;
+  grants?: AiGrants;
+}
+
+/**
+ * `theirs` (saved by someone else since `base` was loaded) with my edits put back. A person or
+ * built-in worklist they changed too, to something else than mine, stays theirs; `dropped` names
+ * those. All of mine are dropped when together they would leave no maintainer.
+ */
+export function keepEdits(
+  base: Edited,
+  mine: Edited,
+  theirs: Edited,
+): { edited: Edited; dropped: string[] } {
+  const users = { ...theirs.permissions.users };
+  const grants = theirs.grants && { ...theirs.grants };
+  const kept: string[] = [];
+  const dropped: string[] = [];
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const merge = (name: string, [was, now, other]: readonly unknown[], apply: () => void) => {
+    if (same(was, now) || same(now, other)) return;
+    if (!same(was, other)) dropped.push(name);
+    else {
+      kept.push(name);
+      apply();
+    }
+  };
+  for (const id of new Set([
+    ...Object.keys(base.permissions.users),
+    ...Object.keys(mine.permissions.users),
+  ])) {
+    const now = mine.permissions.users[id];
+    const person = ({ permissions, grants: ai }: Edited) => [
+      permissions.users[id] ?? null,
+      // Without a person there is no grant to compare.
+      (permissions.users[id] && ai?.[id]) ?? null,
+    ];
+    merge((now ?? base.permissions.users[id]!).login, [base, mine, theirs].map(person), () => {
+      if (now) users[id] = now;
+      else delete users[id];
+      if (!grants) return;
+      const grant = mine.grants?.[id];
+      if (grant) grants[id] = grant;
+      else delete grants[id];
+    });
+  }
+  let permissions = permissionsSchema.parse({ ...theirs.permissions, users });
+  for (const [list, name] of [
+    ['drafts', 'the Drafts worklist'],
+    ['parity', 'the Compendium parity worklist'],
+  ] as const) {
+    const shown = [base, mine, theirs].map((side) => worklistRoles(side.permissions, list));
+    merge(name, shown, () => {
+      permissions = changeWorklistRoles(permissions, list, shown[1]!);
+    });
+  }
+  return maintainerCount(permissions)
+    ? { edited: { permissions, grants }, dropped }
+    : { edited: theirs, dropped: [...kept, ...dropped] };
+}

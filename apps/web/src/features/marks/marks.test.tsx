@@ -135,8 +135,8 @@ it('claims no empty entry while the marks load, or when they cannot be read', as
   await click('Entry marks');
   expect(document.body.textContent).toContain('Loading current marks');
   expect(document.body.textContent).not.toContain('No marks on this entry');
-  await act(async () => useMarksStore.setState({ error: 'Marks unavailable; read-only.' }));
-  expect(document.body.textContent).toContain('Marks unavailable; read-only.');
+  await act(async () => useMarksStore.setState({ error: 'The marks could not be loaded.' }));
+  expect(document.body.textContent).toContain('The marks could not be loaded.');
   expect(document.body.textContent).not.toContain('No marks on this entry');
 });
 it('says nothing of unreadable marks to visitors without a role, who never get any', async () => {
@@ -155,7 +155,7 @@ it('says nothing of unreadable marks to visitors without a role, who never get a
         ready: false,
         marks: { types: [], entries: {} },
         index: new Map(),
-        error: 'Marks unavailable; read-only.',
+        error: 'The marks could not be loaded.',
       });
       root.render(
         <>
@@ -508,7 +508,9 @@ it('fails closed on malformed reloads while retaining read-only display', async 
   await render();
   await click('Needs retesting');
   await click('Reload marks');
-  expect(document.querySelector('[role=alert]')!.textContent).toContain('read-only');
+  expect(document.querySelector('[role=alert]')!.textContent).toBe(
+    'The marks could not be loaded. Choose Reload marks to try again.',
+  );
   expect(button('Resolve Needs retesting').disabled).toBe(true);
   expect(button('Add mark').disabled).toBe(true);
   expect(document.body.textContent).toContain('Arc damage');
