@@ -1,19 +1,17 @@
-# Compendium data publisher
+# Compendium parser bundle
 
-Source for the separate public `Database-Clarity/Compendium-data` repository.
-That repository's default `main` branch holds `runner.mjs`, bundled `parser.mjs`,
-this README, `parser-source.txt`, `compendium.json`, and
-`.github/workflows/compendium.yml`. It does not touch the live description database.
+The parser for the separate public `Database-Clarity/Compendium-data` repository.
+That repository is the source of `runner.mjs`, its tests, and
+`.github/workflows/compendium.yml`. Its default `main` branch also holds the bundled
+`parser.mjs`, `parser-source.txt`, and `compendium.json`. It does not touch the live description database.
 
 The Action runs hourly at 17 minutes past the hour (UTC) and on demand. GitHub schedules can be delayed.
 The runner fetches the Landing htmlview to discover all tabs, then parses each
 tracked tab using the editor core parser. Tab names containing the whole word
 `OLD` in uppercase are excluded; `Old`, `old` and embedded forms such as `GOLD`
 remain eligible. A failed fetch, invalid schema, unknown layout, empty non-Landing
-tab or sharp shrink fails the entire run without replacing the old data. A tab with
-at least 10 rows in the previous snapshot that loses more than 20% of them (or
-disappears) is a sharp shrink; a tab recreated under a new gid is compared by name. Re-run the
-workflow manually with `allow_shrink` (sets `COMPENDIUM_ALLOW_SHRINK=1`) for a deliberate one.
+tab or sharp shrink fails the entire run without replacing the old data; that
+repository's README has the details.
 Landing is a navigation-only tab. Other tabs support ordinary/parallel tables,
 row-spanned names/descriptions, and artifact cards with their descriptions on
 the following row. Config overrides are in the editor core's Compendium config.
@@ -35,15 +33,9 @@ From a reviewed, committed editor checkout, with dependencies restored:
 npm exec esbuild -- scripts\compendium\parser-entry.ts --bundle --platform=node --format=esm --legal-comments=inline --outfile=scripts\compendium\dist\parser.mjs
 ```
 
-Copy the result and `runner.mjs` into the data repository; record the exact editor
-commit in `parser-source.txt`. Copy this workflow to
-`.github/workflows/compendium.yml`. Review, test and explicitly approve publishing
-that commit separately from editor integration. The published runner needs only
-Node 24: no install, npm credentials or runtime dependencies.
-
-```powershell
-node runner.mjs compendium.json
-```
+Copy only the result into the data repository, and record the exact editor commit in
+`parser-source.txt`. Review, test, and explicitly approve publishing that commit
+separately from editor integration.
 
 The repository must allow Actions to write contents. Install the editor GitHub
 App on **both** the authored database and this repository, with Actions read/write

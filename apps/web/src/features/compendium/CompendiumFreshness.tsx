@@ -20,9 +20,11 @@ function ImportFailureDetails({
     <div className={styles.importDetails}>
       <p>
         The last import (<When value={failure.failedAt} />){' '}
-        {failure.refused
-          ? 'refused the sheet: a tab is gone, or lost over a fifth of its rows.'
-          : `${failure.reason}.`}{' '}
+        {!failure.refused
+          ? `${failure.reason}.`
+          : failure.tabs
+            ? `refused the sheet. These tabs are gone, or lost over a fifth of their rows: ${failure.tabs}.`
+            : 'refused the sheet: a tab is gone, or lost over a fifth of its rows.'}{' '}
         The published data stays as it was
         {lastGood && (
           <>

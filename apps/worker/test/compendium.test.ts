@@ -9,6 +9,11 @@ let jobs: unknown[];
 const jobsByRun = new Map<number, unknown[]>();
 /** Artifacts by run ID, and the repository's under 'actions'. */
 let artifacts: Record<string, unknown[]>;
+/** Artifact lists that GitHub does not answer. */
+let unreadable: string[];
+/** By job ID, which is also the ID of its check run. */
+let annotations: Record<string, unknown[]>;
+let annotationReads: number;
 let status: number;
 const previous = {
   id: 1,
@@ -34,12 +39,21 @@ beforeEach(() => {
   jobs = [];
   jobsByRun.clear();
   artifacts = {};
+  unreadable = [];
+  annotations = {};
+  annotationReads = 0;
   status = 200;
   const original = fixture.fetch.bind(fixture);
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
+      const checkRun = /\/check-runs\/(\d+)\/annotations$/.exec(url.pathname);
+      if (checkRun) {
+        annotationReads++;
+        const answer = annotations[checkRun[1]!];
+        return Response.json(answer ?? {}, { status: answer ? 200 : 403 });
+      }
       if (url.pathname.includes('/actions/')) {
         calls.push({
           url: url.href,
@@ -47,8 +61,13 @@ beforeEach(() => {
           body: init?.body ? JSON.parse(String(init.body)) : undefined,
         });
         if (url.pathname.endsWith('/dispatches')) return new Response(null, { status: 204 });
-        if (url.pathname.endsWith('/artifacts'))
-          return Response.json({ artifacts: artifacts[url.pathname.split('/').at(-2)!] ?? [] });
+        if (url.pathname.endsWith('/artifacts')) {
+          const owner = url.pathname.split('/').at(-2)!;
+          return Response.json(
+            { artifacts: artifacts[owner] ?? [] },
+            { status: unreadable.includes(owner) ? 503 : 200 },
+          );
+        }
         const jobRun = /\/actions\/runs\/(\d+)\//.exec(url.pathname);
         if (jobRun) return Response.json({ jobs: jobsByRun.get(Number(jobRun[1])) ?? jobs });
         const workflow_runs = url.searchParams.get('status') === 'success' ? successes : runs;
@@ -286,6 +305,8 @@ const failed = {
   updated_at: '2026-10-27T05:01:30Z',
   html_url: 'https://github.com/test-org/Compendium-data/actions/runs/9',
 };
+/** A run as the route returns it. */
+const previousRun = (id: number) => ({ ...previous, id });
 const artifact = (name: string, created_at = completion) => ({ name, created_at });
 const history = async () =>
   (await fixture.request('/compendium/refresh/status?includeHistory=1')).json();
@@ -386,4 +407,63 @@ it('never gives the time of a refusing run as a good import', async () => {
   // The same run, as the Refresh button's progress sees it.
   const progress = await fixture.request('/compendium/refresh/status');
   expect(await progress.json()).toMatchObject({ successfulCheckAt: null });
+});
+
+it('gives no time when the imports cannot be read, as a green scheduled run may have refused', async () => {
+  const green = { ...previous, id: 8, event: 'schedule', run_attempt: 1 };
+  runs = [failed, green];
+  successes = [green];
+  jobsByRun.set(8, [refreshJob(completion)]);
+  unreadable = ['actions'];
+  expect(await history()).toMatchObject({ successfulCheckAt: null, failure: { refused: false } });
+  // Whether the green run itself refused is not known either.
+  runs = [green];
+  unreadable = ['8', 'actions'];
+  expect(await history()).toEqual({ run: previousRun(8), successfulCheckAt: null });
+  const progress = await fixture.request('/compendium/refresh/status');
+  expect(await progress.json()).toEqual({ run: previousRun(8), successfulCheckAt: null });
+  unreadable = ['8'];
+  artifacts.actions = [artifact('compendium-refresh-good', '2026-10-26T00:00:00Z')];
+  expect(await history()).toMatchObject({ successfulCheckAt: '2026-10-26T00:00:00Z' });
+});
+
+it.each(['failure', 'success'])(
+  "names the refused tabs from the importer's own message on a %s run",
+  async (conclusion) => {
+    runs = [{ ...failed, conclusion, event: 'schedule' }];
+    artifacts['9'] = [artifact('compendium-refresh-rejected', failed.updated_at)];
+    jobsByRun.set(9, [{ ...refreshJob(failed.updated_at), id: 77, conclusion }]);
+    const tabs = 'Arc (59 rows before, gone now), Weapon Perks (407 rows before, 195 now)';
+    annotations['77'] = [
+      { annotation_level: 'warning', title: '', message: 'Node.js 20 is deprecated.' },
+      { annotation_level: 'failure', title: '', message: 'Process completed with exit code 1.' },
+      {
+        annotation_level: 'failure',
+        title: 'Compendium sheet refused',
+        message: `The sheet was refused after 3 reads, because these tabs lost more than a fifth of their rows or are gone: ${tabs}. The last good data stays online. If this was on purpose, start this workflow by hand with allow_shrink on.`,
+      },
+    ];
+    expect(await history()).toMatchObject({ failure: { refused: true, tabs } });
+    // The progress of a refresh does not show the message, so it does not ask for it.
+    annotationReads = 0;
+    await fixture.request('/compendium/refresh/status');
+    expect(annotationReads).toBe(0);
+    // Without the message, or without access to it, the refusal itself still shows.
+    for (const answer of [annotations['77'].slice(0, 2), [], [{ unexpected: true }], undefined]) {
+      annotations = answer ? { '77': answer } : {};
+      const { failure } = await history();
+      expect(failure).toMatchObject({ refused: true });
+      expect(failure).not.toHaveProperty('tabs');
+    }
+    expect(annotationReads).toBe(4);
+  },
+);
+
+it('reads no annotations for a good run or for another failure', async () => {
+  runs = [{ ...previous, run_attempt: 1 }];
+  jobs = [{ ...refreshJob(completion), id: 77 }];
+  await history();
+  runs = [failed];
+  await history();
+  expect(annotationReads).toBe(0);
 });

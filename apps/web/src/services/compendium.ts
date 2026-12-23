@@ -99,6 +99,8 @@ const refreshStatusSchema = z.object({
       /** The importer's own safety check refused the sheet. */
       refused: z.boolean(),
       reason: z.string(),
+      /** The tabs a refused sheet lost, with their row counts, when the importer's message says so. */
+      tabs: z.string().optional(),
       failedAt: z.string().datetime({ offset: true }),
       runUrl: z.string().url(),
     })

@@ -86,6 +86,17 @@ it('names a refused sheet and what a person has to do', async () => {
   expect(textContent).toContain('allow_shrink');
 });
 
+it('names the refused tabs when the importer did', async () => {
+  const tabs = 'Arc (59 rows before, gone now), Weapon Perks (407 rows before, 195 now)';
+  await show('editor', { importFailure: { ...failure, refused: true, tabs } });
+  await act(async () => lines()[1]!.querySelector('button')!.click());
+  const { textContent } = document.querySelector('[role="dialog"]')!;
+  expect(textContent).toContain(
+    `These tabs are gone, or lost over a fifth of their rows: ${tabs}. The published data stays`,
+  );
+  expect(textContent).toContain('put the rows back');
+});
+
 it('tells a translator nothing about imports', async () => {
   await show('translator', { importFailure: failure });
   expect(lines()).toHaveLength(1);

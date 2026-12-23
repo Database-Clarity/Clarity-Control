@@ -67,7 +67,14 @@ function Line() {
           </>
         ) : (
           <>
-            {messages[status.state]}, checked <When value={status.checkedAt} nowrap />
+            {status.state === 'waiting' && status.retryAt ? (
+              <>
+                new Bungie version, next refresh <When value={status.retryAt} nowrap />
+              </>
+            ) : (
+              messages[status.state]
+            )}
+            , checked <When value={status.checkedAt} nowrap />
           </>
         )}
       </p>

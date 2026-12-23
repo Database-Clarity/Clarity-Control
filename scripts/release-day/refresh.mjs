@@ -68,6 +68,24 @@ async function getJson(url) {
   return response.json();
 }
 
+/** Refuses a commit that is not on the item generator's v2 branch. */
+export async function checkRevision(revision, get = getJson) {
+  const { status } = await get(
+    `https://api.github.com/repos/${generator}/compare/v2...${revision}`,
+  );
+  if (!['identical', 'behind'].includes(status))
+    throw new Error(`${revision} is not on the item generator's v2 branch`);
+}
+
+/** How the tests ended; after a failure, also that `touched` keeps the new data. */
+export function testsNote(failed, touched) {
+  if (!failed) return 'Tests: passed';
+  if (!touched.length) return 'Tests: FAILED, see above';
+  return `Tests: FAILED, see above
+The refreshed files are still there. To put the old ones back:
+  git restore ${touched.join(' ')}`;
+}
+
 /** What changed between two versions of one file that git reports as changed, in one line. */
 function describeChange(before, after, map) {
   if (!map) return `changed (${before.length} to ${after.length} bytes)`;
@@ -84,6 +102,7 @@ function describeChange(before, after, map) {
 async function main() {
   if (changed().length)
     throw new Error('A game-data file already has changes; commit or restore it first');
+  if (process.argv[2]) await checkRevision(process.argv[2]);
   const revision =
     process.argv[2] ??
     git('ls-remote', `https://github.com/${generator}.git`, 'refs/heads/v2').split('\t')[0];
@@ -137,7 +156,7 @@ async function main() {
       : 'unchanged';
     console.log(`  ${file}: ${note}`);
   }
-  console.log(`\nTests: ${failed ? 'FAILED, see above' : 'passed'}`);
+  console.log(`\n${testsNote(failed, touched)}`);
   console.log(`\nLeft to do
   1. ${failed ? 'Fix the failing tests. A changed count in the shipped precomputed census follows the links saved since the last refresh: check it, then update the test.' : 'Read the diff and commit it.'}
   2. Install the publisher, so it uses the new item list (scripts/publisher/README.md).

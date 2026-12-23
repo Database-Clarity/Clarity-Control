@@ -17,6 +17,7 @@ type WorkflowRun = z.infer<typeof workflowRunSchema>;
 const jobsSchema = z.object({
   jobs: z.array(
     z.object({
+      id: z.number().int().positive().optional().catch(undefined),
       name: z.string(),
       conclusion: z.string().nullable(),
       completed_at: z.string().datetime({ offset: true }).nullable().catch(null),
@@ -29,6 +30,9 @@ const artifactsSchema = z.object({
     z.object({ name: z.string(), created_at: z.string().datetime({ offset: true }) }),
   ),
 });
+const annotationsSchema = z.array(
+  z.object({ title: z.string().nullable(), message: z.string().nullable() }),
+);
 
 type Client = ReturnType<typeof workflowClient>;
 function compendiumClient(env: Env, access: 'read' | 'write') {
@@ -113,10 +117,21 @@ async function historyCompletion(client: Client, runs: WorkflowRun[]) {
   return latestCompletion(times);
 }
 
+/** GitHub's answer, or null when it cannot be read. */
+async function readDetail<T>(actions: GitHub, path: string, schema: z.ZodType<T>) {
+  try {
+    const response = await actions.request(path);
+    return response.ok ? schema.parse(await response.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Why the last finished import failed, or null when it did not. The importer uploads the sheets it
- * refused as `compendium-refresh-rejected`, and nothing else under that name, so the reason needs
- * no logs. A scheduled run that refused a sheet can still end well.
+ * Why the last finished import failed, null when it did not, or undefined when that is not known.
+ * The importer uploads the sheets it refused as `compendium-refresh-rejected`, and nothing else
+ * under that name, so the reason needs no logs. A scheduled run that refused a sheet can still end
+ * well.
  */
 async function importFailure({ actions }: Client, runs: WorkflowRun[]) {
   const last = runs
@@ -126,19 +141,12 @@ async function importFailure({ actions }: Client, runs: WorkflowRun[]) {
     )
     .sort((a, b) => Date.parse(finishedAt(b)) - Date.parse(finishedAt(a)))[0];
   if (!last || (succeeded(last) && last.event !== 'schedule')) return null;
-  const read = async <T>(path: string, schema: z.ZodType<T>) => {
-    try {
-      const response = await actions.request(`/actions/runs/${last.id}/${path}`);
-      return response.ok ? schema.parse(await response.json()) : null;
-    } catch {
-      // Without the detail, the failure itself still shows.
-      return null;
-    }
-  };
+  // Without the details, the failure itself still shows.
   const [evidence, work] = await Promise.all([
-    read('artifacts?per_page=10', artifactsSchema),
-    succeeded(last) ? null : read('jobs?filter=latest&per_page=1', jobsSchema),
+    readDetail(actions, `/actions/runs/${last.id}/artifacts?per_page=10`, artifactsSchema),
+    succeeded(last) ? null : latestJobs(actions, last),
   ]);
+  if (succeeded(last) && !evidence) return undefined;
   // An earlier attempt's evidence stays on the run.
   const started = Date.parse(last.run_started_at ?? last.created_at);
   const refused = !!evidence?.artifacts.some(
@@ -146,29 +154,46 @@ async function importFailure({ actions }: Client, runs: WorkflowRun[]) {
       name === 'compendium-refresh-rejected' && Date.parse(created_at) >= started,
   );
   if (succeeded(last) && !refused) return null;
-  const step = work?.jobs[0]?.steps.find(({ conclusion }) => conclusion === 'failure')?.name;
+  const job = work?.jobs[0];
+  const step = job?.steps.find(({ conclusion }) => conclusion === 'failure')?.name;
   return {
     run: last,
     refused,
+    jobId: job?.id,
     reason: step ? `stopped at "${step}"` : `ended as "${last.conclusion ?? last.status}"`,
   };
 }
 
+const latestJobs = (actions: GitHub, run: WorkflowRun) =>
+  readDetail(actions, `/actions/runs/${run.id}/jobs?filter=latest&per_page=1`, jobsSchema);
+
 /**
- * The last full import while imports fail. The importer uploads `compendium-refresh-good` only for
- * one; a scheduled run's success alone can also mean that it refused the sheet.
+ * The tabs a refused sheet lost, with their row counts, from the importer's own message on its
+ * run; undefined when that cannot be read. A job's ID is also the ID of its check run.
+ */
+async function refusedTabs(
+  { actions }: Client,
+  { run, jobId }: { run: WorkflowRun; jobId?: number },
+) {
+  const id = jobId ?? (await latestJobs(actions, run))?.jobs[0]?.id;
+  if (!id) return undefined;
+  const notes = await readDetail(actions, `/check-runs/${id}/annotations`, annotationsSchema);
+  const message = notes?.find(({ title }) => title === 'Compendium sheet refused')?.message;
+  return /are gone: (.+?)\. The last good data/.exec(message ?? '')?.[1];
+}
+
+/**
+ * The last full import while imports fail: null when there is none, and undefined when that cannot
+ * be read. The importer uploads `compendium-refresh-good` only for one; a scheduled run's success
+ * alone can also mean that it refused the sheet.
  */
 async function lastGoodImport({ actions }: Client) {
-  try {
-    const response = await actions.request(
-      '/actions/artifacts?name=compendium-refresh-good&per_page=1',
-    );
-    return response.ok
-      ? (artifactsSchema.parse(await response.json()).artifacts[0]?.created_at ?? null)
-      : null;
-  } catch {
-    return null;
-  }
+  const list = await readDetail(
+    actions,
+    '/actions/artifacts?name=compendium-refresh-good&per_page=1',
+    artifactsSchema,
+  );
+  return list ? (list.artifacts[0]?.created_at ?? null) : undefined;
 }
 
 /** The hourly start, which also retries a failed import. Its own failures go to the Worker log. */
@@ -205,23 +230,28 @@ export async function compendiumRefresh(
     const run = latest ? runSchema.parse(latest) : null;
     if (!includeHistory) {
       const successfulCheckAt =
-        latest && succeeded(latest) && !(await importFailure(client, runs))
+        latest && succeeded(latest) && (await importFailure(client, runs)) === null
           ? await jobCompletion(client.actions, latest, false)
           : null;
       return json({ run, successfulCheckAt });
     }
     const failure = await importFailure(client, runs);
-    const lastGood = failure && (await lastGoodImport(client));
+    const [lastGood, tabs] = await Promise.all([
+      failure === null ? null : lastGoodImport(client),
+      failure?.refused ? refusedTabs(client, failure) : undefined,
+    ]);
+    // The history also counts a scheduled run that refused the sheet, so it cannot help after a
+    // refusal, or while it is not known whether there was one.
+    const historyHelps =
+      failure === null || (failure !== undefined && !failure.refused && lastGood === null);
     return json({
       run,
-      // The history also counts a scheduled run that refused the sheet, so it cannot help then.
-      successfulCheckAt: failure?.refused
-        ? lastGood
-        : (lastGood ?? (await historyCompletion(client, runs))),
+      successfulCheckAt: historyHelps ? await historyCompletion(client, runs) : (lastGood ?? null),
       ...(failure && {
         failure: {
           refused: failure.refused,
           reason: failure.reason,
+          tabs,
           failedAt: finishedAt(failure.run),
           runUrl: failure.run.html_url,
         },
