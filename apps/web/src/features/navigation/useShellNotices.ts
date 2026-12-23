@@ -1,11 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { dataVersionMessage } from '@clarity/core';
+import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { siteOutdated, subscribeSiteOutdated } from '../../services/dataVersion';
 import { retryCopies, useDataStore } from '../../stores/data';
-import { useDraftStore } from '../../stores/drafts';
+import { clashError, useDraftStore } from '../../stores/drafts';
+import { isGlobalKey, type DraftKey } from '../../services/draftKeys';
 import { useNavigate } from 'react-router-dom';
-import { useConflictStore, useOpenConflicts, usePausedForOtherTab } from '../../stores/conflicts';
+import { useConflictStore, useOpenConflicts } from '../../stores/conflicts';
 import { tooltipPath } from './stepping';
 import { reconcileDrafts } from '../conflicts/rebase';
 import { signInAgainMessage } from '../../services/apiAuth';
@@ -24,6 +26,83 @@ import {
 
 function nameOf(hash: number): string {
   return useDataStore.getState().data?.items[hash]?.name || String(hash);
+}
+
+type DraftStore = typeof useDraftStore;
+
+/** The batch drafts, a store of their own that only a build with the switch on loads. */
+function useBatchStore(): DraftStore | undefined {
+  const [store, setStore] = useState<DraftStore>();
+  useEffect(() => {
+    if (import.meta.env.VITE_SCHEDULED_ENABLED !== '1') return;
+    let mounted = true;
+    void import('../../services/scheduled/batchDrafts').then(
+      (batches) => mounted && setStore(() => batches.useBatchDraftStore),
+      () => undefined,
+    );
+    return () => void (mounted = false);
+  }, []);
+  return store;
+}
+
+/** The tooltips two tabs changed, by name: "Rampage, Outlaw, and 2 more". */
+function clashNames(store: DraftStore): string {
+  const { clashes, drafts, stored } = store.getState();
+  const names = clashes.map((key) => {
+    const draft = drafts[key] ?? stored[key];
+    if (isGlobalKey(key as DraftKey)) return draft?.next.custom?.name || 'A global';
+    // A batch key ends with the tooltip's hash.
+    return nameOf(draft?.next.hash ?? Number(key.slice(key.lastIndexOf(':') + 1)));
+  });
+  const shown = names.slice(0, 3);
+  const more = names.length - shown.length;
+  return `${shown.join(', ')}${more ? `, and ${more} more` : ''}`;
+}
+
+/**
+ * Drafts that could not be stored, and tooltips this tab and another one changed: nothing is
+ * overwritten until the user answers. `reload` merges both versions.
+ */
+function useDraftNotices(store: DraftStore, id: string, what: string, reload: () => Promise<void>) {
+  const { hydrated, external, clashes, error, canRetry } = useStore(
+    store,
+    useShallow(({ hydrated, external, clashes, error, canRetry }) => ({
+      hydrated,
+      external,
+      clashes,
+      error,
+      canRetry,
+    })),
+  );
+  const notices: ShellNotice[] = [];
+  if (external)
+    notices.push({
+      id: `${id}s-other-tab`,
+      level: 'alert',
+      text: `You changed the same ${what}${clashes.length === 1 ? '' : 's'} here and in another tab: ${clashNames(store)}. Reload merges both versions and marks every part that clashes. Keep mine replaces the other tab’s version.`,
+      dismissible: false,
+      actions: [
+        { label: 'Reload', onClick: () => void reload() },
+        { label: 'Keep mine', onClick: () => void store.getState().keepMine() },
+      ],
+    });
+  if (error && !(external && error === clashError))
+    notices.push({
+      id: `${id}-storage`,
+      level: 'alert',
+      text: error,
+      ...(canRetry &&
+        !external && {
+          actions: [
+            {
+              label: 'Retry draft storage',
+              onClick: () =>
+                hydrated ? store.getState().retry() : void store.getState().hydrate(),
+            },
+          ],
+        }),
+    });
+  return notices;
 }
 
 /** Brief storage writes never mount an invisible notice or update the shell. */
@@ -66,22 +145,16 @@ function useSlowDraftSaving() {
 export function useShellNotices(): ShellNotice[] {
   const {
     hydrated,
-    error: draftError,
     previousAccountError,
     dismissPreviousAccountError,
-    hydrate,
-    retry,
     unowned,
     adopt,
     keepSeparate,
   } = useDraftStore(
     useShallow((state) => ({
       hydrated: state.hydrated,
-      error: state.error,
       previousAccountError: state.previousAccountError,
       dismissPreviousAccountError: state.dismissPreviousAccountError,
-      hydrate: state.hydrate,
-      retry: state.retry,
       unowned: state.unowned,
       adopt: state.adopt,
       keepSeparate: state.keepSeparate,
@@ -95,7 +168,16 @@ export function useShellNotices(): ShellNotice[] {
   const dismissSaveNotice = useSaveNotice((state) => state.dismiss);
   const settingsOpen = useSettingsPanel((state) => state.open);
   const settings = useSettingsNotices();
-  const pausedForOtherTab = usePausedForOtherTab();
+  const draftNotices = useDraftNotices(useDraftStore, 'draft', 'tooltip', () =>
+    useConflictStore.getState().reload(),
+  );
+  const batchStore = useBatchStore();
+  const batchNotices = useDraftNotices(
+    batchStore ?? useDraftStore,
+    'batch-draft',
+    'batch draft',
+    async () => batchStore?.getState().reloadFromStorage(reconcileDrafts),
+  );
   const rowConflicts = useOpenConflicts().filter((conflict) => conflict.rows > 0);
   const navigate = useNavigate();
   usePublishAttentionLoader();
@@ -164,36 +246,8 @@ export function useShellNotices(): ShellNotice[] {
             navigate(global ? `/globals/${global}` : tooltipPath(hash, ''));
           }, }],
     });
-  // Open conflicts and another tab writing the same drafts: nothing is overwritten until the user
-  // answers. Reload merges what the other tab stored with this tab's resolved parts.
-  if (pausedForOtherTab)
-    notices.push({
-      id: 'drafts-other-tab',
-      level: 'alert',
-      text: 'Your drafts changed in another tab while conflicts are open here. Reload keeps what you resolved here and merges the other tab’s edits; Keep mine overwrites them.',
-      dismissible: false,
-      actions: [
-        {
-          label: 'Reload',
-          onClick: () =>
-            void useDraftStore
-              .getState()
-              .reloadFromStorage(reconcileDrafts)
-              .then(() => useConflictStore.getState().refresh()),
-        },
-        { label: 'Keep mine', onClick: () => void useDraftStore.getState().keepMine() },
-      ],
-    });
-
-  if (draftError)
-    notices.push({
-      id: 'draft-storage',
-      level: 'alert',
-      text: draftError,
-      actions: [
-        { label: 'Retry draft storage', onClick: () => (hydrated ? retry() : void hydrate()) },
-      ],
-    });
+  notices.push(...draftNotices);
+  if (batchStore) notices.push(...batchNotices);
   if (previousAccountError)
     notices.push({
       id: 'previous-account',

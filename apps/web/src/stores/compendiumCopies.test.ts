@@ -458,15 +458,15 @@ it.each([
       expect(tab.useDraftStore.getState()).toMatchObject({ error: null, external: false });
       expect(tab.useDraftStore.getState().drafts[10]!.base).toEqual(saved()[10]);
     }
-    // A different draft is still never overwritten.
+    // A different draft is still never overwritten: the second edit starts before the first arrives.
     const [one, two] = tabs.map((tab) => tab.useDraftStore.getState());
     one!.edit(saved()[10], 'en', 'One', 'alice');
     await one!.flush();
-    await channel.deliver();
-    expect(tabs.map((tab) => tab.useDraftStore.getState().external)).toEqual([false, true]);
     two!.edit(saved()[10], 'en', 'Two', 'alice');
     await two!.flush();
     expect(tabs[1]!.useDraftStore.getState().error).toContain('NOT safely stored');
+    await channel.deliver();
+    expect(tabs.map((tab) => tab.useDraftStore.getState().external)).toEqual([false, true]);
   },
 );
 

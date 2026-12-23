@@ -56,6 +56,8 @@ describe("drafts", () => {
       await a.getState().activate(accountId);
       expect(a.getState().drafts[20]?.next.text.en?.text).toContain('unsaved local edit');
       fail = false;
+      expect(a.getState().external).toBe(mode === 'same-tooltip');
+      if (mode === 'same-tooltip') await a.getState().reloadFromStorage(reconcileDrafts);
       a.getState().retry();
       await a.getState().flush();
       expect(a.getState().error).toBeNull();
@@ -262,7 +264,7 @@ describe("drafts", () => {
         await second.getState().flush();
 
         expect(await first.getState().adopt()).toEqual({ adopted: 0, left: 1 });
-        expect(first.getState().error).toContain('Another tab');
+        expect(first.getState()).toMatchObject({ error: null, external: false });
         expect(first.getState().unowned).toBe(1);
         expect(sessionStorage.getItem('clarity-drafts-keep-separate:adoption-two-tabs')).toBeNull();
         expect(await storage.read()).toEqual(identical);
@@ -570,12 +572,14 @@ describe("drafts.external", () => {
   }
 
   describe('drafts changed in another tab', () => {
-    it('flags the other tab, not the writer', async () => {
+    it('brings the edit to the other tab, which asks nothing', async () => {
       const { a, b } = await twoTabs();
       a.getState().edit(base, 'en', 'A edit', 'alice');
       await a.getState().flush();
+      await b.getState().flush();
       expect(a.getState().external).toBe(false);
-      expect(b.getState().external).toBe(true);
+      expect(b.getState().external).toBe(false);
+      expect(b.getState().drafts).toEqual(a.getState().drafts);
     });
 
     it('Reload merges the other tab with this tab, keeping both edits', async () => {
@@ -587,8 +591,8 @@ describe("drafts.external", () => {
       expect(b.getState().external).toBe(false);
       // A edits the last line; B (unaware) edits the first line.
       a.getState().edit(base, 'en', 'ONE\ntwo\nthree\nfour\nFIVE', 'alice');
-      await a.getState().flush();
       b.getState().edit(base, 'en', 'First\ntwo\nthree\nfour\nfive', 'bob');
+      await a.getState().flush();
       await b.getState().flush();
       expect(b.getState().error).toMatch(/Another tab changed/);
       await b.getState().reloadFromStorage(reconcileDrafts);
@@ -611,9 +615,10 @@ describe("drafts.external", () => {
     it('never writes while the answer is pending: the other tab text survives until chosen', async () => {
       const { bucket, a, b } = await twoTabs();
       a.getState().edit(base, 'en', 'from A', 'alice');
-      await a.getState().flush();
       b.getState().edit(base, 'en', 'from B', 'bob');
+      await a.getState().flush();
       await b.getState().flush();
+      expect(b.getState().external).toBe(true);
       expect(bucket.current()[10]!.next.text.en!.text).toBe('from A');
     });
   });
@@ -887,6 +892,8 @@ describe("conflicts.selector", () => {
       await act(async () => useDraftStore.setState({ external: true }));
       expect(host.textContent).toContain('"paused":true');
       await update('resolved');
+      expect(host.textContent).toBe('{"summary":[],"paused":true}');
+      await act(async () => useDraftStore.setState({ external: false }));
       expect(host.textContent).toBe('{"summary":[],"paused":false}');
     } finally {
       await act(async () => root.unmount());

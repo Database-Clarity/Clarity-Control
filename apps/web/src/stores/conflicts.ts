@@ -5,6 +5,7 @@ import {
   globalIdSchema,
   globalRecordSchema,
   hashSchema,
+  merge3,
   tooltipSchema,
   type GlobalRecord,
   type Tooltip,
@@ -13,6 +14,7 @@ import type { Change, SaveConflict } from '../services/api';
 import {
   changeKey,
   draftKey,
+  isGlobalKey,
   newGlobalBase,
   newGlobalId,
   type DraftKey,
@@ -20,12 +22,12 @@ import {
 import { withSavedGlobals } from '../services/globalDrafts';
 import { replaceDraftAt } from '../services/save/drafts';
 import { fieldValue, setField } from '../features/conflicts/reducer';
-import { rebaseConflict } from '../features/conflicts/rebase';
+import { isTextField, rebaseConflict, reconcileDrafts } from '../features/conflicts/rebase';
 import { markersIn, openConflicts, type ConflictSummary } from '../features/conflicts/summary';
 import { useDataStore } from './data';
 import { useDraftStore } from './drafts';
 import { rememberSaved, rememberSavedGlobal } from './savedOverlay';
-import { retainedRevisions, type Drafts } from '../services/draftStorage';
+import { retainedRevisions, sameDraftContent, type Drafts } from '../services/draftStorage';
 
 /**
  * Save conflicts being resolved inline. The text lives in the drafts themselves (marker blocks
@@ -88,6 +90,11 @@ export interface ConflictState {
   choose(key: DraftKey, field: string, choice: RowChoice): DraftKey | undefined;
   /** Merges in what another tab stored for the same account (after Reload). */
   refresh(): void;
+  /**
+   * Answers "another tab changed the same tooltips" with Reload: merges both versions, with a
+   * marker block or a row to choose for every part both changed.
+   */
+  reload(): Promise<void>;
   /** Open conflicts of every tooltip, in hash order. */
   open(): ConflictSummary[];
   start(): () => void;
@@ -417,6 +424,47 @@ export function createConflictStore(deps: ConflictDeps) {
       refresh() {
         refreshSessions();
       },
+      async reload() {
+        const opened: Record<DraftKey, ConflictSession> = {};
+        await deps.drafts.getState().reloadFromStorage((ancestor, mine, theirs) => {
+          for (const [id, { next }] of Object.entries(mine)) {
+            const other = theirs[id];
+            if (!other || sameDraftContent(mine[id]!, other)) continue;
+            const base = ancestor[id]?.next ?? other.base;
+            const merged = merge3(base, other.next, next);
+            if (merged.ok) continue;
+            const key = draftKey(id);
+            const { hash } = next;
+            const session = get().sessions[key] ?? {
+              hash,
+              ...(isGlobalKey(key) && { global: key, entry: null }),
+              base,
+              head: other.next,
+              mine: next,
+              rows: {},
+            };
+            // Deleted on the server meanwhile: that question comes first.
+            if (!session.head) continue;
+            // A question that is already open keeps its other fields.
+            const fields = merged.conflicts.map(({ field }) => field);
+            const from = (tooltip: Tooltip, source: Tooltip) =>
+              fields.reduce((out, field) => setField(out, field, fieldValue(source, field)), tooltip);
+            const rows = fields.filter((field) => !isTextField(field));
+            opened[key] = {
+              ...session,
+              base: from(session.base ?? base, base),
+              head: from(session.head, other.next),
+              mine: from(session.mine, next),
+              rows: { ...session.rows, ...Object.fromEntries(rows.map((field) => [field, null])) },
+            };
+          }
+          return reconcileDrafts(ancestor, mine, theirs);
+        });
+        get().refresh();
+        for (const id of Object.keys(opened)) observedDrafts.add(draftKey(id));
+        commit({ ...get().sessions, ...opened });
+        prune();
+      },
       open() {
         return openConflicts(deps.drafts.getState().drafts, rowCounts(get().sessions));
       },
@@ -429,6 +477,15 @@ export function createConflictStore(deps: ConflictDeps) {
           if (!pending || pending.drafts !== drafts) return;
           publish(account, pending.sessions, pending.dirty);
           parked.delete(account);
+        });
+        // An open conflict is not resolved or dropped from another tab without asking here.
+        const stopAsking = deps.drafts.getState().askAbout((key, draft) => {
+          const session = get().sessions[draftKey(key)];
+          return (
+            !!draft &&
+            ((!!session && unresolvedRows(session) > 0) ||
+              Object.keys(markersIn(draft.next)).length > 0)
+          );
         });
         const observe = (
           state: ReturnType<typeof deps.drafts.getState>,
@@ -501,6 +558,7 @@ export function createConflictStore(deps: ConflictDeps) {
         return () => {
           stopDrafts();
           stopStored();
+          stopAsking();
         };
       },
     };
@@ -570,11 +628,9 @@ export function useOpenConflicts(): ConflictSummary[] {
 }
 
 /**
- * Another tab changed this account's drafts while conflicts are open here: everything that would
- * write or save pauses until the user answers Reload or Keep mine.
+ * This tab and another one changed the same tooltips: everything that would write or save pauses
+ * until the user answers Reload or Keep mine.
  */
 export function usePausedForOtherTab(): boolean {
-  const external = useDraftStore((state) => state.external);
-  const open = useOpenConflicts().length > 0;
-  return external && open;
+  return useDraftStore((state) => state.external);
 }
