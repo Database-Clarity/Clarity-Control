@@ -37,6 +37,7 @@ import {
 } from './kinds';
 import { isLane } from './lanes';
 import { joinedNote, type PendingTooltip } from './model';
+import { showNewestSave } from './newerSave';
 import { LaneDetail, laneSentence } from './TranslationDetail';
 import type { Published } from './published';
 import { useDelayed } from './useDelayed';
@@ -506,22 +507,25 @@ function WholeDetail({
   const data = useDataStore((state) => state.data);
   const [saved, setSaved] = useState<HistoryCommit | null>();
   const pending = entry.part?.pending;
-  // The last saver: one request for the open change only. Its line is reserved, so nothing
-  // moves when it arrives, and it never blocks the rest.
+  // The last saver, for the open change only. Its line is reserved, so nothing moves when it
+  // arrives, and it never blocks the rest. A save newer than the text shown brings its text along:
+  // the name never stands beside an older text.
   useEffect(() => {
     setSaved(undefined);
     if (!user?.role || pending) return;
     const controller = new AbortController();
-    void getHistory(entry.tooltip.hash, 1, controller.signal).then(
-      (result) => {
-        if (!controller.signal.aborted) setSaved(result.commits[0] ?? null);
-      },
-      () => {
-        if (!controller.signal.aborted) setSaved(null);
-      },
-    );
+    void getHistory(entry.tooltip.hash, 1, controller.signal)
+      .then(async ({ commits }) =>
+        (await showNewestSave(entry.tooltip.hash, entry.name, commits, controller.signal))
+          ? (commits[0] ?? null)
+          : null,
+      )
+      .catch(() => null)
+      .then((newest) => {
+        if (!controller.signal.aborted) setSaved(newest);
+      });
     return () => controller.abort();
-  }, [entry.tooltip.hash, pending, user]);
+  }, [entry.tooltip.hash, entry.name, pending, user]);
   const live = published?.status === 'ready' ? published.tooltip : undefined;
   const comparison = useMemo(
     () =>
