@@ -4,10 +4,11 @@ import {
   StateField,
   type EditorState,
   type Extension,
+  type SelectionRange,
   type Transaction,
 } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
-import { findLinks, isLink, type LinkRange } from './links';
+import { findLinks, isLink, placeholderAddress, type LinkRange } from './links';
 import { editsInPopovers, hiddenTags, removeTag } from './symbols';
 
 /**
@@ -44,6 +45,81 @@ export function hiddenLinkAt(state: EditorState, pos: number): LinkRange | null 
   );
 }
 
+interface Placeholder {
+  from: number;
+  to: number;
+  text: string;
+}
+const setPlaceholders = StateEffect.define<Placeholder[]>();
+
+/** What insertions left in links to be written over, for as long as this text is open. */
+const placeholders = StateField.define<readonly Placeholder[]>({
+  create: () => [],
+  update(value, tr) {
+    if (tr.docChanged && value.length)
+      value = value.map(({ from, to, text }) => ({
+        from: tr.changes.mapPos(from, -1),
+        to: tr.changes.mapPos(to, 1),
+        text,
+      }));
+    for (const effect of tr.effects) {
+      if (effect.is(setPlaceholders)) value = [...value, ...effect.value];
+      // A new link opened to be filled in: its words are a placeholder too (in any language).
+      if (effect.is(open) && effect.value.blank.text) {
+        const link = hiddenLinkAt(tr.state, effect.value.pos);
+        if (link) value = [...value, placeholder(tr.state, link.openTo, link.closeFrom)];
+      }
+    }
+    return value;
+  },
+});
+
+const placeholder = (state: EditorState, from: number, to: number): Placeholder => ({
+  from,
+  to,
+  text: state.sliceDoc(from, to),
+});
+
+/**
+ * Remembers which addresses and titles an insertion left to fill in, so they open empty however
+ * they are reached. `state` has the insertion in it, `stops` are its fields. The words of a
+ * snippet's link are not a placeholder: they are what the snippet is for.
+ */
+export function rememberPlaceholders(
+  state: EditorState,
+  stops: readonly { from: number; to: number }[],
+) {
+  const links = stops.length ? findLinks(state.doc.toString()) : [];
+  return setPlaceholders.of(
+    links
+      .filter(({ target }) =>
+        stops.some((stop) => target.from <= stop.from && stop.to <= target.to),
+      )
+      .map(({ target }) => placeholder(state, target.from, target.to)),
+  );
+}
+
+/** Which fields of a link still hold their placeholder. */
+function unfilled(state: EditorState, link: LinkRange): Blank {
+  const holds = (from: number, to: number, usual: string) => {
+    const text = state.sliceDoc(from, to);
+    return (
+      text === usual ||
+      state
+        .field(placeholders)
+        .some((entry) => entry.from === from && entry.to === to && entry.text === text)
+    );
+  };
+  return {
+    text: holds(link.openTo, link.closeFrom, 'Text'),
+    target: holds(
+      link.target.from,
+      link.target.to,
+      link.name === 'title' ? 'Name' : placeholderAddress,
+    ),
+  };
+}
+
 let requests = 0;
 
 const linkFields = StateField.define<OpenLink | null>({
@@ -55,7 +131,13 @@ const linkFields = StateField.define<OpenLink | null>({
       else if (effect.is(open)) {
         const { pos, focus, blank } = effect.value;
         const link = editsInPopovers(tr.state) ? hiddenLinkAt(tr.state, pos) : null;
-        next = link && { link, focus, blank, request: ++requests };
+        const left = link && unfilled(tr.state, link);
+        next = link && {
+          link,
+          focus,
+          blank: { text: blank.text || left?.text, target: blank.target || left?.target },
+          request: ++requests,
+        };
       }
     }
     return next;
@@ -148,24 +230,44 @@ export function openLinkAtCaret(view: EditorView): boolean {
   return true;
 }
 
+/** The selection a press started on. */
+const pressed = new WeakMap<EditorView, SelectionRange>();
+
 const linkEvents = EditorView.domEventHandlers({
+  mousedown(_event, view) {
+    pressed.set(view, view.state.selection.main);
+    return false;
+  },
+  // A press on text that is selected (a new link's is, once its fields are closed) brings no
+  // click of use: the text is drawn again before it, or on a touch screen it is still selected.
+  mouseup(event, view) {
+    const { main } = view.state.selection;
+    if (!main.empty && event.detail === 1 && pressed.get(view)?.eq(main)) openPressed(event, view);
+    return false;
+  },
   // The click after the press: the caret is already where it was pressed, and a drag or a
   // double-click that selected text is a selection.
   click(event, view) {
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
-      return false;
-    const text = event.target instanceof Element ? event.target.closest('.cm-ref') : null;
-    if (!text || !view.state.selection.main.empty) return false;
-    const pos = view.posAtDOM(text);
-    if (openLinkOf(view.state)?.link.openTo !== hiddenLinkAt(view.state, pos)?.openTo)
-      view.dispatch({ effects: openLinkEffect(pos) });
+    if (view.state.selection.main.empty) openPressed(event, view);
     return false;
   },
 });
 
+/** Opens the fields of the link whose text a plain click or tap is on. */
+function openPressed(event: MouseEvent, view: EditorView): void {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+    return;
+  const text = event.target instanceof Element ? event.target.closest('.cm-ref') : null;
+  if (!text) return;
+  const pos = view.posAtDOM(text);
+  if (openLinkOf(view.state)?.link.openTo !== hiddenLinkAt(view.state, pos)?.openTo)
+    view.dispatch({ effects: openLinkEffect(pos) });
+}
+
 /** The open link, its keys, and its clicks. `onChange` hears every change of what is open. */
 export function linkFieldsExtension(onChange: (value: OpenLink | null) => void): Extension {
   return [
+    placeholders,
     linkFields,
     linkEvents,
     Prec.high(

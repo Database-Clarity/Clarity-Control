@@ -27,6 +27,7 @@ import {
   markedIssues,
 } from './links';
 import { drawnMarkup, findTags, symbolExtensions, toggleRaw } from './symbols';
+import { insertItem } from './suggest/state';
 import { leaveStop, setStops, stopsExtension, visibleStops } from './suggest/stops';
 import { tagDeletion } from './tagDelete';
 import type { SymbolReveal } from '../../stores/settings';
@@ -334,6 +335,140 @@ describe('the fields', () => {
     expect(openLinkOf(view.state)).toMatchObject({ focus, blank });
   });
 
+  /** A click or tap on the text of the first link. */
+  const tapLink = (view: EditorView) => {
+    const [first] = findLinks(text(view));
+    caret(view, first!.openTo + 1);
+    view.contentDOM
+      .querySelector('.cm-ref')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
+  };
+
+  it.each([
+    ['link', 'https://example.com'],
+    ['title', 'Name'],
+  ])('a %s left unfilled opens empty again, however it is reached', (id, placeholder) => {
+    const view = editor('');
+    insertMarkup(
+      view,
+      markupOptions.find((option) => option.id === id)!,
+      globals,
+    );
+    // Typed over the selected text, which closes the fields.
+    const { from, to } = view.state.selection.main;
+    input(view, from, to, 'guide', 'input.type');
+    expect(openLinkOf(view.state)).toBeNull();
+    tapLink(view);
+    expect(openLinkOf(view.state)).toMatchObject({
+      focus: null,
+      blank: { text: false, target: true },
+    });
+    closeLink(view);
+    openLinkAtCaret(view);
+    expect(openLinkOf(view.state)).toMatchObject({ blank: { text: false, target: true } });
+    expect(text(view)).toBe(`<${id} guide [${placeholder}] />`);
+    writeLinkField(view, 'target', 'https://d2clarity.com');
+    closeLink(view);
+    tapLink(view);
+    expect(openLinkOf(view.state)).toMatchObject({ blank: { text: false, target: false } });
+  });
+
+  /** A snippet of the team's, at the caret of an empty text. */
+  const insertSnippet = (view: EditorView, insert: string, stops: string[]) =>
+    insertItem(
+      view,
+      {
+        id: 'team:own',
+        source: 'team',
+        category: 'Snippets',
+        label: 'Own',
+        about: '',
+        preview: null,
+        keys: '',
+        from: 0,
+        to: 0,
+        insert,
+        stops: stops.map((word) => ({
+          from: insert.indexOf(word),
+          to: insert.indexOf(word) + word.length,
+        })),
+      },
+      { typed: false },
+    );
+
+  it('an address or title a snippet leaves to fill in opens empty, its words show', () => {
+    const view = editor('');
+    const insert = '<link Perk [https://light.test/] /> or <title Buff [Pick] />';
+    insertSnippet(view, insert, ['Perk', 'https://light.test/', 'Buff', 'Pick']);
+    expect(openLinkOf(view.state)).toMatchObject({
+      focus: 'text',
+      blank: { text: false, target: true },
+    });
+    // Leaves the snippet, and writes before it.
+    caret(view, insert.length);
+    input(view, 0, 0, 'See ', 'input.type');
+    const [first, second] = findLinks(text(view));
+    caret(view, second!.openTo + 1);
+    openLinkAtCaret(view);
+    expect(openLinkOf(view.state)).toMatchObject({ blank: { text: false, target: true } });
+    caret(view, first!.openTo + 1);
+    tapLink(view);
+    expect(openLinkOf(view.state)).toMatchObject({ blank: { text: false, target: true } });
+  });
+
+  it.each([
+    ['<title refills [G_refill] />', 'refills'],
+    ['<link Enemy Rank [#CombatantClassifications] />', 'Enemy Rank'],
+  ])('a snippet that brings the words and the target shows both: %s', (insert, words) => {
+    const view = editor('');
+    insertSnippet(view, insert, [words]);
+    expect(openLinkOf(view.state)).toMatchObject({
+      focus: 'text',
+      blank: { text: false, target: false },
+    });
+  });
+
+  it.each(['link', 'title'])(
+    'the first click on a new %s opens it, while its text is still selected',
+    (id) => {
+      const view = editor('');
+      insertMarkup(
+        view,
+        markupOptions.find((option) => option.id === id)!,
+        globals,
+      );
+      closeLink(view);
+      expect(view.state.selection.main.empty).toBe(false);
+      const press = (type: string, detail = 1) =>
+        view.contentDOM
+          .querySelector('.cm-ref')!
+          .dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, detail }));
+      // Selecting the text with the mouse opens nothing.
+      caret(view, 0);
+      press('mousedown');
+      const [found] = findLinks(text(view));
+      caret(view, found!.openTo, found!.closeFrom);
+      press('mouseup');
+      press('click');
+      expect(openLinkOf(view.state)).toBeNull();
+      press('mousedown');
+      press('mouseup');
+      expect(openLinkOf(view.state)).toMatchObject({
+        focus: null,
+        blank: { text: true, target: true },
+      });
+    },
+  );
+
+  it('a filled link opens with its values', () => {
+    const view = editor();
+    tapLink(view);
+    expect(openLinkOf(view.state)).toMatchObject({
+      focus: null,
+      blank: { text: false, target: false },
+    });
+  });
+
   it('the caret steps over the hidden code', () => {
     const view = editor();
     const inside = [...drawnMarkup(view.state, 0, doc.length)];
@@ -412,4 +547,56 @@ it('the popover edits the text of the editor it belongs to', () => {
   type(name!, 'Missing');
   expect(dialog.textContent).toContain('There is no title named Missing.');
   expect(view.state.doc.toString()).toBe(doc.replace('more', 'details'));
+});
+
+it('on a touch screen only a link just inserted takes the focus, to be filled in', () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(pointer: coarse)',
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const host = document.createElement('div');
+  document.body.append(host);
+  vi.spyOn(EditorView.prototype, 'coordsAtPos').mockReturnValue(null);
+  root = createRoot(host);
+  try {
+    act(() =>
+      root!.render(<ClarityEditor value="" lang="en" globals={globals} onChange={() => {}} />),
+    );
+    const view = EditorView.findFromDOM(host)!;
+    act(() => {
+      insertMarkup(
+        view,
+        markupOptions.find((option) => option.id === 'link')!,
+        globals,
+      );
+    });
+    const fields = () => [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')];
+    expect(document.activeElement).toBe(fields()[0]);
+    expect(fields().map((field) => field.value)).toEqual(['', '']);
+    const type = (field: HTMLInputElement, value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          field,
+          value,
+        );
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    type(fields()[0]!, 'guide');
+    act(() => closeLink(view));
+    // Back by a tap: nothing takes the focus, and the address is still empty.
+    act(() => {
+      view.focus();
+      caret(view, findLinks(text(view))[0]!.openTo + 1);
+      host
+        .querySelector('.cm-ref')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
+    });
+    expect(document.activeElement).toBe(view.contentDOM);
+    expect(fields().map((field) => field.value)).toEqual(['guide', '']);
+    type(fields()[1]!, 'https://d2clarity.com');
+    expect(text(view)).toBe('<link guide [https://d2clarity.com] />');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

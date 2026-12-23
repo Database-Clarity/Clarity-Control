@@ -21,7 +21,7 @@ import {
 import { insertionMessages, insertionRejection, type Rejection } from '../markupInsertion';
 import { checkedNameTag, checkedWrap, isElementName, tagSelection } from '../elementTags';
 import { askGroup, groupChange, pairAt } from '../iconPairs';
-import { linkEdit } from '../linkFields';
+import { linkEdit, rememberPlaceholders } from '../linkFields';
 import { tagInsertionRefusal } from '../tagOracle';
 import { recentSuggestions, rememberSuggestion } from './recent';
 import {
@@ -375,9 +375,10 @@ export function insertItem(
   const change = { from: item.from, to: item.to, insert: item.insert };
   const changes = blankAt === undefined ? change : [{ from: blankAt, insert: '\n' }, change];
   const inserted = view.state.update({ changes, filter: false }).state;
+  const fields = item.stops.map((stop) => ({ from: start + stop.from, to: start + stop.to }));
   const stops = visibleStops(
     inserted,
-    item.stops.map((stop) => ({ from: start + stop.from, to: start + stop.to })),
+    fields,
     target.typed ? '' : view.state.sliceDoc(item.from, item.to),
   );
   const end = start + item.insert.length;
@@ -393,6 +394,7 @@ export function insertItem(
     effects: [
       closeEffect.of(null),
       setStops.of({ ranges: keep ? [] : stops, end }),
+      rememberPlaceholders(inserted, fields),
       ...(keep ? [] : stopEffects(inserted, first)),
     ],
     annotations: [Transaction.userEvent.of('input.complete'), isolateHistory.of('full')],
