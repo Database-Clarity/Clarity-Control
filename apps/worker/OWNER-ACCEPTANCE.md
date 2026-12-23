@@ -2,18 +2,19 @@
 
 This is an owner-run checklist, not evidence that acceptance has happened. Prefer
 a separate scratch repository and App as described in [setup](OWNER-SETUP.md#7-local-development-without-touching-production).
-Only the owner may authorize a real-data test. Do not use production as the live
-target. A test push also writes `live/pushed.json` and a `live/tooltips/<hash>.json`
-snapshot on the configured data branch; it is not confined to the test branch.
+Only the owner may authorize a real-data test. The live target is production, so a
+publish on the real repository reaches the partner apps. A publish also writes
+`live/pushed.json` and a `live/tooltips/<hash>.json` snapshot on the configured data
+branch; it is not confined to the live branch.
 
 Before **any write**, record the owner-observed effective repository, `DATA_BRANCH`
 and `LIVE_BRANCH` of the deployed Worker. Verify the actual deployment and App
 installation through the owner's setup records or dashboard; there is no config
-endpoint in this checklist. STOP if any target is unknown, if the live target is
-production, or if `LIVE_BRANCH` is not explicitly `converter-v2-test`. Recheck
-these targets immediately before pushing. The checked-in [configuration](wrangler.jsonc)
+endpoint in this checklist. STOP if any target is unknown, or if `LIVE_BRANCH` is
+neither `converter` nor your scratch branch. Recheck these targets immediately
+before publishing. The checked-in [configuration](wrangler.jsonc)
 names `Database-Clarity/Live-Clarity-Database`, `editor-data`, and
-`converter-v2-test`, with site https://database-clarity.github.io/Clarity-Control/v2/
+`converter`, with site https://database-clarity.github.io/Clarity-Control/v2/
 and callbacks on https://clarity-editor-api.cboweris.workers.dev and
 https://auth.control.d2clarity.com (the API also on https://api.d2clarity.com). Configuration
 alone does not prove what is deployed or which API the loaded bundle uses.
@@ -30,8 +31,8 @@ alone does not prove what is deployed or which API the loaded bundle uses.
    change; review compares saved publishable content, not unsaved drafts or
    metadata-only edits.
 3. Open **Review changes** (`#/review`), inspect the saved diff against the last
-   pushed snapshot, and select exactly one owner-chosen record. Confirm the
-   effective repository and `converter-v2-test` target again before **Push selected**.
+   published snapshot, and select exactly one record that the owner wants players
+   to see. Confirm the effective repository and target again before **Publish**.
    Inspect the target commit and exported record, and the data-branch marker and
    snapshot. Compare the snapshot and marker digest with the saved source version
    actually reviewed; record the relevant commit IDs and selected hash.

@@ -113,8 +113,8 @@ restarts permissions, reads and merging up to three times. Exhaustion returns
 
 ### Push-live safety
 
-Only editors and maintainers may push. `LIVE_BRANCH` defaults to
-**`converter-v2-test`**, not production `converter`. The target branch must already
+Only editors and maintainers may push. `LIVE_BRANCH` is **`converter`**, which is production
+(before the production switch, `converter-v2-test`). The target branch must already
 contain a copy of `liveDescriptions.json`. No endpoint creates branches.
 
 Selected tooltips are read from one immutable data commit; generator `v2`
@@ -126,9 +126,8 @@ entry; every frame/sandbox alias is written as a reference stub
 `{ hash, aliasOf, aliasKind, ...ownFacts }` (see `@clarity/core` `exportLegacy`), where
 frame aliases keep their own manifest identity/category and sandbox aliases only the
 facts the catalog has for them. Stubs are written as-is and never stamped.
-**Cut-over constraint:** the converter that understands stubs must be published before
-push-live targets the real `converter` branch; an older converter has no editor text on
-stubs and would drop frame aliases. Pushed markers refer
+**Engine constraint:** the engine installed on `converter` must understand stubs; an older
+converter has no editor text on stubs and would drop frame aliases. Pushed markers refer
 only to canonical authored tooltips. Existing
 unselected perks, database settings and other root fields are preserved.
 Each request accepts 1–10 000 distinct selected hashes (a sanity bound, not a product
@@ -168,7 +167,7 @@ receives the retry's time/user stamp. Earlier batches and unrelated entries are
 retained. During partial failure, pushed history still describes the last recorded
 snapshot, not necessarily the latest live write.
 `pushed.json` has no branch namespace: use a scratch data branch/repo when testing
-publishing, and rerun migration/refresh markers when cutting over to production.
+publishing. The production switch rebuilt its markers from what production had published.
 
 Compendium parsing runs in an Action in the separate public
 `Database-Clarity/Compendium-data` repository, not in the CPU-limited Worker.

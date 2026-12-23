@@ -60,7 +60,7 @@
     "GITHUB_OWNER": "Database-Clarity",
     "GITHUB_REPO": "Live-Clarity-Database",
     "DATA_BRANCH": "editor-data",
-    "LIVE_BRANCH": "converter-v2-test",
+    "LIVE_BRANCH": "converter",
     "GENERATOR_OWNER": "Database-Clarity",
     "GENERATOR_REPO": "Description-data-generator",
     "GENERATOR_BRANCH": "v2",

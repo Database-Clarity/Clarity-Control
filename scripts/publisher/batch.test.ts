@@ -696,6 +696,25 @@ describe.each(['simulator', 'remote'] as const)('%s: scheduled batch core path',
 });
 
 describe('scheduled batches (simulator)', () => {
+  it('returns a batch scheduled for another LIVE branch to draft and publishes nothing', async () => {
+    const f = await setup();
+    const target = f.options.liveBranch;
+    f.options.liveBranch = 'converter';
+    await f.schedule([{ hash: 123, base: tip(), proposed: proposedEn() }]);
+    f.options.liveBranch = target;
+    const live = f.git.head(L);
+    await f.pub.run();
+    expect(f.git.head(L)).toBe(live);
+    expect(f.batchFile()).toMatchObject({
+      status: 'draft',
+      opId: null,
+      result: { status: 'rejected', error: 'Error: Request target mismatch' },
+    });
+    expect(f.read(`schedule/batches/${BATCH}/tooltips/123.json`)).toBeDefined();
+    expect(f.tree()[paths(OP).request]).toBeUndefined();
+    expect(f.read<Due>('schedule/due.json')!.entries).toEqual([]);
+  });
+
   it.each([
     ['tooltips/124.json', true],
     ['config/marks.json', false],

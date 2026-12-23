@@ -36,7 +36,7 @@ projects, if present.
 - The real Worker routes handle tooltip saves, schedule edits, globals, marks,
   settings, worklists, snippets, and reports. The local runner dispatches the
   scheduled triggers. The local publishing run writes receipts and consumer
-  changes to `converter-v2-test` in the disposable Git store.
+  changes to `converter` in the disposable Git store.
 - The loopback host issues short-lived sessions. The Worker verifies them
   using an ephemeral signing key. GitHub account lookups use copied permissions
   and synthetic test accounts.

@@ -42,8 +42,7 @@ export interface Pick {
 }
 
 const limit = 40;
-export const unpublishedSandbox =
-  'Not in the published data yet: sandbox pointers arrive with the production refresh at cut-over.';
+export const unpublishedSandbox = 'This sandbox perk is not in the published data yet.';
 
 const namedSandbox = (hash: string, name: string): Pick => ({
   hash,

@@ -1,8 +1,10 @@
-# E2 operator runbook (P1-E1; writes enabled to converter-v2-test by PUB-ENABLE)
+# E2 operator runbook (P1-E1; the publisher writes to production, `converter`)
 
 Run from the Description-editor checkout. No command here enables the publisher transport.
 The single release switch is `config/publisher.json` (`enabled: true` checked in since PUB-ENABLE,
-2026-11-14; LIVE_BRANCH stays converter-v2-test, so writes reach only that branch).
+2026-11-14). Since the production switch, LIVE_BRANCH and the installed publisher both name
+`converter`: every publish reaches the partner apps. Before it, both named converter-v2-test (TEST).
+Every later install needs `--target=production`; without it, the installer refuses.
 Vite defines VITE_PUBLISHER_ENABLED from that file, overriding shell/.env values; the Worker
 imports the same file. Rebuild both artifacts from the SAME commit when changing it.
 OFF preserves legacy /push-live and rejects POST /publish and /publish/kick even with a key.
@@ -275,11 +277,23 @@ pipeline's own builds do not use main.yml; a push to converter by hand builds no
 Stop intake and drain/reconcile before restoring approved artifacts.
 Keep receipts, request credits, and append-only export pins. Forward-revert data and workflow
 changes; never reset, force-push, overwrite held refs, or lower the publisher version (one exception:
-undoing the production installation before its first publish, see publisher version 3 above). A target
-rollback requires a deliberate `--target=test` plan, matching Worker/config changes, and
-reconciliation of every production-signed request first. Reverting config alone cannot undo
-already-published consumer output; restore it with an owner-approved forward publication.
-When rolling back workflow support, restore the test editor-data plan FIRST (it has no new
+undoing the production installation before its first publish, see publisher version 3 above).
+
+Going back to TEST is possible only before the first production publish:
+
+1. Reconcile every production-signed request, so that none is waiting.
+2. Put the Worker back: `wrangler rollback <old version>`, and revert the LIVE_BRANCH commit, or the
+   next deploy points at production again.
+3. On `editor-data`, revert the bot's commit "Index active translation sources", the production
+   installation, and the shared text switch, newest first. On `converter`, revert the shared text
+   switch. Push both branches in ONE `git push --atomic`.
+
+Installing with `--target=test` alone does not go back: every run stays red ("belongs to another
+LIVE branch"), because the shared text still belongs to production. After the first production
+publish, only go forward: a revert cannot take back files that apps already have, so restore the
+old texts with an owner-approved publish.
+
+When rolling back workflow support, go back to TEST FIRST, as above (the test plan has no new
 callee inputs), reconcile/drain its output jobs, and only then revert the converter workflows:
 `build-outputs.yml` and `main.yml` in ONE commit. With only build-outputs.yml reverted, every push
 to converter fails to start, because main.yml still passes `retry`.

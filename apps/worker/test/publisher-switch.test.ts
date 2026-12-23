@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import publisherConfig from '../../../config/publisher.json';
 import worker from '../src/index.js';
@@ -18,9 +19,12 @@ afterEach(() => {
   publisherConfig.enabled = false;
   vi.unstubAllGlobals();
 });
-it('the checked-in switch is ON: publisher writes to converter-v2-test (PUB-ENABLE)', () => {
+it('the checked-in switch is ON, and the target is production', () => {
   const checkedIn = JSON.parse(readFileSync('config/publisher.json', 'utf8'));
   expect(checkedIn).toEqual({ enabled: true });
+  const path = 'apps/worker/wrangler.jsonc';
+  const { vars } = ts.parseConfigFileTextToJson(path, readFileSync(path, 'utf8')).config;
+  expect(vars).toMatchObject({ DATA_BRANCH: 'editor-data', LIVE_BRANCH: 'converter' });
 });
 it('OFF blocks new writes even before auth', async () => {
   publisherConfig.enabled = false;

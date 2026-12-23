@@ -2,7 +2,8 @@
 
 These are instructions for the owner to carry out later. Creating this Worker
 package does **not** deploy it, publish any tooltip, or merge anything into main.
-Keep `LIVE_BRANCH=converter-v2-test` until an explicit production cut-over.
+`LIVE_BRANCH` is `converter`, which is production: every publish reaches the partner apps.
+Before the production switch it was `converter-v2-test` (TEST).
 After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
 
 ## 1. Prepare the computer and Cloudflare account
@@ -76,11 +77,10 @@ After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
    `config/permissions.json`, and `live/pushed.json`. In the permissions file,
    StardustD2's **numeric GitHub user id** must have role `maintainer`.
    The login is display information; access checks use the numeric id.
-6. Before test publishing, create **`converter-v2-test` from `converter`** using
-   the repository branch selector → type `converter-v2-test` → **Create branch
-   from converter**. It must include `liveDescriptions.json`. Do not edit or push
-   the production `converter`, `live` or `main` branches.
-   Testing marks the selected records in the configured data branch's
+6. Confirm that `converter` includes `liveDescriptions.json`. Do not edit or push
+   the production `converter`, `live`, or `main` branches by hand. Keep
+   `converter-v2-test`, the target before the production switch: going back needs it.
+   Publishing marks the selected records in the configured data branch's
    `live/pushed.json`; prefer a complete scratch repository for local tests.
 7. `Database-Clarity/Compendium-data` is a separate public repository. Its
    default `main` branch holds the daily/manual `compendium.yml` Action,
@@ -102,8 +102,8 @@ After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
    production editor unless that is the intended website.
 4. Keep repository `Database-Clarity/Live-Clarity-Database`, data branch
    `editor-data`, generator `Database-Clarity/Description-data-generator` branch
-   `v2`, and live target **`converter-v2-test`**. Do not change to `converter`
-   during this setup.
+   `v2`, and live target **`converter`**. The installed publisher must name the same
+   target; otherwise, publishing is refused.
 5. Add string entries inside `vars` for the non-secret identifiers:
 
    ```json
@@ -186,7 +186,8 @@ After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
    support `#/auth/callback?session=...`; the session is not an OAuth access token.
 7. Make one harmless edit on a scratch setup and save. In GitHub's data-branch
    history, verify the author is **StardustD2**, and the committer is the App bot.
-   Test publishing only to **converter-v2-test**. Do not push production live.
+   Test publishing only on that scratch setup (section 7). On the real repository, a
+   publish goes to production.
 
 ## 7. Local development without touching production
 

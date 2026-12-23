@@ -29,7 +29,7 @@ const directory = app.origin + localPath;
 let browser;
 
 try {
-  const liveRef = 'refs/heads/converter-v2-test';
+  const liveRef = 'refs/heads/converter';
   const liveBefore = git('rev-parse', liveRef);
   const bundleRef = 'refs/heads/editor-data-bundle';
   let seenBundle = git('rev-parse', bundleRef);
