@@ -8,6 +8,7 @@ import {
   type Lang,
   type Tooltip,
 } from '@clarity/core';
+import { withReturning } from '../../features/conflicts/returning';
 import { useConflictStore } from '../../stores/conflicts';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
@@ -136,7 +137,11 @@ export function startSaveRecovery(): () => void {
               if (result.status !== 'saved') {
                 const conflicts =
                   result.status === 'conflicts'
-                    ? await readStagedConflicts(result.head, receipt.stageId)
+                    ? await Promise.all(
+                        (await readStagedConflicts(result.head, receipt.stageId)).map(
+                          withReturning,
+                        ),
+                      )
                     : [];
                 if (!stillCurrent()) return;
                 if (useSaveState.getState().locked) {

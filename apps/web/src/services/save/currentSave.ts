@@ -8,6 +8,7 @@ import {
 import { save, SaveRefusal, UnauthorizedError, type Change, type SaveResult } from '../api';
 import { changeKey, draftKey, type DraftKey } from '../draftKeys';
 import { errorMessage } from '../http';
+import { withReturning } from '../../features/conflicts/returning';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { writeSaveReceipt, type Drafts } from '../draftStorage';
@@ -318,6 +319,8 @@ export async function saveCurrent({
       if ('accepted' in result) return result;
       if (owner && result.kind !== 'saved')
         void writeSaveReceipt(owner, receipt.id).catch(() => {});
+      if (result.kind === 'conflicts')
+        result = { ...result, conflicts: await Promise.all(result.conflicts.map(withReturning)) };
       if (accountChanged() && result.kind !== 'saved')
         return { kind: 'interrupted', accepted, commit };
       if (result.kind === 'conflicts') {

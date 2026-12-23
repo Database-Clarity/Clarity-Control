@@ -3,8 +3,10 @@ import {
   languages,
   mergeTextWithMarkers,
   merge3,
+  resolveConflictMarkers,
   stableStringify,
   tooltipSchema,
+  writeConflictMarkers,
   type Lang,
   type LangText,
   type Tooltip,
@@ -56,7 +58,7 @@ export interface Rebased {
  * other conflicting field keeps my value until a row asks which one to keep. Not for `$exists`.
  */
 export function rebaseConflict(
-  conflict: SaveConflict,
+  conflict: SaveConflict & { returning?: string[] },
   label: (theirs: LangText | undefined) => string = theirsLabel,
 ): Rebased | null {
   const { base, head, next, fields } = conflict;
@@ -81,12 +83,18 @@ export function rebaseConflict(
       else delete merged.text[lang];
       continue;
     }
-    const result = mergeTextWithMarkers(
-      base.text[lang]?.text ?? '',
-      next.text[lang]?.text ?? '',
-      head.text[lang]?.text ?? '',
-      label(head.text[lang]),
-    );
+    const mine = next.text[lang]?.text ?? '';
+    const theirs = head.text[lang]?.text ?? '';
+    const stamp = label(head.text[lang]);
+    let result = mergeTextWithMarkers(base.text[lang]?.text ?? '', mine, theirs, stamp);
+    // The merge would bring a removed line back: ask about the whole text instead. Mine keeps
+    // their other changes.
+    if (conflict.returning?.includes(field)) {
+      const lines = (text: string) => text.split(/\r?\n/);
+      const kept = lines(resolveConflictMarkers(result.text, 'mine'));
+      const eol = `${mine}${theirs}`.includes('\r\n') ? '\r\n' : '\n';
+      result = { text: writeConflictMarkers(kept, lines(theirs), stamp, eol), conflicts: 1 };
+    }
     const entry = next.text[lang] ?? head.text[lang];
     if (!entry) continue;
     merged.text[lang] = { ...entry, text: result.text };

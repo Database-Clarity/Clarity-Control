@@ -112,6 +112,41 @@ it('never puts an older text over a save of this tab', async () => {
   expect(names()).toEqual([]);
 });
 
+it("follows a newer save where the remembered commit is another tooltip's", async () => {
+  // A Retry that wrote nothing, or a 409, answers with the newest commit of the repository.
+  const mine = make(10, 'Mine', 2);
+  rememberSaved([mine], [], Date.now(), undefined, 'f'.repeat(40));
+  put(mine);
+  server({ 10: { commit: commit('c', 2), tooltip: structuredClone(mine) } });
+  expect(await newestSave(10, 'Ten', signal())).toEqual(commit('c', 2));
+  expect(names()).toEqual([]);
+  const newer = make(10, 'Newer', 5);
+  server({ 10: { commit: commit('d', 5), tooltip: newer } });
+  await showChanged([{ hash: 10, name: 'Ten' }]);
+  expect(shown(10)).toEqual(newer);
+  expect(names()).toEqual(['Ten']);
+});
+
+it("keeps this tab's removal of the newest translation while the history does not list it", async () => {
+  const mine = make(10, 'Old');
+  rememberSaved([mine], [], Date.now(), undefined, 'f'.repeat(40));
+  put(mine);
+  const before = make(10, 'Old');
+  before.text.de = { text: 'Alt', updatedAt: at(5), updatedBy: 'b' };
+  server({ 10: { commit: commit('c', 5), tooltip: before } });
+  expect(await newestSave(10, 'Ten', signal())).toBeNull();
+  expect(shown(10)).toBe(mine);
+});
+
+it("keeps this tab's save of the associations while the history does not list it", async () => {
+  const mine = { ...make(10, 'Old'), associated: [{ hash: 20, kind: 'related' as const }] };
+  rememberSaved([mine], [], Date.now(), undefined, 'f'.repeat(40));
+  put(mine);
+  server({ 10: { commit: commit('c', 5), tooltip: make(10, 'Old') } });
+  expect(await newestSave(10, 'Ten', signal())).toBeNull();
+  expect(shown(10)).toBe(mine);
+});
+
 it.each([
   ['the history', getHistory],
   ['the text', getVersion],
