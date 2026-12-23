@@ -24182,7 +24182,9 @@ function composeParsed(input2, boundSources = true) {
   let unpublished = [];
   if (snapshot) {
     tooltip = snapshot;
-    for (const field of changed) {
+    const sides = base ? ignoreCopyTimes(base, snapshot, proposed) : { base, next: proposed };
+    const written = changedFields(sides.base, sides.next);
+    for (const field of written) {
       if (field === "associated" && base) {
         const result = mergeAssociations(base, snapshot, proposed);
         if (!result.ok)
@@ -24191,12 +24193,12 @@ function composeParsed(input2, boundSources = true) {
             reason: `Tooltip ${hash2} has conflicting association edits. Rebase the batch.`
           };
         tooltip = { ...tooltip, associated: result.merged.associated };
-      } else tooltip = withField(tooltip, proposed, field);
+      } else tooltip = withField(tooltip, sides.next, field);
     }
-    unpublished = changed.filter(
+    unpublished = written.filter(
       (field) => !(field === "associated" && base) && !sameFieldValue(
         field,
-        base ? fieldValue(base, field) : void 0,
+        sides.base ? fieldValue(sides.base, field) : void 0,
         fieldValue(snapshot, field)
       )
     );
@@ -24220,6 +24222,7 @@ var missingSnapshotReason;
 var init_compose = __esm({
   "packages/core/src/schedule/compose.ts"() {
     "use strict";
+    init_copyTime();
     init_merge3();
     init_activate();
     init_numbers();
@@ -37300,10 +37303,13 @@ var SchedulePreparer = class {
    * that was refused keeps its failure until the batch schedules.
    */
   settlesFailure(tree, failure3, scheduled) {
-    if (!failure3 || scheduled) return Boolean(failure3);
+    return Boolean(failure3) && (scheduled || this.isDraftSave(tree, failure3.requestId));
+  }
+  /** Whether the stored request is a save to a draft batch. An unreadable one proves nothing. */
+  isDraftSave(tree, requestId) {
     try {
       const request = scheduleRequestSchema.parse(
-        this.pub.read(tree, scheduleIntentPaths.request(failure3.requestId))
+        this.pub.read(tree, scheduleIntentPaths.request(requestId))
       );
       const intent = scheduleIntentSchema.parse(JSON.parse(request.envelope.payload));
       return intent.kind === "save" && intent.returnStatus === "draft";
@@ -37379,13 +37385,15 @@ var SchedulePreparer = class {
         });
       }
     }
+    const earlier = batch.lastPreparationFailure;
+    const keepsEarlier = earlier && earlier.requestId !== request.requestId && this.isDraftSave(tree, request.requestId) && !this.isDraftSave(tree, earlier.requestId);
     const updated = withEvent(
       this.pub,
       tree,
       batch,
       {
         ...update,
-        lastPreparationFailure: { requestId: request.requestId, at, reason }
+        lastPreparationFailure: keepsEarlier ? earlier : { requestId: request.requestId, at, reason }
       },
       { at, by: checked?.intent.requester ?? batch.createdBy, action: "preparation_failed" }
     );
