@@ -2186,6 +2186,165 @@ describe('offline schedule preparation', () => {
     expect(f.request(S).result?.status).toBe('draft');
     expect(f.read(paths(S).request)).toBeUndefined();
   });
+  /** A draft save of `text` over `from`; returns what was sent. */
+  const saveDraft = (
+    f: Awaited<ReturnType<typeof fixture>>,
+    id: string,
+    from: Tooltip,
+    text: string,
+  ) => {
+    const next = structuredClone(from);
+    next.text.en = { text, updatedAt: '2030-03-17T17:30:00.000Z', updatedBy: 'alice' };
+    f.admit('save', [{ hash: 123, base: from, next }], user, DUE, id);
+    return next;
+  };
+  const toDraft = (f: Awaited<ReturnType<typeof fixture>>) =>
+    f.change({
+      [schedulePaths.batch(B)]: {
+        ...f.batch(),
+        status: 'draft',
+        preparation: null,
+        preparedRequestId: null,
+        opId: null,
+        notBefore: null,
+        zone: null,
+        scheduledContentRevision: null,
+      },
+    });
+  it('says what a refused save clashes with, and clears that failure with the next good save', async () => {
+    const f = await fixture();
+    const before = tip('an older version of the batch text');
+    saveDraft(f, S, before, 'clashing edit');
+    await f.prep.drain();
+    expect(f.batch().lastPreparationFailure?.requestId).toBe(S);
+    expect(f.request(S).reasons).toEqual([
+      {
+        hash: 123,
+        fields: ['text.en'],
+        reason: expect.stringMatching(
+          /^The batch already has another change here\. Copy your text/,
+        ),
+      },
+    ]);
+    toDraft(f);
+    saveDraft(f, R, f.proposed, 'good edit');
+    await f.prep.drain();
+    expect(f.request(R).status).toBe('completed');
+    expect(f.batch().lastPreparationFailure).toBeNull();
+    expect(f.batch().events.map(({ action }) => action)).toEqual([
+      'preparation_failed',
+      'prepared',
+    ]);
+  });
+  it('keeps a refused schedule through a draft save, until the batch really schedules', async () => {
+    const f = await fixture();
+    f.admit('schedule');
+    f.change({ 'tooltips/123.json': tip('concurrent saved English') });
+    await f.prep.drain();
+    const failure = f.batch().lastPreparationFailure;
+    expect(failure?.requestId).toBe(R);
+    toDraft(f);
+    const edited = saveDraft(f, S, f.proposed, 'another edit');
+    await f.prep.drain();
+    expect(f.request(S).status).toBe('completed');
+    // The batch would still be refused: nothing was rebased.
+    expect(f.batch().lastPreparationFailure).toEqual(failure);
+    const again = '01K95H000000000000000000D4';
+    f.admit('schedule', undefined, user, DUE, again);
+    await f.prep.drain();
+    expect(f.batch().lastPreparationFailure?.requestId).toBe(again);
+    toDraft(f);
+    f.change({ 'tooltips/123.json': f.base });
+    const last = '01K95H000000000000000000D5';
+    f.admit('schedule', undefined, user, DUE, last);
+    await f.prep.drain();
+    expect(f.batch().status).toBe('scheduled');
+    expect(f.batch().lastPreparationFailure).toBeNull();
+    expect(edited.text.en!.text).toBe('another edit');
+  });
+  it('keeps a refused schedule through a refused draft save and the good one after it', async () => {
+    const f = await fixture();
+    f.admit('schedule');
+    f.change({ 'tooltips/123.json': tip('concurrent saved English') });
+    await f.prep.drain();
+    const failure = f.batch().lastPreparationFailure;
+    toDraft(f);
+    saveDraft(f, S, tip('an older batch text'), 'refused edit');
+    await f.prep.drain();
+    expect(f.batch().status).toBe('needs_attention');
+    expect(f.request(S).reasons?.[0].reason).toContain('The batch already has another change');
+    expect(f.batch().lastPreparationFailure).toEqual(failure);
+    toDraft(f);
+    const good = '01K95H000000000000000000D4';
+    saveDraft(f, good, f.proposed, 'good edit');
+    await f.prep.drain();
+    expect(f.request(good).status).toBe('completed');
+    expect(f.batch().lastPreparationFailure).toEqual(failure);
+    toDraft(f);
+    const again = '01K95H000000000000000000D5';
+    f.admit('schedule', undefined, user, DUE, again);
+    await f.prep.drain();
+    expect(f.batch().lastPreparationFailure?.requestId).toBe(again);
+  });
+  it.each([
+    ['moved', { rowKey: 'Other', plain: 'Other cells' }, true],
+    ['removed', undefined, true],
+    ['given new cells', { plain: 'New cells' }, true],
+    ['copied again', {}, true],
+    ['moved but not published', { rowKey: 'Other', plain: 'Other cells' }, false],
+    ['left alone', { snapshotAt: '2030-01-01T00:00:00.000Z' }, true],
+  ] as const)(
+    'never puts an old Compendium link back live when the batch only took its copy again: %s',
+    async (name, change, published) => {
+      const f = await fixture();
+      const link = ({
+        rowKey = 'Rampage',
+        plain = 'Cells',
+        snapshotAt = '2030-03-17T17:10:00.000Z',
+      }: {
+        rowKey?: string;
+        plain?: string;
+        snapshotAt?: string;
+      }) => ({ gid: '1', rowKey, snapshot: { plain, runs: [{ text: plain }] }, snapshotAt });
+      const base = { ...f.base, compendium: link({ snapshotAt: '2030-01-01T00:00:00.000Z' }) };
+      const mine = link({ snapshotAt: '2030-03-17T17:00:00.000Z' });
+      const theirs = change && link(change);
+      const fr = {
+        text: 'Neu',
+        updatedAt: '2030-03-17T17:10:00.000Z',
+        updatedBy: 'bob',
+        sourceUpdatedAt: f.base.text.en!.updatedAt,
+      };
+      const current: Tooltip = {
+        ...f.base,
+        text: { ...f.base.text, fr },
+        ...(theirs && { compendium: theirs }),
+      };
+      const live: Tooltip = published ? current : base;
+      const member = schedulePaths.member(B, 123);
+      f.change({
+        'tooltips/123.json': current,
+        'live/tooltips/123.json': live,
+        'live/pushed.json': { 123: await publishableHash(live) },
+        [member]: {
+          ...f.read<object>(member),
+          base,
+          proposed: { ...f.proposed, compendium: mine },
+        },
+      });
+      f.admit('schedule');
+      await f.prep.drain();
+      expect(f.batch().status).toBe('scheduled');
+      await f.pub.operation(R);
+      await f.pub.run();
+      expect(f.batch().status).toBe('published');
+      const after = f.read<Tooltip>('live/tooltips/123.json');
+      expect(after.text.en?.text).toBe('approved correction');
+      expect(after.compendium).toEqual(published && name !== 'left alone' ? theirs : mine);
+      const saved = f.read<Tooltip>('tooltips/123.json').compendium;
+      expect(saved).toEqual(name === 'left alone' ? mine : theirs);
+    },
+  );
   it('rejects duplicate save hashes without applying the first edit', async () => {
     const f = await fixture();
     const change = { hash: 123, base: f.proposed, next: f.proposed };

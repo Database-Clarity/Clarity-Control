@@ -1,6 +1,25 @@
 @use '../../ui/controls';
 @use '../../data/variables' as theme;
 
+// The header's button. On a phone it keeps one width whatever it says ("AI draft", "Drafting…", a
+// two-digit count), so the tool row breaks at the same place through a whole run.
+.trigger {
+  @include theme.mobile {
+    display: inline-grid;
+    justify-items: center;
+
+    &::after {
+      content: '88 changes';
+      height: 0;
+      overflow: hidden;
+      visibility: hidden;
+    }
+    &[data-room]::after {
+      content: attr(data-room);
+    }
+  }
+}
+
 // The popovers: three labelled rows (key, model, instruction), then the action row.
 .form {
   display: flex;

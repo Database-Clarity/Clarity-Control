@@ -234,6 +234,63 @@ it('offers the draft for an empty tooltip and loads it as an ordinary local edit
   await page.unmount();
 });
 
+describe('on a phone and on a wide screen', () => {
+  const screen = (phone: boolean) =>
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      matches: phone && /max-width:\s*700px/.test(media),
+      media,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+  const type = (hash: number, text: string) =>
+    act(async () =>
+      useDraftStore
+        .getState()
+        .edit(useDataStore.getState().data!.bundle.tooltips[hash]!, 'en', text, 'pat'),
+    );
+
+  it.each([true, false])(
+    'offers and loads nothing over a typed letter (phone: %s)',
+    async (phone) => {
+      screen(phone);
+      const page = await mount('/t/10');
+      await page.settle();
+      // The popover is open with its Load button as the letter comes.
+      const dialog = await page.open();
+      const load = [...dialog.querySelectorAll('button')].find(
+        (node) => node.textContent === 'Load draft',
+      )!;
+      await type(10, 'a');
+      await act(async () => load.click());
+      await page.settle();
+      expect(useDraftStore.getState().drafts[10]?.next.text.en?.text).toBe('a');
+      expect(page.trigger()).toBeUndefined();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      // A phone's row keeps the button's room, out of reach; a wide one gives it up.
+      const slot = page.slot();
+      expect(!!slot).toBe(phone);
+      if (slot) {
+        expect(slot.style.visibility).toBe('hidden');
+        expect(slot.tabIndex).toBe(-1);
+      }
+      await page.unmount();
+    },
+  );
+
+  it('holds no room for a typed letter where none was held before', async () => {
+    screen(true);
+    const known = await mount('/t/10');
+    await known.settle();
+    await known.unmount();
+    // The index is known now, and does not list this tooltip.
+    const page = await mount('/t/12');
+    expect(page.slot()).toBeUndefined();
+    await type(12, 'a');
+    expect(page.slot()).toBeUndefined();
+    await page.unmount();
+  });
+});
+
 it('stages references with the text and keeps existing association edits through undo and redo', async () => {
   useRealEditor = true;
   const base = { ...tooltip(10, ''), associated: [keyContext(11), ...related(15)] };

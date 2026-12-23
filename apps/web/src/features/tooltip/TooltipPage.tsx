@@ -968,16 +968,17 @@ function TooltipWorkspace({
   );
 
   const savedEnglish = activeBase.text.en?.text ?? '';
-  // An agent-written draft for an empty English tooltip, or for its saved text: editors and
-  // maintainers only.
-  const draftable =
+  // Where an agent-written draft can be offered: English, for editors and maintainers only.
+  const draftPlace =
     !readOnly &&
     !isShowcase &&
     lang === 'en' &&
     access.reason === null &&
     canPushLive(user) &&
-    activeHash > 3 &&
-    (/\S/.test(savedEnglish) || !/\S/.test(textOf(activeHash)));
+    activeHash > 3;
+  // A draft is for an empty tooltip, or for its saved text: never over typed text.
+  const draftable =
+    draftPlace && (/\S/.test(savedEnglish) || !/\S/.test(textOf(activeHash)));
   // Draft with AI: English, an editable text, and a user with AI access (spec 4).
   const aiDraftable =
     !readOnly &&
@@ -1055,6 +1056,7 @@ function TooltipWorkspace({
     <WithEditorDraft
       hash={activeHash}
       enabled={draftable}
+      place={draftPlace}
       settled={!suspended}
       saved={savedEnglish}
     >

@@ -28,6 +28,7 @@ import {
   type BatchEvent,
   type BatchRequest,
 } from '../../../services/scheduled/api';
+import { workspaceShortcutsBlocked } from '../../../ui/interaction';
 import { canPushLive } from '../../auth/permissions';
 import { stampEnglish } from '../../../services/save/enrichers/metadata';
 import { itemFor } from '../../navigation/catalog';
@@ -37,7 +38,9 @@ import {
   actor,
   eventLabel,
   fieldLabel,
+  failureSettled,
   fieldList,
+  fixedSinceFailure,
   isOverdue,
   isPreparation,
   memberView,
@@ -51,18 +54,21 @@ import {
 import { refreshBatches, retryBatch, useBatches } from './store';
 import { ScheduleDialog } from './ScheduleDialog';
 import { adoptCurrent, adoptRefusalCurrent } from './adoptCurrent';
+import { PlainValues } from './PlainValues';
 import { Refusal } from './Refusal';
 import { useNames } from './names';
 import styles from './Batches.module.scss';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const short = (value: unknown) => {
-  const text = value === undefined || value === null ? 'none' : JSON.stringify(value);
-  return text.length > 60 ? `${text.slice(0, 59)}…` : text;
-};
 const at = (iso: string) => zonedNotBefore(iso);
 /** The 2-minute pre-due window: advisory only (the claim fence is the guard). */
 const soonMs = 2 * 60_000;
+
+/** `until`: the batch revision a request made; the line goes once that request has settled. */
+interface Notice {
+  text: string;
+  until?: number;
+}
 
 type Action = 'schedule' | 'now' | 'unschedule' | 'cancel' | 'kick' | 'retry';
 
@@ -80,7 +86,7 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
   // Writes wait until the detail is read at the listed revision: never act on an older batch.
   const fresh = load?.state === 'ready' && load.revision === entry.revision;
   const [pending, setPending] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [error, setError] = useState<unknown>(null);
   // An in-place confirmation approves the revision it was opened on (code review round 2): its
   // write sends that revision, and a newer listed revision drops it with a note.
@@ -113,10 +119,31 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
   useEffect(() => {
     if (!confirm || shownRevision === undefined || confirm.revision === shownRevision) return;
     setConfirm(null);
-    setNotice(
-      `${entry.name} changed while you were confirming (rev ${confirm.revision} → rev ${shownRevision}). Review it and choose again.`,
-    );
+    setNotice({
+      text: `${entry.name} changed while you were confirming (rev ${confirm.revision} → rev ${shownRevision}). Review it and choose again.`,
+    });
   }, [confirm, shownRevision, entry.name]);
+  const requestSettled =
+    notice?.until !== undefined &&
+    detail !== undefined &&
+    detail.batch.revision >= notice.until &&
+    detail.batch.status !== 'preparing';
+  useEffect(() => {
+    if (requestSettled) setNotice(null);
+  }, [requestSettled]);
+  // The pressed button is gone once its question shows, so Escape is heard on the page.
+  const asking = confirm !== null;
+  useEffect(() => {
+    if (!asking) return;
+    const keydown = (event: KeyboardEvent) => {
+      // An open dialog takes Escape first.
+      if (event.key !== 'Escape' || workspaceShortcutsBlocked(event)) return;
+      event.preventDefault();
+      setConfirm(null);
+    };
+    document.addEventListener('keydown', keydown);
+    return () => document.removeEventListener('keydown', keydown);
+  }, [asking]);
   if (!detail)
     return load?.state === 'failed' ? (
       <p role="alert" className={styles.note}>
@@ -152,7 +179,7 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
   async function run(
     label: string,
     write: () => Promise<unknown>,
-    done: string | ((result: unknown) => string),
+    done: string | ((result: unknown) => Notice),
   ) {
     if (pending) return;
     setPending(label);
@@ -161,7 +188,7 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
     setConfirm(null);
     try {
       const result = await write();
-      setNotice(typeof done === 'string' ? done : done(result));
+      setNotice(typeof done === 'string' ? { text: done } : done(result));
     } catch (reason) {
       setError(reason);
     } finally {
@@ -220,7 +247,8 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
         <FailedSaveLines
           failure={batch.lastPreparationFailure}
           request={request}
-          scheduled={batch.status !== 'draft'}
+          batch={batch}
+          members={detail.members.map(({ hash }) => hash)}
           names={names}
         />
       )}
@@ -267,10 +295,15 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
                   'now',
                   batch.zone ?? 'UTC',
                 ),
-              (result) =>
-                (result as Awaited<ReturnType<typeof scheduleBatch>>).queued
-                  ? `${batch.name}: Schedule requested. It publishes once its changes are prepared.`
-                  : `${batch.name} is queued to publish now.`,
+              (result) => {
+                const { batch: next, queued } = result as Awaited<ReturnType<typeof scheduleBatch>>;
+                return queued
+                  ? {
+                      text: `${batch.name}: Schedule requested. It publishes once its changes are prepared.`,
+                      until: next.revision,
+                    }
+                  : { text: `${batch.name} is queued to publish now.` };
+              },
             )
           }
           onRetry={() =>
@@ -278,7 +311,10 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
             void run(
               'retry',
               () => retryBatchRequest(batch.id, batch.revision, preparation.requestId),
-              `${batch.name}: preparation requested again.`,
+              (result) => ({
+                text: `${batch.name}: preparation requested again.`,
+                until: (result as Awaited<ReturnType<typeof retryBatchRequest>>).batch.revision,
+              }),
             )
           }
           onEnd={(action) =>
@@ -317,7 +353,7 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
       )}
       {notice && (
         <p role="status" className={styles.notice}>
-          {notice}
+          {notice.text}
         </p>
       )}
       {error !== null && <Refusal error={error} names={names} />}
@@ -362,9 +398,9 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
             setDialog(null);
             void refreshBatches();
           }}
-          onDone={(message) => {
+          onDone={(text, until) => {
             setDialog(null);
-            setNotice(message);
+            setNotice({ text, until });
             void refreshBatches();
           }}
         />
@@ -558,21 +594,27 @@ function ReasonList({
 function FailedSaveLines({
   failure,
   request,
-  scheduled,
+  batch,
+  members,
   names,
 }: {
   failure: NonNullable<Batch['lastPreparationFailure']>;
   request: RequestRead | null;
-  scheduled: boolean;
+  batch: Batch;
+  members: readonly number[];
   names: (hash: number) => string;
 }) {
   const record = request?.request ?? null;
+  const { rebased, removed } = fixedSinceFailure(batch);
+  // After a rebase or removal, the listed reasons decide whether the failure still stands.
+  if (!request && rebased.size + removed.size > 0) return null;
+  if (failureSettled(batch, members, record?.reasons ?? [])) return null;
   return (
     <div className={`${styles.failed} ${styles.attention}`} data-status-line data-failed-save>
       <p>
         Save failed {at(failure.at)}: nothing from it was applied
-        {scheduled ? '; the batch stays scheduled with its accepted changes' : ''}. The submitted
-        edits stay as drafts on the device that saved them.
+        {batch.status !== 'draft' ? '; the batch stays scheduled with its accepted changes' : ''}.
+        The submitted edits stay as drafts on the device that saved them.
       </p>
       {record?.reasons?.length ? (
         <ReasonList reasons={record.reasons} names={names} />
@@ -674,7 +716,7 @@ function PreparationLines({
             ? 'The run failed for an infrastructure reason; Retry sends the same request again.'
             : savedChangesDigest
               ? 'Review the listed saved changes before scheduling again.'
-              : `Nothing in the batch changed. ${preparation.returnStatus === 'scheduled' ? 'Unschedule' : 'Edit'} to return it to draft, fix, and submit again.`}
+              : `Nothing in the batch changed. Press ${preparation.returnStatus === 'scheduled' ? 'Unschedule' : 'Edit'} to make it a draft again, do what is listed here, and ${preparation.kind === 'schedule' ? 'schedule' : 'save'} again.`}
       </p>
       <ReasonList reasons={reasons} names={names} canInclude={Boolean(savedChangesDigest)} />
       {savedChangesDigest && !includeDisabled && (
@@ -930,11 +972,7 @@ function FieldValues({
     };
     return <TextBlock base={text(base)} mine={text(mine)} theirs={text(theirs)} />;
   }
-  return (
-    <p className={styles.line}>
-      Batch {short(read(mine))} · current {short(read(theirs))}
-    </p>
-  );
+  return <PlainValues field={field} mine={mine} theirs={theirs} />;
 }
 
 function Choices({

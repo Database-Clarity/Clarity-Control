@@ -84,6 +84,23 @@ const saveInput = z
     draftStaging: draftStagingInputSchema.optional(),
   })
   .strict();
+/** What a refused edit clashes with, and how its author gets it into the batch. */
+function clashReason(fields: string[]): { fields?: string[]; reason: string } {
+  const again = (text: string) =>
+    `Copy your text from the draft, discard the draft, make the change again on ${text}, and save it to the batch.`;
+  if (fields.includes('$base'))
+    return {
+      reason: `This tooltip was saved again after your edit began. ${again('the saved text')}`,
+    };
+  if (fields.includes('$exists'))
+    return {
+      reason: `This tooltip was added or removed after your edit began. ${again('the tooltip as it is now')}`,
+    };
+  return {
+    fields,
+    reason: `The batch already has another change here. ${again("the batch's text")}`,
+  };
+}
 function reject(message: string): never {
   throw new PreparationRejected(message);
 }
@@ -190,7 +207,10 @@ export class SchedulePreparer {
       throw error;
     }
     if (result.conflicts.length)
-      throw new ProposalRejected('Conflicting batch save', result.conflicts);
+      throw new ProposalRejected(
+        'These edits clash with newer changes, so none of them was saved',
+        result.conflicts.map(({ hash, fields }) => ({ hash, ...clashReason(fields) })),
+      );
     return result;
   }
   batches(tree: Tree): Batch[] {
@@ -439,6 +459,9 @@ export class SchedulePreparer {
         preparedRequestId: ready,
         contentRevision: batch.contentRevision + Number(contentChanged),
         scheduledContentRevision: scheduled ? batch.contentRevision : null,
+        ...(this.settlesFailure(tree, batch.lastPreparationFailure, scheduled)
+          ? { lastPreparationFailure: null }
+          : {}),
         ...(staging?.finish ? { draftStaging: undefined } : {}),
       },
       {
@@ -467,6 +490,26 @@ export class SchedulePreparer {
       }),
     );
     this.refreshDue(tree);
+  }
+  /**
+   * Whether this success settles the stored failure. A scheduled result passed the complete
+   * publication check. A draft save did not, so it settles only a refused draft save: a schedule
+   * that was refused keeps its failure until the batch schedules.
+   */
+  settlesFailure(tree: Tree, failure: Batch['lastPreparationFailure'], scheduled: boolean) {
+    return Boolean(failure) && (scheduled || this.isDraftSave(tree, failure!.requestId));
+  }
+  /** Whether the stored request is a save to a draft batch. An unreadable one proves nothing. */
+  isDraftSave(tree: Tree, requestId: string) {
+    try {
+      const request = scheduleRequestSchema.parse(
+        this.pub.read(tree, scheduleIntentPaths.request(requestId)),
+      );
+      const intent = scheduleIntentSchema.parse(JSON.parse(request.envelope.payload));
+      return intent.kind === 'save' && intent.returnStatus === 'draft';
+    } catch {
+      return false;
+    }
   }
   /** due is only a trigger: derive it from the authoritative states after materialization. */
   refreshDue(tree: Tree) {
@@ -586,13 +629,23 @@ export class SchedulePreparer {
         });
       }
     }
+    // A failed draft save must not hide a refused schedule: the next good save would then settle
+    // it. The save's own reasons stay in its request.
+    const earlier = batch.lastPreparationFailure;
+    const keepsEarlier =
+      earlier &&
+      earlier.requestId !== request.requestId &&
+      this.isDraftSave(tree, request.requestId) &&
+      !this.isDraftSave(tree, earlier.requestId);
     const updated = withEvent(
       this.pub,
       tree,
       batch,
       {
         ...update,
-        lastPreparationFailure: { requestId: request.requestId, at, reason },
+        lastPreparationFailure: keepsEarlier
+          ? earlier
+          : { requestId: request.requestId, at, reason },
       },
       { at, by: checked?.intent.requester ?? batch.createdBy, action: 'preparation_failed' },
     );

@@ -120,7 +120,7 @@ export function AiDraft(props: AiDraftProps) {
   const count = useAiHunks((state) => state.counts[hash] ?? 0);
   const mismatch = useMismatchNote(hash);
   const { pathname } = useLocation();
-  // Next change is desktop only: a phone decides each change in its own row.
+  // A phone has a shorter button, and no Next change: each change is decided in its own row.
   const phone = useMedia(phoneQuery);
 
   // Leaving the entry waits while changes are undecided (the route blocker shows why).
@@ -160,7 +160,12 @@ export function AiDraft(props: AiDraftProps) {
       <Popover
         label="AI changes"
         className={pageStyles.ghost}
-        trigger={changes}
+        trigger={
+          // Without AI access this button stands where "Load draft…" was, and takes its room.
+          <span className={styles.trigger} data-room={canDraft ? undefined : 'Load draft…'}>
+            {changes}
+          </span>
+        }
         triggerTitle="Keep or reject the AI changes"
         width={360}
       >
@@ -227,8 +232,13 @@ export function AiDraft(props: AiDraftProps) {
     <Popover
       label="Draft with AI"
       className={pageStyles.ghost}
-      trigger={phase.kind === 'running' ? 'Drafting…' : 'Draft with AI'}
-      triggerTitle="Draft or rewrite this tooltip with your AI key; changes arrive as an unsaved draft to keep or reject"
+      trigger={
+        <span className={styles.trigger}>
+          {phase.kind === 'running' ? 'Drafting…' : phone ? 'AI draft' : 'Draft with AI'}
+        </span>
+      }
+      triggerLabel={phone && phase.kind !== 'running' ? 'Draft with AI' : undefined}
+      triggerTitle={`${phone ? 'Draft with AI: draft' : 'Draft'} or rewrite this tooltip with your AI key; changes arrive as an unsaved draft to keep or reject`}
       width={360}
       open={open}
       onOpenChange={setOpen}
