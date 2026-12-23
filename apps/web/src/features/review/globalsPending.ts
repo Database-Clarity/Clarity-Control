@@ -183,7 +183,8 @@ function publishedDefinitions(bundle: Bundle) {
     if (entry && !entry.tombstone) savedDefinitions.set(id, after);
     if (change && unpublishedName(change)) added[kind][name] = after;
     if (change?.change === 'new') continue;
-    live[kind][change?.previousName ?? name] = before;
+    const published = change?.previousName ?? (change?.change === 'renamed' ? undefined : name);
+    if (published !== undefined) live[kind][published] = before;
   }
   const next: Definitions = {
     variables: { ...live.variables, ...added.variables },
