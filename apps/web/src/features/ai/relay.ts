@@ -85,7 +85,7 @@ export async function failureOf(
   const upstream = response.headers.get('x-ai-relay') === 'upstream';
   const status = response.status;
   if (upstream) {
-    if (status === 401 || status === 403) return { kind: 'rejected', provider };
+    if (status === 401) return { kind: 'rejected', provider };
     if (status === 429) {
       const after = Number(response.headers.get('retry-after'));
       return {
@@ -95,7 +95,9 @@ export async function failureOf(
       };
     }
     if (status === 413) return { kind: 'too-long' };
-    if (status === 400) return { kind: 'refused', provider, message: await errorText(response) };
+    // A 403 is not always the key: the account may not be allowed to use this model.
+    if (status === 400 || status === 403)
+      return { kind: 'refused', provider, message: await errorText(response) };
     return { kind: 'failed', message: `${provider}: ${await errorText(response)}` };
   }
   if (status === 403) return { kind: 'access' };
