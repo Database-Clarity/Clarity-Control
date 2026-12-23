@@ -5,7 +5,7 @@ import type { Tooltip } from '../schemas.js';
 export const compendiumContent = (link: Tooltip['compendium']) =>
   link ? { ...link, snapshotAt: undefined } : undefined;
 
-const same = (a: unknown, b: unknown) =>
+const sameLink = (a: unknown, b: unknown) =>
   stableStringify(a ?? null) === stableStringify(b ?? null);
 
 /**
@@ -15,7 +15,7 @@ const same = (a: unknown, b: unknown) =>
  * merge through this, so they always find the same conflicts.
  */
 export function ignoreCopyTimes(base: Tooltip, head: Tooltip, next: Tooltip) {
-  if (same(base.compendium, head.compendium)) return { base, next };
+  if (sameLink(base.compendium, head.compendium)) return { base, next };
   const [before, theirs, mine] = [base, head, next].map(({ compendium }) =>
     compendiumContent(compendium),
   );
@@ -26,10 +26,10 @@ export function ignoreCopyTimes(base: Tooltip, head: Tooltip, next: Tooltip) {
     return copy;
   };
   return {
-    base: same(before, theirs) ? copyOf(base, head) : base,
-    next: same(mine, theirs)
+    base: sameLink(before, theirs) ? copyOf(base, head) : base,
+    next: sameLink(mine, theirs)
       ? copyOf(next, head)
-      : same(mine, before)
+      : sameLink(mine, before)
         ? copyOf(next, base)
         : next,
   };
