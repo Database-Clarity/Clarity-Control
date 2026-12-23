@@ -164,6 +164,42 @@ it('does nothing when the tab that is already shown is pressed on a phone', asyn
   }
 });
 
+it.each([
+  ['', 'Leave and discard'],
+  ['&tab=progress', 'Discard changes'],
+])(
+  'keeps the words when the window gets narrow while Progress was the tab (address: %s)',
+  async (tab, discard) => {
+    await act(async () => root.unmount());
+    let narrow = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() {
+        return narrow;
+      },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }));
+    let stored = 'progress';
+    vi.stubGlobal('localStorage', {
+      getItem: () => stored,
+      setItem: (_: string, value: string) => (stored = value),
+    });
+    root = createRoot(host);
+    await act(async () => root.render(<RouterProvider router={router} />));
+    await act(async () => void router.navigate(start + tab));
+    await write();
+    narrow = true;
+    await act(async () => listeners.forEach((listener) => listener()));
+    expect(label()?.value).toBe('Notiz');
+    await click('Progress');
+    expect(dialog()).toContain('unsaved changes to the German words for “Editor note”');
+    await click(discard);
+    expect(label()).toBeUndefined();
+    expect(button('Progress')?.getAttribute('aria-pressed')).toBe('true');
+  },
+);
+
 it('asks before the switch to Upcoming, which keeps the address', async () => {
   await write();
   await click('Upcoming');
