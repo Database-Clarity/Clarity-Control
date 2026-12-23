@@ -100,6 +100,54 @@ function press(view: EditorView, key: string, init: KeyboardEventInit = {}) {
 }
 
 
+describe('chips while an on-screen keyboard composes', () => {
+  const pointer = (coarse: boolean) =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: coarse && query === '(pointer: coarse)',
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+  const compose = (view: EditorView, from: number, to: number, insert: string) =>
+    act(() =>
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: from + insert.length },
+        userEvent: 'input.type.compose',
+      }),
+    );
+
+  it('offers the icon on a touch screen, letter by letter or for a whole word', () => {
+    pointer(true);
+    const view = mount('Gain ');
+    compose(view, 5, 5, 'a');
+    compose(view, 6, 6, 'r');
+    expect(chipState(view.state)).toBeNull();
+    compose(view, 7, 7, 'c');
+    expect(chipState(view.state)?.markup).toBe('<arc/>');
+    press(view, 'Enter');
+    expect(view.state.doc.toString()).toBe('Gain <arc/>');
+    expect(chipState(view.state)).toBeNull();
+    compose(view, 11, 11, ' ');
+    compose(view, 12, 12, 'void');
+    expect(chipState(view.state)?.markup).toBe('<void/>');
+  });
+
+  it('does not offer for letters the keyboard takes away, as with Backspace', () => {
+    pointer(true);
+    const view = mount('Gain arcs');
+    compose(view, 8, 9, '');
+    expect(chipState(view.state)).toBeNull();
+  });
+
+  it('stays quiet on a computer', () => {
+    pointer(false);
+    const view = mount('Gain ');
+    compose(view, 5, 5, 'arc');
+    expect(chipState(view.state)).toBeNull();
+  });
+});
+
+
 describe('suggestion chips for a typed tag word', () => {
   it('finds the longest icon after a long paragraph and preserves word boundaries', () => {
     const icon = [...markupIcons]

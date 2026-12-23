@@ -124,6 +124,70 @@ const type = (view: EditorView, text: string) =>
   });
 
 
+describe('typing with an on-screen keyboard', () => {
+  /** Every letter as Chrome on Android sends it: a composition of the whole word so far. */
+  const compose = (view: EditorView, text: string) => {
+    for (const letter of text)
+      act(() => {
+        const at = view.state.selection.main.head;
+        view.dispatch({
+          changes: { from: at, insert: letter },
+          selection: { anchor: at + 1 },
+          userEvent: 'input.type.compose',
+        });
+      });
+  };
+  const pointer = (coarse: boolean) =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: coarse && query === '(pointer: coarse)',
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+
+  it('opens the menu from a composed < on a touch screen, and takes an option once', () => {
+    pointer(true);
+    const view = mount('Gains ');
+    compose(view, '<so');
+    expect(selected()?.textContent).toContain('solar');
+    press(view, 'Enter');
+    expect(view.state.doc.toString()).toBe('Gains <solar/>');
+    expect(menu()).toBeNull();
+  });
+
+  it('ends the composition before the text changes, so the next key cannot write over it', () => {
+    pointer(true);
+    const view = mount('Gains ');
+    compose(view, '<so');
+    // Chrome on Android: the word is composed in the EditContext, which knows only its old place.
+    const seen: unknown[] = [];
+    const context = {};
+    let attached: unknown = context;
+    Object.defineProperty(view.contentDOM, 'editContext', {
+      configurable: true,
+      get: () => attached,
+      set: (value) => {
+        attached = value;
+        seen.push([value, view.state.doc.toString()]);
+      },
+    });
+    vi.spyOn(view, 'composing', 'get').mockReturnValue(true);
+    press(view, 'Enter');
+    expect(seen).toEqual([
+      [null, 'Gains <so'],
+      [context, 'Gains <so'],
+    ]);
+    expect(view.state.doc.toString()).toBe('Gains <solar/>');
+  });
+
+  it('stays quiet for a composition on a computer, which spells another script', () => {
+    pointer(false);
+    const view = mount('Gains ');
+    compose(view, '<so');
+    expect(menu()).toBeNull();
+  });
+});
+
+
 describe('the suggestion menu', () => {
   it('opens on a typed < and browsing it never touches the document', () => {
     const view = mount('Gains ');

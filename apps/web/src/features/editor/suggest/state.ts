@@ -36,6 +36,7 @@ import {
   type SuggestItem,
   unavailableReasons,
 } from './source';
+import { endComposition, isTyping } from '../selectedText';
 import { setStops, stopEffects, stopsExtension, visibleStops } from './stops';
 import { askSaveSnippet, snippetLang } from './custom';
 
@@ -141,9 +142,7 @@ function derive(
 
 /** True when this transaction just typed one of the characters that opens the menu. */
 function typedTrigger(transaction: Transaction): boolean {
-  if (!transaction.docChanged || !transaction.isUserEvent('input.type')) return false;
-  if (transaction.isUserEvent('input.type.compose')) return false;
-  if (transaction.isUserEvent(linkEdit)) return false;
+  if (!isTyping(transaction) || transaction.isUserEvent(linkEdit)) return false;
   let typed = false;
   transaction.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
     if (inserted.length === 1 && typedTriggers.has(inserted.sliceString(0))) typed = true;
@@ -282,6 +281,7 @@ export function insertItem(
   item: SuggestItem,
   target: InsertionTarget,
 ): Rejection | null {
+  endComposition(view);
   if (item.saveSnippet) {
     const { from, to } = view.state.selection.main;
     view.dispatch({ effects: closeEffect.of(null) });
