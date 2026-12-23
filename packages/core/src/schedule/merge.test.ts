@@ -572,6 +572,84 @@ describe('activation (I4, Q4, R14, R17)', () => {
     const result = activate({ base: current, current: later, proposed });
     expect(result.ok && result.tooltip.text.en).toEqual(proposed.text.en);
   });
+  describe('a Compendium copy taken again with only a new time', () => {
+    const link = (text: string, snapshotAt: string, rowKey = 'Edge') => ({
+      gid: '1',
+      rowKey,
+      snapshot: { plain: text, runs: [{ text }] },
+      snapshotAt,
+    });
+    const linked = (tooltip: Tooltip, compendium?: Tooltip['compendium']): Tooltip => ({
+      ...tooltip,
+      ...(compendium && { compendium }),
+    });
+    const base = linked(live, link('Cells', T0));
+    const now = linked(live, link('Cells', T2));
+
+    it('is clean and keeps the copy of current, at the claim, in RECORD, and on a rebase', () => {
+      const next = linked(proposed, link('Cells', T1));
+      const input = { base, current: now, proposed: next };
+      const result = activate(input);
+      expect(result).toMatchObject({ ok: true });
+      // `changed` stays the raw set that approvedDigest and the conflict file compare with.
+      expect(result.changed).toEqual(changedFields(base, next));
+      expect(result.changed).toContain('compendium');
+      if (!result.ok) throw new Error('expected clean');
+      expect(result.tooltip.compendium).toEqual(now.compendium);
+      expect(result.tooltip.text.en?.text).toBe('New');
+      expect(activate({ ...input, current: structuredClone(now) })).toEqual(result);
+      // RECORD on a retry: current already holds the activated tooltip.
+      const again = activate({ ...input, current: result.tooltip });
+      expect(again.ok && again.tooltip).toEqual(result.tooltip);
+      const rebased = resolveActivation({ ...input, choices: {} });
+      expect(rebased.ok && rebased.tooltip?.compendium).toEqual(now.compendium);
+      // A choice for the raw changed field is still allowed.
+      for (const choice of ['upcoming', 'current'] as const) {
+        const chosen = resolveActivation({ ...input, choices: { compendium: choice } });
+        expect(chosen.ok && chosen.tooltip?.compendium).toEqual(now.compendium);
+      }
+    });
+
+    it('still conflicts for other cells or another link', () => {
+      for (const theirs of [link('Their cells', T2), link('Cells', T2, 'Another row')]) {
+        const input = {
+          base,
+          current: linked(live, theirs),
+          proposed: linked(live, link('My cells', T1)),
+        };
+        expect(activate(input)).toMatchObject({ ok: false, fields: ['compendium'] });
+        expect(resolveActivation({ ...input, choices: {} })).toMatchObject({
+          ok: false,
+          missing: ['compendium'],
+        });
+      }
+    });
+
+    it('reports an English conflict alone', () => {
+      const input = {
+        base,
+        current: { ...now, text: { ...now.text, en: entry('Theirs', T2) } },
+        proposed: linked(proposed, link('Cells', T1)),
+      };
+      expect(activate(input)).toMatchObject({ ok: false, fields: ['text.en'] });
+      expect(resolveActivation({ ...input, choices: {} })).toMatchObject({
+        ok: false,
+        missing: ['text.en'],
+      });
+    });
+
+    it('writes a link the batch really changed or removed, and keeps cells only current changed', () => {
+      const mine = link('My cells', T1);
+      const changed = activate({ base, current: now, proposed: linked(live, mine) });
+      expect(changed.ok && changed.tooltip.compendium).toEqual(mine);
+      const removed = activate({ base, current: now, proposed: live });
+      expect(removed.ok && removed.tooltip.compendium).toBeUndefined();
+      const theirs = linked(live, link('Their cells', T2));
+      const kept = activate({ base, current: theirs, proposed: linked(live, link('Cells', T1)) });
+      expect(kept.ok && kept.tooltip.compendium).toEqual(theirs.compendium);
+    });
+  });
+
   it('merges associations with merge3 rules', () => {
     const later: Tooltip = {
       ...current,
