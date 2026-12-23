@@ -26,7 +26,10 @@ import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
 import { useUnsavedForm } from '../admin/useUnsavedForm';
 import { usePersonalSnippets } from './MySnippets';
 import {
+  afterReload,
   blankSnippet as blank,
+  CurrentVersion,
+  deletedMessage,
   draftOf,
   SnippetFields,
   saveError,
@@ -34,6 +37,7 @@ import {
   unsavedSnippet,
   type SnippetDraft,
   type SnippetErrors,
+  type SnippetNotice,
 } from './SnippetFields';
 import { conflictMessage, SnippetScopeNote } from './SnippetManager';
 import { SnippetWords, type SnippetCounts } from './SnippetTranslations';
@@ -132,10 +136,7 @@ function TeamList({
   const [checked, setChecked] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{
-    text: string;
-    kind: 'done' | 'conflict' | 'error';
-  } | null>(null);
+  const [notice, setNotice] = useState<SnippetNotice | null>(null);
   const [source, setSource] = useState('');
   const { ask, dialog } = useUnsavedForm(unsavedSnippet(editing, draft), onUnsaved);
   const mine = usePersonalSnippets(true);
@@ -149,16 +150,43 @@ function TeamList({
     setFocus(null);
   }, [focus, busy, team]);
 
-  const reload = useCallback(() => {
+  const load = useCallback(async () => {
     setLoadError(null);
-    setEditing(null);
-    getTeamSnippets()
-      .then((found) => setTeam(found.team.snippets))
-      .catch((error: unknown) => setLoadError(`Team snippets could not load: ${saveError(error)}`));
+    try {
+      const { snippets } = (await getTeamSnippets()).team;
+      setTeam(snippets);
+      return snippets;
+    } catch (error) {
+      setLoadError(`Team snippets could not load: ${saveError(error)}`);
+      return null;
+    }
   }, []);
-  useEffect(reload, [reload]);
+  useEffect(() => void load(), [load]);
+  /** Reads the list again; an open form keeps its words. */
+  async function reload() {
+    if (busy) return;
+    setBusy(true);
+    const found = await load();
+    setBusy(false);
+    if (!found) return;
+    setDeleting(false);
+    setNotice(null);
+    if (!editing) return;
+    setFocus('form');
+    const current = editing !== 'new' && found.find((snippet) => snippet.id === editing.id);
+    if (!current) return;
+    const next = afterReload(draftOf(editing), draft, draftOf(current));
+    setEditing(current);
+    setDraft(next.draft);
+    setErrors({});
+    setChecked(false);
+    setNotice(next.notice);
+  }
 
   const list = team ?? [];
+  /** The snippet being edited was deleted somewhere else: its form has no row to show in. */
+  const missing =
+    !!team && !!editing && editing !== 'new' && !list.some((item) => item.id === editing.id);
   const labels = new Set(list.map((snippet) => snippet.label.toLowerCase()));
   const ids = new Set(list.map((snippet) => snippet.id));
   // The starter set (Refills, Enemy Rank): offered while any of it is missing.
@@ -256,7 +284,7 @@ function TeamList({
         />
         <div className={styles.actions}>
           <button type="submit" data-primary data-save disabled={busy}>
-            {busy ? 'Saving…' : editing === 'new' ? 'Save snippet' : 'Save changes'}
+            {busy && !notice ? 'Saving…' : editing === 'new' ? 'Save snippet' : 'Save changes'}
           </button>
           <button
             type="button"
@@ -264,11 +292,13 @@ function TeamList({
             onClick={() => {
               setFocus(editing === 'new' ? '[data-new]' : `[data-edit="${editing.id}"]`);
               setEditing(null);
+              if (notice?.current) setNotice(null);
             }}
           >
             Cancel
           </button>
           {editing !== 'new' &&
+            !missing &&
             (deleting ? (
               <span className={styles.danger} role="group" aria-label="Confirm delete">
                 <button
@@ -378,20 +408,16 @@ function TeamList({
         ) : (
           <InlineAlert
             retryLabel="Reload"
-            onRetry={
-              notice.kind === 'conflict'
-                ? () =>
-                    ask(() => {
-                      setNotice(null);
-                      reload();
-                    })
-                : undefined
-            }
+            onRetry={notice.kind === 'conflict' ? () => void reload() : undefined}
           >
             {plainError(notice.text)}
+            {notice.current && <CurrentVersion snippet={notice.current} />}
           </InlineAlert>
         ))}
-      {loadError && <InlineAlert onRetry={reload}>{plainError(loadError)}</InlineAlert>}
+      {loadError && (
+        <InlineAlert onRetry={() => void reload()}>{plainError(loadError)}</InlineAlert>
+      )}
+      {missing && <InlineAlert>{deletedMessage}</InlineAlert>}
       <ul className={styles.table} aria-label="Snippets">
         <li className={styles.tableHead} aria-hidden="true">
           <span>
@@ -401,7 +427,7 @@ function TeamList({
           <span>Search words</span>
           <span />
         </li>
-        {editing === 'new' && form}
+        {(editing === 'new' || missing) && form}
         {!team && !loadError && (
           <li className={styles.muted} role="status">
             Loading team snippets…

@@ -27,6 +27,50 @@ export const draftOf = (snippet: {
 export const sameDraft = (a: SnippetDraft, b: SnippetDraft) =>
   a.label === b.label && a.keywords === b.keywords && a.template === b.template;
 
+const changedMessage =
+  'This snippet changed somewhere else. Your words are still in the form, and Save puts them in place of the current version:';
+export const deletedMessage =
+  'This snippet was deleted somewhere else. Your words are still in the form. Copy what you need before you close it.';
+
+export interface SnippetNotice {
+  text: string;
+  kind: 'done' | 'conflict' | 'error';
+  /** The version saved somewhere else, shown under the text. */
+  current?: SnippetDraft;
+}
+
+/**
+ * An open form after Reload: `opened` is what it was filled in from, `current` the version saved
+ * now. Typed words stay, so that only another press on Save replaces `current`; an untouched form
+ * shows `current`.
+ */
+export function afterReload(
+  opened: SnippetDraft,
+  draft: SnippetDraft,
+  current: SnippetDraft,
+): { draft: SnippetDraft; notice: SnippetNotice | null } {
+  if (sameDraft(draft, opened)) return { draft: current, notice: null };
+  return {
+    draft,
+    notice:
+      sameDraft(current, opened) || sameDraft(current, draft)
+        ? null
+        : { text: changedMessage, kind: 'error', current },
+  };
+}
+
+export function CurrentVersion({ snippet }: { snippet: SnippetDraft }) {
+  return (
+    <span className={styles.current}>
+      {[snippet.label, snippet.keywords, snippet.template].filter(Boolean).map((text, index) => (
+        <code key={index} className={styles.english}>
+          {text}
+        </code>
+      ))}
+    </span>
+  );
+}
+
 /** An open form's edits in words, for the question before they are dropped; null: none. */
 export function unsavedSnippet(
   editing: { label: string; keywords?: string; template: string } | 'new' | null,

@@ -6,6 +6,7 @@ import {
   SnippetConflictError,
 } from '../../services/snippets';
 import { useAuthStore } from '../../stores/auth';
+import { useUnsavedWork } from '../../stores/leaveGuard';
 import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
 import { draftOf, sameDraft, saveError, unsavedSnippet } from './SnippetFields';
 import { SnippetManager, type OpenSnippet } from './SnippetManager';
@@ -19,25 +20,24 @@ export interface PersonalEntry {
 export function usePersonalSnippets(enabled: boolean) {
   const [entries, setEntries] = useState<PersonalEntry[] | null>(null);
   const [status, setStatus] = useState({ loading: false, error: null as string | null });
-  const reload = useCallback(() => {
-    if (!enabled) return;
+  const reload = useCallback(async () => {
+    if (!enabled) return null;
     setStatus({ loading: true, error: null });
-    getPersonalSnippets()
-      .then((found) => {
-        setEntries(
-          found.snippets.flatMap((entry) =>
-            entry.snippet && entry.revision
-              ? [{ snippet: entry.snippet, revision: entry.revision }]
-              : [],
-          ),
-        );
-        setStatus({ loading: false, error: null });
-      })
-      .catch((error: unknown) =>
-        setStatus({ loading: false, error: `Snippets could not load: ${saveError(error)}` }),
+    try {
+      const found = (await getPersonalSnippets()).snippets.flatMap((entry) =>
+        entry.snippet && entry.revision
+          ? [{ snippet: entry.snippet, revision: entry.revision }]
+          : [],
       );
+      setEntries(found);
+      setStatus({ loading: false, error: null });
+      return found.map((entry) => entry.snippet);
+    } catch (error) {
+      setStatus({ loading: false, error: `Snippets could not load: ${saveError(error)}` });
+      return null;
+    }
   }, [enabled]);
-  useEffect(reload, [reload]);
+  useEffect(() => void reload(), [reload]);
   return { entries, setEntries, status, reload };
 }
 
@@ -59,9 +59,10 @@ export function MySnippets() {
   const keep = useCallback(
     (form: OpenSnippet | null) => {
       left = form && { by, form };
-      if (form && unsavedSnippet(form.editing, form.draft))
-        window.addEventListener('beforeunload', keepPage);
+      const what = form && unsavedSnippet(form.editing, form.draft);
+      if (what) window.addEventListener('beforeunload', keepPage);
       else window.removeEventListener('beforeunload', keepPage);
+      useUnsavedWork.setState({ kept: what ? { what, drop: () => keep(null) } : null });
     },
     [by],
   );

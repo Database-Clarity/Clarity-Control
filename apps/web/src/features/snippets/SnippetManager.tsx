@@ -3,7 +3,10 @@ import type { CustomSnippet } from '../../../../../packages/core/src/customSnipp
 import { SnippetConflictError } from '../../services/snippets';
 import { enhancedSnippetNote, snippetScope } from '../editor/suggest/custom';
 import {
+  afterReload,
   blankSnippet as blank,
+  CurrentVersion,
+  deletedMessage,
   draftOf,
   SnippetFields,
   saveError,
@@ -11,6 +14,7 @@ import {
   unsavedSnippet,
   type SnippetDraft,
   type SnippetErrors,
+  type SnippetNotice,
 } from './SnippetFields';
 import styles from './Snippets.module.scss';
 import { plainError } from '../../services/httpError';
@@ -24,7 +28,7 @@ export interface OpenSnippet {
 }
 
 export const conflictMessage =
-  'This snippet changed somewhere else since this list loaded. Reload to see the current version, then make your change again.';
+  'This snippet changed somewhere else since this list loaded. Reload to see the current version.';
 
 export function SnippetScopeNote({ snippet }: { snippet: Pick<CustomSnippet, 'id' | 'template'> }) {
   return snippetScope(snippet).enhanced ? (
@@ -56,7 +60,8 @@ export function SnippetManager({
   limit: number;
   /** Loading or a load error, shown in place of the list. */
   status: { loading: boolean; error: string | null };
-  onReload(): void;
+  /** Reads the list again; null when it could not load. */
+  onReload(): Promise<readonly CustomSnippet[] | null>;
   save(current: CustomSnippet | null, next: CustomSnippet | null): Promise<void>;
   newId(): string;
   /** Extra list-level actions (Copy from my snippets, Add the starter snippets). */
@@ -78,10 +83,7 @@ export function SnippetManager({
   const [checked, setChecked] = useState(false);
   const [deleting, setDeleting] = useState<CustomSnippet | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{
-    text: string;
-    kind: 'done' | 'conflict' | 'error';
-  } | null>(null);
+  const [notice, setNotice] = useState<SnippetNotice | null>(null);
   const list = snippets ?? [];
   const full = list.length >= limit;
   /** The snippet being edited was deleted somewhere else: its form has no row to show in. */
@@ -133,6 +135,27 @@ export function SnippetManager({
     }
   }
 
+  /** Reads the list again; an open form keeps its words. */
+  async function reload() {
+    if (busy) return;
+    setBusy(true);
+    const found = await onReload();
+    setBusy(false);
+    if (!found) return;
+    setDeleting(null);
+    setNotice(null);
+    if (!editing) return;
+    setFocus('form');
+    const current = editing !== 'new' && found.find((snippet) => snippet.id === editing.id);
+    if (!current) return;
+    const next = afterReload(draftOf(editing), draft, draftOf(current));
+    setEditing(current);
+    setDraft(next.draft);
+    setErrors({});
+    setChecked(false);
+    setNotice(next.notice);
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!editing || busy) return;
@@ -181,7 +204,7 @@ export function SnippetManager({
       />
       <div className={styles.actions}>
         <button type="submit" data-primary data-save disabled={busy}>
-          {busy ? 'Saving…' : editing === 'new' ? 'Save snippet' : 'Save changes'}
+          {busy && !notice ? 'Saving…' : editing === 'new' ? 'Save snippet' : 'Save changes'}
         </button>
         <button
           type="button"
@@ -189,6 +212,7 @@ export function SnippetManager({
           onClick={() => {
             back(editing);
             setEditing(null);
+            if (notice?.current) setNotice(null);
           }}
         >
           Cancel
@@ -223,29 +247,24 @@ export function SnippetManager({
         ) : (
           <InlineAlert
             retryLabel="Reload"
-            onRetry={
-              notice.kind === 'conflict'
-                ? () =>
-                    ask(() => {
-                      setNotice(null);
-                      setEditing(null);
-                      onReload();
-                    })
-                : undefined
-            }
+            onRetry={notice.kind === 'conflict' ? () => void reload() : undefined}
           >
             {plainError(notice.text)}
+            {notice.current && <CurrentVersion snippet={notice.current} />}
           </InlineAlert>
         ))}
+      {missing && <InlineAlert>{deletedMessage}</InlineAlert>}
       {(editing === 'new' || missing) && form}
+      {status.error && (
+        <InlineAlert onRetry={() => void reload()}>{plainError(status.error)}</InlineAlert>
+      )}
       {status.loading && !snippets ? (
         <p className={styles.muted} role="status">
           Loading snippets…
         </p>
-      ) : status.error ? (
-        <InlineAlert onRetry={onReload}>{plainError(status.error)}</InlineAlert>
       ) : !list.length ? (
-        !editing && <p className={styles.muted}>No snippets yet. Add one with New snippet.</p>
+        !editing &&
+        !status.error && <p className={styles.muted}>No snippets yet. Add one with New snippet.</p>
       ) : (
         <ul className={styles.list} aria-label={name}>
           {list.map((snippet) => (

@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { apiUrl, loginUrl, rememberSignIn, subscribeSession } from '../../services/api';
 import { rememberReturnPath } from '../../services/returnPath';
 import { useAuthStore } from '../../stores/auth';
+import { askBeforeSignOut } from '../../stores/leaveGuard';
 
 /**
  * Loads the login status once and follows session changes from other tabs. Mounted once by the
@@ -124,7 +125,7 @@ export function IdentityStatus({
           type="button"
           onClick={() => {
             onAction?.();
-            logout();
+            askBeforeSignOut(logout);
           }}
         >
           Sign out

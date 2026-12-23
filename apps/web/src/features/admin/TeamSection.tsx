@@ -217,6 +217,7 @@ export function TeamSection({
         setSearch('');
         setOpen(id);
       }}
+      onError={onError}
     />
   );
   const searchField = (
@@ -800,11 +801,14 @@ function AddPerson({
   language,
   disabled,
   onAdd,
+  onError,
 }: {
   config: Permissions;
   language: Lang | undefined;
   disabled: boolean;
   onAdd(id: string, access: Access): void;
+  /** Says why nobody was added when the form has closed meanwhile. */
+  onError(message: string): void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -824,6 +828,7 @@ function AddPerson({
             close(false);
             onAdd(id, access);
           }}
+          onError={onError}
         />
       )}
     </Popover>
@@ -834,10 +839,12 @@ function AddPersonForm({
   config,
   language,
   onAdd,
+  onError,
 }: {
   config: Permissions;
   language: Lang | undefined;
   onAdd(id: string, access: Access): void;
+  onError(message: string): void;
 }) {
   const [login, setLogin] = useState('');
   const [role, setRole] = useState<Role | null>(language ? 'translator' : null);
@@ -862,7 +869,8 @@ function AddPersonForm({
         ...(role === 'translator' ? { languages: language ? [language] : [] } : {}),
       });
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (field.current) setError(errorMessage(cause));
+      else onError(`${login} was not added. ${errorMessage(cause)}`);
     } finally {
       setBusy(false);
     }

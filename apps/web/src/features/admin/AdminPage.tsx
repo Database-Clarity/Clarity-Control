@@ -130,7 +130,8 @@ export function AdminPage() {
     const permissionWork = changes
       ? `${changes} unsaved permission ${changes === 1 ? 'change' : 'changes'}`
       : null;
-    if (!permissionWork && !formWork) return;
+    // Signed out, the page shows none of it.
+    if (!permitted || (!permissionWork && !formWork)) return;
     const work: UnsavedWork = {
       what: '',
       keeps: (pathname) => {
@@ -150,7 +151,7 @@ export function AdminPage() {
       setUnsavedWork(null);
       window.removeEventListener('beforeunload', beforeUnload);
     };
-  }, [changes, formWork, section]);
+  }, [permitted, changes, formWork, section]);
 
   // Reading the same sign-in again keeps the page, with whatever is being typed in it.
   const checking = authLoading && !user;

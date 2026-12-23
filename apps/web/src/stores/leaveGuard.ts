@@ -19,12 +19,30 @@ export interface UnsavedWork {
 
 export const useUnsavedWork = create<{
   work: UnsavedWork | null;
+  /** A half-written personal snippet: kept while Settings is closed, lost with the sign-in. */
+  kept: { what: string; drop(): void } | null;
+  /** Signing out waits for an answer about the words it would lose. */
+  signOut: (() => void) | null;
   /** Counts the navigations the guard stopped, so that stepping ends a gesture that was stopped. */
   stopped: number;
-}>(() => ({ work: null, stopped: 0 }));
+}>(() => ({ work: null, kept: null, signOut: null, stopped: 0 }));
 
 export function setUnsavedWork(work: UnsavedWork | null) {
   useUnsavedWork.setState({ work });
+}
+
+/** What signing out would lose, in words ('': nothing). Undecided AI changes are no typed words. */
+export function lostBySignOut(): string {
+  const { work, kept } = useUnsavedWork.getState();
+  // A page can name its work only for a way out: this one leaves all of it.
+  work?.keeps('/');
+  return [work && !work.refusal && work.what, kept?.what].filter(Boolean).join(' and ');
+}
+
+/** Signs out, after the question when an open form would be lost. */
+export function askBeforeSignOut(signOut: () => void) {
+  if (lostBySignOut()) useUnsavedWork.setState({ signOut });
+  else signOut();
 }
 
 /**
