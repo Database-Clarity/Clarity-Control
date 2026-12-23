@@ -636,6 +636,7 @@ function SaveSession({
         const savedEnglish = new Map(
           prepared.map(({ hash, next }) => [hash, next.text.en?.text ?? '']),
         );
+        const sentProposals = useAiHunks.getState().sessions;
         const reportBatch = (total: number, done: number, uploading = false) => {
           if (!sameSession() || useSaveState.getState().review !== review) return;
           useSaveState.setState(({ progress: latest }) => ({
@@ -661,6 +662,7 @@ function SaveSession({
             archiveConfirmedProposals(
               members.map(({ hash }) => hash),
               savedEnglish,
+              sentProposals,
             );
             if (!staged) reportBatch(changes.length, batchConfirmed.size);
             // The queued path confirms after this review has closed. Only update the memory

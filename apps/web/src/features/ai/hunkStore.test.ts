@@ -193,6 +193,45 @@ describe('discarding the draft', () => {
     expect(post.mock.calls.map(([row]) => row.changes[0].new)).toEqual(['C']);
   });
 
+  it('stores what a queued batch save sent once, whatever happens before it lands', () => {
+    const sentText = new Map([[123, 'B']]);
+    const keep = (id: number, text: string) => {
+      startProposal(123, started([{ id, old: 'A', new: text }]));
+      recordDecisions([id], 'kept', text);
+    };
+    const land = (sent: ReturnType<typeof useAiHunks.getState>['sessions']) =>
+      archiveConfirmedProposals([123], sentText, sent);
+    const stored = () => post.mock.calls.splice(0).map(([row]) => [row.changes[0].new, row.saved]);
+
+    // Discarded, then written by hand and saved to Current.
+    keep(1, 'B');
+    let sent = useAiHunks.getState().sessions;
+    draft('B');
+    discard();
+    archiveSavedProposals(new Map([[123, 'By hand.']]));
+    expect(stored()).toEqual([]);
+    land(sent);
+    land(sent);
+    expect(stored()).toEqual([['B', 'B']]);
+
+    // Saved to Current first: no second record.
+    keep(2, 'B');
+    sent = useAiHunks.getState().sessions;
+    archiveSavedProposals(sentText);
+    land(sent);
+    expect(stored()).toEqual([['B', 'B']]);
+
+    // A newer run waits for its own save.
+    keep(3, 'B');
+    sent = useAiHunks.getState().sessions;
+    keep(4, 'C');
+    land(sent);
+    expect(stored()).toEqual([['B', 'B']]);
+    archiveSavedProposals(new Map([[123, 'C']]));
+    expect(stored()).toEqual([['C', 'C']]);
+    expect(useAiHunks.getState().sessions).toEqual({});
+  });
+
   it('keeps the record of a run that was undone completely', () => {
     startProposal(123, started([{ id: 1, old: 'A', new: 'B' }]));
     recordDecisions([1], 'undone', 'A');

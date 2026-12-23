@@ -22,6 +22,8 @@ export interface ProposalChange {
 
 /** One draft run: the context a later style comparison needs (owner archive, spec 13 Q2). */
 export interface ProposalSession {
+  /** Names the run in this tab: its record changes, a save that was sent keeps the old one. */
+  run: number;
   hash: number;
   model: string;
   guideSha: string;
@@ -34,6 +36,8 @@ export interface ProposalSession {
   /** A stored draft undone completely was archived; it stays here in case Ctrl+Z reopens it. */
   rejected?: boolean;
 }
+
+export type ProposalSessions = Readonly<Record<number, readonly ProposalSession[]>>;
 
 export interface StoredDraft {
   createdAt: string;
@@ -61,7 +65,7 @@ export interface ProposalStarted {
 export const useAiHunks = create<{
   counts: Readonly<Record<number, number>>;
   /** Pending draft runs per tooltip hash, oldest first; a posted run is removed. */
-  sessions: Readonly<Record<number, readonly ProposalSession[]>>;
+  sessions: ProposalSessions;
 }>(() => ({ counts: {}, sessions: {} }));
 
 export function reportHunkCount(hash: number | undefined, count: number) {
@@ -96,12 +100,17 @@ export function useMismatchNote(hash: number): string {
   return useAiHunks((state) => state.sessions[hash]?.at(-1)?.stored?.mismatchNote ?? '');
 }
 
+let nextRun = 1;
+/** Runs stored already, so a queued save that lands later stores none of them again. */
+const archived = new Set<number>();
+
 /** A new reply became hunks: its run waits here until Save (or a full Undo) archives it. */
 export function startProposal(hash: number, started: ProposalStarted): void {
   const changes: Record<number, ProposalChange> = {};
   for (const change of started.changes)
     changes[change.id] = { old: change.old, new: change.new, note: '' };
   const session: ProposalSession = {
+    run: nextRun++,
     hash,
     model: started.model,
     guideSha: started.guideSha,
@@ -332,29 +341,41 @@ export function recordDecisions(
       if (session.rejected) continue;
     }
     const row = archivedRow(session, english);
-    if (row) postArchivedProposal(row);
+    if (!row) continue;
+    if (!session.stored) archived.add(session.run);
+    postArchivedProposal(row);
   }
 }
 
 /**
  * The Save that included these tooltips landed: store each waiting draft run once, beside the
  * English that was actually saved. A run without every fate decided is kept, never silently
- * deleted. Returns immediately; a failed post never affects Save.
+ * deleted. `sent` holds the runs as they were when the save was sent: a queued save can land after
+ * its draft was discarded, or after a newer run. Returns immediately; a failed post never affects
+ * Save.
  */
-export function archiveSavedProposals(saved: ReadonlyMap<number, string>): void {
+export function archiveSavedProposals(
+  saved: ReadonlyMap<number, string>,
+  sent: ProposalSessions = useAiHunks.getState().sessions,
+): void {
   const { sessions } = useAiHunks.getState();
   const next = { ...sessions };
   const rows: ArchivedProposal[] = [];
   for (const [hash, text] of saved) {
-    const list = sessions[hash];
-    if (!list?.length) continue;
-    const waiting: ProposalSession[] = [];
-    for (const session of list) {
-      if (session.rejected && undoneCompletely(session)) continue;
+    const list = sessions[hash] ?? [];
+    const done = new Set<number>();
+    for (const session of sent[hash] ?? []) {
+      const { run } = session;
+      const now = list.find((candidate) => candidate.run === run) ?? session;
       const row = archivedRow(session, text);
-      if (row) rows.push(row);
-      else waiting.push(session);
+      if (!row) continue;
+      done.add(run);
+      if (archived.has(run) || (now.rejected && undoneCompletely(now))) continue;
+      archived.add(run);
+      rows.push(row);
     }
+    if (!done.size) continue;
+    const waiting = list.filter(({ run }) => !done.has(run));
     if (waiting.length) next[hash] = waiting;
     else delete next[hash];
   }
@@ -370,8 +391,9 @@ export function archiveSavedProposals(saved: ReadonlyMap<number, string>): void 
 
 /**
  * Discarding a draft drops its runs, so the archive never pairs a kept change with a text written
- * afterwards. Two kinds stay: a run undone completely (its record is still true), and any run
- * when the discard left the English as it was (Ctrl+Z still reaches it in the editor).
+ * afterwards (a save already sent has its own copy of them). Two kinds stay: a run undone
+ * completely (its record is still true), and any run when the discard left the English as it was
+ * (Ctrl+Z still reaches it in the editor).
  */
 let beforeChange: Drafts = {};
 useDraftStore.subscribe((state, previous) => {
@@ -393,13 +415,14 @@ useDraftStore.getState().onDiscard((key) => {
 export function archiveConfirmedProposals(
   hashes: readonly number[],
   saved: ReadonlyMap<number, string>,
+  sent?: ProposalSessions,
 ): void {
   const landed = new Map<number, string>();
   for (const hash of hashes) {
     const text = saved.get(hash);
     if (text !== undefined) landed.set(hash, text);
   }
-  if (landed.size) archiveSavedProposals(landed);
+  if (landed.size) archiveSavedProposals(landed, sent);
 }
 
 /** Why Save or a new run waits; `keys` false leaves out F8 (a phone has none). */
