@@ -54,6 +54,7 @@ export function loadingWorkspace({
   );
   const workspace = (
     <VariantWorkspace
+      tooltip={hash}
       initialPanel={readOnly ? 'preview' : undefined}
       source={lang === 'en' ? undefined : pane('English')}
       header={

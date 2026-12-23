@@ -98,17 +98,13 @@ export function visibleStops(
 
 /**
  * Opens a link's fields when the stop is one with some to fill in. `state` holds the text as it is
- * now: a field still on its placeholder opens empty, a filled one shows its value.
+ * now. A field still on its placeholder opens empty; a filled one, and the words a snippet brings,
+ * show (linkFields.ts).
  */
 export const stopEffects = (state: EditorState, stop: StopRange | undefined) => {
   const { text, target } = stop?.fields ?? {};
   const link = stop && (text || target) ? hiddenLinkAt(state, stop.from) : null;
-  if (!link) return [];
-  const blank = {
-    text: text === state.sliceDoc(link.openTo, link.closeFrom),
-    target: target === state.sliceDoc(link.target.from, link.target.to),
-  };
-  return [openLinkEffect(link.openTo, blank, text ? 'text' : 'target')];
+  return link ? [openLinkEffect(link.openTo, {}, text ? 'text' : 'target')] : [];
 };
 
 /** From a link's fields on to the snippet's next stop, or past its last. False without stops. */

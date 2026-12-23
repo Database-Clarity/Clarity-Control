@@ -368,15 +368,17 @@ class RemovedWordsWidget extends WidgetType {
   constructor(
     readonly text: string,
     readonly code: Code,
+    /** The added words follow with no space between them. */
+    readonly apart: boolean,
   ) {
     super();
   }
   eq(other: RemovedWordsWidget) {
-    return other.text === this.text && other.code === this.code;
+    return other.text === this.text && other.code === this.code && other.apart === this.apart;
   }
   toDOM() {
     const span = document.createElement('span');
-    span.className = 'cm-ai-del';
+    span.className = this.apart ? 'cm-ai-del cm-ai-apart' : 'cm-ai-del';
     span.setAttribute('aria-label', 'Removed text');
     drawLater(
       span,
@@ -508,12 +510,17 @@ function inlineChanges(
 function wordMarks(start: number, parts: readonly WordChange[], code: Code): Range<Decoration>[] {
   const ranges: Range<Decoration>[] = [];
   let at = start;
-  for (const part of parts) {
+  parts.forEach((part, index) => {
     if (part.kind === 'insert') ranges.push(insMark.range(at, at + part.text.length));
-    else if (part.kind === 'delete')
-      ranges.push(Decoration.widget({ widget: new RemovedWordsWidget(part.text, code) }).range(at));
+    else if (part.kind === 'delete') {
+      const next = parts[index + 1];
+      const apart = next?.kind === 'insert' && !/\s$/.test(part.text) && !/^\s/.test(next.text);
+      ranges.push(
+        Decoration.widget({ widget: new RemovedWordsWidget(part.text, code, apart) }).range(at),
+      );
+    }
     if (part.kind !== 'delete') at += part.text.length;
-  }
+  });
   return ranges;
 }
 
@@ -636,6 +643,7 @@ const theme = EditorView.baseTheme({
     WebkitBoxDecorationBreak: 'clone',
     whiteSpace: 'pre-wrap',
   },
+  '.cm-ai-apart': { marginRight: '0.5ch' },
   // Its own row above the change: the small caption left, the icon buttons at the right edge.
   '.cm-ai-actions': {
     minHeight: '1.75rem',

@@ -49,8 +49,12 @@
       display: none;
     }
   }
-  // useFit drops a count that would still be cut short at the step it settles on.
-  &[data-count-dropped] .previewText {
+  // useFit drops a count that would still be cut short at the step it settles on, and with it the
+  // key hints and the position where a read-only reason would be.
+  &[data-count-dropped] .previewText,
+  &[data-reason-first] .previewText,
+  &[data-reason-first] .hints,
+  &[data-reason-first] .position {
     display: none;
   }
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { Overlay, StatusBar } from './StatusBar';
 import { ClarityEditor, type RawMarkupControl } from './ClarityEditor';
 import { EditorSelection, EditorState } from '@codemirror/state';
-import { EditorView, keymap, runScopeHandlers, type ViewUpdate } from '@codemirror/view';
+import { EditorView, keymap, runScopeHandlers, showTooltip, type ViewUpdate } from '@codemirror/view';
 import { useSettingsStore } from '../../stores/settings';
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 import { countConflicts, enhancedMarkupType, exportLegacy, lowerElementTags, markupColors, type MarkupGlobals, markupIcons, markupLineClasses, markupRetired, parseMarkup, type Tooltip, writeConflictMarkers, writeVariable } from '@clarity/core';
@@ -127,6 +127,11 @@ describe('status bar', () => {
     });
     render(bar({ readOnlyReason: 'Paused: another tab changed your drafts.' }));
     expect(status().dataset.fit).toBe('2');
+    // Still cut there: the hints and the position make room for it until the reason fits.
+    expect(status().hasAttribute('data-reason-first')).toBe(true);
+    widths.mockReturnValue(200);
+    render(bar({ readOnlyReason: 'Read-only.' }));
+    expect(status().hasAttribute('data-reason-first')).toBe(false);
     // A shown preview item squeezed below its content counts as crowded (its key hint would draw
     // over the position); an idle, unreserved one may shrink freely.
     const onShow = () => undefined;
@@ -2837,6 +2842,9 @@ describe('in the editor', () => {
         mouse('mouseover');
         const untag = host.querySelector<HTMLButtonElement>('.cm-symbol-fix')!;
         expect(untag.textContent).toBe('Untag');
+        // In a short text it keeps its height, so the button stays inside it.
+        const popover = view.state.facet(showTooltip).find((tooltip) => tooltip);
+        expect(popover!.create(view).resize).toBe(false);
         // A tap on the button first leaves the text under it.
         mouse('mouseout', untag);
         act(() => untag.click());

@@ -1,4 +1,4 @@
-import { type EditorSelection } from '@codemirror/state';
+import { type EditorSelection, type Transaction } from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -20,6 +20,37 @@ export function nativeTouchSelection(): boolean {
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(pointer: coarse)').matches
   );
+}
+
+/**
+ * Whether a transaction is typing that suggestions follow. An on-screen keyboard composes every
+ * word it types, so on a touch screen a composition counts, except where it only takes letters
+ * away (Backspace). On a computer a composition spells another script, and nothing is offered.
+ */
+export function isTyping(transaction: Transaction): boolean {
+  if (!transaction.docChanged || !transaction.isUserEvent('input.type')) return false;
+  if (!transaction.isUserEvent('input.type.compose')) return true;
+  if (!nativeTouchSelection()) return false;
+  let typed = false;
+  transaction.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
+    if (inserted.length) typed = true;
+  });
+  return typed;
+}
+
+/**
+ * Ends the word an on-screen keyboard is composing, before its text is replaced. Chrome on Android
+ * types through an EditContext, which keeps the word's old place while it is composed (also when
+ * the caret was only put on it): the next key would write over the start of what took its place.
+ * Detaching it ends the composition; the focus, and with it the keyboard, stays.
+ */
+export function endComposition(view: EditorView): void {
+  if (!view.compositionStarted) return;
+  const content = view.contentDOM as HTMLElement & { editContext?: unknown };
+  const context = content.editContext;
+  if (!context) return;
+  content.editContext = null;
+  content.editContext = context;
 }
 
 /**

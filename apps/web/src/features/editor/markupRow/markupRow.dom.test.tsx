@@ -18,6 +18,7 @@ import { leadEntries, type MarkupEntry, rowEntries, rowOrder, rowSeparator } fro
 import { markupEntries, seedMigratedSnippets } from '../suggest/snippetTestSupport';
 import { followKeyboard, useKeyboardFollow, useKeyboardInset } from '../../../ui/useKeyboardInset';
 import { useMarkupRow } from './useMarkupRow';
+import { useSnippetCatalogue } from '../suggest/custom';
 
 describe("chips", () => {
 const globals: MarkupGlobals = { variables: 'var damage = 25', titles: '' };
@@ -98,6 +99,54 @@ function press(view: EditorView, key: string, init: KeyboardEventInit = {}) {
   });
   return handled;
 }
+
+
+describe('chips while an on-screen keyboard composes', () => {
+  const pointer = (coarse: boolean) =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: coarse && query === '(pointer: coarse)',
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+  const compose = (view: EditorView, from: number, to: number, insert: string) =>
+    act(() =>
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: from + insert.length },
+        userEvent: 'input.type.compose',
+      }),
+    );
+
+  it('offers the icon on a touch screen, letter by letter or for a whole word', () => {
+    pointer(true);
+    const view = mount('Gain ');
+    compose(view, 5, 5, 'a');
+    compose(view, 6, 6, 'r');
+    expect(chipState(view.state)).toBeNull();
+    compose(view, 7, 7, 'c');
+    expect(chipState(view.state)?.markup).toBe('<arc/>');
+    press(view, 'Enter');
+    expect(view.state.doc.toString()).toBe('Gain <arc/>');
+    expect(chipState(view.state)).toBeNull();
+    compose(view, 11, 11, ' ');
+    compose(view, 12, 12, 'void');
+    expect(chipState(view.state)?.markup).toBe('<void/>');
+  });
+
+  it('does not offer for letters the keyboard takes away, as with Backspace', () => {
+    pointer(true);
+    const view = mount('Gain arcs');
+    compose(view, 8, 9, '');
+    expect(chipState(view.state)).toBeNull();
+  });
+
+  it('stays quiet on a computer', () => {
+    pointer(false);
+    const view = mount('Gain ');
+    compose(view, 5, 5, 'arc');
+    expect(chipState(view.state)).toBeNull();
+  });
+});
 
 
 describe('suggestion chips for a typed tag word', () => {
@@ -1344,6 +1393,36 @@ describe('the markup row', () => {
     expect(second.state.doc.toString()).toBe('y <pvp [value] />');
   });
 
+  it('Base and enhanced on a selection keeps it as the base and goes on to the enhanced text', () => {
+    const view = mount('Deals 15 damage');
+    act(() => view.dispatch({ selection: { anchor: 6, head: 8 } }));
+    click(entryButton('base-enhanced-pair'));
+    const { from, to } = view.state.selection.main;
+    expect(view.state.sliceDoc(from, to)).toBe('enhanced');
+    act(() => view.dispatch(view.state.replaceSelection('17')));
+    expect(view.state.doc.toString()).toBe('Deals {{15}{17}} damage');
+    // Without a selection it starts on the base, as before.
+    const second = mount('Deals ');
+    click(entryButton('base-enhanced-pair'));
+    const main = second.state.selection.main;
+    expect(second.state.sliceDoc(main.from, main.to)).toBe('base');
+  });
+
+  it('keeps the places of the team buttons until the team list has loaded', () => {
+    act(() => useSnippetCatalogue.setState({ byLang: {}, account: 'x' }));
+    const view = mount('x ');
+    const ids = () => rowButtons().map((button) => button.dataset.entry);
+    const first = ids();
+    expect(first).toEqual(expect.arrayContaining(['pair', 'pve', 'pvp']));
+    expect(entryButton('pve').getAttribute('aria-disabled')).toBe('true');
+    click(entryButton('pve'));
+    expect(view.state.doc.toString()).toBe('x ');
+    expect(host.querySelector('[data-row-note]')).toBeNull();
+    act(() => seedMigratedSnippets());
+    expect(ids()).toEqual(first);
+    expect(entryButton('pve').hasAttribute('aria-disabled')).toBe(false);
+  });
+
   it('the enhanced arrow symbol goes in at the caret and never replaces the selection', () => {
     const view = mount('Amount 5');
     act(() => view.dispatch({ selection: { anchor: 7, head: 8 } }));
@@ -1356,7 +1435,12 @@ describe('the markup row', () => {
     act(() => view.dispatch({ selection: { anchor: 3 } }));
     click(entryButton('icon:solar'));
     expect(view.state.doc.toString()).toBe('<bold word />');
-    expect(host.querySelector('[role=status]')?.textContent).toMatch(/Cannot insert markup/);
+    const note = host.querySelector<HTMLElement>('[data-row-note]')!;
+    expect(note.textContent).toMatch(/Cannot insert markup/);
+    // It stands on the buttons, inside the bar, and a click clears it.
+    expect(note.parentElement!.contains(host.querySelector('[role=toolbar]'))).toBe(true);
+    click(note);
+    expect(host.querySelector('[data-row-note]')).toBeNull();
   });
 
   it('arrow keys move along the row, a number key inserts, and Esc returns to the text', () => {
@@ -1497,6 +1581,19 @@ describe('the All popover', () => {
       ).toBeLessThan(60);
     // The footer is one short line until something is hovered.
     expect(popover.querySelector('p')!.textContent!.length).toBeLessThan(60);
+  });
+
+  it.each([
+    [true, 'Tap to insert · Enter inserts the first match'],
+    [false, 'Hover for details · Enter inserts the first match'],
+  ])('its hint names what the pointer in hand does (touch: %s)', (coarse, hint) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: coarse && query === '(pointer: coarse)',
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    mount('x');
+    expect(openAll().querySelector('p')!.textContent).toBe(hint);
   });
 
   it('keeps global variables in their own group, apart from the tooltip variables', () => {

@@ -118,7 +118,13 @@ export function LinkPopover({
 
   useLayoutEffect(() => {
     const field = open.focus === 'target' ? targetField.current : textField.current;
-    if (open.focus && focusOnOpen(field)) field?.select();
+    if (!open.focus || !field) return;
+    // Just inserted, with something to fill in: what is typed next belongs in the field, also on a
+    // touch screen, where it would otherwise go into the text.
+    if (open.blank.text || open.blank.target) field.focus();
+    else if (!focusOnOpen(field)) return;
+    field.select();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once each time the link is opened.
   }, [open.focus, open.request]);
 
   // Focus never falls to the page when the link goes away under a focused field (undo).

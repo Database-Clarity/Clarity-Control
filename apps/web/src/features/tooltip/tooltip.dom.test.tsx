@@ -11,6 +11,7 @@ import { guidedFixture } from '../../../test/guided-fixture';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { workspaceShortcutsBlocked } from '../../ui/interaction';
 import { EditorPaneHeader } from './EditorPaneHeader';
+import styles from './TooltipPage.module.scss';
 import { fitTools, phoneFit } from './EditorMore';
 import { EnglishRaw } from './EnglishRaw';
 import { type ReadingSlotIndex, ReadingSlots } from '../preview/ReadingTooltip';
@@ -410,6 +411,25 @@ describe('inline tools (phone tool row)', () => {
     expect(phoneFit([60], { ...layout, queue: 300, room: 40 })).toBe(1);
   });
 
+  it("a draft's Discard never pushes the queue to a line of its own", () => {
+    const layout = { gap: 6, headerGap: 6, more: 36, queue: 120, room: 60 + 6 + 60 + 6 + 120 };
+    // Raw, Markup, and the queue on one line; with Discard two of the three go to More.
+    expect(phoneFit([60, 60], layout)).toBe(2);
+    expect(phoneFit([60, 60, 60], layout, false, [60, 60])).toBe(1);
+    // More is there already: Discard alone joins it.
+    const more = { ...layout, room: layout.room + 6 + 36 };
+    expect(phoneFit([60, 60], more, true)).toBe(2);
+    expect(phoneFit([60, 60, 60], more, true, [60, 60])).toBe(2);
+    // One tool is inline and the rest in More already: the draft adds none to the line.
+    const some = { ...layout, queue: 110, room: 250 };
+    expect(phoneFit([44, 66, 180], some)).toBe(1);
+    expect(phoneFit([44, 66, 64, 180], some, false, [44, 66, 180])).toBe(1);
+    expect(phoneFit([44, 240], some, true)).toBe(1);
+    expect(phoneFit([44, 64, 240], some, true, [44, 240])).toBe(1);
+    // The queue had its own line before: the tools keep the whole one above it.
+    expect(phoneFit([60, 60, 60], { ...layout, room: 192 }, false, [60, 60])).toBe(3);
+  });
+
   it('shows what fits inline with the same handlers, and More only for the overflow', async () => {
     phone(true);
     // A row 1000px wide where every tool is 60px: everything fits inline; More holds only Grouped.
@@ -481,6 +501,87 @@ describe('inline tools (phone tool row)', () => {
     ]);
     rect.mockRestore();
     line.mockRestore();
+  });
+
+  it('holds the place of the draft dot, and moves what no longer fits into More', async () => {
+    phone(true);
+    let callback: (() => void) | undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(run: () => void) {
+          callback = run;
+        }
+        observe() {
+          queueMicrotask(() => callback?.());
+        }
+        disconnect() {}
+      },
+    );
+    // The language takes 80px, the dot 8px, each tool 60px, and More 36px.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const width = this.dataset.label
+          ? 60
+          : this.hasAttribute('data-more')
+            ? 36
+            : this.tagName === 'SELECT'
+              ? 80
+              : this.className === styles.dot
+                ? 8
+                : 0;
+        return { width, height: 36, top: 0, left: 0, right: width, bottom: 36 } as DOMRect;
+      });
+    // Room for the language, the dot, and More, but for no tool.
+    const line = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(80 + 8 + 40);
+    const toggle = vi.fn();
+    const render = (draft: boolean) =>
+      act(async () =>
+        root.render(
+          <MemoryRouter>
+            <EditorPaneHeader
+              lang="en"
+              draft={draft}
+              saving={false}
+              onDiscard={() => {}}
+              reason={null}
+              onSwitch={() => {}}
+              overrides={[]}
+              activeOverride={undefined}
+              onEditOverride={() => {}}
+              onBack={() => {}}
+              moreControls={<button>Add to worklist</button>}
+              markup={{ open: true, toggle: () => {} }}
+              rawControl={{ active: true, toggle }}
+            />
+          </MemoryRouter>,
+        ),
+      );
+    try {
+      for (const draft of [false, true]) {
+        await render(draft);
+        expect(host.querySelectorAll(`.${styles.dot}`)).toHaveLength(1);
+        expect(q('[aria-label="Unsaved draft"]') !== null).toBe(draft);
+        expect(host.querySelector('[data-wrap]')).toBeNull();
+        expect(button('Raw markup')).toBeUndefined();
+        expect(button('Discard this draft')).toBeUndefined();
+      }
+      await openMore();
+      const raw = button('Raw markup')!;
+      expect(raw.getAttribute('aria-pressed')).toBe('true');
+      await click(raw);
+      expect(toggle).toHaveBeenCalledOnce();
+      await click(q('button[aria-label="Close Editor tools"]')!);
+      // With room, Raw is one of the row's tools and looks like the one beside it.
+      line.mockReturnValue(1000);
+      await act(async () => callback?.());
+      expect(button('Raw markup')!.className).toBe(button('Markup bar')!.className);
+      expect(button('Raw markup')!.getAttribute('aria-pressed')).toBe('true');
+    } finally {
+      rect.mockRestore();
+      line.mockRestore();
+    }
   });
 });
 });
@@ -1248,6 +1349,61 @@ describe('translate mode right pane', () => {
     );
     expect(workspace.getAttribute('data-view')).toBe('source');
     expect(compendiumRenders).toBe(0);
+  });
+  it('keeps the scroll position of each phone tab, for one tooltip', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 700px)',
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    width = 390;
+    let at = 0;
+    vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => at);
+    vi.stubGlobal('scrollTo', (_x: number, y: number) => (at = y));
+    // The page's own header takes 32px above the tabs.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => ({ width: 390, left: 0, top: 32 - at }) as DOMRect,
+    );
+    const show = (tooltip: number) =>
+      act(() =>
+        root.render(
+          <VariantWorkspace
+            tooltip={tooltip}
+            editor={<div>Editor</div>}
+            preview={<div>Preview</div>}
+            compendium={<div>Sheet</div>}
+          />,
+        ),
+      );
+    const open = (name: string) =>
+      act(() =>
+        [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+          .find((button) => button.textContent === name)!
+          .click(),
+      );
+    show(1);
+    at = 400;
+    open('Preview');
+    // Its top: the tabs stay where they are, right below the header.
+    expect(at).toBe(32);
+    at = 150;
+    open('Compendium');
+    expect(at).toBe(32);
+    open('Editor');
+    expect(at).toBe(400);
+    open('Preview');
+    expect(at).toBe(150);
+    // Another tooltip starts over; the editor scrolls its own text to the top.
+    show(2);
+    expect(at).toBe(32);
+    at = 90;
+    open('Editor');
+    expect(at).toBe(32);
+    at = 10;
+    // Nothing above the tabs was scrolled away yet: it stays in view.
+    open('Compendium');
+    expect(at).toBe(10);
   });
   it('does no hidden Compendium work on a phone', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({

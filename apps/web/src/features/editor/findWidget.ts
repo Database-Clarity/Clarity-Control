@@ -8,13 +8,12 @@ import {
   findPrevious,
   getSearchQuery,
   openSearchPanel,
-  replaceAll,
-  replaceNext,
   SearchQuery,
   selectMatches,
   setSearchQuery,
   closeSearchPanel,
 } from '@codemirror/search';
+import { replaceMatch, replaceMatches, visibleFind } from './visibleFind';
 
 /**
  * The find and replace widget: one compact row at the top right of the text (find field with its
@@ -379,10 +378,10 @@ class FindWidget implements Panel {
         closeSearchPanel(view);
         break;
       case 'replace':
-        replaceNext(view);
+        replaceMatch(view);
         break;
       case 'replaceAll':
-        replaceAll(view);
+        replaceMatches(view);
         break;
       case 'toggleReplace':
         if (this.dom.dataset.replace === 'open') {
@@ -409,9 +408,9 @@ class FindWidget implements Panel {
     const inField = event.target === this.search || event.target === this.replace;
     if (key === 'Enter' && !event.isComposing && (inField || event.altKey)) {
       event.preventDefault();
-      if (mod && event.altKey) replaceAll(view);
+      if (mod && event.altKey) replaceMatches(view);
       else if (event.altKey) selectMatches(view);
-      else if (event.target === this.replace) replaceNext(view);
+      else if (event.target === this.replace) replaceMatch(view);
       else (event.shiftKey ? findPrevious : findNext)(view);
       return;
     }
@@ -624,4 +623,4 @@ export function findWidgetPanel(view: EditorView): Panel {
   return new FindWidget(view);
 }
 
-export const findWidgetExtension: Extension = replaceOpenField;
+export const findWidgetExtension: Extension = [replaceOpenField, visibleFind];

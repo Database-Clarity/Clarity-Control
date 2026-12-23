@@ -321,6 +321,24 @@ describe('AI hunks', () => {
     expect(text(v)).toBe('Hits with a long line of old text.');
   });
 
+  it('keeps a removed word apart from the word that replaces it', async () => {
+    const { view: v } = editor('Lasts for a long time of 5 second and more.');
+    applyProposal(v, 'Lasts for a long time of 5 seconds and more.');
+    await Promise.resolve();
+    const removed = v.dom.querySelector('.cm-ai-del')!;
+    expect(removed.textContent).toBe('second');
+    expect(removed.classList.contains('cm-ai-apart')).toBe(true);
+    expect(text(v)).toBe('Lasts for a long time of 5 seconds and more.');
+  });
+
+  it('adds no gap where the removed words bring their own space', async () => {
+    const { view: v } = editor('Hits with a very long line of text here.');
+    applyProposal(v, 'Hits with a long line of text here.');
+    await Promise.resolve();
+    expect(v.dom.querySelector('.cm-ai-del')).not.toBeNull();
+    expect(v.dom.querySelector('.cm-ai-apart')).toBeNull();
+  });
+
   it('marks small edits on each changed line inside the line', () => {
     const { view: v } = editor('One long line here.\nAnother long line here.');
     applyProposal(v, 'One long line changed here.\nAnother long line changed here.');

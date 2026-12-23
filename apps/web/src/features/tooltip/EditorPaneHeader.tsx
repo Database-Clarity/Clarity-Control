@@ -5,7 +5,14 @@ import { languageLabel } from '../../languageLabels';
 import { GroupedPerks } from './GroupedPerks';
 import { EnhancedArrow } from '../../ui/EnhancedArrow';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
-import { DiscardConfirm, EditorMore, PhoneTools, type QueueBack, type ToolId } from './EditorMore';
+import {
+  DiscardConfirm,
+  EditorMore,
+  PhoneTools,
+  rawButton,
+  type QueueBack,
+  type ToolId,
+} from './EditorMore';
 import type { GroupedPerk } from './grouping';
 import { editLabel, type OverrideTarget } from './variants';
 import styles from './TooltipPage.module.scss';
@@ -135,18 +142,7 @@ export function EditorPaneHeader({
 
 function RawMarkupButton({ control }: { control: RawMarkupControl | null }) {
   return (
-    <button
-      type="button"
-      className={styles.ghost}
-      data-raw-toggle
-      aria-pressed={control?.active ?? false}
-      aria-label="Raw markup"
-      aria-keyshortcuts="Control+Shift+Period"
-      title="Show the raw markup instead of symbols and colours (Ctrl+Shift+.)"
-      disabled={!control}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={control?.toggle}
-    >
+    <button {...rawButton(control)} className={styles.ghost}>
       Raw
     </button>
   );
@@ -642,17 +638,17 @@ function PhoneToolRow({
       ) : (
         marksControl
       )}
-      {draft && (
+      {/* Its place is always held: the first letter typed must not move the row or the text. */}
+      {draft ? (
         <span className={styles.dot} role="img" aria-label="Unsaved draft" title="Unsaved draft" />
-      )}
-      {!draft && reserveDraft && (
+      ) : (
         <span className={styles.dot} style={{ visibility: 'hidden' }} aria-hidden="true" />
       )}
       {draftLoader}
-      {rawControl !== undefined && <RawMarkupButton control={rawControl} />}
       <PhoneTools
         // The tools fit the room left of them: they measure again when the draft button comes or goes.
         key={draftLoader ? 'after-draft' : 'tools'}
+        raw={rawControl}
         markup={markup}
         draft={draft}
         reserveDraft={reserveDraft}

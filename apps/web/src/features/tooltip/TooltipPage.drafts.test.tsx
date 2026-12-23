@@ -777,3 +777,35 @@ describe('a draft for a tooltip that has text', () => {
     await page.unmount();
   });
 });
+
+it.each([true, false])(
+  'Discard gives the editor the focus only without a touch screen (touch: %s)',
+  async (coarse) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: coarse && query === '(pointer: coarse)',
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    useRealEditor = true;
+    const base = tooltip(12, '');
+    setData({ 12: base });
+    useDraftStore.setState({ drafts: { 12: { base, next: tooltip(12, 'Typed') } } });
+    const page = await mount('/t/12');
+    await page.settle();
+    const editor = EditorView.findFromDOM(page.host.querySelector<HTMLElement>('.cm-editor')!)!;
+    const press = (label: string) =>
+      act(async () =>
+        [...document.querySelectorAll<HTMLButtonElement>('button')]
+          .find((button) => (button.getAttribute('aria-label') ?? button.textContent) === label)!
+          .click(),
+      );
+    (document.activeElement as HTMLElement).blur();
+    await press('Discard this draft');
+    await press('Discard');
+    await page.settle();
+    expect(editor.state.doc.toString()).toBe('');
+    expect(document.activeElement === editor.contentDOM).toBe(!coarse);
+    await page.unmount();
+  },
+);
