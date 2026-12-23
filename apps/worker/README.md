@@ -171,8 +171,11 @@ The hourly trigger starts it too, unless a run is active or ended in the last 50
 minutes, or that hour already started the item list's run (one start per
 invocation, for the CPU limit). GitHub's own schedule stays as a backup. When the
 last finished run failed, `GET /compendium/refresh/status?includeHistory=1` adds
-`failure` (`refused`, `reason`, `failedAt`, `runUrl`); `refused` means the importer
+`failure` (`refused`, `reason`, `tabs?`, `failedAt`, `runUrl`); `refused` means the importer
 uploaded the `compendium-refresh-rejected` artifact, so its safety check refused the sheet.
+`tabs` then names the lost tabs, from the importer's annotation on its run, if GitHub lets
+the App's token read it. `successfulCheckAt` is null when GitHub does not say whether the
+last check was good.
 `COMPENDIUM_OWNER` defaults to `GITHUB_OWNER`, `COMPENDIUM_REPO` to
 `Compendium-data`, `COMPENDIUM_REF` to `main`, and `COMPENDIUM_WORKFLOW` to
 `compendium.yml`. The same organization installation must cover both repositories,
