@@ -89,6 +89,33 @@ it('confirms replayed English and Compendium with publisher-owned metadata', asy
   expect(confirms(member, { hash: 10, base, next: tooltip(10, 'Increased damage by 16%.') })).toBe(
     false,
   );
+
+  // The same cells again with a new time are no change: the batch may hold somebody else's.
+  const linked = { ...base, compendium: link };
+  const theirs = { ...link, rowKey: 'Their row' };
+  const holds = (compendium: typeof link | undefined) => ({
+    ...member,
+    proposed: { ...member.proposed, compendium },
+  });
+  for (const stored of [link, theirs, undefined]) {
+    expect(confirms(holds(stored), { hash: 10, base: linked, next })).toBe(true);
+    // Real changes still have to be there: other cells, another place, no link, and the text.
+    for (const compendium of [
+      { ...next.compendium, snapshot: { plain: 'Mine', runs: [{ text: 'Mine' }] } },
+      { ...next.compendium, rowKey: 'My row' },
+    ])
+      expect(
+        confirms(holds(stored), { hash: 10, base: linked, next: { ...next, compendium } }),
+      ).toBe(false);
+    expect(confirms(holds(stored), { hash: 10, base: linked, next: proposed })).toBe(!stored);
+    expect(
+      confirms(holds(stored), {
+        hash: 10,
+        base: linked,
+        next: { ...next, text: tooltip(10, 'Mine').text },
+      }),
+    ).toBe(false);
+  }
 });
 const data = {
   aliases: {},
