@@ -965,10 +965,10 @@ describe('the docked keyboard bar', () => {
     (isPhone) => {
       phone = isPhone;
       const view = mount({ tooltipHash: 1, value: 'entry text' });
-      mount({ tooltipHash: 1, value: 'entry text', stepping: true });
+      mount({ tooltipHash: 2, value: 'next text', stepping: true });
       act(() => view.dispatch({ selection: { anchor: 5 } }));
       const scrolls = vi.spyOn(EditorView, 'scrollIntoView');
-      mount({ tooltipHash: 1, value: 'entry text', stepping: false });
+      mount({ tooltipHash: 2, value: 'next text', stepping: false });
       expect(scrolls.mock.calls).toEqual([[0, { y: isPhone ? 'nearest' : 'start' }]]);
       expect(view.state.selection.main.head).toBe(0);
     },
@@ -1475,7 +1475,27 @@ describe('the markup row', () => {
     expect(at('inline:bold', 8, 10)).toBe('Deals {{<bold 15 />}{17}} damage');
     expect(at('inline:bold', 12, 14)).toBe('Deals {{15}{<bold 17 />}} damage');
     expect(at('inline:bold', 6, 16)).toBe('Deals <bold {{15}{17}} /> damage');
+    for (const id of ['inline:bold', 'pve', 'pvp'])
+      for (const [from, to] of [
+        [6, 16],
+        [0, doc.length],
+      ] as const) {
+        const text = at(id, from, to);
+        expect(text, `${id} around ${from}-${to}`).toMatch(/<\w+ .*\{\{15\}\{17\}\}.* \/>/);
+        expect(text.split('{{')).toHaveLength(2);
+      }
     expect(at('icon:primary', 6)).toBe('Deals <primary/>{{15}{17}} damage');
+    // A pair never goes into, or around, another pair; beside it is fine.
+    for (const [from, to] of [
+      [8, 10],
+      [9, 9],
+      [12, 14],
+      [6, 16],
+    ] as const) {
+      expect(at('base-enhanced-pair', from, to), `pair at ${from}-${to}`).toBe(doc);
+      expect(host.querySelector('[data-row-note]')!.textContent).toMatch(/Cannot insert markup/);
+    }
+    expect(at('base-enhanced-pair', 6)).toBe('Deals {{base}{enhanced}}{{15}{17}} damage');
   });
 
   it.each([
@@ -1795,6 +1815,54 @@ describe('the All popover', () => {
     );
     expect(filtered).not.toContain('Markup tools');
     expect(filtered).toContain('Symbols');
+  });
+
+  it('Enter takes the option named as typed before one that only contains the word', () => {
+    const view = mount('x ');
+    const names = () => {
+      const popover = openAll();
+      const filter = popover.querySelector<HTMLInputElement>('input')!;
+      act(() => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        setter.call(filter, 'bold');
+        filter.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      const groups = [...popover.querySelectorAll('[role=group]')].map((node) =>
+        node.getAttribute('aria-label'),
+      );
+      act(
+        () =>
+          void filter.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+          ),
+      );
+      return groups;
+    };
+    const groups = names();
+    expect(groups[0]).toBe('Format');
+    expect(groups).toContain('Symbols');
+    expect(view.state.doc.toString()).toBe('x <bold Text />');
+    // Of two options with that name, the author's own leads.
+    const catalogue = useSnippetCatalogue.getState().byLang.en!;
+    act(() =>
+      useSnippetCatalogue.setState({
+        byLang: {
+          en: {
+            ...catalogue,
+            mine: [
+              {
+                ...catalogue.team[0]!,
+                snippet: { ...catalogue.team[0]!.snippet, id: 'mine:b', label: 'Bold' },
+                source: 'mine',
+                established: undefined,
+                enhanced: false,
+              },
+            ],
+          },
+        },
+      }),
+    );
+    expect(names().slice(0, 2)).toEqual(['Mine', 'Format']);
   });
 
   it('is compact: icon chips carry no label text, the name sits in the tooltip', () => {

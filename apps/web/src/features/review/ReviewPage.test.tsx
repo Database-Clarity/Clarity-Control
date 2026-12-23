@@ -5,11 +5,13 @@ import {
   MemoryRouter,
   Routes,
   Route,
+  createHashRouter,
   createMemoryRouter,
+  Link,
   RouterProvider,
   useLocation,
 } from 'react-router-dom';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { merge3, publishableHash, type Tooltip } from '@clarity/core';
 import { Layout } from '../navigation/Layout';
 import { ReviewPage } from './ReviewPage';
@@ -732,6 +734,83 @@ it('keeps ticks, filters, and Undo on Back from the editor and drops them on an 
   await act(async () => useAuthStore.setState({ user: { ...user, id: 2 } }));
   expect(counts()).toEqual([3, 0]);
   expect(button('Undo U').disabled).toBe(true);
+});
+
+describe('Back from Review, in the real address bar', () => {
+  let router: ReturnType<typeof createHashRouter> | undefined;
+  beforeEach(async () => {
+    // A new entry, so nothing lies ahead of it and the count below is exact.
+    window.history.pushState(null, '', '#/other');
+    bundle.pushed = { 10: 'published' };
+    await useDataStore.getState().load();
+    await pendingTooltips(useDataStore.getState().data!);
+    router = createHashRouter([
+      { path: '/other', element: <Link to="/review">Open Review</Link> },
+      { path: '/review', element: withList(), loader: reviewRoute },
+    ]);
+    await act(async () => root.render(<RouterProvider router={router!} />));
+  });
+  afterEach(() => {
+    router?.dispose();
+    window.history.replaceState(null, '', '/');
+  });
+  const address = () => window.location.hash;
+  const shows = (expected: string) => waitFor(() => expect(address()).toBe(expected));
+  async function type(target: string) {
+    await act(async () => {
+      window.location.hash = target;
+    });
+  }
+  async function back() {
+    await act(async () => window.history.back());
+  }
+
+  it('leaves at the first press when Review was opened by its address', async () => {
+    const entries = window.history.length;
+    await type('#/review');
+    await shows('#/review?hash=10');
+    await waitForReview();
+    expect(window.history.length).toBe(entries + 1);
+    // The published text still loads, without the redirect.
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('live=1'))).toBe(true);
+    await back();
+    await shows('#/other');
+  });
+
+  it('comes back to a plain Review entry, and leaves it at the next press', async () => {
+    // Entries as an earlier version left them: a plain one, then its corrected copy.
+    window.history.pushState(null, '', '#/review');
+    window.history.pushState(null, '', '#/review?hash=10');
+    await back();
+    await waitForReview();
+    await shows('#/review?hash=10');
+    await back();
+    await shows('#/other');
+  });
+
+  it('adds one entry when opened by a link, and Back leaves it', async () => {
+    const entries = window.history.length;
+    await act(async () => host.querySelector('a')!.click());
+    await shows('#/review?hash=10');
+    await waitForReview();
+    expect(window.history.length).toBe(entries + 1);
+    await back();
+    await shows('#/other');
+  });
+
+  it.each([
+    ['#/review?query=10', '#/review?query=10&hash=10'],
+    ['#/review?query=10&hash=999', '#/review?query=10&hash=10'],
+    ['#/review?kind=New', '#/review?kind=New&hash=10'],
+  ])('the page picks the change for %s in the same entry', async (typed, corrected) => {
+    const entries = window.history.length;
+    await type(typed);
+    await waitForReview();
+    await shows(corrected);
+    expect(window.history.length).toBe(entries + 1);
+    await back();
+    await shows('#/other');
+  });
 });
 
 it.each(['/review', '/review?query=10'])(

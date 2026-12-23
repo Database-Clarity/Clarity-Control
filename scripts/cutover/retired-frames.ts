@@ -1,6 +1,7 @@
 /**
  * One-time removal of the retired legendary frame texts that are still published (owner approval
- * 2026-11-25, "Yes, remove all 51 from the published files").
+ * 2026-11-25, "Yes, remove all 51 from the published files"). TEST lost all 51 that day. This removes
+ * the ones that production still has after its first publish.
  *
  *   plan <mirror.git> <live branch> <migration-inputs.json> <new output directory>
  *   push <mirror.git> <output directory> <live branch> <reviewed DATA> <reviewed LIVE>
@@ -45,24 +46,29 @@ import type { MigrationInputs } from '../publisher/globalsMigration.js';
 import { paths, Publisher } from '../publisher/publisher.js';
 import { translationRoots, translationRootsPath } from '../publisher/translations.js';
 
-/** The census the owner approved. The plan rebuilds it from data and refuses any difference. */
+/**
+ * The approved frames that are left after the first production publish. That publish removes nine
+ * empty ones by itself. Adaptive Burst (31057037) has a new text and stays, and its enhanced version
+ * (3449390870) then points to it. The plan rebuilds this list from data and refuses any difference.
+ */
 export const approvedHashes = [
-  31057037, 40492375, 183772609, 216781713, 263649945, 621911507, 715195141, 749936529, 757651572,
-  806997698, 836583820, 878286503, 895140517, 918679156, 996573084, 1019291327, 1220310607,
-  1236001742, 1294026524, 1322370662, 1395789926, 1525239159, 1636108362, 1713394949, 1739861752,
-  1748364716, 1817649409, 1827389998, 2057203855, 2101490074, 2170254329, 2353477480, 2662827496,
-  2732540911, 2757685314, 3030812579, 3114731754, 3252839262, 3330548924, 3364911712, 3419274965,
-  3449390870, 3468089894, 3615521782, 3665558569, 3794558792, 3920852688, 3983457027, 4000302358,
-  4074888076, 4172267910,
+  40492375, 621911507, 715195141, 749936529, 757651572, 878286503, 895140517, 996573084, 1220310607,
+  1236001742, 1322370662, 1525239159, 1636108362, 1713394949, 1739861752, 1748364716, 1817649409,
+  1827389998, 2057203855, 2101490074, 2170254329, 2353477480, 2662827496, 2732540911, 2757685314,
+  3030812579, 3114731754, 3252839262, 3330548924, 3364911712, 3419274965, 3468089894, 3615521782,
+  3665558569, 3794558792, 3920852688, 3983457027, 4000302358, 4074888076, 4172267910,
 ];
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 
 /** Own LIVE rows with English whose editor tooltip has none, with every reason to keep a row. */
-export function census(pub: Publisher, tree: Tree, perks: LegacyInput['perks']) {
+export function census(pub: Publisher, tree: Tree, live: string, input: LegacyInput) {
+  const { perks } = input;
   const aliases = pub.aliasesAt(tree);
   const moves = pub.movesAt(tree);
   const documents = new GlobalsPublisher(pub).documents(tree, 'tooltips');
-  const pushed = pushedSchema.parse(pub.read(tree, 'live/pushed.json'));
+  // The switch to production marked every row with its own published text. Another mark, or none,
+  // means that something else happened to the row.
+  const { roots: marked } = translationRoots(pub, tree, live, input);
   const items = pub.options.aliasFacts?.items ?? {};
   // Every number in a LIVE row, or in an authored text or association (also through its alias).
   const mentions = new Map<number, Set<string>>();
@@ -91,7 +97,7 @@ export function census(pub: Publisher, tree: Tree, perks: LegacyInput['perks']) 
       ...([hash, canonical].some((id) => documents[id] && hasTooltipText(documents[id]))
         ? ['editor text']
         : []),
-      ...(pushed[hash] ? ['publication marker'] : []),
+      ...(marked[hash] ? [] : ['no published mark of its own text']),
       ...(isMovedInactive(hash, moves) ? ['inactive move'] : []),
       ...Object.keys(tree)
         .filter((path) => path.startsWith('schedule/') && path.endsWith(`/tooltips/${hash}.json`))
@@ -217,7 +223,7 @@ export function planRemoval(pub: Publisher, inputs: MigrationInputs, approved = 
   const before = liveGlobalsInput(pub, live);
   if (git.blob(liveTree['liveDescriptions.json']) !== json(before))
     throw new Error('LIVE is not in the published format.');
-  const candidates = census(pub, tree, before.perks);
+  const candidates = census(pub, tree, live, before);
   const excluded = candidates.filter(({ keep }) => keep.length);
   const removed = candidates.filter(({ keep }) => !keep.length).map(({ hash }) => hash);
   if (!isDeepStrictEqual(removed, approved))
@@ -230,9 +236,16 @@ export function planRemoval(pub: Publisher, inputs: MigrationInputs, approved = 
     );
 
   // Today's exporter writes neither a row nor a stub for an empty tooltip and its grouped members,
-  // and an ordinary publish merges into the LIVE rows without bringing one back.
+  // and an ordinary publish merges into the LIVE rows without bringing one back. Only the documents
+  // that could write a removed row are asked: the others may wait for a publish of their own.
+  const documents = new GlobalsPublisher(pub).documents(tree, 'tooltips');
+  const sources = new Set(
+    candidates
+      .filter(({ keep }) => !keep.length)
+      .flatMap(({ hash, canonical }) => [hash, canonical]),
+  );
   const exported = exportWithInactiveMoves(
-    Object.values(new GlobalsPublisher(pub).documents(tree, 'tooltips')),
+    [...sources].flatMap((hash) => documents[hash] ?? []),
     0,
     facts,
     pub.aliasesAt(tree),
@@ -256,8 +269,12 @@ export function planRemoval(pub: Publisher, inputs: MigrationInputs, approved = 
     appCredits,
   );
   const now = pub.options.now();
+  // As after an ordinary removal of a member without a file: no row, so no mark (publisher.ts).
+  const pushed = pushedSchema.parse(pub.read(tree, 'live/pushed.json'));
+  for (const hash of removed) delete pushed[hash];
   const record: Tree = {
     ...tree,
+    'live/pushed.json': git.writeBlob(json(pushed)),
     [paths(newUlid(now)).log]: git.writeBlob(
       json({
         request: null,
@@ -276,18 +293,24 @@ export function planRemoval(pub: Publisher, inputs: MigrationInputs, approved = 
       }),
     ),
   };
-  // Unmarked rows are never active translation sources: only the index's LIVE commit moves.
+  // The removed rows leave the index of translation sources, and nothing else in it changes.
   if (tree[translationRootsPath]) {
-    const next = translationRoots(pub, tree, nextLive, after, { data: tree, liveCommit: live });
-    const index = pub.read<typeof next>(tree, translationRootsPath);
-    if (!isDeepStrictEqual(index, { ...next, liveCommit: live }))
+    const previous = { data: tree, liveCommit: live };
+    const next = translationRoots(pub, record, nextLive, after, previous);
+    const index = pub.read<typeof next>(tree, translationRootsPath)!;
+    const roots = { ...index.roots };
+    for (const hash of removed) delete roots[hash];
+    if (
+      !isDeepStrictEqual({ ...index, liveCommit: nextLive, roots }, next) ||
+      index.liveCommit !== live
+    )
       throw new Error('The translation source index is not current. Run the pipeline first.');
     record[translationRootsPath] = git.writeBlob(json(next));
   }
   const nextData = git.commit(
     data,
     record,
-    `${title}\n\nRecord the removal from ${liveBranch}. Authored files, markers, and\nstored source snapshots stay as they are.\n`,
+    `${title}\n\nRecord the removal from ${liveBranch}. Their published marks go with\nthem. Authored files and stored source snapshots stay as they are.\n`,
     appCredits,
   );
   git.casMany([

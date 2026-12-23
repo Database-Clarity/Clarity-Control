@@ -36,6 +36,16 @@ export function initialReviewParams(
   return next;
 }
 
+/**
+ * Whether the browser is at this address already: it was typed, or Back or Forward led to it. A
+ * link is still on its way here, and the old address shows.
+ */
+function arrived({ pathname, search }: URL): boolean {
+  if (typeof window === 'undefined') return false;
+  const shown = new URL(window.location.hash.replace(/^#\/*/, '/'), window.location.origin);
+  return shown.pathname === pathname && shown.search === search;
+}
+
 /** Normalize prepared selection, then start loading the published text of every waiting change. */
 export function reviewRoute({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
@@ -60,7 +70,9 @@ export function reviewRoute({ request }: LoaderFunctionArgs) {
   const next = initialReviewParams(params, entries);
   // Finish canonical routing before mounting: a post-mount history replacement
   // flushes the newly inserted workspace layout and renders its parent again.
-  if (next.toString() !== params.toString())
+  // An entry that exists already is left to the page, which corrects it in place: a redirect would
+  // add a second one, and Back to the first would lead forward again.
+  if (next.toString() !== params.toString() && !arrived(url))
     return redirect(`/review${next.size ? `?${next}` : ''}`);
   if (apiUrl && user?.role)
     // Background only: the route commits at once, and rows never wait for these requests.

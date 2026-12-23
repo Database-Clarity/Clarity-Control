@@ -2,6 +2,7 @@ node_modules
 .vscode
 dist
 dist-feedback
+dist-migrate-*
 coverage
 *.tsbuildinfo
 .agents/

@@ -150,7 +150,7 @@ class FindWidget implements Panel {
   private readonly field: HTMLElement;
   private readonly replace: HTMLInputElement;
   private readonly count: HTMLElement;
-  /** What Replace all left as it is, until the text or the search changes. */
+  /** What Replace or Replace all left as it is, until the text or the search changes. */
   private readonly note = element('p', { class: 'fw-note', hidden: '' });
   private readonly flags: Record<'case' | 'word' | 're', HTMLButtonElement>;
   private readonly expand: HTMLButtonElement | null;

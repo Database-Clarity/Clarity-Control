@@ -153,6 +153,8 @@ export function AiDraft(props: AiDraftProps) {
   };
 
   const changes = count === 1 ? '1 change' : `${count} changes`;
+  // The phone's button has room for two digits.
+  const short = phone && count > 99;
   // While changes wait, the header holds one control, as the Draft button did: the text never
   // moves for it. A new run waits for the decisions anyway.
   if (count > 0)
@@ -163,9 +165,10 @@ export function AiDraft(props: AiDraftProps) {
         trigger={
           // Without AI access this button stands where "Load draft…" was, and takes its room.
           <span className={styles.trigger} data-room={canDraft ? undefined : 'Load draft…'}>
-            {changes}
+            {short ? '99+' : changes}
           </span>
         }
+        triggerLabel={short ? changes : undefined}
         triggerTitle="Keep or reject the AI changes"
         width={360}
       >

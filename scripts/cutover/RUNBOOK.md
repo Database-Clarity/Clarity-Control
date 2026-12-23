@@ -117,6 +117,37 @@ headers, sign-in evidence, and rollback artifact in `moved`. Local injected-orig
 artifacts must never be deployed. For each artifact retain a sorted relative-path
 SHA-256 inventory and hash that inventory; do not hash only index.html.
 
+## The two pages for the old addresses
+
+One command makes both pages from the frozen commit and checks them. It publishes
+nothing, and it refuses uncommitted changes and an output directory that exists:
+
+```powershell
+python -I D:/GitHub/Description-editor/.agents/t3/suite-lock/heavy.py node scripts/cutover/old-pages.mjs <new output directory>
+```
+
+It runs the local rehearsal above, builds the moved page with today's addresses,
+makes the notice for the oldest page, opens both at their real addresses with the
+network cut off, and writes `manifest.json` (source commit and file hashes).
+`PASS` on the last line is the only success.
+
+On the day, with the owner's word, copy `website/index.html` and `website/v2/` over
+a fresh checkout of the `website` branch, and keep every other file. Stage with
+`git -c core.autocrlf=false add -- index.html v2`, compare the staged files with the
+manifest, and push normally. To go back, revert that commit. The seven old data files
+and `versions.json` are on another branch of another repository (`live` in
+Live-Clarity-Database), so this push cannot change them. A tab that is already open
+keeps the old editor, with its upload buttons, until it is reloaded.
+
+To take away only the upload buttons of the oldest page, delete the three lines with
+`labelText: "Upload - ` from `assets/index-8be20f44.js` on the `website` branch.
+Leave `index.html` alone: the page then keeps Restore Backup, and cannot upload.
+
+## Frame texts after the first production publish
+
+`retired-frames.ts plan` accepts only the 40 approved rows that are left then, each
+with the published mark of its own text. It removes the rows and their marks.
+
 ## Owner-gated execution and recovery
 
 1. G1: re-read actual installed identities, held refs, heads, and receipts; settle

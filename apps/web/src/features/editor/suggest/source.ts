@@ -847,6 +847,7 @@ export function judgeItems(
         link: item.link,
         lineStyle: item.lineStyle,
         elementIcon: item.id.startsWith('icon:') && isElementName(item.id.slice(5)),
+        insert: item.insert,
       },
     );
     if (!rejection) return item;
