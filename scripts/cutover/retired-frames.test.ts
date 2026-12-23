@@ -1,9 +1,13 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { missingEnhancedEngineCapability } from '../../packages/core/src/index.js';
+import {
+  missingEnhancedEngineCapability,
+  publishableHashInput,
+} from '../../packages/core/src/index.js';
 import { appCredits, LocalRepository, type Tree } from '../publisher/git.js';
 import type { MigrationInputs } from '../publisher/globalsMigration.js';
 import { Publisher, type Options } from '../publisher/publisher.js';
@@ -43,8 +47,15 @@ const item = (hash: number, categoryId: string, exotic?: true) => ({
   ...(exotic ? { exotic } : {}),
 });
 type Files = Record<string, unknown>;
+const mark = (value: ReturnType<typeof tooltip>) =>
+  createHash('sha256').update(publishableHashInput(value)).digest('hex');
+const marks = {
+  500: mark(tooltip(500, 'Old frame')),
+  501: mark(tooltip(501, 'Old member')),
+  600: 'a'.repeat(64),
+};
 
-/** 500 is an emptied canonical frame, 501 its grouped member, 600 a frame with text, 700 a trait. */
+/** As after the first publish: 500 is an emptied canonical frame, 501 its grouped member, 600 a frame with text, 700 a trait. */
 function fixture(change: { data?: Files; perks?: Files; live?: Files; items?: Files } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'retired-frames-test-'));
   roots.push(root);
@@ -65,7 +76,7 @@ function fixture(change: { data?: Files; perks?: Files; live?: Files; items?: Fi
     ...change.items,
   };
   write(D, {
-    'live/pushed.json': { 600: 'a'.repeat(64) },
+    'live/pushed.json': marks,
     'live/tooltips/500.json': tooltip(500, 'Old frame'),
     'live/tooltips/501.json': tooltip(501, 'Old member'),
     'tooltips/500.json': tooltip(500, ''),
@@ -121,7 +132,7 @@ describe('retired frame removal', () => {
     expect(git.git(['show-ref'])).toBe(original);
   });
 
-  it('plans one LIVE commit without the rows and one RECORD that keeps every snapshot', () => {
+  it('plans one LIVE commit without the rows, and one RECORD without their marks', () => {
     const { git, plan } = fixture();
     const data = git.head(D)!;
     const live = git.head(L)!;
@@ -139,7 +150,10 @@ describe('retired frame removal', () => {
       [Object.keys(git.tree(git.head(D)!)).find((path) => !git.tree(data)[path])!]: log,
       ...rest
     } = git.tree(git.head(D)!);
-    expect(rest).toEqual(git.tree(data));
+    const pushed = rest['live/pushed.json'];
+    expect(JSON.parse(git.blob(pushed))).toEqual({ 600: marks[600] });
+    // Every authored file and stored snapshot stays.
+    expect(rest).toEqual({ ...git.tree(data), 'live/pushed.json': pushed });
     expect(JSON.parse(git.blob(log))).toMatchObject({
       liveCommit: git.head(L),
       result: { message: 'Remove 2 retired legendary frame texts (owner approved)' },
@@ -166,7 +180,17 @@ describe('retired frame removal', () => {
       },
       'editor text',
     ],
-    ['a marker', { data: { 'live/pushed.json': { 501: 'a'.repeat(64) } } }, 'publication marker'],
+    [
+      'a mark of another text',
+      { data: { 'live/pushed.json': { ...marks, 501: 'b'.repeat(64) } } },
+      'no published mark of its own text',
+    ],
+    [
+      'a row without a mark',
+      { data: { 'live/pushed.json': { 500: marks[500] } } },
+      'no published mark of its own text',
+    ],
+    ['a row that is already gone', { perks: { 501: undefined } }, 'missing":[501]'],
     [
       'a stub that needs the row',
       { perks: { 800: { hash: 800, aliasOf: 501, aliasKind: 'frame' } } },
@@ -189,7 +213,14 @@ describe('retired frame removal', () => {
     ],
     [
       'an unapproved row',
-      { perks: { 502: row(502, 'Old') }, items: { 502: item(502, 'weapon-frame') } },
+      {
+        perks: { 502: row(502, 'Old') },
+        items: { 502: item(502, 'weapon-frame') },
+        data: {
+          'live/tooltips/502.json': tooltip(502, 'Old'),
+          'live/pushed.json': { ...marks, 502: mark(tooltip(502, 'Old')) },
+        },
+      },
       'unapproved":[502]',
     ],
     [

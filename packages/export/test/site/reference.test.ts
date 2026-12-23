@@ -1025,10 +1025,10 @@ const lines = file.descriptions[perk.description].en;`);
   ).toEqual(['https://data.d2clarity.com/clarity/v2/descriptions.json']);
   expect(start.textContent).toContain('holds every published perk with every available data part');
   expect(start.textContent).not.toContain('categories chosen for its project');
-  for (const project of ['clarity', 'dim', 'lightgg', 'braytech']) {
-    const url = `https://data.d2clarity.com/${project}/v2/descriptions.json`;
-    expect(llms).toContain(url);
-  }
+  // The other apps' files stay out of it (owner 2026-12-01).
+  expect(llms.match(/https:\S+\/v2\/descriptions\.json/g)).toEqual([
+    'https://data.d2clarity.com/clarity/v2/descriptions.json',
+  ]);
   expect(start.querySelector('a[href="https://control.d2clarity.com/#/exports"]')).not.toBeNull();
   expect(llms).toContain('https://control.d2clarity.com/#/exports');
   expect(page.querySelectorAll('noscript')).toHaveLength(1);

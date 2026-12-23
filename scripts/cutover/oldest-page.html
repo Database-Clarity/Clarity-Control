@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Clarity description builder has closed</title>
+    <script>
+      // The /v2/ editor had the same address, so its theme setting applies here too.
+      try {
+        var stored = JSON.parse(localStorage.getItem('clarity-settings:device:v1') || '{}');
+        if (stored && (stored.theme === 'light' || stored.theme === 'dark'))
+          document.documentElement.dataset.theme = stored.theme;
+      } catch (error) {
+        /* Storage is optional; the page follows the system theme. */
+      }
+    </script>
+    <style>
+      /* build:styles */
+      :root {
+        font-family: Arial, Helvetica, sans-serif;
+        color: var(--text);
+        background: var(--page);
+        -webkit-text-stroke: var(--text-stroke) currentColor;
+      }
+      body {
+        margin: 0;
+      }
+      a {
+        color: var(--link);
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <h1>This editor has closed</h1>
+      <p>
+        The editor now lives at
+        <a href="https://control.d2clarity.com">control.d2clarity.com</a>.
+      </p>
+      <p id="state" role="status">Turn on JavaScript to check this browser for unsaved work.</p>
+      <div class="actions">
+        <button type="button" class="primary" id="download" hidden>Download my work</button>
+        <a href="https://control.d2clarity.com">Open new editor</a>
+      </div>
+    </main>
+    <script>
+      (function () {
+        var state = document.getElementById('state');
+        var backup;
+        try {
+          // The old editor wrote every tooltip here once a minute while it was open.
+          backup = localStorage.getItem('backup');
+        } catch (error) {
+          state.textContent =
+            'This browser blocks access to its storage, so this page cannot check for unsaved work.';
+          return;
+        }
+        if (!backup) {
+          state.textContent =
+            'There is no unsaved work from the old editor in this browser, so there is nothing to download.';
+          return;
+        }
+        state.textContent =
+          'This browser still holds the last copy that the old editor saved, with any work you did not upload. It does not move to the new editor on its own. The download has all tooltips in one file, and the copy stays in this browser.';
+        var button = document.getElementById('download');
+        button.hidden = false;
+        button.addEventListener('click', function () {
+          var url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
+          var link = document.createElement('a');
+          link.href = url;
+          link.download = 'clarity-old-editor-backup.json';
+          link.click();
+          setTimeout(function () {
+            URL.revokeObjectURL(url);
+          }, 10000);
+        });
+      })();
+    </script>
+  </body>
+</html>

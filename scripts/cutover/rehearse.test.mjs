@@ -118,7 +118,7 @@ test(
       await storage(page, source);
       await target.goto(receiver + '/seed');
       await page.goto(old);
-      await page.getByText('Tooltip drafts, account 7', { exact: true }).waitFor();
+      await page.getByText('Tooltip draft broken, account 7', { exact: true }).waitFor();
       async function move() {
         const opened = page.waitForEvent('popup');
         await page.getByRole('button', { name: /Move my drafts|Try again/ }).click();

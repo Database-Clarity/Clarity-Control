@@ -493,14 +493,6 @@ const perk = file.perks['2978966579'];
 const lines = file.descriptions[perk.description].en;`;
   const exportsPage = 'https://control.d2clarity.com/#/exports';
   const clarityFile = 'https://data.d2clarity.com/clarity/v2/descriptions.json';
-  const projectFiles = [
-    ['Clarity', clarityFile],
-    ...[
-      ['DIM', 'dim'],
-      ['light.gg', 'lightgg'],
-      ['Braytech', 'braytech'],
-    ].map(([name, project]) => [name, `https://data.d2clarity.com/${project}/v2/descriptions.json`]),
-  ];
   const partsIntro =
     'Each row shows real published lines. The renderer ignores unknown keys, styles, and element values. An unknown symbol falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.';
   const textIntro =
@@ -704,7 +696,7 @@ const lines = file.descriptions[perk.description].en;`;
       '',
       'Project files: https://data.d2clarity.com/<project>/v2/<file>.json, or <file>/<lang>.json with one file per language. Projects set up their files on the Exports page: ' +
         exportsPage,
-      ...projectFiles.map(([name, url]) => `Default structured file, ${name}: ${url}`),
+      `Default structured file, Clarity: ${clarityFile}`,
       'The Reference file holds every published perk. A default project file holds the categories chosen for its project.',
       'The renderer and host behaviors are reference code to adapt, not a drop-in kit. Apps supply the item type name and icon from their own manifest.',
       wrapDocs,
