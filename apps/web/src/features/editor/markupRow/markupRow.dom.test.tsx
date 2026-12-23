@@ -1443,6 +1443,181 @@ describe('the markup row', () => {
     expect(host.querySelector('[data-row-note]')).toBeNull();
   });
 
+  it.each([
+    ['inline:bold', 'bold', 'Scorch'],
+    ['inline:exotic', 'exotic', 'Scorch'],
+    ['pve', 'pve', 'Scorch'],
+    ['pvp', 'pvp', '[Scorch]'],
+    ['icon:solar', 'solar', 'Scorch', '<solar/>'],
+    ['icon:prismatic', 'prismatic', 'Scorch', '<prismatic/>'],
+  ])('a press on %s inside its tag removes the tag; one undo brings it back', (id, name, words, icon = '') => {
+    const tagged = `Gain <${name} ${words} /> now`;
+    const view = mount(tagged);
+    const open = `Gain <${name} `.length;
+    const close = open + words.length;
+    const selections = [
+      [open, close],
+      [open + 2, open + 4],
+      [open + 1, open + 1],
+      [5, tagged.length - ' now'.length],
+    ];
+    for (const [anchor, head] of selections) {
+      act(() => view.dispatch({ selection: { anchor, head } }));
+      expect(entryButton(id).getAttribute('aria-pressed')).toBe('true');
+      expect(rowButtons().filter((button) => button.hasAttribute('aria-pressed'))).toHaveLength(1);
+      click(entryButton(id));
+      expect(view.state.doc.toString()).toBe(`Gain ${icon}${words} now`);
+      const { from, to } = view.state.selection.main;
+      expect(view.state.sliceDoc(from, to)).toBe(words);
+      expect(entryButton(id).hasAttribute('aria-pressed')).toBe(false);
+      expect(host.querySelector('[data-row-note]')).toBeNull();
+      act(() => void undo(view));
+      expect(view.state.doc.toString()).toBe(tagged);
+      expect(view.state.selection.main).toMatchObject({ anchor, head });
+    }
+  });
+
+  it.each([
+    ['inline:bold', '<bold Scorch />'],
+    ['inline:exotic', '<exotic Scorch />'],
+    ['pve', '<pve Scorch />'],
+    ['pvp', '<pvp [Scorch] />'],
+    ['icon:solar', '<solar Scorch />'],
+  ])('a second press on %s right after it made a tag takes it back', (id, tag) => {
+    const view = mount('Gain Scorch now');
+    const pressed = () => entryButton(id).getAttribute('aria-pressed');
+    act(() => view.dispatch({ selection: { anchor: 11, head: 5 } }));
+    for (let round = 0; round < 2; round++) {
+      click(entryButton(id));
+      expect(view.state.doc.toString()).toBe(`Gain ${tag} now`);
+      expect(pressed()).toBe('true');
+      click(entryButton(id));
+      expect(view.state.doc.toString()).toBe('Gain Scorch now');
+      expect(view.state.selection.main).toMatchObject({ anchor: 11, head: 5 });
+      expect(pressed()).toBeNull();
+    }
+    act(() => void undo(view));
+    expect(view.state.doc.toString()).toBe(`Gain ${tag} now`);
+    expect(pressed()).toBe(id === 'icon:solar' ? null : 'true');
+  });
+
+  it('takes back a tag that took in the icon before it, and one made without a selection', () => {
+    const view = mount('Gain <solar/>Scorch');
+    act(() => view.dispatch({ selection: { anchor: 13, head: 19 } }));
+    click(entryButton('icon:solar'));
+    expect(view.state.doc.toString()).toBe('Gain <solar Scorch />');
+    click(entryButton('icon:solar'));
+    expect(view.state.doc.toString()).toBe('Gain <solar/>Scorch');
+    act(() => view.dispatch({ selection: { anchor: 5 } }));
+    for (const id of ['inline:bold', 'pve', 'pvp']) {
+      click(entryButton(id));
+      expect(view.state.doc.toString()).not.toBe('Gain <solar/>Scorch');
+      click(entryButton(id));
+      expect(view.state.doc.toString()).toBe('Gain <solar/>Scorch');
+      expect(view.state.selection.main).toMatchObject({ anchor: 5, head: 5 });
+    }
+  });
+
+  it('leaves the tags of a press on several lines alone', () => {
+    const view = mount('one\ntwo');
+    act(() => view.dispatch({ selection: { anchor: 0, head: 7 } }));
+    click(entryButton('inline:bold'));
+    expect(view.state.doc.toString()).toBe('<bold one />\n<bold two />');
+    expect(entryButton('inline:bold').hasAttribute('aria-pressed')).toBe(false);
+    click(entryButton('inline:bold'));
+    expect(view.state.doc.toString()).toBe('<bold one />\n<bold two />');
+  });
+
+  it('after typing on or moving the caret, an element button beside its new tag adds an icon again', () => {
+    for (const move of [
+      (view: EditorView) => view.dispatch(view.state.replaceSelection('!')),
+      (view: EditorView) => {
+        const { head } = view.state.selection.main;
+        view.dispatch({ selection: { anchor: 0 } });
+        view.dispatch({ selection: { anchor: head } });
+      },
+    ]) {
+      const view = mount('Gain Scorch');
+      act(() => view.dispatch({ selection: { anchor: 5, head: 11 } }));
+      click(entryButton('icon:solar'));
+      act(() => move(view));
+      expect(entryButton('icon:solar').hasAttribute('aria-pressed')).toBe(false);
+      click(entryButton('icon:solar'));
+      expect(view.state.doc.toString()).toMatch(/^Gain <solar Scorch \/>!?<solar\/>$/);
+      expect(entryButton('icon:solar').hasAttribute('aria-pressed')).toBe(false);
+      act(() => root.render(null));
+    }
+  });
+
+  it('stays as it was for part of a tag, several tags, another tag, and a caret beside the tag', () => {
+    const doc = 'Gain <bold Scorch /> and <bold Jolt /> now';
+    const view = mount(doc);
+    const refused = [
+      [2, 14],
+      [13, doc.length],
+      [5, doc.indexOf(' now')],
+      [11, doc.indexOf('Jolt') + 4],
+      [7, 14],
+    ];
+    for (const [anchor, head] of refused) {
+      act(() => view.dispatch({ selection: { anchor, head } }));
+      expect(entryButton('inline:bold').hasAttribute('aria-pressed')).toBe(false);
+      click(entryButton('inline:bold'));
+      expect(view.state.doc.toString()).toBe(doc);
+      expect(host.querySelector('[data-row-note]')!.textContent).toMatch(/Cannot insert markup/);
+    }
+    for (const caret of [5, 20]) {
+      act(() => view.dispatch({ selection: { anchor: caret } }));
+      expect(entryButton('inline:bold').hasAttribute('aria-pressed')).toBe(false);
+    }
+    act(() => view.dispatch({ selection: { anchor: 13 } }));
+    expect(entryButton('pve').hasAttribute('aria-pressed')).toBe(false);
+    click(entryButton('pve'));
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it.each([
+    ['enhanced (\nGain <bold Scorch /> now\n)', 'enhanced (\nGain Scorch now\n)'],
+    ['Gain {{<bold Scorch />}{17}} now', 'Gain {{Scorch}{17}} now'],
+    ['Gain {{15}{<bold Scorch />}} now', 'Gain {{15}{Scorch}} now'],
+    ['Gain <bold {{Scorch}{17}} /> now', 'Gain {{Scorch}{17}} now'],
+    ['<link wiki [https://a.test] /> <bold Scorch />', '<link wiki [https://a.test] /> Scorch'],
+  ])('removes the tag in %j', (doc, expected) => {
+    const view = mount(doc);
+    act(() => view.dispatch({ selection: { anchor: doc.indexOf('Scorch') + 2 } }));
+    click(entryButton('inline:bold'));
+    expect(view.state.doc.toString()).toBe(expected);
+  });
+
+  it.each(['Gain <bold a <pve b /> c />', 'Gain #damage<bold s />', '<link <bold wiki [https://a.test] />'])(
+    'is not switched on where %s cannot lose the tag',
+    (doc) => {
+      const view = mount(doc);
+      act(() => view.dispatch({ selection: { anchor: doc.indexOf('<bold ') + 6 } }));
+      expect(entryButton('inline:bold').hasAttribute('aria-pressed')).toBe(false);
+      click(entryButton('inline:bold'));
+      expect(view.state.doc.toString()).toBe(doc);
+    },
+  );
+
+  it('a number key and the All popover remove it too', () => {
+    const doc = 'Gain <bold Scorch /> and <solar Jolt />';
+    const view = mount(doc);
+    act(() => view.dispatch({ selection: { anchor: 12 } }));
+    click([...host.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent?.trim() === 'All')!);
+    const on = document.body.querySelectorAll<HTMLElement>('[data-all-button][aria-pressed]');
+    expect([...on].map((node) => node.getAttribute('aria-label'))).toEqual(['Bold']);
+    click(on[0]!);
+    expect(view.state.doc.toString()).toBe('Gain Scorch and <solar Jolt />');
+    act(() => view.dispatch({ selection: { anchor: view.state.doc.length - 3 } }));
+    const solar = entryButton('icon:solar');
+    const key = solar.getAttribute('aria-keyshortcuts')!;
+    act(() => {
+      solar.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+    expect(view.state.doc.toString()).toBe('Gain Scorch and <solar/>Jolt');
+  });
+
   it('arrow keys move along the row, a number key inserts, and Esc returns to the text', () => {
     const view = mount('Deals ');
     const buttons = rowButtons();

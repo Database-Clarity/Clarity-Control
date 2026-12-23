@@ -307,6 +307,72 @@ function tagAt(state: EditorState, pos: number): TagRange | null {
   return around.pop() ?? null;
 }
 
+/**
+ * The tag a second press on its button in the markup bar removes: the caret, or the whole selection,
+ * is in its text. Where its markup is hidden, a selection that ends on the far side of that markup
+ * looks the same, so it counts too.
+ */
+function removableTag(state: EditorState): TagRange | null {
+  if (state.readOnly || state.selection.ranges.length > 1) return null;
+  const { from, to } = state.selection.main;
+  const line = state.doc.lineAt(from);
+  const tag = findColourTags(line.text, line.from).find(
+    (t) =>
+      ((t.openTo <= from && from <= t.closeFrom) || (from === t.from && from < to)) &&
+      ((t.openTo <= to && to <= t.closeFrom) || (to === t.to && from < to)),
+  );
+  return tag && (tag.element || canUntag(state, tag)) ? tag : null;
+}
+
+/** The tag a button in the markup bar has just made, and the text and selection from before it. */
+interface MadeTag {
+  tag: TagRange;
+  text: string;
+  selection: EditorSelection;
+}
+const setMadeTag = StateEffect.define<MadeTag>();
+const madeTag = StateField.define<MadeTag | null>({
+  create: () => null,
+  update(value, transaction) {
+    for (const effect of transaction.effects) if (effect.is(setMadeTag)) return effect.value;
+    const moved = !transaction.newSelection.eq(transaction.startState.selection);
+    return transaction.docChanged || moved ? null : value;
+  },
+});
+
+/** The tag whose button in the markup bar is switched on: the one just made, or `removableTag`. */
+export function switchedOnTag(state: EditorState): TagRange | null {
+  if (state.readOnly) return null;
+  return state.field(madeTag, false)?.tag ?? removableTag(state);
+}
+
+/** After a press on the button of `name`: remembers the tag it made at the selection, if any. */
+export function rememberMadeTag(view: EditorView, before: EditorState, name: string) {
+  const { state } = view;
+  if (before.selection.ranges.length > 1 || state.doc.eq(before.doc)) return;
+  const { head } = state.selection.main;
+  const line = state.doc.lineAt(head);
+  const tag = findColourTags(line.text, line.from).find(
+    (t) => t.name === name && t.openTo <= head && head <= t.to,
+  );
+  if (!tag) return;
+  // What the press replaced, when this tag is all it changed (several lines get one tag each).
+  const text = before.sliceDoc(tag.from, before.doc.length - (state.doc.length - tag.to));
+  if (!state.doc.replace(tag.from, tag.to, state.toText(text)).eq(before.doc)) return;
+  view.dispatch({ effects: setMadeTag.of({ tag, text, selection: before.selection }) });
+}
+
+/** A second press on a switched-on tag button: a tag it has just made goes as it came, else Untag. */
+export function switchOffTag(view: EditorView, tag: TagRange) {
+  const made = view.state.field(madeTag, false);
+  if (!made) return untag(view, tag);
+  view.dispatch({
+    changes: { from: tag.from, to: tag.to, insert: made.text },
+    selection: made.selection,
+    annotations: isolateHistory.of('full'),
+  });
+}
+
 const glueMark = Decoration.mark({ class: 'cm-glue', inclusiveStart: true });
 
 function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Range<Decoration>[] {
@@ -908,11 +974,11 @@ function canUntag(state: EditorState, tag: TagRange): boolean {
 
 /** A colour tag's Untag: the tag goes, its text stays. */
 function untagButton(view: EditorView, tag: TagRange): HTMLElement {
-  const untag = actionButton(view, 'Untag', 'Remove the tag, keep the text', () =>
-    removeTag(view, tag, [pinTag.of(false)]),
+  const button = actionButton(view, 'Untag', 'Remove the tag, keep the text', () =>
+    untag(view, tag),
   );
-  untag.setAttribute('aria-keyshortcuts', 'Alt+Backspace');
-  return untag;
+  button.setAttribute('aria-keyshortcuts', 'Alt+Backspace');
+  return button;
 }
 
 /**
@@ -1077,6 +1143,12 @@ function untagText(view: EditorView, tag: TagRange) {
   });
 }
 
+/** Untag, for every tag: the tag goes and its text stays (an element's icon too), selected. */
+function untag(view: EditorView, tag: TagRange) {
+  if (tag.element) untagText(view, tag);
+  else removeTag(view, tag, [pinTag.of(false)]);
+}
+
 /** Another element for the same tagged text; the tag stays pinned. */
 function changeElement(view: EditorView, tag: TagRange, name: string) {
   const shift = name.length - tag.name.length;
@@ -1093,8 +1165,7 @@ function untagSelected(view: EditorView): boolean {
   if (view.state.readOnly || view.state.field(reveal) !== 'popover') return false;
   const tag = selectedTag(view.state);
   if (!tag || (!tag.element && !canUntag(view.state, tag))) return false;
-  if (tag.element) untagText(view, tag);
-  else removeTag(view, tag);
+  untag(view, tag);
   return true;
 }
 
@@ -1203,6 +1274,7 @@ export function symbolExtensions(initial: { mode(): SymbolReveal; raw(): boolean
     hovered,
     hoverPaused,
     tagPinned,
+    madeTag,
     groupAsked,
     symbolDecorations,
     glueDecorations,

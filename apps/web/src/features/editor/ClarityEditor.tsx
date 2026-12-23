@@ -73,7 +73,14 @@ import { followKeyboard, visibleBand } from '../../ui/useKeyboardInset';
 import { findWidgetExtension, findWidgetPanel, openReplace } from './findWidget';
 import { globalFindExtension } from './globalFind/host';
 import { rememberSearch, restoreSearch } from './searchMemory';
-import { rawMode, setSymbolReveal, symbolExtensions, toggleRaw, toggleRawView } from './symbols';
+import {
+  rawMode,
+  setSymbolReveal,
+  switchedOnTag,
+  symbolExtensions,
+  toggleRaw,
+  toggleRawView,
+} from './symbols';
 import { tagDeletion } from './tagDelete';
 import { hasImportDependencies, validationDiagnostics } from './diagnostics';
 import { useEditorDiagnostics } from './useEditorDiagnostics';
@@ -889,6 +896,8 @@ export function ClarityEditor({
           if (references) callback.current(value, references);
           else callback.current(value);
         }
+        if (update.transactions.length)
+          tagMode.setSwitchedOn(switchedOnTag(update.state)?.name ?? null);
         if (update.docChanged || update.selectionSet) {
           if (!loaded) historyUsed.current = true;
           const head = update.state.selection.main.head;
