@@ -35,6 +35,13 @@ const same = (a: Tooltip | null | undefined, b: Tooltip | null | undefined) =>
 const publishes = (tooltip: Tooltip | null | undefined) =>
   tooltip ? stableStringify([tooltip.text, publishableHashInput(tooltip)]) : null;
 
+/** When the newest part of a tooltip was written. */
+const writtenAt = ({ text, compendium }: Tooltip) =>
+  Math.max(
+    ...Object.values(text).map(({ updatedAt }) => Date.parse(updatedAt)),
+    Date.parse(compendium?.snapshotAt ?? '') || 0,
+  );
+
 /** The tooltip as a commit left it; null when that commit removed it. */
 async function versionAt(hash: number, commit: string, signal?: AbortSignal) {
   try {
@@ -75,14 +82,16 @@ async function readNewest(
   if (!newest || !data) return { shown, newest };
   const known = shown && savedTooltipCommit(shown);
   if (known === newest.commit) return { shown, newest };
-  // This page holds a save the history does not list yet.
-  if (known && !older.some(({ commit }) => commit === known)) return { shown };
+  // Either the history does not list this page's save yet, or that save wrote nothing and its
+  // commit is another tooltip's.
+  const unlisted = known && !older.some(({ commit }) => commit === known);
   const at = (newest.date !== null && Date.parse(newest.date)) || undefined;
   if (!known && at && at + buildTimeMs < Date.parse(data.bundle.generatedAt))
     return { shown, newest };
   const saved = await versionAt(hash, newest.commit, signal);
-  return publishes(saved) === publishes(shown)
-    ? { shown, newest }
+  if (publishes(saved) === publishes(shown)) return { shown, newest };
+  return unlisted && !(saved && writtenAt(saved) > writtenAt(shown))
+    ? { shown }
     : { shown, newest, newer: { hash, name, shown, saved, commit: newest.commit, at } };
 }
 
