@@ -1130,6 +1130,11 @@ function TooltipWorkspace({
                       name={nameOf(activeHash)}
                       categoryLabel={baseCategory?.label}
                       globals={globalsFor(activeHash)}
+                      enhancedGlobals={
+                        activeHash === hash
+                          ? [selectedView, ...enhancedViews].find((view) => view?.derived)?.globals
+                          : undefined
+                      }
                       onLoad={loadDraft}
                     />
                   ) : (
