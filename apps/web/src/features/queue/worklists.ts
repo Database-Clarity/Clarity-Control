@@ -12,6 +12,7 @@ import {
 import { apiRequest } from '../../services/apiAuth';
 import { useAuthStore } from '../../stores/auth';
 import { sessionToken } from '../../services/session';
+import { syncRejectedDrafts } from '../ai/rejectedDrafts';
 
 const replySchema = z.object({
   worklist: storedWorklistSchema.extend({ id: z.string().uuid() }).nullable(),
@@ -255,11 +256,14 @@ export function connectWorklists(): () => void {
       // An absent or unreadable display cache does not affect server state.
     }
     void syncWorklists();
+    void syncRejectedDrafts();
   };
   const unsubscribe = useAuthStore.subscribe(account);
   account();
   const refresh = () => {
-    if (document.visibilityState === 'visible') void syncWorklists();
+    if (document.visibilityState !== 'visible') return;
+    void syncWorklists();
+    void syncRejectedDrafts();
   };
   window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', refresh);

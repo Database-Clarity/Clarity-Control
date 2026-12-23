@@ -331,11 +331,13 @@ it('loads the account once its auth check finishes, without a reset on later re-
   expect(api).not.toHaveBeenCalled();
   useAuthStore.setState({ loading: false });
   await settle();
-  expect(api.mock.calls.map(([path]) => path)).toEqual(['/worklists']);
+  const paths = () => api.mock.calls.map(([path]) => path).sort();
+  const once = ['/worklists', '/worklists/rejected-drafts'];
+  expect(paths()).toEqual(once);
   useAuthStore.setState({ loading: true });
   useAuthStore.setState({ loading: false });
   await settle();
-  expect(api).toHaveBeenCalledTimes(1);
+  expect(paths()).toEqual(once);
   expect(useSavedWorklists.getState().lists.map((row) => row.name)).toEqual(['A']);
 });
 it.each(['unsent', 'committed'] as const)(

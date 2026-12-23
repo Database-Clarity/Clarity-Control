@@ -6,6 +6,10 @@ import {
   worklistIdSchema,
   worklistsBodyLimit,
   worklistNameSchema,
+  applyRejectedDrafts,
+  rejectedDraftsChangeSchema,
+  rejectedDraftsId,
+  rejectedDraftsSchema,
 } from '../../../packages/core/src/worklists.js';
 import { base64url } from './crypto.js';
 import type { GitHub } from './github.js';
@@ -45,7 +49,7 @@ const hex = (bytes: ArrayBuffer | Uint8Array) =>
   [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
 /** Opaque, stable entry id: HMAC-SHA256 keyed by an HKDF-derived server key. */
-export async function worklistsFileId(secret: string, userId: number): Promise<string> {
+export async function worklistsFileId(secret: string, userId: number | string): Promise<string> {
   const key =
     idKey?.secret === secret
       ? idKey.key
@@ -125,6 +129,66 @@ export async function decryptWorklist(
   }
 }
 
+const rejectedRowSchema = z.object({ rejected: rejectedDraftsSchema, revision: revisionSchema });
+/** More than a full send of 500 entries. */
+const rejectedBodyLimit = 60_000;
+
+/**
+ * The draft updates this account turned down. Their row has an account id of its own, so neither
+ * the index of worklists nor the 50-list limit ever sees it, whichever Worker version reads them.
+ * A write names single entries, and the revision check keeps what another device wrote meanwhile.
+ */
+async function rejectedDrafts(
+  request: Request,
+  github: GitHub,
+  db: NonNullable<GitHub['env']['SETTINGS_DB']>,
+  user: Identity,
+  key: CryptoKey,
+): Promise<Response> {
+  if (!['GET', 'PUT'].includes(request.method)) throw new HttpError(405, 'Send a change');
+  const account = await worklistsFileId(
+    github.env.SESSION_SECRET,
+    `${user.id}:${rejectedDraftsId}`,
+  );
+  const aad = `${account}:${rejectedDraftsId}:items`;
+  const change =
+    request.method === 'PUT'
+      ? await body(request, rejectedDraftsChangeSchema, rejectedBodyLimit)
+      : null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const row = await db
+      .prepare('SELECT iv, ct, revision FROM user_worklists WHERE account_id = ? AND id = ?')
+      .bind(account, rejectedDraftsId)
+      .first<Pick<Row, 'iv' | 'ct' | 'revision'>>();
+    const stored = row
+      ? rejectedRowSchema.parse(await decryptWorklist(key, aad, row.iv, row.ct))
+      : null;
+    if (row && stored?.revision !== row.revision)
+      throw new HttpError(503, 'Turned-down drafts could not be authenticated');
+    const before = stored?.rejected ?? {};
+    const rejected = change ? applyRejectedDrafts(before, change) : before;
+    if (JSON.stringify(rejected) === JSON.stringify(before)) return json({ rejected });
+    const revision = hex(crypto.getRandomValues(new Uint8Array(16)));
+    const { iv, ct } = await encryptWorklist(key, aad, { rejected, revision });
+    const result = await (
+      row
+        ? db
+            .prepare(
+              'UPDATE user_worklists SET iv = ?, ct = ?, revision = ? WHERE account_id = ? AND id = ? AND revision = ?',
+            )
+            .bind(iv, ct, revision, account, rejectedDraftsId, row.revision)
+        : db
+            .prepare(
+              `INSERT INTO user_worklists (account_id, id, meta_iv, meta_ct, iv, ct, revision)
+          VALUES (?, ?, '', '', ?, ?, ?) ON CONFLICT(account_id, id) DO NOTHING`,
+            )
+            .bind(account, rejectedDraftsId, iv, ct, revision)
+    ).run();
+    if (result.meta.changes === 1) return json({ rejected });
+  }
+  throw new HttpError(409, 'Turned-down drafts kept changing. Try again later.');
+}
+
 /** One encrypted row per account/list. The index never selects entry ciphertexts. */
 export async function userWorklists(
   request: Request,
@@ -142,6 +206,7 @@ export async function userWorklists(
   if (!db) throw new HttpError(503, 'Worklists are unavailable');
   const account = await worklistsFileId(github.env.SESSION_SECRET, user.id);
   const key = await worklistsKey(github.env.SESSION_SECRET);
+  if (listId === rejectedDraftsId) return rejectedDrafts(request, github, db, user, key);
   if (listId === undefined) {
     if (request.method !== 'GET') throw new HttpError(405, 'Choose a worklist to save');
     // JSON aggregation uses the same narrow D1 contract as settings, and reads only metadata.

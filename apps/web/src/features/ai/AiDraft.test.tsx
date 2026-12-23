@@ -197,7 +197,7 @@ describe('Draft with AI', () => {
     expect(button('Run')!.disabled).toBe(false);
   });
 
-  it('rewrites a line as an edit inside it, and Undo all puts it back', async () => {
+  it('rewrites a line as an edit inside it, and Reject all puts it back', async () => {
     relay({ text: proposalJson('Keep this line.\nNew second line.') });
     await mount('Keep this line.\nOld second line.');
     act(() => button('Run')!.click());
@@ -205,7 +205,7 @@ describe('Draft with AI', () => {
     expect(host.querySelector('.cm-ai-old')).toBeNull();
     expect(host.querySelector('.cm-ai-del')?.textContent).toBe('Old');
     expect(host.querySelector('.cm-ai-ins')?.textContent).toBe('New');
-    act(() => button('Undo all changes')!.click());
+    act(() => button('Reject all changes')!.click());
     expect(editorText()).toBe('Keep this line.\nOld second line.');
   });
 
@@ -240,7 +240,7 @@ describe('Draft with AI', () => {
     expect(editorText()).toBe('Keep this line.');
     expect(host.querySelector('.cm-ai-old')?.textContent).toContain('Gone line.');
     expect(host.textContent).not.toContain('Drafting…');
-    act(() => button('Undo all changes')!.click());
+    act(() => button('Reject all changes')!.click());
     expect(editorText()).toBe('Keep this line.\nGone line.');
   });
 
