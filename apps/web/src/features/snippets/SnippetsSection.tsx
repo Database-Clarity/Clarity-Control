@@ -177,8 +177,9 @@ function TeamList({
     if (!editing) return;
     setFocus('form');
     const current = editing !== 'new' && found.find((snippet) => snippet.id === editing.id);
-    if (!current) return;
-    const next = afterReload(draftOf(editing), draft, draftOf(current));
+    // Deleted: only that is said.
+    if (!current) return setChanged(null);
+    const next = afterReload(draftOf(editing), draft, draftOf(current), changed);
     setEditing(current);
     setDraft(next.draft);
     setErrors({});

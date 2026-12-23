@@ -252,3 +252,70 @@ it.each([true, false])(
     expect(type('y')).toMatchObject({ label: 'Yankee two', colour: 'red', scope: limited });
   },
 );
+const editors = { roles: ['maintainer' as const, 'editor' as const] };
+it('follows a second change elsewhere after a refused Retry', async () => {
+  await click('Edit Yankee');
+  await name('Yankee two');
+  type('y')!.scope = editors;
+  await click('Save type');
+  await settled();
+  type('y')!.scope = limited;
+  await click('Retry mark changes');
+  await settled();
+  await click('Discard changes');
+  await click('Save type');
+  await settled();
+  expect(type('y')).toMatchObject({ label: 'Yankee two', scope: limited });
+});
+it('follows a type saved earlier while the removal of another one is sent', async () => {
+  await click('Edit Yankee');
+  await name('Yankee two');
+  await click('Save type');
+  await settled();
+  type('y')!.scope = limited;
+  let read!: () => void;
+  gate = new Promise((resolve) => (read = resolve));
+  await click('Edit Xray');
+  await click('Remove type and its 0 marks');
+  await click('Remove type and marks');
+  await click('Edit Yankee two');
+  await name('Yankee three');
+  let sent!: () => void;
+  const held = new Promise<void>((resolve) => (sent = resolve));
+  const real = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation(async (path, init) => {
+    if (init?.method === 'PUT') await held;
+    return real(path, init);
+  });
+  await act(async () => {
+    gate = undefined;
+    read();
+  });
+  await click('Save type');
+  await act(async () => sent());
+  await settled();
+  expect(type('y')).toMatchObject({ label: 'Yankee three', scope: limited });
+});
+it('says nothing about a form that another account had open', async () => {
+  await click('Edit Yankee');
+  await name('Yankee two');
+  await act(async () =>
+    useAuthStore.setState({ user: { id: 2, login: 'bob', role: 'maintainer' }, token: 'token' }),
+  );
+  await act(async () => useMarksStore.getState().accept(structuredClone(server)));
+  expect(host.textContent).not.toContain('elsewhere');
+});
+it('closes after a Retry that works, also when the name ended in a space', async () => {
+  const online = vi.mocked(apiRequest).getMockImplementation()!;
+  await click('Edit Yankee');
+  await name('Yankee two ');
+  vi.mocked(apiRequest).mockRejectedValue(new Error('Offline'));
+  await click('Save type');
+  await settled();
+  vi.mocked(apiRequest).mockImplementation(online);
+  await click('Retry mark changes');
+  await settled();
+  expect(type('y')!.label).toBe('Yankee two');
+  expect(host.querySelector('form')).toBeNull();
+  expect(host.textContent).not.toContain('elsewhere');
+});

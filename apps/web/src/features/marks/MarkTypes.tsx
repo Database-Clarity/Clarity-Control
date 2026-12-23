@@ -191,14 +191,12 @@ export function MarkTypes({
     content: string | undefined;
     refused?: typeof syncFailure;
   } | null>(null);
-  useEffect(() => {
-    close();
-    sent.current = null;
-  }, [allowed, user, token]);
   // Saving a form compares with the marks as they are now, so each field nobody changed here
   // follows them: an older "Shown to" is never put back. What was typed or picked stays.
   useEffect(() => {
     const own = sent.current;
+    // Settled: the next save starts from what the server has by then.
+    if (!saving && !syncFailure) sent.current = null;
     let id = editing;
     let [mine, before] = [fields, untouched];
     if (
@@ -240,9 +238,16 @@ export function MarkTypes({
       },
     });
     setUntouched(now);
+    // The form has followed: another refusal compares with this version.
+    if (own?.id === id) Object.assign(own, { before: now, content });
     // `fields` is made of label, colour, and scope.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marks, saving, syncFailure, editing, removing, untouched, label, colour, scope]);
+  // After the effect above, which still sees the form of the earlier account.
+  useEffect(() => {
+    close();
+    sent.current = null;
+  }, [allowed, user, token]);
   function save(change: MarkEdit) {
     if (!allowed || !writable) return;
     useMarksStore.getState().edit(change);
@@ -280,7 +285,11 @@ export function MarkTypes({
         const scoped = scope.roles || scope.languages || type?.scope;
         const change = { label, colour, ...(scoped && { scope }) };
         const last = saving && sent.current?.id === type?.id ? sent.current : null;
-        const form = { fields, before: last?.before ?? untouched };
+        // The server trims the name.
+        const form = {
+          fields: { ...fields, label: label.trim() },
+          before: last?.before ?? untouched,
+        };
         const content = last ? last.content : opened.current;
         save(
           type

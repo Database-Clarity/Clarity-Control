@@ -162,21 +162,26 @@ export function SnippetWords({
     setNotice(null);
     setFocus(editing ? 'form' : '[data-edit]');
     const source = editing && found.snippets.find((snippet) => snippet.id === editing.id);
-    if (!source) return;
+    // Deleted: only that is said.
+    if (!source) return setChanged(null);
     const current = found.translations[source.id] ?? null;
-    const next = afterReload(draftOf(opened ?? editing), draft, draftOf(current ?? source));
+    const next = afterReload(
+      draftOf(opened ?? editing),
+      draft,
+      draftOf(current ?? source),
+      changed,
+    );
     setEditing(source);
     setOpened(current);
     setDraft(next.draft);
     setErrors({});
     setChecked(false);
     setChanged(
-      next.changed ??
-        (source.template === editing.template
-          ? null
-          : {
-              text: 'The English changed somewhere else. The form shows it as it is now.',
-            }),
+      source.template === editing.template || next.changed !== changed
+        ? next.changed
+        : {
+            text: 'The English changed somewhere else. The form shows it as it is now.',
+          },
     );
   }
   useEffect(() => {

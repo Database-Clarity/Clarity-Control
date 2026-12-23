@@ -47,19 +47,21 @@ export interface ChangedSnippet {
 /**
  * An open form after Reload: `opened` is what it was filled in from, `current` the version saved
  * now. Typed words stay, so that only another press on Save replaces `current`; an untouched form
- * shows `current`.
+ * shows `current`. `changed` is what an earlier Reload found: it stays while that is still true.
  */
 export function afterReload(
   opened: SnippetDraft,
   draft: SnippetDraft,
   current: SnippetDraft,
+  changed: ChangedSnippet | null,
 ): { draft: SnippetDraft; changed: ChangedSnippet | null } {
   if (sameDraft(draft, opened)) return { draft: current, changed: null };
   return {
     draft,
-    changed:
-      sameDraft(current, opened) || sameDraft(current, draft)
-        ? null
+    changed: sameDraft(current, draft)
+      ? null
+      : sameDraft(current, opened)
+        ? changed
         : { text: changedMessage, current },
   };
 }

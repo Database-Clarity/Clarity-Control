@@ -237,11 +237,21 @@ it('keeps the newer version in sight as long as the form is open', async () => {
   await click('Delete Other');
   await click('Keep');
   expect(host.querySelector('form')?.textContent).toContain('Elsewhere');
+  // A Reload for another row found nothing new about this one.
+  vi.mocked(api.savePersonalSnippet).mockRejectedValueOnce(new api.SnippetConflictError(null));
+  await click('Delete Other');
+  await click('Delete “Other”');
+  await click('Reload');
+  expect(host.querySelector('form')?.textContent).toContain('Elsewhere');
   await close();
   await open();
   expect(area()?.value).toBe('My text');
   expect(host.querySelector('form')?.textContent).toContain('Elsewhere');
-  await click('Edit Other');
-  await click('Discard changes');
+  vi.mocked(api.savePersonalSnippet).mockRejectedValueOnce(new api.SnippetConflictError(null));
+  await click('Save changes');
+  stored(other);
+  await click('Reload');
+  expect(area()?.value).toBe('My text');
+  expect(host.textContent).toContain('was deleted somewhere else');
   expect(host.querySelector('form')?.textContent).not.toContain('Elsewhere');
 });
