@@ -725,3 +725,35 @@ it('keeps all drafts and the planned receipt if the atomic landing response is l
   expect(write.mock.calls).toHaveLength(1);
   expect(write.mock.calls[0][2]).toMatchObject({ tooltips, confirmed: false, submitted });
 });
+
+it('marks a line a Retry would bring back after a lost answer, and asks nothing on a normal save', async () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+  const make = (text: string, minute: number): Tooltip => ({
+    hash: 123,
+    associated: [],
+    text: { en: { text, updatedAt: at(minute), updatedBy: 'a' } },
+  });
+  const [base, mine, head] = [make('one', 0), make('one\nmine', 1), make('one changed', 2)];
+  const landed = '1'.repeat(40);
+  const requests = vi.fn(async (url: string) =>
+    Response.json(
+      url.includes('commit=')
+        ? { commit: landed, tooltip: mine }
+        : { page: 1, commits: [{ commit: landed, author: 'a', date: at(1), message: 'Save' }] },
+    ),
+  );
+  vi.stubGlobal('fetch', requests);
+  const start = enhancedSave(base, make('Enhanced', 0), [{ hash: 123, base, next: mine }]);
+  post.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  expect((await start.save()).kind).toBe('failed');
+  expect(requests).not.toHaveBeenCalled();
+  post.mockResolvedValueOnce({
+    kind: 'conflicts',
+    conflicts: [{ hash: 123, base, head, next: mine, fields: ['text.en'] }],
+  });
+  const retried = await start.save();
+  expect(retried.kind === 'conflicts' && retried.result.conflicts).toMatchObject([
+    { hash: 123, returning: ['text.en'] },
+  ]);
+  expect(requests).toHaveBeenCalledTimes(2);
+});
