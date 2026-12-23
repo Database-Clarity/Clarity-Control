@@ -347,12 +347,51 @@ describe('the drafts in two open tabs', () => {
       await settle();
       expect(outcome).toMatchObject({ tooltips: 1, otherTab: 1, markers: 0 });
       expect(conflictNotice(outcome)).toBe(
-        'Nothing was saved: 1 tooltip changed on the server meanwhile. 1 of them also changed in another tab, and the newest version there was kept. Review and save again.',
+        'Nothing was saved: 1 tooltip changed on the server meanwhile. Your drafts of 1 of them stay as they are now. Review and save again.',
       );
       expect(Object.values(stored()).map(textOf)).toEqual(other === 'edited' ? ['newer'] : []);
       expect(a.getState()).toMatchObject(quiet);
       stop();
     }
+  });
+
+  it('keeps the draft of a tooltip whose change without a draft was refused', async () => {
+    // Drift's Mark reviewed sends a change that never was a draft.
+    const { tabs, stored, settle } = await open(2);
+    const [a, b] = tabs as [Store, Store];
+    const conflicts = conflictsOf(a, memoryStorage());
+    const stop = conflicts.getState().start();
+    b.getState().edit(tooltip(10), 'en', 'typed in the other tab', 'bob');
+    await settle();
+    const change = { hash: 10, base: tooltip(10), next: tooltip(10) };
+    const refused = { ...change, head: tooltip(10, 'newest'), fields: ['text.en'] };
+    expect(conflicts.getState().begin([refused], [], undefined, {})).toMatchObject({
+      tooltips: 1,
+      otherTab: 1,
+      rows: 0,
+    });
+    await settle();
+    expect(textOf(stored()[10])).toBe('typed in the other tab');
+    for (const tab of tabs)
+      expect(textOf(tab.getState().drafts[10])).toBe('typed in the other tab');
+    // Without a draft in the way, the change is kept and asked about as before.
+    expect(
+      conflicts.getState().begin(
+        [
+          {
+            ...refused,
+            hash: 20,
+            base: tooltip(20),
+            next: tooltip(20, 'reviewed'),
+            head: tooltip(20, 'newest'),
+          },
+        ],
+        [],
+        undefined,
+        {},
+      ),
+    ).toMatchObject({ tooltips: 1, markers: 1 });
+    stop();
   });
 
   it('asks again when the other tab stored more just after Keep mine was chosen', async () => {

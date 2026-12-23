@@ -77,7 +77,7 @@ export interface BeginResult {
   globals?: number;
   merged: number;
   rows: number;
-  /** How many of `tooltips` another tab changed during the save, and which stay as they are. */
+  /** How many of `tooltips` have another draft now than the save sent, and stay as they are. */
   otherTab?: number;
 }
 
@@ -98,8 +98,9 @@ export interface ConflictState {
   sessions: Record<DraftKey, ConflictSession>;
   /**
    * Rebases the drafts of a rejected save on the server's versions and opens the resolution.
-   * `submitted`: the drafts that save sent. One that another tab changed, discarded, or saved
-   * since stays as it is now, and the next save compares it again.
+   * `submitted`: the drafts that save sent, none for a change that never was one (Drift's Mark
+   * reviewed). One that is different by now, here or in another tab, stays as it is, and the next
+   * save compares it again.
    */
   begin(
     conflicts: SaveConflict[],
@@ -337,14 +338,14 @@ export function createConflictStore(deps: ConflictDeps) {
     return {
       scope: null,
       sessions: {},
-      begin(rejected, kept = [], serverAt, submitted = {}) {
+      begin(rejected, kept = [], serverAt, submitted) {
         const sessions = { ...get().sessions };
         const result: BeginResult = { markers: 0, tooltips: 0, merged: 0, rows: 0 };
         const drafts = deps.drafts.getState();
         const asSent = (change: { hash: number; global?: string }) => {
-          const sent = submitted[changeKey(change)];
+          const sent = submitted?.[changeKey(change)];
           const now = drafts.drafts[changeKey(change)];
-          return !sent || (!!now && sameDraftContent(now, sent));
+          return !submitted || (sent ? !!now && sameDraftContent(now, sent) : !now);
         };
         const conflicts = rejected.filter(asSent);
         const otherTab = rejected.length - conflicts.length;

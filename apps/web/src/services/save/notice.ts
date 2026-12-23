@@ -36,9 +36,7 @@ export function conflictNotice(outcome: BeginResult, saved = 0): string {
     ? ` ${outcome.merged} text${outcome.merged === 1 ? '' : 's'} merged automatically.`
     : '';
   const { otherTab = 0 } = outcome;
-  const kept = otherTab
-    ? ` ${otherTab} of them also changed in another tab, and the newest version there was kept.`
-    : '';
+  const kept = otherTab ? ` Your drafts of ${otherTab} of them stay as they are now.` : '';
   const prefix = saved
     ? `Saved ${saved} tooltip(s). The remaining drafts were kept.`
     : 'Nothing was saved:';
