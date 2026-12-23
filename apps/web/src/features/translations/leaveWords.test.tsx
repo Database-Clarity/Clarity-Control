@@ -8,7 +8,7 @@ import type { User } from '../../services/api';
 import { useAuthStore } from '../../stores/auth';
 import { type EditorData, useDataStore } from '../../stores/data';
 import { useUnsavedWork } from '../../stores/leaveGuard';
-import { PreviewLeaveGuard } from '../navigation/PreviewLeaveGuard';
+import { LeaveGuard } from '../navigation/LeaveGuard';
 import { TranslationsPage } from './TranslationsPage';
 
 vi.mock('../../services/snippets', async (original) => ({
@@ -84,7 +84,7 @@ beforeEach(async () => {
       {
         element: (
           <>
-            <PreviewLeaveGuard />
+            <LeaveGuard />
             <Link to="/other">Other page</Link>
             <Outlet />
           </>
