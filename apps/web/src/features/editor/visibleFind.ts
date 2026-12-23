@@ -6,7 +6,7 @@ import {
   setSearchQuery,
   findNext,
 } from '@codemirror/search';
-import { EditorState, type Extension } from '@codemirror/state';
+import { EditorState, StateEffect, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { drawnAt, replaceDrawn } from './tagDelete';
 import { rawMode, toggleRaw } from './symbols';
@@ -167,10 +167,19 @@ function finder(state: EditorState) {
     replacement(match: Match): string | null {
       const drawn = reuses ? ((match as Match & { match?: RegExpExecArray }).match?.[0] ?? '') : '';
       if (reuses && (drawn.length !== match.to - match.from || drawn.includes(symbol))) return null;
-      return find.getReplacement(match);
+      const insert = find.getReplacement(match);
+      // A group can also reach past the match (a look-ahead) and hold a symbol from there.
+      return reuses && insert.includes(symbol) && !query.replace.includes(symbol) ? null : insert;
     },
   };
 }
+
+/** Replace all left matches as they are: what the widget says about it. */
+export const leftAlone = StateEffect.define<string>();
+const leftMessage = (count: number) =>
+  count === 1
+    ? '1 match not replaced: it touches a symbol or hidden code. Change it in Raw.'
+    : `${count} matches not replaced: they touch symbols or hidden code. Change them in Raw.`;
 
 /** Replace: the selected match, by the rules of typing over it; then on to the next one. */
 export function replaceMatch(view: EditorView): boolean {
@@ -205,16 +214,22 @@ export function replaceMatches(view: EditorView): boolean {
   const { state } = view;
   const found = finder(state);
   if (!found) return replaceAll(view);
-  const edits = (found.find.matchAll(state, 1e9) ?? [])
-    .filter((match) => match.precise)
-    .flatMap((match) => {
-      const insert = found.replacement(match);
-      return insert === null ? [] : [{ from: match.from, to: match.to, insert }];
-    });
-  if (!edits.length) return false;
+  const matches = (found.find.matchAll(state, 1e9) ?? []).filter((match) => match.precise);
+  const edits = matches.flatMap((match) => {
+    const insert = found.replacement(match);
+    return insert === null ? [] : [{ from: match.from, to: match.to, insert }];
+  });
+  const left = matches.length - edits.length;
+  const note = left ? leftMessage(left) : '';
+  const effects = note ? [leftAlone.of(note)] : [];
+  if (!edits.length) {
+    if (note) view.dispatch({ effects: [...effects, EditorView.announce.of(note)] });
+    return !!note;
+  }
+  const replaced = `${state.phrase('replaced $ matches', edits.length)}.`;
   view.dispatch({
     changes: replaceDrawn(found.seen.drawn, edits),
-    effects: EditorView.announce.of(`${state.phrase('replaced $ matches', edits.length)}.`),
+    effects: [...effects, EditorView.announce.of(note ? `${replaced} ${note}` : replaced)],
     userEvent: 'input.replace.all',
   });
   return true;

@@ -1437,10 +1437,45 @@ describe('the markup row', () => {
     expect(view.state.doc.toString()).toBe('<bold word />');
     const note = host.querySelector<HTMLElement>('[data-row-note]')!;
     expect(note.textContent).toMatch(/Cannot insert markup/);
+    // Read out in the editor's own live region, once.
+    expect(view.dom.querySelector('.cm-announced')!.textContent).toBe(note.textContent);
+    expect(note.hasAttribute('role')).toBe(false);
     // It stands on the buttons, inside the bar, and a click clears it.
     expect(note.parentElement!.contains(host.querySelector('[role=toolbar]'))).toBe(true);
     click(note);
     expect(host.querySelector('[data-row-note]')).toBeNull();
+  });
+
+  it('never writes a tag between the braces of a base and enhanced pair', () => {
+    const doc = 'Deals {{15}{17}} damage';
+    const view = mount(doc);
+    const at = (id: string, from: number, to = from) => {
+      act(() =>
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: doc },
+          selection: { anchor: from, head: to },
+        }),
+      );
+      click(entryButton(id));
+      return view.state.doc.toString();
+    };
+    for (const id of ['inline:bold', 'inline:exotic', 'pve', 'pvp', 'icon:solar', 'icon:primary'])
+      for (const caret of [7, 11, 15]) {
+        expect(at(id, caret), `${id} at ${caret}`).toBe(doc);
+        expect(host.querySelector('[data-row-note]')!.textContent).toMatch(/Cannot insert markup/);
+      }
+    for (const [from, to] of [
+      [6, 10],
+      [8, 12],
+      [12, 16],
+      [10, 12],
+    ] as const)
+      expect(at('inline:bold', from, to)).toBe(doc);
+    // In one half, and around the whole pair.
+    expect(at('inline:bold', 8, 10)).toBe('Deals {{<bold 15 />}{17}} damage');
+    expect(at('inline:bold', 12, 14)).toBe('Deals {{15}{<bold 17 />}} damage');
+    expect(at('inline:bold', 6, 16)).toBe('Deals <bold {{15}{17}} /> damage');
+    expect(at('icon:primary', 6)).toBe('Deals <primary/>{{15}{17}} damage');
   });
 
   it.each([

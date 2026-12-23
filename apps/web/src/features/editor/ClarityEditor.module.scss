@@ -467,8 +467,16 @@
   :global(.cm-search .fw-replace .fw-field) {
     flex-basis: 0;
   }
-  :global(.cm-search[data-replace='closed'] .fw-replace) {
+  :global(.cm-search[data-replace='closed'] .fw-replace),
+  :global(.cm-search[data-replace='closed'] .fw-note) {
     display: none;
+  }
+  :global(.cm-search .fw-note) {
+    margin: 0;
+    padding: 0 0.25rem 0.125rem;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    color: var(--text2);
   }
   // The field takes what is left, down to 11rem; below that the buttons drop to a row of their own.
   :global(.cm-search .fw-nav) {
