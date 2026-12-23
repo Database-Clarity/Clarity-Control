@@ -72,7 +72,9 @@ describe('runDraft', () => {
       proposal: { english: 'Grants <bold Stasis />.', notes: 'Check the duration.' },
       usage: [{ input: 812, output: 140, cacheRead: 6400, cacheWrite: 0 }],
     });
-    expect(apiRequest.mock.calls[0]![0]).toMatch(/^\/ai\/relay\/k1\/messages\?session=[0-9a-f-]{36}$/);
+    expect(apiRequest.mock.calls[0]![0]).toMatch(
+      /^\/ai\/relay\/k1\/messages\?session=[0-9a-f-]{36}$/,
+    );
     expect(sentBody(0)).toMatchObject({ model: 'claude-opus-5-5', stream: true });
   });
 
@@ -91,8 +93,8 @@ describe('runDraft', () => {
   it('sends one session id for the whole run, including the repair call', async () => {
     answers({ text: proposalJson('Grants <bad') }, { text: proposalJson('Grants Stasis.') });
     expect(await draft()).toMatchObject({ kind: 'ok', repaired: true });
-    const sessions = apiRequest.mock.calls.map(
-      (call) => new URL(call[0]!, 'https://api.example').searchParams.get('session')!,
+    const sessions = apiRequest.mock.calls.map((call) =>
+      new URL(call[0]!, 'https://api.example').searchParams.get('session')!,
     );
     expect(sessions).toHaveLength(2);
     expect(sessions[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
@@ -181,6 +183,10 @@ describe('runDraft', () => {
     ],
     [errorResponse(404, { error: 'no key' }, { upstream: false }), 'No AI key saved.'],
     [errorResponse(403, { error: 'forbidden' }, { upstream: false }), 'AI access was removed.'],
+    [
+      errorResponse(403, { error: { message: 'This account may not use model x.' } }),
+      'Anthropic refused the request: This account may not use model x.',
+    ],
     [errorResponse(429, { error: 'limit' }, { upstream: false }), 'AI limit reached.'],
     [errorResponse(413, {}, { upstream: false }), 'The request is too long for this model.'],
   ])('maps relay and provider errors to the spec 10 words (%#)', async (response, message) => {
@@ -217,7 +223,11 @@ describe('runDraft', () => {
   });
 
   it('sends the chosen effort per kind, and nothing for Provider default', async () => {
-    answers({ text: proposalJson('Hi.') }, { text: proposalJson('Hi.') }, { text: proposalJson('Hi.') });
+    answers(
+      { text: proposalJson('Hi.') },
+      { text: proposalJson('Hi.') },
+      { text: proposalJson('Hi.') },
+    );
     await draft({ effort: 'xhigh' });
     expect((sentBody(0).output_config as { effort: string }).effort).toBe('xhigh');
     await draft({
