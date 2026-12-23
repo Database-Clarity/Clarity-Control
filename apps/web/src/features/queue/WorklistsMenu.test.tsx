@@ -275,6 +275,53 @@ it('reloads an expanded list after a focus/index refresh invalidates its entries
   expect(button('Rename').disabled).toBe(false);
 });
 
+it('says in plain words that a list could not load, and Retry loads it', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  rows.set(id, { name: 'Far away', hashes: [1, 2] });
+  await act(async () => {
+    await syncWorklists();
+  });
+  const answer = api.getMockImplementation()!;
+  api.mockImplementation(async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  const details = host.querySelector('details')!;
+  await act(async () => {
+    details.open = true;
+    details.dispatchEvent(new Event('toggle'));
+  });
+  const alert = () => host.querySelector('details [role="alert"]');
+  expect(alert()?.textContent).toContain('Could not reach the server');
+  await act(async () => {
+    await syncWorklists();
+  });
+  expect(host.textContent).not.toMatch(/Failed to fetch|TypeError/);
+  api.mockImplementation(answer);
+  await act(async () => alert()!.querySelector('button')!.click());
+  expect(alert()).toBeNull();
+  expect(host.querySelectorAll('ol li')).toHaveLength(2);
+});
+
+it('Open says in plain words that the list could not load, and Retry tries again', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  rows.set(id, { name: 'Far away', hashes: [1] });
+  const data = { items: {}, aliases: {}, categories: [], bundle: { tooltips: {} } };
+  act(() => useDataStore.setState({ data: data as unknown as EditorData }));
+  await act(async () => {
+    await syncWorklists();
+  });
+  const answer = api.getMockImplementation()!;
+  api.mockImplementation(async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  await act(async () => button('Open').click());
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not reach the server');
+  api.mockImplementation(answer);
+  await act(async () => button('Retry').click());
+  // Loaded this time: the list's own problem shows, not the connection's.
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Every entry is unavailable');
+});
+
 it.each(['custom', 'drafts'])(
   'keeps the active queue unchanged when preview review refuses %s opening',
   async (source) => {

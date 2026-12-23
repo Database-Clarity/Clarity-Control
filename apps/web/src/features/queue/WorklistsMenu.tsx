@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Popover } from '../../ui/Popover';
 import { useDataStore } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
+import { errorMessage } from '../../services/httpError';
 import { useCompendiumStore } from '../compendium/store';
 import { useSharedDecisionSnapshot } from '../compendium/sharedDecisions';
 import { usePreviewReviewStore } from '../../stores/previewReview';
@@ -36,11 +37,35 @@ import styles from './WorklistsMenu.module.scss';
 import { canSeeWorklist } from '../auth/permissions';
 import type { TrialGroup } from './trialChanges';
 
-export function WorklistsMenu() {
+/** `iconOnly`: the phone header, where the tooltip's name needs the room. */
+export function WorklistsMenu({ iconOnly = false }: { iconOnly?: boolean }) {
   return (
-    <Popover label="Worklists" trigger="Worklists" className={styles.trigger} width={400}>
+    <Popover
+      label="Worklists"
+      trigger={iconOnly ? <WorklistsIcon /> : 'Worklists'}
+      triggerLabel={iconOnly ? 'Worklists' : undefined}
+      triggerTitle={iconOnly ? 'Worklists' : undefined}
+      className={styles.trigger}
+      width={400}
+    >
       {(close) => <WorklistsManager close={close} />}
     </Popover>
+  );
+}
+function WorklistsIcon() {
+  return (
+    <svg
+      className={styles.icon}
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 5h9M9 10h9M9 15h9M2 5l1.5 1.5L6 3.5M2 10l1.5 1.5L6 8.5M2 15l1.5 1.5L6 13.5" />
+    </svg>
   );
 }
 export function AddToWorklist({
@@ -223,6 +248,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
   const { lists, index, loaded, notice, saving, change } = useSavedWorklists();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [error, setError] = useState('');
+  const [unopened, setUnopened] = useState<{ error: string; retry(): void } | null>(null);
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -242,11 +268,16 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
   ) => {
     const id = restore.worklistId;
     const attempt = ++openRequest.current;
+    setUnopened(null);
     if (id && data) {
       try {
         items = savedItems((await loadWorklist(id)).items, useDataStore.getState().data ?? data);
       } catch (error) {
-        setError(String(error));
+        if (attempt === openRequest.current)
+          setUnopened({
+            error: errorMessage(error),
+            retry: () => void run(items, source, restore),
+          });
         return;
       }
     }
@@ -281,7 +312,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
       void change(id, op);
       setError('');
     } catch (error) {
-      setError(String(error));
+      setError(errorMessage(error));
     }
   };
   return (
@@ -388,7 +419,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
                 setName('');
                 setCreating(false);
               } catch (error) {
-                setError(String(error));
+                setError(errorMessage(error));
               }
             }}
           >
@@ -418,6 +449,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
         </div>
       )}
       <WorklistSaveStatus />
+      {unopened && <LoadFailure error={unopened.error} onRetry={unopened.retry} />}
       {error && <p role="alert">{error}</p>}
     </div>
   );
@@ -575,17 +607,29 @@ export function DraftWorklistsPanel({
 /** Each open list reloads when a refresh invalidates its saved row. */
 function WorklistLoader({ id, meta }: { id: string; meta?: WorklistIndexEntry }) {
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     setError('');
     void loadWorklist(id).catch((error) => {
-      if (live) setError(String(error));
+      if (live) setError(errorMessage(error));
     });
     return () => {
       live = false;
     };
-  }, [id, meta]);
-  return <p role={error ? 'alert' : 'status'}>{error || 'Loading entries…'}</p>;
+  }, [id, meta, attempt]);
+  if (error) return <LoadFailure error={error} onRetry={() => setAttempt((old) => old + 1)} />;
+  return <p role="status">Loading entries…</p>;
+}
+function LoadFailure({ error, onRetry }: { error: string; onRetry(): void }) {
+  return (
+    <p role="alert" className={styles.failure}>
+      <span>{error}</span>
+      <button type="button" onClick={onRetry}>
+        Retry
+      </button>
+    </p>
+  );
 }
 /** Replaces the list's action row while open, so the name field gets the whole width. */
 function Rename({

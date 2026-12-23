@@ -11,6 +11,7 @@ import {
 } from '../../../../../packages/core/src/worklists';
 import { apiRequest } from '../../services/apiAuth';
 import { useAuthStore } from '../../stores/auth';
+import { errorMessage } from '../../services/httpError';
 import { sessionToken } from '../../services/session';
 
 const replySchema = z.object({
@@ -145,7 +146,7 @@ export function syncWorklists(): Promise<void> {
   return serial(readIndex).catch((error: unknown) => {
     if (started === generation && accountReady())
       useSavedWorklists.setState({
-        notice: error instanceof Error ? error.message : 'Refresh failed.',
+        notice: errorMessage(error),
       });
   });
 }
