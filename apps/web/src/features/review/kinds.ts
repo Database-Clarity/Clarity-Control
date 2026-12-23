@@ -404,7 +404,10 @@ export function useRowKinds(entries: readonly PendingTooltip[] | null): RowKinds
   return rowKinds(entries ?? noEntries, published, kinds);
 }
 
-/** "19 new tooltips and 6 with no visible change": the confirm dialog's line. */
+/**
+ * "19 new tooltips and 6 with no visible change": the confirm dialog's line. Rows still being
+ * checked have no word of their own: "2 tooltips", or "1 new tooltip and 2 more".
+ */
 export function kindCounts(kinds: readonly (Kind | undefined)[]): string {
   const counts = new Map<Kind | undefined, number>();
   for (const kind of kinds) counts.set(kind, (counts.get(kind) ?? 0) + 1);
@@ -418,7 +421,8 @@ export function kindCounts(kinds: readonly (Kind | undefined)[]): string {
     .map((kind, index) => {
       const n = counts.get(kind)!;
       const noun = index === 0 ? (n === 1 ? ' tooltip' : ' tooltips') : '';
-      const phrase: Record<Kind | 'unknown', string> = {
+      if (!kind) return index === 0 ? `${n}${noun}` : `${n} more`;
+      const phrase: Record<Kind, string> = {
         'Text changed': `with changed text`,
         'No visible change': `with no visible change`,
         'Still correct': `marked as still correct`,
@@ -431,9 +435,8 @@ export function kindCounts(kinds: readonly (Kind | undefined)[]): string {
         Restored: `restored`,
         'On hold': `on hold`,
         Leftover: `leftover`,
-        unknown: `not checked yet`,
       };
-      const words = phrase[kind ?? 'unknown'];
+      const words = phrase[kind];
       // Adjectives go before the noun ("19 new tooltips"), phrases after ("6 with …").
       return /^(new|renamed|removed|restored|leftover)$/.test(words)
         ? `${n} ${words}${noun}`

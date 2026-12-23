@@ -13,6 +13,7 @@ import type { PendingTooltip } from './model';
 import { useDataStore } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { useDraftStore } from '../../stores/drafts';
+import { clearSavedOverlay } from '../../stores/savedOverlay';
 import { loadGenerator } from '../../services/generator';
 import { loadBundle, type Bundle } from '../../services/bundle';
 import { useReviewSession } from './session';
@@ -57,6 +58,8 @@ let host: HTMLDivElement;
 let calls: { path: string; method: string; body?: unknown }[];
 let statusAnswer: string;
 let postAnswer: () => Response;
+/** What somebody else saved after the page loaded: the newest commit and its text. */
+let newerSave: { commit: string; date: string; author?: string; tooltip: Tooltip } | undefined;
 let inspectionIds: Set<string>;
 let inspectionResult: (opId: string, page: number) => Response | Promise<Response>;
 let inspectionAdmissionLost: boolean;
@@ -252,6 +255,8 @@ beforeEach(async () => {
     drafts: {},
   });
   calls = [];
+  clearSavedOverlay();
+  newerSave = undefined;
   statusAnswer = 'pending';
   inspectionIds = new Set();
   inspectionAdmissionLost = false;
@@ -271,6 +276,22 @@ beforeEach(async () => {
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       const path = url.replace('https://synthetic.invalid', '');
+      if (newerSave && path.startsWith('/history/') && !path.includes('live=1'))
+        return Response.json(
+          path.includes('commit=')
+            ? { commit: newerSave.commit, tooltip: newerSave.tooltip }
+            : {
+                page: 1,
+                commits: [
+                  {
+                    commit: newerSave.commit,
+                    author: newerSave.author ?? 'Second editor',
+                    date: newerSave.date,
+                    message: 'Newer save',
+                  },
+                ],
+              },
+        );
       if (path.startsWith('/history/'))
         return Response.json(
           path.includes('live=1') ? { tooltip: null, pushedHash: null } : { page: 1, commits: [] },
@@ -628,6 +649,93 @@ it('shows stale and failed outcomes and leaves the tooltips pending', async () =
   expect(host.textContent).toContain('1 change waiting to go live');
   expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled).toBe(false);
   expect(useReviewSession.getState().acknowledgments).toEqual({});
+});
+
+const laterText = (text: string): NonNullable<typeof newerSave> => ({
+  commit: 'c'.repeat(40),
+  date: '2026-01-01T00:05:00Z',
+  tooltip: {
+    ...tooltip,
+    text: { en: { text, updatedAt: '2026-01-01T00:05:00Z', updatedBy: 'second' } },
+  },
+});
+const detail = () => host.querySelector('section[aria-label="Selected change"]')!.textContent;
+
+it('shows the new text after a refused publish and never publishes it unseen', async () => {
+  newerSave = {
+    commit: 'b'.repeat(40),
+    date: '2026-01-01T00:02:00Z',
+    author: 'First editor',
+    tooltip,
+  };
+  await mount();
+  await waitFor(() => expect(detail()).toContain('First editor'));
+  await selectAll();
+  await openPublish();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  await click('Publish 1');
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  // The publish runs into somebody else's save.
+  newerSave = laterText('Their newer text');
+  statusAnswer = 'stale';
+  postAnswer = () =>
+    Response.json({
+      opId: 'x',
+      result: {
+        status: 'stale',
+        held: [{ hash: 10, code: 'changed', reason: 'Saved text changed after review.' }],
+      },
+    });
+  vi.setSystemTime(Date.now() + publishTiming.pollMs(0) + 500);
+  await act(async () => void (await publishDriver.refresh()));
+  await waitFor(() => expect(detail()).toContain('Their newer text'));
+  expect(detail()).not.toContain('First editor');
+  await waitFor(() => expect(detail()).toContain('Second editor'));
+  expect(host.textContent).toContain(
+    'Tooltip 10 changed after this list loaded. Review the new text before you publish it.',
+  );
+  expect(useReviewQueue.getState().selected.size).toBe(0);
+  expect(headPublish()!.disabled).toBe(true);
+  // Included again, the notice goes, and the new text is what gets published.
+  await selectAll();
+  expect(host.textContent).not.toContain('changed after this list loaded');
+  await openPublish();
+  await click('Publish 1');
+  const sent = () =>
+    new Map(
+      posts().map(({ body }) => {
+        const { opId, expected } = body as { opId: string; expected: Record<string, string> };
+        return [opId, expected[10]];
+      }),
+    );
+  await waitFor(() => expect(sent().size).toBe(2));
+  expect([...sent().values()]).toEqual([
+    await publishableHash(tooltip),
+    await publishableHash(newerSave.tooltip),
+  ]);
+});
+
+it('never shows an older text under the name of a newer save', async () => {
+  newerSave = laterText('Their newer text');
+  await mount();
+  await waitFor(() => expect(detail()).toContain('Their newer text'));
+  expect(detail()).toContain('Second editor');
+  expect(host.textContent).toContain('Tooltip 10 changed after this list loaded.');
+});
+
+it('takes a tooltip out of the selection when a newer save appears for it', async () => {
+  bundle.tooltips[20] = {
+    ...structuredClone(tooltip),
+    hash: 20,
+    custom: { name: 'Second', categoryId: 'other' },
+  };
+  await mount('/review?hash=20');
+  await selectAll();
+  expect(useReviewQueue.getState().selected.size).toBe(2);
+  newerSave = laterText('Their newer text');
+  await click('Skip S');
+  await waitFor(() => expect(host.textContent).toContain('Tooltip 10 changed after this list'));
+  expect([...useReviewQueue.getState().selected]).toEqual([20]);
 });
 
 it('recovers an older whole request and keeps its held row pending and selectable', async () => {

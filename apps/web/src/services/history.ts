@@ -1,6 +1,7 @@
 import { pushedSchema, tooltipSchema } from '@clarity/core';
 import { z } from 'zod';
 import { apiRequest } from './api';
+import { serverProblem } from './apiAuth';
 
 const commitSchema = z.object({
   commit: z.string().regex(/^[0-9a-f]{40}$/),
@@ -37,7 +38,13 @@ async function request(
     },
     ...(push ? { body: JSON.stringify(push) } : {}),
   });
-  if (!response.ok) throw new Error(`API HTTP ${response.status}: ${await response.text()}`);
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(
+      serverProblem(response.status, body, push && 'Nothing was confirmed as published.') ??
+        `API HTTP ${response.status}: ${body}`,
+    );
+  }
   return response.json();
 }
 

@@ -28,7 +28,7 @@ import {
   type ScheduleIndex,
 } from '@clarity/core/schedule';
 import { z } from 'zod';
-import { apiRequest, failure } from '../apiAuth';
+import { apiRequest, failure, serverProblem } from '../apiAuth';
 import { preparationEnabled, scheduledEnabled } from './flag';
 import { newOpId } from '../publisher/ulid';
 import { parseMemberTexts, type MemberParse } from './api.parse';
@@ -351,6 +351,8 @@ export class BatchRefusal extends Error {
 
 async function refusal(response: Response): Promise<BatchRefusal> {
   const text = await response.text();
+  const problem = serverProblem(response.status, text);
+  if (problem) return new BatchRefusal(response.status, problem);
   let value: unknown;
   try {
     value = JSON.parse(text);

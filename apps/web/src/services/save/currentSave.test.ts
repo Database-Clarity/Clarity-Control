@@ -54,7 +54,11 @@ const realChanges = (count: number): Change[] =>
   Object.values(catalogue)
     .filter(({ hash }) => hash > 3 && hash !== target)
     .slice(0, count)
-    .map((base) => ({ hash: base.hash, base, next: { ...base, associated: [{ hash: target, kind: 'related' as const }] } }));
+    .map((base) => ({
+      hash: base.hash,
+      base,
+      next: { ...base, associated: [{ hash: target, kind: 'related' as const }] },
+    }));
 const loaded = () => ({
   ...editorData(),
   aliases: {},
@@ -424,7 +428,10 @@ it.each([422, 502])('does not split after a known Worker %i whose body drops', a
     sameSession: () => true,
     accountChanged: () => false,
   });
-  expect(result).toMatchObject({ kind: 'failed', error: `API HTTP ${status}: ` });
+  expect(result).toMatchObject({
+    kind: 'failed',
+    error: status === 422 ? 'API HTTP 422: ' : 'The server had a problem. Try again in a minute',
+  });
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(useDraftStore.getState().drafts).toEqual(submitted);
 });

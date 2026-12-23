@@ -17,6 +17,23 @@ describe('history and publishing client', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
+  it('says that the server had a problem instead of showing its error page', async () => {
+    const page = () => new Response('<!doctype html><h1>Error 1102</h1>', { status: 503 });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => page()),
+    );
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { getHistory, pushSelected } = await import('./history');
+    await expect(pushSelected([123], {})).rejects.toThrow(
+      /^The server had a problem\. Nothing was confirmed as published\. Try again in a minute\.$/,
+    );
+    await expect(getHistory(123)).rejects.toThrow(
+      /^The server had a problem\. Try again in a minute\.$/,
+    );
+    expect(log.mock.calls).toEqual([['API HTTP 503'], ['API HTTP 503']]);
+    log.mockRestore();
+  });
   it('authenticates paginated history and immutable versions without URL tokens', async () => {
     const fetch = vi
       .fn()
