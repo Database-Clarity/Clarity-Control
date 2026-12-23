@@ -133,6 +133,8 @@ export async function saveReviewToBatch(
   onConfirmed?: (members: BatchMember[]) => void,
   onProgress?: BatchProgress,
   beforeWrite?: () => void,
+  /** A new batch exists from here on: a retry saves into it instead of creating another. */
+  onCreated?: (batchId: string) => void,
 ): Promise<string> {
   message = message.trim() || 'Save batch edits';
   const data = useDataStore.getState().data;
@@ -155,6 +157,7 @@ export async function saveReviewToBatch(
       if (error instanceof UnauthorizedError) throw error;
       throw new Error(`No batch was created. ${refusalText(error)}`);
     }
+    onCreated?.(batch.id);
   } else {
     // The newest listing: the save merges per tooltip on the server, so it builds on the batch
     // as it is now; a write that lands in between is still refused by the revision check.
@@ -211,7 +214,11 @@ export async function saveReviewToBatch(
       return stageScheduledBatch(batch, payload, message, save, onProgress);
     sameAccountOr('Nothing was saved.');
     if (batch.status === 'draft') {
-      const status = await readBatchStatus(batch.id);
+      const status = await readBatchStatus(batch.id).catch((error: unknown) => {
+        void refreshBatches();
+        if (error instanceof UnauthorizedError) throw error;
+        throw new Error(`${nothing} ${refusalText(error)}`);
+      });
       sameAccountOr('Nothing was saved.');
       const parts = draftSaveParts(payload, message);
       if (status.batch.draftStaging || parts.length > 1)

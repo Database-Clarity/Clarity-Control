@@ -51,6 +51,7 @@ export function GroupJoinControl({
   const [error, setError] = useState<string | null>(null);
   const savingRef = useRef(false);
   const allowed = !!apiUrl && user?.role === 'maintainer';
+  const checking = import.meta.env.VITE_SCHEDULED_ENABLED === '1' && batches === undefined;
   const retry = (reason: unknown, fallback: string) => {
     const message = (reason instanceof Error ? reason.message : fallback).replace(/[.!?]?$/, '.');
     const refused = reason instanceof Error && 'refused' in reason && reason.refused;
@@ -203,13 +204,14 @@ export function GroupJoinControl({
             </p>
           )}
           {!preview && !error && <p role="status">Loading both texts…</p>}
+          {preview && checking && <p role="status">Checking the batches…</p>}
           <div className={`${confirm.actions} ${styles.actions}`}>
             <button type="button" data-autofocus onClick={() => close()}>
               Cancel
             </button>
             <button
               type="button"
-              disabled={!preview || saving || readers.length > 0}
+              disabled={!preview || checking || saving || readers.length > 0}
               onClick={() => void save()}
             >
               {saving ? 'Joining…' : 'Join'}

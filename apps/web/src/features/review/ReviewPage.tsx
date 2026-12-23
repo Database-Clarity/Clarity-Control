@@ -74,7 +74,7 @@ import {
 import { publishDriver } from './publisher';
 import { completePairSelection, reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
 import { PushConfirm } from './PushConfirm';
-import { queueView, stepRow, type RowKinds } from './queueModel';
+import { matchesFilter, queueView, stepRow, type RowKinds } from './queueModel';
 import { useReviewQueue } from './queueStore';
 import { ReviewDetail, RestoreLive } from './ReviewDetail';
 import { filterParams, readyCount, SelectionCounts, useInFlight } from './ReviewSidebar';
@@ -344,9 +344,28 @@ export function ReviewPage() {
   const routedHash = searchParams.get('hash');
   const routed = routedHash === null ? undefined : routedRow(ordered, routedHash);
   const routedIndex = routed ? ordered.indexOf(routed) : -1;
+  // The change a link names stays open while its kind is still being checked for the filter.
+  const waitingRow = useMemo(() => {
+    if (routedHash === null || !kindFilter) return undefined;
+    const row = routedRow(rows, routedHash);
+    if (!row || isFolded(row) || !matchesFilter(row, query, '') || kinds.get(rowKey(row))?.kind)
+      return undefined;
+    const version = publishedOf(row, published);
+    // Without a connection nothing loads, so nothing gets checked.
+    if (!version && !liveAvailable) return undefined;
+    if (version && ['error', 'missing', 'changed'].includes(version.status)) return undefined;
+    // Checked without a result: the check failed.
+    const done = classified[rowKey(row)];
+    return version?.status === 'ready' &&
+      done?.published === version.tooltip &&
+      done.saved === row.tooltip
+      ? undefined
+      : row;
+  }, [routedHash, rows, query, published, liveAvailable, kindFilter, kinds, classified]);
+  const waiting = routedIndex < 0 && waitingRow !== undefined;
   // Without a route, open the first change; leftovers open only when named or picked.
-  const index = routedIndex >= 0 ? routedIndex : view.contentCount ? 0 : -1;
-  const current = index < 0 ? undefined : ordered[index];
+  const index = routedIndex >= 0 ? routedIndex : !waiting && view.contentCount ? 0 : -1;
+  const current = waiting ? waitingRow : index < 0 ? undefined : ordered[index];
   const selectRow = useCallback(
     (key: RowKey | undefined) => {
       if (key === undefined) return;
@@ -376,14 +395,6 @@ export function ReviewPage() {
   useEffect(() => {
     if (entries) publishSidebar(entries);
   }, [entries]);
-  // Keep a named global's link while its classification is still being checked.
-  const waitingRow = useMemo(() => {
-    if (routedHash === null) return false;
-    const row = rows.find((candidate) => String(rowKey(candidate)) === routedHash);
-    if (!row?.part || !kindFilter || kinds.get(rowKey(row))?.kind) return false;
-    const status = publishedOf(row, published)?.status;
-    return status !== 'error' && status !== 'missing' && status !== 'changed';
-  }, [routedHash, rows, published, kindFilter, kinds]);
   useEffect(() => {
     if (subview === 'batches' || !entries || selectionIntent.current || waitingRow) return;
     const params = new URLSearchParams(searchParams);
@@ -1027,7 +1038,7 @@ export function ReviewPage() {
               </span>
             )}
           </div>
-          <footer className={styles.bar} aria-label="Decide">
+          <footer className={styles.bar} aria-label="Decide" data-decision-bar>
             {pause && (
               <span
                 key={pause.token}

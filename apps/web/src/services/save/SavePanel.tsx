@@ -552,6 +552,8 @@ function SaveSession({
     const drafts = useDraftStore.getState();
     let checkedSources = changedSource;
     let staged: { id: string; done: number; total: number } | undefined;
+    /** The batch this save created: every retry goes to it. */
+    let created: Destination | undefined;
     const rememberRemainder = (
       accepted: ReadonlySet<DraftKey>,
       retryDestination = currentDestination,
@@ -685,10 +687,16 @@ function SaveSession({
                 'The save snapshot changed. Review the current validation before saving.',
               );
           },
+          (id) => {
+            created = { kind: 'batch', id };
+          },
         );
         if (accountChanged(generation) || useSaveState.getState().review !== review) return;
         if (source) useCompendiumStore.setState({ data: source });
-        rememberRemainder(batchConfirmed, batchConfirmed.size ? currentDestination : destination);
+        rememberRemainder(
+          batchConfirmed,
+          batchConfirmed.size ? currentDestination : (created ?? destination),
+        );
         queued = kept.current;
         onSaved(notice);
         close();
@@ -776,10 +784,12 @@ function SaveSession({
           return;
         }
         const failure = errorMessage(error);
+        const retryDestination =
+          created ?? (staged ? { kind: 'batch' as const, id: staged.id } : batchTarget);
+        if (!batchConfirmed.size && (created || staged) && retryDestination)
+          chooseDestination(retryDestination);
         if (staged || batchConfirmed.size) {
-          const retryDestination = staged ? { kind: 'batch' as const, id: staged.id } : batchTarget;
           retainRemainder(batchConfirmed, retryDestination ?? undefined);
-          if (!batchConfirmed.size && retryDestination) chooseDestination(retryDestination);
           useSaveState.setState(({ progress: latest }) => ({
             progress: {
               ...latest,

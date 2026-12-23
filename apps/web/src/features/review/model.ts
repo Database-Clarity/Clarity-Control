@@ -383,7 +383,9 @@ export function joinedNote({ joined = [], inactiveChange }: PendingTooltip, data
     joined.map((hash) => `${data.items[hash]?.name ?? 'Tooltip'} (${hash})`),
   );
   if (inactiveChange === 'remove') return `Publishing this also removes ${perks} from the apps.`;
-  const own = joined.every((hash) => data.bundle.pushed[hash] !== undefined);
+  // This entry's published removal took their own text out of the apps; the old markers stay.
+  const own =
+    inactiveChange !== 'restore' && joined.every((hash) => data.bundle.pushed[hash] !== undefined);
   return `Apps then show this text for ${perks} too${
     own ? `, instead of ${joined.length === 1 ? 'its' : 'their'} own` : ''
   }.`;
