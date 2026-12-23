@@ -1,5 +1,6 @@
 import type { Change } from '../api';
-import { languages, usesEnglishFallback } from '@clarity/core';
+import { languages } from '@clarity/core';
+import { usesEnglishFallback } from '../translationAge';
 
 // A request with the largest real English edit, or about 50 real Compendium links, falls into
 // the measured CPU band. Text edits also run revision and number checks.

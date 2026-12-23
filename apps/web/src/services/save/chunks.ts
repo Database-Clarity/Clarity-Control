@@ -1,7 +1,8 @@
-import { languages, usesEnglishFallback, validateTextWithReads, type Tooltip } from '@clarity/core';
+import { languages, validateTextWithReads, type Tooltip } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import type { Change } from '../api';
 import { dependencyChunks } from '../dependencyChunks';
+import { usesEnglishFallback } from '../translationAge';
 import { saveDependencies } from './dependencies';
 import { liveForm, validateChanges } from './validation';
 import { fitsSaveCosts, saveChangeCost, saveEnvelopeBytes } from './requestSize';

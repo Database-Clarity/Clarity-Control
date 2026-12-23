@@ -7,7 +7,6 @@ import {
   languages,
   maskConflicts,
   resolveAlias,
-  usesEnglishFallback,
   validateGlobalAdditions,
   validateTextWithReads,
   validateTooltip,
@@ -16,7 +15,9 @@ import {
 } from '@clarity/core';
 import { blockEndIssues } from '../../features/editor/blockEnd';
 import { languageLabel } from '../../languageLabels';
+import { savedGlobals } from '../globalDrafts';
 import { publishedEnglish } from '../publishedEnglish';
+import { translationAgeOn, usesEnglishFallback } from '../translationAge';
 import type { EditorData } from '../../stores/data';
 import type { Change } from '../api';
 import { saveDependencies } from './dependencies';
@@ -84,6 +85,30 @@ const liveBase = (base: Tooltip) =>
 
 export const fallbackNote = (lang: Lang) =>
   `After this save, live ${languageLabel(lang)} output uses the English text: the translation is more than 90 days of English revisions behind.`;
+
+const unresolvedImport = /^Unresolved import "(.+)" from (global|\d+)\.$/;
+/** An import of a line that English has removed says so, in the server's words. */
+function removedImport(issue: SaveIssue, data: EditorData): SaveIssue {
+  const [, name, from] = (translationAgeOn() && unresolvedImport.exec(issue.message)) || [];
+  if (!name) return issue;
+  const source = from === 'global' ? undefined : resolveAlias(Number(from), data.aliases);
+  const removed =
+    data.bundle.translationAge?.removedLines.some(
+      (line) =>
+        line.name === name &&
+        (line.kind === 'tooltip' ? line.hash === source : line.kind === 'exports' && !source),
+    ) ||
+    (!source &&
+      savedGlobals(data.bundle).some(
+        (entry) => entry.kind === 'exports' && entry.name === name && entry.tombstone,
+      ));
+  return removed
+    ? {
+        ...issue,
+        message: `This text uses ${name}, which was removed in English. Remove it from the text.`,
+      }
+    : issue;
+}
 
 export function validateChanges(
   changes: Change[],
@@ -203,7 +228,7 @@ export function validateChanges(
     ];
   });
   return [
-    ...issues,
+    ...issues.map((issue) => removedImport(issue, data)),
     ...dependencies.outsideIssues(),
     ...markers,
     ...(globals ? globalIssues(globals, tooltips, data, dependencies.globalsFor) : []),

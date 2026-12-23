@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { globalNameIssue, type GlobalKind, type Lang } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
+import { translationAgeOn } from '../../services/translationAge';
 import { Popover } from '../../ui/Popover';
 import styles from './GlobalEntryWorkspace.module.scss';
 
@@ -68,16 +69,20 @@ export function GlobalActions({
   const { kind, body } = created;
   const name = action === 'create' ? created.name : renamed;
   const label = action ? titles[action] : 'Global actions';
+  // With the translation age rule each language answers for itself (services/save/globalChanges.ts).
+  const users = (lang: Lang) => (translationAgeOn() ? `${languageLabel(lang)} ` : '');
   const explanation: Record<GlobalAction, string> = {
     create: `Create a definition in ${languageLabel(lang)}. Tooltips can use it at once, and it is saved with them.`,
     rename: 'Rename this global. Saving also changes the name in every text that uses it.',
     remove: unsaved
       ? 'Remove this unsaved global?'
-      : 'Remove this global in every language? It cannot be saved while any text still uses it.',
+      : `Remove this global in every language? It cannot be saved while any ${users('en')}text still uses it.`,
     'remove-language':
       lang === 'en'
-        ? `Remove the ${languageLabel(lang)} definition? It cannot be saved while any text still uses this global.`
-        : `Remove the ${languageLabel(lang)} definition? Once that is published, tooltips that use it show English in ${languageLabel(lang)}.`,
+        ? `Remove the ${languageLabel(lang)} definition? It cannot be saved while any ${users(lang)}text still uses this global.`
+        : translationAgeOn()
+          ? `Remove the ${languageLabel(lang)} definition? It cannot be saved while any ${users(lang)}text still uses this global.`
+          : `Remove the ${languageLabel(lang)} definition? Once that is published, tooltips that use it show English in ${languageLabel(lang)}.`,
   };
   const submit = () => {
     if (!naming) return action === 'remove' ? onRemove() : onRemoveLanguage();

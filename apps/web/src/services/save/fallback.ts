@@ -1,5 +1,6 @@
-import { languages, merge3, usesEnglishFallback, type Lang, type Tooltip } from '@clarity/core';
+import { languages, merge3, type Lang, type Tooltip } from '@clarity/core';
 import type { Change } from '../api';
+import { usesEnglishFallback } from '../translationAge';
 import { noImpactApplies, stampRevisions } from './enrichers/metadata';
 import { expectedSubmission } from './recovery';
 

@@ -1,5 +1,6 @@
 import type { EditorData } from '../../stores/data';
 import type { Change } from '../api';
+import { setTranslationAge } from '../translationAge';
 import type { LiveFallback } from './fallback';
 import { validateChanges } from './validation';
 import { saveChunks } from './chunks';
@@ -18,7 +19,11 @@ self.onmessage = (
 ) => {
   const { id, revision, changes, fallback, clearing, data, plan } = event.data;
   try {
-    if (data) snapshot = { revision, data };
+    if (data) {
+      snapshot = { revision, data };
+      // A worker does not share the page's value.
+      setTranslationAge(!!data.bundle.translationAge);
+    }
     if (!snapshot || snapshot.revision !== revision)
       throw new Error('Save catalogue snapshot missing.');
     self.postMessage(

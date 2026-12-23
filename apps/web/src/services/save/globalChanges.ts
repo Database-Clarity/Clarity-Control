@@ -20,7 +20,9 @@ import {
 } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import type { Change } from '../api';
+import { languageLabel } from '../../languageLabels';
 import { changedLibraries, renamedTooltips, savedGlobals } from '../globalDrafts';
+import { translationAgeOn, usesEnglishFallback } from '../translationAge';
 
 export type SaveIssue = TooltipValidationIssue & {
   /** The stable ID when the issue is about a global of this save. */
@@ -102,6 +104,16 @@ const keyOf = ({ kind, name }: { kind: GlobalKind; name: string }) => `${kind}:$
 const withdraws = ({ base, next }: GlobalRow) =>
   !!next.archive || (!!base?.text.en && !next.text.en);
 
+/**
+ * The languages whose uses hold back this row's removal. With the translation age rule each
+ * language answers for itself: English can go while translations still use the line.
+ */
+const withdrawnLanguages = (row: GlobalRow): readonly (Lang | 'all')[] => {
+  if (!translationAgeOn()) return withdraws(row) ? ['all'] : [];
+  if (withdraws(row)) return ['en'];
+  return languages.filter((lang) => row.base?.text[lang] && !row.next.text[lang]);
+};
+
 const libraries = [
   { hash: 2, kind: 'variables', label: (name: string) => `the global variable "${name}"` },
   { hash: 3, kind: 'titles', label: (name: string) => `the global title "${name}"` },
@@ -162,12 +174,17 @@ export function globalIssues(
       lang: Lang = 'en',
       severity: SaveIssue['severity'] = 'error',
     ) => issues.push({ severity, message, from: 0, to: 0, hash: next.hash, lang, global: id });
-    if (withdraws(row)) {
+    for (const lost of withdrawnLanguages(row)) {
+      const inLanguage = <T>(text: Partial<Record<Lang, T>>) =>
+        lost === 'all' ? Object.values(text) : text[lost] ? [text[lost]] : [];
       const users = [
         ...Object.values(tooltips)
           .filter(
-            ({ hash, text }) =>
-              hash > 3 && Object.values(text).some((cell) => refers(cell.text, kind, name)),
+            (tooltip) =>
+              tooltip.hash > 3 &&
+              // A translation that is too old is out in English, so it uses nothing.
+              !(lost !== 'all' && lost !== 'en' && usesEnglishFallback(tooltip, lost)) &&
+              inLanguage(tooltip.text).some((cell) => refers(cell.text, kind, name)),
           )
           .map(
             ({ hash, custom }) =>
@@ -175,7 +192,7 @@ export function globalIssues(
           ),
         ...libraries.flatMap((library) => [
           ...new Set(
-            Object.values(after[library.hash]?.text ?? {}).flatMap((cell) =>
+            inLanguage(after[library.hash]?.text ?? {}).flatMap((cell) =>
               Object.entries(declared(library.kind, cell.text))
                 .filter(([other, body]) => other !== name && refers(body, kind, name))
                 .map(([other]) => library.label(other)),
@@ -185,10 +202,11 @@ export function globalIssues(
       ];
       if (users.length)
         report(
-          `${name} is still used by ${users.slice(0, listed).join(', ')}${users.length > listed ? `, and ${users.length - listed} more` : ''}. Change them in this save, or keep the global.`,
+          `${name} is still used${lost === 'all' || lost === 'en' ? '' : ` in ${languageLabel(lost)}`} by ${users.slice(0, listed).join(', ')}${users.length > listed ? `, and ${users.length - listed} more` : ''}. Change them in this save, or keep the global.`,
+          lost === 'all' ? 'en' : lost,
         );
-      if (next.archive) continue;
     }
+    if (next.archive) continue;
     if (name !== previous) {
       const issue = globalNameIssue(kind, name);
       if (issue) report(`${issue}.`);

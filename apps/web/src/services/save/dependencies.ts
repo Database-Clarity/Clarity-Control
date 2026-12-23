@@ -5,7 +5,6 @@ import {
   resolveAlias,
   showcaseGlobals,
   showcaseTooltipHash,
-  usesEnglishFallback,
   validateTextWithReads,
   type Lang,
   type MarkupGlobals,
@@ -17,6 +16,7 @@ import type { EditorData } from '../../stores/data';
 import { languageLabel } from '../../languageLabels';
 import type { Change } from '../api';
 import { tooltipImports } from '../tooltipImports';
+import { usesEnglishFallback } from '../translationAge';
 import type { LiveFallback } from './fallback';
 import { refersTo, type ChangedGlobal } from './globalChanges';
 

@@ -2,7 +2,6 @@ import {
   globalAggregateKind,
   globalReferenceSpans,
   stableStringify,
-  translationStateOf,
   type Lang,
 } from '@clarity/core';
 import { save, SaveRefusal, UnauthorizedError, type Change, type SaveResult } from '../api';
@@ -13,6 +12,7 @@ import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { writeSaveReceipt, type Drafts } from '../draftStorage';
 import { newOpId } from '../publisher/ulid';
+import { translationStateOf } from '../translationAge';
 import { acceptSaved } from './drafts';
 import { fitsSaveRequest, jsonBytes, planSaveParts, saveRequestLimits } from './requestSize';
 import { atomicSave } from './atomicSave';

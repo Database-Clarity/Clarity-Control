@@ -16,6 +16,7 @@ import type { Change, Me } from '../api';
 import { newGlobalBase } from '../draftKeys';
 import type { SaveReceipt } from '../draftStorage';
 import { libraryDrafts, savedGlobals } from '../globalDrafts';
+import { setTranslationAge } from '../translationAge';
 import { startGlobalDraftCarryOver } from './carryGlobalDrafts';
 import { saveCurrent } from './currentSave';
 import { editorData } from './fixtures.testSupport';
@@ -121,6 +122,7 @@ beforeEach(() => {
   useConflictStore.setState({ scope: '1', sessions: {} });
 });
 afterEach(() => {
+  setTranslationAge(false);
   useSaveState.getState().close();
   useSaveNotice.getState().dismiss();
   useAuthStore.setState({ user: null, token: null });
@@ -190,6 +192,54 @@ describe('validation sees the whole save', () => {
     delete rest.en;
     expect(errors([globalChange(damage.id, document, { ...document, text: rest })])[0]!.message)
       .toContain('still used by "Perk" (123)');
+  });
+
+  it('counts only the language that loses the text, with the translation age rule', () => {
+    const only = (text: string, de: string) => ({
+      ...tooltip(123, text),
+      text: { en: cell(text), de: { ...cell(de), sourceUpdatedAt: cell('').updatedAt } },
+    });
+    const removed = globalChange(damage.id, document, removedGlobalDocument(document, stamp));
+    const both = { ...document, text: { ...document.text, de: cell('15 %') } };
+    const german = globalChange(damage.id, both, document);
+    const messages = (change: Change) => errors([change]).map(({ message }) => message);
+
+    data.bundle.tooltips[123] = only('Plain.', 'Mit #Damage.');
+    // The older rule: any language holds the removal back, and none the removal of its own text.
+    expect(messages(removed)).toHaveLength(1);
+    expect(messages(german)).toEqual([]);
+    setTranslationAge(true);
+    expect(messages(removed)).toEqual([]);
+    expect(messages(german)).toEqual([
+      'Damage is still used in German by "Perk" (123). Change them in this save, or keep the global.',
+    ]);
+    data.bundle.tooltips[123] = only('Deals #Damage more.', 'Text.');
+    expect(messages(removed)).toHaveLength(1);
+    expect(messages(german)).toEqual([]);
+    // A translation that is too old is out in English, so it uses nothing.
+    const old = only('Plain.', 'Mit #Damage.');
+    old.text.en.updatedAt = '2026-01-02T00:00:00.000Z';
+    old.text.de.sourceUpdatedAt = '2026-01-01T00:00:00.000Z';
+    data.bundle.tooltips[123] = old;
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-01-01T00:00:00Z') });
+    expect(messages(german)).toEqual([]);
+  });
+
+  it('says that English removed an import, with the translation age rule', () => {
+    const line = { kind: 'tooltip' as const, hash: 124, name: 'Info', removedAt: stamp, kept: {} };
+    data.bundle.savedGlobals = [
+      { ...damage, id: newId, kind: 'exports', name: 'Barrier', tombstone: { at: stamp, by: 'a' } },
+    ];
+    data.bundle.translationAge = { removedLines: [line], english: {}, expired: {} };
+    const text = 'import Barrier from global\nimport Info from 124\nimport Other from 124';
+    const messages = () => errors([textChange(123, text)]).map(({ message }) => message);
+    expect(messages()[0]).toBe('Unresolved import "Barrier" from global.');
+    setTranslationAge(true);
+    expect(messages()).toEqual([
+      'This text uses Barrier, which was removed in English. Remove it from the text.',
+      'This text uses Info, which was removed in English. Remove it from the text.',
+      'Unresolved import "Other" from 124.',
+    ]);
   });
 
   it('follows a rename through the texts of this save and the saved ones', () => {
