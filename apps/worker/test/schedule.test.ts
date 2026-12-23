@@ -658,7 +658,7 @@ describe('role x route matrix on stored members', () => {
         const next = linked(withText(base, 'en', 'mine'), mine, 3);
         const { status, body } = await call(`/batches/${ID}/save`, saveBody(next, base));
         expect(status).toBe(409);
-        return (body.conflicts[0].fields as string[]).toSorted();
+        return [...(body.conflicts[0].fields as string[])].sort();
       };
       expect(await fields('theirs', 'cells')).toEqual(['text.en']);
       expect(await fields('theirs', 'mine')).toEqual(['compendium', 'text.en']);

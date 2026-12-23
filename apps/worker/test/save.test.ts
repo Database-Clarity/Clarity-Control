@@ -576,7 +576,7 @@ describe('save concurrency', () => {
         linked('ONE\nshared\nthree', 'theirs', 1),
         linked('one\nshared\nTHREE', 'mine', 2),
       );
-      expect(conflict.fields.toSorted()).toEqual(['compendium', 'text.en']);
+      expect([...conflict.fields].sort()).toEqual(['compendium', 'text.en']);
       expect(rebaseConflict(conflict)).toMatchObject({ markers: 0, rows: ['compendium'] });
     });
 
