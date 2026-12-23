@@ -648,6 +648,37 @@ describe('activation (I4, Q4, R14, R17)', () => {
       const kept = activate({ base, current: theirs, proposed: linked(live, link('Cells', T1)) });
       expect(kept.ok && kept.tooltip.compendium).toEqual(theirs.compendium);
     });
+
+    it.each([
+      [
+        'another link is live: it stays',
+        link('Other', T2, 'Another row'),
+        link('Cells', T1),
+        'live',
+      ],
+      ['the same cells are live: their copy stays', link('Cells', T2), link('Cells', T1), 'live'],
+      ['no link is live: there is still none', undefined, link('Cells', T1), 'live'],
+      [
+        'the batch moves the link: it is written',
+        link('Cells', T2),
+        link('Mine', T1, 'My row'),
+        'mine',
+      ],
+    ] as const)('composes over what is published when %s', (_, published, mine, wins) => {
+      const next = linked(proposed, mine);
+      const result = compose({
+        hash: 7,
+        base,
+        proposed: next,
+        snapshot: linked(live, published),
+        pushed: true,
+      });
+      if (result.status !== 'overlay') throw new Error('expected an overlay');
+      expect(result.tooltip.compendium).toEqual(wins === 'live' ? published : mine);
+      expect(result.tooltip.text.en?.text).toBe('New');
+      expect(result.unpublished).not.toContain('compendium');
+      expect(result.changed).toEqual(changedFields(base, next));
+    });
   });
 
   it('merges associations with merge3 rules', () => {

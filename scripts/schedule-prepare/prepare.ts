@@ -497,15 +497,18 @@ export class SchedulePreparer {
    * that was refused keeps its failure until the batch schedules.
    */
   settlesFailure(tree: Tree, failure: Batch['lastPreparationFailure'], scheduled: boolean) {
-    if (!failure || scheduled) return Boolean(failure);
+    return Boolean(failure) && (scheduled || this.isDraftSave(tree, failure!.requestId));
+  }
+  /** Whether the stored request is a save to a draft batch. An unreadable one proves nothing. */
+  isDraftSave(tree: Tree, requestId: string) {
     try {
       const request = scheduleRequestSchema.parse(
-        this.pub.read(tree, scheduleIntentPaths.request(failure.requestId)),
+        this.pub.read(tree, scheduleIntentPaths.request(requestId)),
       );
       const intent = scheduleIntentSchema.parse(JSON.parse(request.envelope.payload));
       return intent.kind === 'save' && intent.returnStatus === 'draft';
     } catch {
-      return false; // An unreadable request proves nothing: keep the failure.
+      return false;
     }
   }
   /** due is only a trigger: derive it from the authoritative states after materialization. */
@@ -626,13 +629,23 @@ export class SchedulePreparer {
         });
       }
     }
+    // A failed draft save must not hide a refused schedule: the next good save would then settle
+    // it. The save's own reasons stay in its request.
+    const earlier = batch.lastPreparationFailure;
+    const keepsEarlier =
+      earlier &&
+      earlier.requestId !== request.requestId &&
+      this.isDraftSave(tree, request.requestId) &&
+      !this.isDraftSave(tree, earlier.requestId);
     const updated = withEvent(
       this.pub,
       tree,
       batch,
       {
         ...update,
-        lastPreparationFailure: { requestId: request.requestId, at, reason },
+        lastPreparationFailure: keepsEarlier
+          ? earlier
+          : { requestId: request.requestId, at, reason },
       },
       { at, by: checked?.intent.requester ?? batch.createdBy, action: 'preparation_failed' },
     );

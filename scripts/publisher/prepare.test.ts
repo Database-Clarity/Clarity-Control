@@ -2262,6 +2262,89 @@ describe('offline schedule preparation', () => {
     expect(f.batch().lastPreparationFailure).toBeNull();
     expect(edited.text.en!.text).toBe('another edit');
   });
+  it('keeps a refused schedule through a refused draft save and the good one after it', async () => {
+    const f = await fixture();
+    f.admit('schedule');
+    f.change({ 'tooltips/123.json': tip('concurrent saved English') });
+    await f.prep.drain();
+    const failure = f.batch().lastPreparationFailure;
+    toDraft(f);
+    saveDraft(f, S, tip('an older batch text'), 'refused edit');
+    await f.prep.drain();
+    expect(f.batch().status).toBe('needs_attention');
+    expect(f.request(S).reasons?.[0].reason).toContain('The batch already has another change');
+    expect(f.batch().lastPreparationFailure).toEqual(failure);
+    toDraft(f);
+    const good = '01K95H000000000000000000D4';
+    saveDraft(f, good, f.proposed, 'good edit');
+    await f.prep.drain();
+    expect(f.request(good).status).toBe('completed');
+    expect(f.batch().lastPreparationFailure).toEqual(failure);
+    toDraft(f);
+    const again = '01K95H000000000000000000D5';
+    f.admit('schedule', undefined, user, DUE, again);
+    await f.prep.drain();
+    expect(f.batch().lastPreparationFailure?.requestId).toBe(again);
+  });
+  it.each([
+    ['moved', { rowKey: 'Other', plain: 'Other cells' }, true],
+    ['removed', undefined, true],
+    ['given new cells', { plain: 'New cells' }, true],
+    ['copied again', {}, true],
+    ['moved but not published', { rowKey: 'Other', plain: 'Other cells' }, false],
+    ['left alone', { snapshotAt: '2030-01-01T00:00:00.000Z' }, true],
+  ] as const)(
+    'never puts an old Compendium link back live when the batch only took its copy again: %s',
+    async (name, change, published) => {
+      const f = await fixture();
+      const link = ({
+        rowKey = 'Rampage',
+        plain = 'Cells',
+        snapshotAt = '2030-03-17T17:10:00.000Z',
+      }: {
+        rowKey?: string;
+        plain?: string;
+        snapshotAt?: string;
+      }) => ({ gid: '1', rowKey, snapshot: { plain, runs: [{ text: plain }] }, snapshotAt });
+      const base = { ...f.base, compendium: link({ snapshotAt: '2030-01-01T00:00:00.000Z' }) };
+      const mine = link({ snapshotAt: '2030-03-17T17:00:00.000Z' });
+      const theirs = change && link(change);
+      const fr = {
+        text: 'Neu',
+        updatedAt: '2030-03-17T17:10:00.000Z',
+        updatedBy: 'bob',
+        sourceUpdatedAt: f.base.text.en!.updatedAt,
+      };
+      const current: Tooltip = {
+        ...f.base,
+        text: { ...f.base.text, fr },
+        ...(theirs && { compendium: theirs }),
+      };
+      const live: Tooltip = published ? current : base;
+      const member = schedulePaths.member(B, 123);
+      f.change({
+        'tooltips/123.json': current,
+        'live/tooltips/123.json': live,
+        'live/pushed.json': { 123: await publishableHash(live) },
+        [member]: {
+          ...f.read<object>(member),
+          base,
+          proposed: { ...f.proposed, compendium: mine },
+        },
+      });
+      f.admit('schedule');
+      await f.prep.drain();
+      expect(f.batch().status).toBe('scheduled');
+      await f.pub.operation(R);
+      await f.pub.run();
+      expect(f.batch().status).toBe('published');
+      const after = f.read<Tooltip>('live/tooltips/123.json');
+      expect(after.text.en?.text).toBe('approved correction');
+      expect(after.compendium).toEqual(published && name !== 'left alone' ? theirs : mine);
+      const saved = f.read<Tooltip>('tooltips/123.json').compendium;
+      expect(saved).toEqual(name === 'left alone' ? mine : theirs);
+    },
+  );
   it('rejects duplicate save hashes without applying the first edit', async () => {
     const f = await fixture();
     const change = { hash: 123, base: f.proposed, next: f.proposed };
