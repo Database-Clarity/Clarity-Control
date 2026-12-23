@@ -1068,11 +1068,9 @@ function selectedRelease(
     if (entry.tombstone || (old && !old.tombstone && old.name === to)) continue;
     const variable = entry.kind === 'variables';
     const rename = old && !old.tombstone;
-    if (!variable && !rename) continue;
+    if (!variable && (entry.kind !== 'titles' || !rename)) continue;
     const name = new Set([to]);
     const conflicts = (source: string) => {
-      if (entry.kind === 'exports')
-        return globalReferenceSpans(source, 'exports').some(({ name }) => name === to);
       if (variable && inPlaceLabelVariable(source, name, to) !== undefined) return true;
       if (!rename) return false;
       const text = removeMarkupComments(source);
@@ -1090,35 +1088,6 @@ function selectedRelease(
     const reason = rename
       ? `already uses or declares ${to}. Choose a different name.`
       : `already uses #${to} inside a title or link. Choose a different name.`;
-    // The name of a removed text is free when no published text keeps that one. The texts of this
-    // publish can have the new name already, so only one that had it before counts.
-    const kept = rename && removed.find((line) => line.kind === entry.kind && line.name === to)?.kept;
-    for (const lang of Object.keys(kept || {}) as Lang[]) {
-      const keeps = (before = '', after = '') => conflicts(before) && conflicts(after);
-      const textOf = (doc: Tooltip) => withRemovedLines(doc, removed).text[lang]?.text;
-      const bodyOf = (item: GlobalRecord) => (item.tombstone ? '' : item.definitions[lang]?.body);
-      const doc = liveDocs.find(
-        (doc) =>
-          !scope!.removed?.includes(doc.hash) &&
-          keeps(
-            textOf(doc),
-            textOf(scope!.documents.find(({ hash }) => hash === doc.hash) ?? doc),
-          ),
-      );
-      const reader = doc
-        ? `Tooltip ${doc.custom?.name || live.perks[doc.hash]?.name || doc.hash}`
-        : [
-            ...published.store.entries.filter((item) =>
-              keeps(bodyOf(item), bodyOf(selected.find(({ id }) => id === item.id) ?? item)),
-            ),
-            ...removed.filter((line) => line.kind !== 'tooltip' && conflicts(line.kept[lang] ?? '')),
-          ][0]?.name;
-      if (reader)
-        throw new Error(
-          `${reader} (${lang}) still uses ${to}, which was removed in English. Choose a different name, or publish that translation without it.`,
-        );
-    }
-    if (entry.kind === 'exports') continue;
     for (const tooltip of liveDocs)
       for (const cell of Object.values(tooltip.text))
         if (conflicts(cell.text))
@@ -1285,6 +1254,18 @@ function selectedRelease(
       testNativeBaseEnhanced,
     });
   if (lines?.issue) throw new Error(lines.issue);
+  if (lines)
+    for (const { kind, to } of renames) {
+      const line = removed.find((line) => line.kind === kind && line.name === to);
+      const reader = line && keptReader(line, removed, lines.age, liveDocs, previous, selected);
+      if (reader) {
+        const [by, lang] = reader;
+        const name = typeof by === 'number' ? `Tooltip ${live.perks[by]?.name || by}` : by;
+        throw new Error(
+          `${name} (${lang}) still uses ${to}, which was removed in English. Choose a different name, or publish that translation without it.`,
+        );
+      }
+    }
   const source = (hash: number) => {
     const row = live.perks[hash];
     const document = publishedDocs.get(row && 'aliasOf' in row ? row.aliasOf : hash);
@@ -1319,6 +1300,40 @@ function selectedRelease(
     rewritten,
     ...(lines && { age: lines.age }),
   };
+}
+
+/**
+ * A published text that keeps a removed shared text through this publish, and its language. Another
+ * text cannot get that name: the record of the removal would be lost. The texts of this publish can
+ * have the new name already, so only one that had it before counts.
+ */
+function keptReader(
+  { kind, name, kept }: RemovedLine,
+  removed: readonly RemovedLine[],
+  { lines, scope }: { lines: readonly RemovedLine[]; scope: AgeScope },
+  documents: readonly Tooltip[],
+  previous: ReadonlyMap<string, GlobalRecord>,
+  selected: readonly GlobalRecord[],
+): [reader: number | string, lang: Lang] | undefined {
+  if (kind === 'tooltip') return;
+  const keeps = (...texts: (string | undefined)[]) =>
+    texts.every((text = '') => globalReferenceSpans(text, kind).some((use) => use.name === name));
+  for (const lang of Object.keys(kept) as Lang[]) {
+    for (const before of documents) {
+      if (scope.removed?.includes(before.hash)) continue;
+      const after = scope.documents.find(({ hash }) => hash === before.hash) ?? before;
+      const text = (document: Tooltip, own: readonly RemovedLine[]) =>
+        withRemovedLines(document, own).text[lang]?.text;
+      if (keeps(text(before, removed), text(after, lines))) return [before.hash, lang];
+    }
+    const body = (id: string, entry: GlobalRecord | undefined, own: readonly RemovedLine[]) =>
+      (entry?.tombstone ? undefined : entry?.definitions[lang]?.body) ??
+      own.find((line) => line.kind !== 'tooltip' && line.id === id)?.kept[lang];
+    for (const [id, before] of previous) {
+      const after = selected.find((entry) => entry.id === id) ?? before;
+      if (keeps(body(id, before, removed), body(id, after, lines))) return [before.name, lang];
+    }
+  }
 }
 
 /** The removed lines of one release, and the rule for the tooltips it does not select. */

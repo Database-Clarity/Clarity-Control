@@ -544,7 +544,7 @@ describe('another shared text with the name of a removed one', () => {
   it.each(kinds)('a renamed one is refused while a published text keeps the removed one (%s)', async (name) => {
     const w = await removed(name, `deM${uses[name]}`);
     w.rename(other, name);
-    await w.refused(message('Tooltip T143', name), [], alone);
+    await w.refused(name === 'Barrier' ? message('Tooltip T143', name) : `already uses or declares ${name}. Choose a different name.`, [], alone);
     expect(w.page(143, 'de')).toBe('deM deOld');
     expect(kept(w, name)).toEqual(['de']);
     w.save(143, { de: 'deM2' });
@@ -588,33 +588,59 @@ describe('another shared text with the name of a removed one', () => {
     expect(w.page(143, 'de')).toBe('deM');
     expect(w.kept()).toEqual({});
   });
-  it.each([['Beta', 'a shared text'], ['Beta', 'a block'], ['Barrier', 'a shared text'], ['Barrier', 'a block']] as const)(
-    'a renamed one is refused when only a kept text uses the removed one (%s, %s)',
-    async (name, by) => {
+  it.each((['Beta', 'Barrier'] as const).flatMap((name) => ['a shared text', 'a block'].flatMap((by) => [false, true].map((same) => [name, by, same] as const))))(
+    'a renamed one is refused when only a kept text uses the removed one (%s, %s, removed in the same publish: %s)',
+    async (name, by, same) => {
+      const block = by === 'a block';
       const w = await start(
-        {
-          140: { en: `enS\n${line('Info', 'enInfo')}`, de: `deS\n${line('Info', `deInfo${by === 'a block' ? uses[name] : ''}`)}` },
-        },
+        { 140: { en: `enS\n${line('Info', 'enInfo')}`, de: `deS\n${line('Info', `deInfo${block ? uses[name] : ''}`)}` } },
         { [name]: { en: 'enOld', de: 'deOld' } },
       );
       const via = 'g_fixture8000';
       w.fresh(name, other, { en: 'enWall', de: 'deWall' }, 'Wall');
-      w.fresh('Barrier', via, { en: 'enVia', de: `deVia${by === 'a block' ? '' : uses[name]}` }, 'Via');
-      w.save(143, { en: 'enM', de: `deM\nimport ${by === 'a block' ? 'Info from 140' : 'Via from global'}` });
+      w.fresh('Barrier', via, { en: 'enVia', de: `deVia${block ? '' : uses[name]}` }, 'Via');
+      w.save(143, { en: 'enM', de: `deM\nimport ${block ? 'Info from 140' : 'Via from global'}` });
       await w.done([143], { globals: true, names: [other, via] });
       const page = w.page(143, 'de');
       expect(page).toContain('deOld');
-      w.save(140, { en: 'enS2' });
-      w.save(140, { de: 'deS2' });
+      const drop = () => {
+        w.save(140, { en: 'enS2' });
+        w.save(140, { de: 'deS2' });
+        w.text(via, null);
+      };
+      if (!same) drop();
       w.text(name, null);
-      w.text(via, null);
-      await w.done([140], { globals: true, names: [name, via] });
+      await w.done(same ? [] : [140], { globals: true, names: same ? [name] : [name, via] });
       w.pass(day);
+      if (same) drop();
       w.rename(other, name);
-      await w.refused(message(by === 'a block' ? 'Tooltip T140' : 'Via', name), [], alone);
+      const { status, error, globalRefusals } = await w.publish(same ? [140] : [], { globals: true, names: same ? [other, via] : [other] });
+      const reader = block ? 'Tooltip T140' : 'Via';
+      if (!same) expect(error).toContain(message(reader, name));
+      else {
+        expect(status).toBe('done');
+        // Before the removal, the older check of a variable sees the published text itself.
+        expect(globalRefusals).toEqual([{ id: other, error: expect.stringMatching(/Choose a different name/) }]);
+        if (name === 'Barrier') expect(globalRefusals![0]!.error).toBe(message(reader, name));
+      }
       expect(w.page(143, 'de')).toBe(page);
+      expect(kept(w, name)).toEqual(['de']);
     },
   );
+  it('a renamed export can go out with the removal of the last text that uses it, when nobody reads that one', async () => {
+    const via = 'g_fixture8000';
+    const w = await start({}, { Barrier: { en: 'enOld', de: 'deOld' } });
+    w.fresh('Barrier', other, { en: 'enWall', de: 'deWall' }, 'Wall');
+    w.fresh('Barrier', via, { en: 'enVia', de: `deVia${uses.Barrier}` }, 'Via');
+    await w.done([], { globals: true, names: [other, via] });
+    w.text('Barrier', null);
+    await w.done([], barrier);
+    expect(w.kept()).toEqual({ Barrier: 'de' });
+    w.text(via, null);
+    w.rename(other, 'Barrier');
+    await w.done([], { globals: true, names: [other, via] });
+    expect(w.kept()).toEqual({ Via: '' });
+  });
   it.each(kinds.flatMap((name) => ([['de', 'deM deNew'], ['only English', 'enM']] as const).map(([lang, page]) => [name, lang, page] as const)))(
     'a new one ends the removed one, and every page follows it (%s, %s)',
     async (name, lang, page) => {
