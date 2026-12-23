@@ -1344,6 +1344,21 @@ describe('the markup row', () => {
     expect(second.state.doc.toString()).toBe('y <pvp [value] />');
   });
 
+  it('Base and enhanced on a selection keeps it as the base and goes on to the enhanced text', () => {
+    const view = mount('Deals 15 damage');
+    act(() => view.dispatch({ selection: { anchor: 6, head: 8 } }));
+    click(entryButton('base-enhanced-pair'));
+    const { from, to } = view.state.selection.main;
+    expect(view.state.sliceDoc(from, to)).toBe('enhanced');
+    act(() => view.dispatch(view.state.replaceSelection('17')));
+    expect(view.state.doc.toString()).toBe('Deals {{15}{17}} damage');
+    // Without a selection it starts on the base, as before.
+    const second = mount('Deals ');
+    click(entryButton('base-enhanced-pair'));
+    const main = second.state.selection.main;
+    expect(second.state.sliceDoc(main.from, main.to)).toBe('base');
+  });
+
   it('the enhanced arrow symbol goes in at the caret and never replaces the selection', () => {
     const view = mount('Amount 5');
     act(() => view.dispatch({ selection: { anchor: 7, head: 8 } }));
