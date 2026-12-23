@@ -1,12 +1,10 @@
 import { appliedUiScale, normalizeUiScale, uiScaleMax, uiScaleMin } from '../ui/uiScale';
 import { create } from 'zustand';
 import {
-  defaultSyncedSettings,
+  defaultSyncedSettings as serverDefaults,
   suggestAcceptKeys,
-  symbolRevealModes,
   finderWheelModes,
   syncedSettingsSchema,
-  type SyncedSettings,
 } from '../../../../packages/core/src/settings';
 import { stableStringify } from '../../../../packages/core/src/contentHash';
 import { z } from 'zod';
@@ -17,6 +15,7 @@ import {
   type RemoteSettings,
   type SettingsPutResult,
 } from '../services/api';
+import { settingsSchema, type SyncedSettings } from '../services/settingsSchema';
 import { errorMessage } from '../services/http';
 import { applyTheme, themePreferences } from '../ui/theme';
 
@@ -30,19 +29,14 @@ import { applyTheme, themePreferences } from '../ui/theme';
 export {
   editorFonts,
   suggestAcceptKeys,
-  symbolRevealModes,
   finderWheelModes,
   defaultWorklistStepping,
 } from '../../../../packages/core/src/settings';
 
-const migratedKeys = [
-  'editorFont',
-  'suggestAccept',
-  'symbolReveal',
-  'finderWheel',
-  'worklistStepping',
-] as const;
+const migratedKeys = ['editorFont', 'suggestAccept', 'finderWheel', 'worklistStepping'] as const;
 
+export type { SyncedSettings };
+export const defaultSyncedSettings: SyncedSettings = settingsSchema.parse(serverDefaults);
 export type SyncedKey = keyof SyncedSettings;
 export const syncedKeys = Object.keys(defaultSyncedSettings) as SyncedKey[];
 /** Editor view toggles whose last click is remembered on this device (never synced). */
@@ -88,8 +82,6 @@ export function normalizeCompendiumScale(value: unknown): number {
 }
 /** The key that takes a suggestion chip (`Enter` by default; the other key then keeps its usual job). */
 export type SuggestAccept = (typeof suggestAcceptKeys)[number];
-/** How a symbol widget shows its markup: in a popover on hover, or as raw text while the caret is on it. */
-export type SymbolReveal = (typeof symbolRevealModes)[number];
 /**
  * What plain Shift+wheel steps in the finder: entries (Alt+Shift steps weapons and activities) or
  * the groups (Alt+Shift steps entries).

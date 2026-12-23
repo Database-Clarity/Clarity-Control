@@ -28,6 +28,8 @@ import {
   type MarkupOption,
   type Rejection,
 } from '../markupInsertion';
+import { isElementName } from '../elementTags';
+import { rememberMadeTag, switchedOnTag, switchOffTag } from '../symbols';
 import { insertItem } from '../suggest/state';
 import { enhancedArrowSnippet as arrowSnippet, type SuggestItem } from '../suggest/source';
 import { rowOrder, rowSeparator } from './order';
@@ -50,7 +52,7 @@ export type EntryGlyph =
   | { kind: 'bold' }
   | { kind: 'colour'; colour: 'yellow' };
 
-export type EntryResult = 'inserted' | 'read-only' | 'composing' | Rejection;
+export type EntryResult = 'inserted' | 'removed' | 'read-only' | 'composing' | Rejection;
 
 export interface MarkupEntry {
   id: string;
@@ -77,6 +79,7 @@ export interface MarkupEntry {
 export function entryMessage(result: EntryResult): string {
   switch (result) {
     case 'inserted':
+    case 'removed':
       return '';
     case 'read-only':
       return 'The markup editor is read-only.';
@@ -91,6 +94,30 @@ function guard(view: EditorView): 'read-only' | 'composing' | null {
   if (view.state.readOnly) return 'read-only';
   if (view.compositionStarted || view.composing) return 'composing';
   return null;
+}
+
+/** The button of a tag: Bold, Exotic, PvE, PvP, or an element. */
+export const tagEntryId = (tag: string) =>
+  isElementName(tag) ? `icon:${tag}` : tag === 'pve' || tag === 'pvp' ? tag : `inline:${tag}`;
+
+/** A press in the markup bar or in All: a tag button that is switched on removes its tag. */
+export function pressEntry(
+  entry: MarkupEntry,
+  view: EditorView,
+  globals: MarkupGlobals,
+): EntryResult {
+  const before = view.state;
+  const tag = switchedOnTag(before);
+  if (!tag || tagEntryId(tag.name) !== entry.id) {
+    const result = entry.run(view, globals);
+    const name = entry.id.replace(/^(?:icon|inline):/, '');
+    if (result === 'inserted' && tagEntryId(name) === entry.id) rememberMadeTag(view, before, name);
+    return result;
+  }
+  const blocked = guard(view);
+  if (blocked) return blocked;
+  switchOffTag(view, tag);
+  return 'removed';
 }
 
 const optionFor = (id: string): MarkupOption | undefined =>

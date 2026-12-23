@@ -505,3 +505,10 @@
 .button[data-wrap] {
   border-color: var(--accent-ink);
 }
+
+// A tag button that is on (a second press removes the tag) looks like Raw while it is on.
+.button[aria-pressed='true'],
+.chip[aria-pressed='true'] {
+  background: var(--active-line);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}

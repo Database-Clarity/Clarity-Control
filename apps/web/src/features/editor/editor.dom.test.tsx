@@ -549,7 +549,6 @@ describe('one-click fixes', () => {
   let root: Root;
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    useSettingsStore.getState().update({ symbolReveal: 'popover' });
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
@@ -1333,7 +1332,6 @@ let latest = '';
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  useSettingsStore.getState().update({ symbolReveal: 'popover' });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -2605,7 +2603,6 @@ describe('in the editor', () => {
   let root: Root;
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    useSettingsStore.getState().update({ symbolReveal: 'popover' });
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
@@ -3866,7 +3863,6 @@ let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  useSettingsStore.getState().update({ symbolReveal: 'popover' });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -4012,13 +4008,12 @@ describe('findSymbols / findTags', () => {
 describe('incremental symbol rendering', () => {
   const create = (
     text: string,
-    mode: 'popover' | 'caret',
     selection: { anchor: number; head?: number } = { anchor: 0 },
   ) =>
     EditorState.create({
       doc: text,
       selection,
-      extensions: symbolExtensions({ mode: () => mode, raw: () => false }),
+      extensions: symbolExtensions({ raw: () => false }),
     });
   const renderedRanges = (state: EditorState) => {
     const ranges: { from: number; to: number; tint?: string; icon?: string }[] = [];
@@ -4038,20 +4033,20 @@ describe('incremental symbol rendering', () => {
       doc: 'first\r\n<arc/> <yellow second />\r\n<void/>',
       extensions: [
         EditorState.lineSeparator.of('\r\n'),
-        ...symbolExtensions({ mode: () => 'popover', raw: () => false }),
+        ...symbolExtensions({ raw: () => false }),
       ],
     });
-    expect(renderedRanges(state)).toEqual(renderedRanges(create(state.doc.toString(), 'popover')));
+    expect(renderedRanges(state)).toEqual(renderedRanges(create(state.doc.toString())));
     state = state.update({ changes: { from: 0, insert: 'new' } }).state;
-    expect(renderedRanges(state)).toEqual(renderedRanges(create(state.doc.toString(), 'popover')));
+    expect(renderedRanges(state)).toEqual(renderedRanges(create(state.doc.toString())));
   });
-  it.each(['popover', 'caret'] as const)(
-    'keeps fresh-render parity through edits, line joins and caret moves in %s mode',
-    (mode) => {
-      let state = create(`${doc}\n<blue nested <bold text /> tail />\nlast <pvp end />`, mode);
+  it(
+    'keeps fresh-render parity through edits, line joins and caret moves',
+    () => {
+      let state = create(`${doc}\n<blue nested <bold text /> tail />\nlast <pvp end />`);
       const compare = () => {
         const current = state.selection.main;
-        const fresh = create(state.doc.toString(), mode, {
+        const fresh = create(state.doc.toString(), {
           anchor: current.anchor,
           head: current.head,
         });
@@ -4084,9 +4079,9 @@ describe('incremental symbol rendering', () => {
       compare();
     },
   );
-  it.each(['popover', 'caret'] as const)(
-    'preserves decorations across varied malformed-markup edits in %s mode',
-    (mode) => {
+  it(
+    'preserves decorations across varied malformed-markup edits',
+    () => {
       let seed = 0x7814ab;
       const random = () => {
         seed ^= seed << 13;
@@ -4094,7 +4089,7 @@ describe('incremental symbol rendering', () => {
         seed ^= seed << 5;
         return (seed >>> 0) / 0x100000000;
       };
-      let state = create(Array.from({ length: 40 }, () => doc).join('\n'), mode);
+      let state = create(Array.from({ length: 40 }, () => doc).join('\n'));
       const inserts = ['', 'word', '\n', '<arc/>', ' />', '<yellow ', '<blue x />'];
       for (let i = 0; i < 150; i++) {
         const from = Math.floor(random() * (state.doc.length + 1));
@@ -4103,7 +4098,7 @@ describe('incremental symbol rendering', () => {
         const anchor = Math.floor(random() * (state.doc.length - to + from + insert.length + 1));
         state = state.update({ changes: { from, to, insert }, selection: { anchor } }).state;
         expect(renderedRanges(state)).toEqual(
-          renderedRanges(create(state.doc.toString(), mode, { anchor })),
+          renderedRanges(create(state.doc.toString(), { anchor })),
         );
       }
     },
@@ -4409,19 +4404,14 @@ describe('symbol view', () => {
     });
   });
 
-  it('caret mode shows the raw markup only where the caret is', () => {
-    act(() => useSettingsStore.getState().update({ symbolReveal: 'caret' }));
+  it('shows no code at the caret, also with the removed setting still stored', () => {
+    useSettingsStore.getState().update({ symbolReveal: 'caret' } as object);
     const { view } = mount();
-    act(() => view.dispatch({ selection: { anchor: doc.indexOf('<arc/>') + 2 } }));
-    expect(host.querySelector('.cm-content')!.textContent).toContain('<arc/>');
-    expect(host.querySelector('.cm-content')!.textContent).not.toContain('<solar/>');
-    expect(host.querySelector('.cm-symbol-popover')).toBeNull();
+    for (const at of [doc.indexOf('<arc/>') + 2, doc.indexOf('5 ') + 1]) {
+      act(() => view.dispatch({ selection: { anchor: at } }));
+      expect(content()).not.toContain('<');
+    }
     expect(view.state.doc.toString()).toBe(doc);
-    // A caret inside a colour tag shows its markup (the text stays tinted); the other tag stays hidden.
-    act(() => view.dispatch({ selection: { anchor: doc.indexOf('5 ') + 1 } }));
-    expect(content()).toContain('<yellow 5');
-    expect(content()).not.toContain('<pve');
-    expect(tints().map((t) => t.className)).toContain('cm-tint cm-tint-yellow');
   });
 
   it('Enter on a selected icon keeps it, and starts a new line in the raw view', () => {
@@ -4439,29 +4429,20 @@ describe('symbol view', () => {
     expect(view.state.doc.line(2).text).toMatch(/^damage /);
   });
 
-  it.each(['caret', 'popover'] as const)(
-    'on a touch screen with %s, Find opens a match only where code shows at the caret',
-    (symbolReveal) => {
-      vi.stubGlobal('matchMedia', (query: string) => ({
-        matches: query === '(pointer: coarse)',
-        media: query,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-      }));
-      act(() => useSettingsStore.getState().update({ symbolReveal }));
-      const { view } = mount();
-      const at = doc.indexOf('5');
-      const select = (userEvent: string) =>
-        act(() => view.dispatch({ selection: { anchor: at, head: at + 1 }, userEvent }));
-      // Dragging the handles over the text never opens it.
-      for (const event of ['select', 'select.pointer']) {
-        select(event);
-        expect(content()).not.toContain('<yellow');
-      }
-      select('select.search');
-      expect(content().includes('<yellow 5 />')).toBe(symbolReveal === 'caret');
-    },
-  );
+  it('on a touch screen, neither the handles nor Find open the code of a match', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(pointer: coarse)',
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const { view } = mount();
+    const at = doc.indexOf('5');
+    for (const userEvent of ['select', 'select.pointer', 'select.search']) {
+      act(() => view.dispatch({ selection: { anchor: at, head: at + 1 }, userEvent }));
+      expect(content()).not.toContain('<yellow');
+    }
+  });
 
   it('are absent when the editor shows stored forms', () => {
     mount(doc, { symbols: false, readOnly: true });

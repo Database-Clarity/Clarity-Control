@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defaultSyncedSettings, findConflictBlocks, syncedSettingsSchema, type GlobalRecord, type Tooltip } from '@clarity/core';
+import { defaultSyncedSettings as serverDefaults, findConflictBlocks, syncedSettingsSchema, type GlobalRecord, type Tooltip } from '@clarity/core';
 import type { SaveConflict } from '../services/api';
 import type { Drafts, DraftStorage } from '../services/draftStorage';
 import { editorData } from '../services/save/fixtures.testSupport';
@@ -8,7 +8,7 @@ import { applyHeadToData, conflictSessionKey, conflictsKey, createConflictStore 
 import { useDataStore } from './data';
 import { createDraftStore, useDraftStore } from './drafts';
 import { fakeServer, memoryStorage } from './settings.testSupport';
-import { compendiumScales, createSettingsStore, defaultCompendiumScale, deviceKey, legacySourceKey, legacyToolbarKey, normalizeCompendiumScale, settingsKey, type SettingsStorage } from './settings';
+import { compendiumScales, createSettingsStore, defaultCompendiumScale, defaultSyncedSettings, deviceKey, legacySourceKey, legacyToolbarKey, normalizeCompendiumScale, settingsKey, type SettingsStorage } from './settings';
 import { changedVariants, createPreviewReviewStore, reviewKey, reviewSignature } from './previewReview';
 import type { Bundle } from '../services/bundle';
 
@@ -1694,7 +1694,6 @@ describe("settings.account", () => {
   const moved = {
     editorFont: 'jetbrains-mono',
     suggestAccept: 'tab',
-    symbolReveal: 'caret',
     finderWheel: 'groups',
     worklistStepping: false,
   } as const;
@@ -1715,8 +1714,8 @@ describe("settings.account", () => {
 
   describe('account editor preferences', () => {
     it('fills new defaults for old payloads, round-trips new payloads, and rejects unknown or invalid keys', () => {
-      expect(syncedSettingsSchema.parse(old)).toEqual({ ...defaultSyncedSettings, ...old });
-      const settings = { ...defaultSyncedSettings, ...moved };
+      expect(syncedSettingsSchema.parse(old)).toEqual({ ...serverDefaults, ...old });
+      const settings = { ...serverDefaults, ...moved };
       expect(syncedSettingsSchema.parse(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
       expect(syncedSettingsSchema.safeParse({ ...settings, extra: true }).success).toBe(false);
       expect(syncedSettingsSchema.safeParse({ ...settings, worklistStepping: 'off' }).success).toBe(
@@ -1777,7 +1776,7 @@ describe("settings.account", () => {
     });
 
     for (const syncEnabled of [false, true]) {
-      it(`persists all five locally while signed out, sync enabled=${syncEnabled}`, async () => {
+      it(`persists all four locally while signed out, sync enabled=${syncEnabled}`, async () => {
         const { storage } = memoryStorage();
         const server = fakeServer();
         const store = make(storage, server, syncEnabled);
@@ -2028,43 +2027,33 @@ describe("settings.suggestAccept", () => {
 });
 
 
-describe("settings.symbolReveal", () => {
-  const make = (storage: SettingsStorage) =>
-    createSettingsStore({
-      storage,
-      api: fakeServer().api,
-      syncEnabled: true,
-      now: () => '2026-11-03T10:00:00Z',
-    });
-  const revealOf = (raw: unknown) =>
-    make(memoryStorage({ [deviceKey]: JSON.stringify({ symbolReveal: raw }) }).storage).getState()
-      .settings.symbolReveal;
+describe("the removed setting symbolReveal", () => {
+  const editor = { id: 7, role: 'editor' };
+  const old = { ...defaultSyncedSettings, editorFont: 'fira-code', symbolReveal: 'caret' } as const;
+  const make = (
+    storage: ReturnType<typeof memoryStorage>['storage'],
+    server = fakeServer({ settings: { ...defaultSyncedSettings, editorFont: 'fira-code' }, revision: 'r1' }),
+  ) => createSettingsStore({ storage, api: server.api, syncEnabled: true });
 
-  describe('account symbol reveal', () => {
-    it('defaults to the popover', () => {
-      expect(make(memoryStorage().storage).getState().settings.symbolReveal).toBe('popover');
+  it('is ignored in every stored copy, and the other settings load', async () => {
+    const { storage, values } = memoryStorage({
+      [deviceKey]: JSON.stringify({ theme: 'light', symbolReveal: 'caret' }),
+      [settingsKey('anonymous')]: JSON.stringify({ settings: old, revision: null, pending: [], pendingSince: null }),
+      [settingsKey('7')]: JSON.stringify({ settings: old, revision: 'r1', pending: ['symbolReveal'], pendingSince: '2026-12-01T00:00:00Z' }),
     });
-
-    it('keeps a stored caret and recovers from anything else field by field', () => {
-      expect(revealOf('caret')).toBe('caret');
-      expect(revealOf('popover')).toBe('popover');
-      for (const bad of [undefined, null, 'hover', 3, {}, []]) expect(revealOf(bad)).toBe('popover');
-      const { storage } = memoryStorage({
-        [deviceKey]: JSON.stringify({ theme: 'light', symbolReveal: 'x', compendiumScale: 80 }),
-      });
-      expect(make(storage).getState().device).toMatchObject({
-        theme: 'light',
-        compendiumScale: 80,
-      });
-    });
-
-    it('is saved locally in the synced copy', () => {
-      const { storage, values } = memoryStorage();
-      const store = make(storage);
-      store.getState().update({ symbolReveal: 'caret' });
-      expect(JSON.parse(values.get(settingsKey('anonymous'))!).settings.symbolReveal).toBe('caret');
-      expect('symbolReveal' in store.getState().device).toBe(false);
-    });
+    const server = fakeServer({ settings: { ...defaultSyncedSettings, editorFont: 'fira-code' }, revision: 'r1' });
+    const store = make(storage, server);
+    expect(store.getState().settings.editorFont).toBe('fira-code');
+    expect(store.getState().settings).not.toHaveProperty('symbolReveal');
+    expect(store.getState().device.theme).toBe('light');
+    await store.getState().activate(editor);
+    // A change of the old setting that never synced asks nothing and sends nothing.
+    expect(store.getState()).toMatchObject({ status: 'synced', choice: null, pending: [] });
+    expect(server.calls.put).toHaveLength(0);
+    store.getState().update({ dateFormat: 'iso' });
+    await store.getState().leaveSettings();
+    expect(server.calls.put[0]!.settings).toEqual({ ...defaultSyncedSettings, editorFont: 'fira-code', dateFormat: 'iso' });
+    expect(JSON.parse(values.get(settingsKey('7'))!).settings).not.toHaveProperty('symbolReveal');
   });
 });
 

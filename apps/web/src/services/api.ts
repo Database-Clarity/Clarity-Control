@@ -5,7 +5,6 @@ import {
   type GlobalRecord,
 } from '../../../../packages/core/src/globals/model';
 import { hashSchema } from '../../../../packages/core/src/legacy';
-import { syncedSettingsSchema, type SyncedSettings } from '../../../../packages/core/src/settings';
 import { tooltipSchema, type Tooltip } from '../../../../packages/core/src/schemas';
 import {
   translationRevisionsSchema,
@@ -66,6 +65,7 @@ export type SaveResult =
 // Sign-in, sessions, `/me`, and authorized requests live in a zod/mini module the public report
 // page loads instead of this one, without the editor's save and settings schemas.
 import { apiRequest, failure } from './apiAuth';
+import { settingsSchema, type SyncedSettings } from './settingsSchema';
 export {
   apiUrl,
   apiRequest,
@@ -191,9 +191,10 @@ export async function readSaveResult(response: Response): Promise<SaveResult> {
 }
 
 const remoteSettingsSchema = z.object({
-  settings: syncedSettingsSchema.nullable(),
+  settings: settingsSchema.nullable(),
   revision: z.string().nullable(),
 });
+export type { SyncedSettings };
 export type RemoteSettings = z.infer<typeof remoteSettingsSchema>;
 export type SettingsPutResult =
   | { kind: 'synced'; remote: RemoteSettings }

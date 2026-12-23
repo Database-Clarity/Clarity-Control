@@ -153,9 +153,12 @@ export function tryWrapTransaction(
 /** The tag selection of the editor that is showing, for the markup row's label and titles. */
 export function createTagSelectionStore() {
   let current: TagSelection = none;
+  let switchedOn: string | null = null;
   const listeners = new Set<() => void>();
   return {
     getSnapshot: () => current,
+    /** The name of the tag whose button is switched on (symbols.ts `switchedOnTag`). */
+    getSwitchedOn: () => switchedOn,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -169,6 +172,11 @@ export function createTagSelectionStore() {
         (next.kind !== 'refused' || current.kind !== 'refused' || next.reason === current.reason);
       if (same) return;
       current = next;
+      for (const listener of listeners) listener();
+    },
+    setSwitchedOn(next: string | null) {
+      if (next === switchedOn) return;
+      switchedOn = next;
       for (const listener of listeners) listener();
     },
   };
