@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { seesReports, reportLanguages } from '../reports/pane/indexStore';
 import { VariantWorkspace } from './VariantWorkspace';
 import { EditorPaneHeader } from './EditorPaneHeader';
@@ -24,6 +25,7 @@ export function loadingWorkspace({
   user,
   markup,
   readOnly,
+  queue,
 }: {
   hash: number;
   lang: Lang;
@@ -31,6 +33,8 @@ export function loadingWorkspace({
   user: ReturnType<typeof useAuthStore.getState>['user'];
   markup: ReturnType<typeof useMarkupRow>;
   readOnly: boolean;
+  /** Queue mode: holds the queue control's row. */
+  queue?: ReactNode;
 }) {
   const preview = (
     <PreviewColumn
@@ -72,6 +76,7 @@ export function loadingWorkspace({
             onEditOverride={noop}
             onBack={noop}
             markup={markup}
+            queue={queue}
           />
         </fieldset>
       }

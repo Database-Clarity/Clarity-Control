@@ -107,8 +107,8 @@ import { startProposal } from '../ai/hunkStore';
 import { useUpcoming } from './UpcomingSwitch';
 import type { BatchDestination } from './batchDestination';
 import batchStyles from './BatchDestination.module.scss';
-import { WorkThroughControl, leaveTarget } from '../queue/QueueControl';
-import { queueSources } from '../queue/sources';
+import { QueueSlot, WorkThroughControl, leaveTarget } from '../queue/QueueControl';
+import { queueLabel, queueSources } from '../queue/sources';
 import { useWorkThrough } from '../queue/useQueue';
 import { englishDiffFor } from '../translations/source';
 
@@ -495,6 +495,7 @@ function TooltipWorkspace({
       user,
       markup: markupRow,
       readOnly,
+      queue: work && <QueueSlot queue={work.queue} />,
     });
     // Keep the real VariantWorkspace at the same child position across readiness.
     return (
@@ -1171,7 +1172,7 @@ function TooltipWorkspace({
                   label:
                     work.queue.destination?.batchName ??
                     (work.queue.origin.restore as { summary?: string }).summary ??
-                    queueSources[work.queue.source].label,
+                    queueLabel(work.queue),
                 }
               : undefined
           }

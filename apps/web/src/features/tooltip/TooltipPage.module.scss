@@ -134,9 +134,6 @@
   border-radius: 50%;
   background: var(--accent-ink);
 }
-.draftSpacer {
-  display: none;
-}
 .badge {
   display: inline-flex;
   flex: 0 1 auto;
@@ -241,14 +238,14 @@
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
-// The control has to fit beside a draft's Discard in the narrowest editor (480px). Below 38.5rem
-// (45.5rem where the queue carries its list's action) the control takes a row of its own, as on a
-// phone and in toggle mode, so the language field keeps its usual width (v2's 9rem cap) and
-// "Markup tools" its full text. The row is there for the whole visit: nothing moves when a draft
-// appears.
+// The control shares the line where it fits beside what always stays there: the language (v2's 9rem
+// cap), the draft's dot, "Load draft…", "Draft with AI", and More; everything else goes to More
+// first (EditorPaneHeader useRowFit). Below 40rem (46rem where the queue carries its list's action)
+// it takes a row of its own, as on a phone and in toggle mode. Either way the header keeps its
+// height for the whole visit: nothing moves when a draft appears or a change is kept.
 @media (min-width: 701px) {
   // The header is its own container, so its wrapping is set here; only the query's children
-  // change with its width (the queue takes the second row below 38.5rem).
+  // change with its width (the queue takes the second row below 40rem).
   .paneHeader:has(> .queue) {
     flex-wrap: wrap;
     row-gap: 2px;
@@ -269,13 +266,13 @@
       white-space: nowrap;
     }
   }
-  @container pane-header (max-width: 38.5rem) {
+  @container pane-header (max-width: 40rem) {
     .paneHeader > .queue {
       @include own-row;
     }
   }
   // With an action of its own (Bungie drift, Lost text) the control is that much wider.
-  @container pane-header (max-width: 45.5rem) {
+  @container pane-header (max-width: 46rem) {
     .paneHeader > .queue[data-action] {
       @include own-row;
     }
@@ -371,7 +368,7 @@ $override-steps: (lang 2rem) (lang-narrow 1.625rem) (markup 1.875rem) (back 2.75
 .paneRight > * {
   flex: none;
 }
-.paneRight > [data-spill] {
+.paneHeader [data-spill] {
   gap: 0.375rem;
   display: inline-flex;
 }
@@ -420,7 +417,7 @@ $override-steps: (lang 2rem) (lang-narrow 1.625rem) (markup 1.875rem) (back 2.75
     }
   }
 }
-// Queue mode with a version open: where the control shares the line (38.5rem up), the same steps
+// Queue mode with a version open: where the control shares the line (40rem up), the same steps
 // from the width its widest control needs ("Bungie drift 12 of 40 Bungie change < >").
 $queue-needed: 56.9rem;
 @each $step, $saves in $override-steps {
