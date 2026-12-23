@@ -1832,7 +1832,7 @@ describe('the All popover', () => {
     const groups = names();
     expect(groups[0]).toBe('Format');
     expect(groups).toContain('Symbols');
-    expect(view.state.doc.toString()).toBe('<bold Text />x ');
+    expect(view.state.doc.toString()).toBe('x <bold Text />');
     // Of two options with that name, the author's own leads.
     const catalogue = useSnippetCatalogue.getState().byLang.en!;
     act(() =>
