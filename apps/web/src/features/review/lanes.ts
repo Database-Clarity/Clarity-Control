@@ -2,6 +2,7 @@ import {
   globalsInPlaceDefinition,
   refreshNumberFallbacks,
   stableStringify,
+  translationTooOld,
   translationBeforeDigest,
   translationEnglishDigest,
   translationFallbackIds,
@@ -291,7 +292,7 @@ export function laneComparison(
       (!record ||
         !saved ||
         (data.bundle.translationAge
-          ? !data.bundle.translationAge.expired[id]?.includes(lang)
+          ? !translationTooOld(record.definitions.en, saved.sourceUpdatedAt, Date.now())
           : !!globalsInPlaceDefinition(record.definitions, lang)));
     const english = pending?.languages.en
       ? pending.languages.en.before

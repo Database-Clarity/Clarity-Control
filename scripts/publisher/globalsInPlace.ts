@@ -36,6 +36,7 @@ import {
   resolveGlobalsInPlace,
   stableStringify,
   translationTooOld,
+  translationUsableUntil,
   UnpublishedGlobal,
   type Aliases,
   type GlobalRecord,
@@ -50,9 +51,9 @@ import {
   type LegacyEntry,
   type LegacyCatalog,
   type Lang,
+  type RemovedLine,
   tooltipSchema,
   type Tooltip,
-  exportsOf,
 } from '../../packages/core/src/index.js';
 import { provesInPlace, type LegacyInput } from '../../packages/export/src/index.js';
 import { variableReferences } from '../../packages/core/src/markup/braces.js';
@@ -459,7 +460,12 @@ export function publishedGlobals(pub: Publisher, tree: Tree) {
   return releaseOptions(published.store, saved);
 }
 
-export function releaseOptions(published: GlobalStore, saved: GlobalStore): GlobalsInPlaceOptions {
+export function releaseOptions(
+  published: GlobalStore,
+  saved: GlobalStore,
+  /** Lines that only the translation age rule can show: without it nobody may use them. */
+  held: readonly RemovedLine[] = [],
+): GlobalsInPlaceOptions {
   const definitions = globalsInPlaceDefinitions(published.entries);
   const unavailable = {
     exports: new Set<string>(),
@@ -469,6 +475,9 @@ export function releaseOptions(published: GlobalStore, saved: GlobalStore): Glob
   for (const entry of saved.entries)
     if (!entry.tombstone && !Object.hasOwn(definitions[entry.kind] ?? {}, entry.name))
       unavailable[entry.kind].add(entry.name);
+  for (const line of held)
+    if (line.kind !== 'tooltip' && !Object.hasOwn(definitions[line.kind] ?? {}, line.name))
+      unavailable[line.kind].add(line.name);
   return { definitions, unavailable };
 }
 
@@ -907,11 +916,12 @@ function selectedRelease(
   published: ReturnType<typeof inPlaceStores>['published'];
   refills: Receipt['exported'];
   rewritten: Map<number, Tooltip>;
-  age?: { scope: AgeScope; lines: LinePlan['lines']; issues: LinePlan['tooltipIssues'] };
+  age?: Pick<LinePlan, 'lines' | 'restored'> & { scope: AgeScope; issues: LinePlan['tooltipIssues'] };
 } {
   const { published, saved } = review?.stores ?? inPlaceStores(pub, tree);
+  const held = scope ? [] : removedLinesAt(pub, tree);
   if (!selection.length) {
-    const options = releaseOptions(published.store, saved);
+    const options = releaseOptions(published.store, saved, held);
     const rewritten = new Map<number, Tooltip>();
     if (!scope) return { options, published, refills: {}, rewritten };
     const { age, refill } = releaseLines(pub, tree, live, scope, {
@@ -1130,7 +1140,7 @@ function selectedRelease(
     saved,
     selected.map(({ id }) => id),
   );
-  const options = releaseOptions(next, saved);
+  const options = releaseOptions(next, saved, held);
   const names = variableNames(options);
   const titleNames = new Set([
     ...Object.keys(options.definitions.titles ?? {}),
@@ -1260,12 +1270,21 @@ export function releaseLines(
     source: (hash) => (live.perks[hash] ? read(hash) : undefined),
     historical: () => input.secondaries ?? historicalSecondaries(pub, tree, live),
   });
+  // A tooltip that imports another part of a reader changes with it, at any depth. A selected one
+  // counts as well: this is what the release does before the selected texts replace theirs.
+  const refill = !plan.refill.length
+    ? []
+    : [...publicationReaders(live)(plan.refill)].map(Number).filter((hash) => {
+        const row = live.perks[hash];
+        return row && 'editor' in row;
+      });
   return {
     issue: plan.sharedIssue,
-    refill: plan.refill,
+    refill,
     age: {
       scope,
       lines: plan.lines,
+      restored: plan.restored,
       issues: plan.tooltipIssues,
       options: (
         before: GlobalsInPlaceOptions,
@@ -1286,7 +1305,7 @@ export function releaseLines(
               : undefined,
             input.testNativeBaseEnhanced,
           );
-        return [rule(before, stored, false), rule(after, plan.lines, true)];
+        return [rule(before, stored, false), rule(after, [...plan.lines, ...plan.restored], true)];
       },
     },
   };
@@ -1306,9 +1325,10 @@ export function refillPublishedDocuments(
   const changedLanguages = new Map<number, Lang[]>();
   const refills: Receipt['exported'] = {};
   const expectedBefore = { ...live, perks: { ...live.perks } };
-  for (const doc of documents) {
+  for (const published of documents) {
+    const doc = publishedOptions.released?.(published) ?? published;
     const old = exportLegacy(
-      [doc],
+      [oldOptions.released?.(published) ?? published],
       0,
       undefined,
       {},
@@ -1396,8 +1416,6 @@ export function refillPublishedDocuments(
   return refills;
 }
 
-export const exportNames = (text: string | undefined) => Object.keys(exportsOf(text)).sort().join('/');
-
 /** A selected author's fallback can change the language read by its published importers. */
 export function refillImportedTooltips(
   pub: Publisher,
@@ -1417,23 +1435,30 @@ export function refillImportedTooltips(
       'editor' in previous &&
       next &&
       !isLegacyAliasStub(next) &&
-      languages.some(
-        (lang) =>
-          previous.editor[lang]?.englishFallback !== next.editor[lang]?.englishFallback ||
-          (plan.age &&
-            lang !== 'en' &&
-            (!previous.editor[lang] !== !next.editor[lang] ||
-              exportNames(previous.editor[lang]?.main) !== exportNames(next.editor[lang]?.main))),
-      )
+      // With the age rule new dates alone can bring a reader back to its own language.
+      (plan.age ||
+        languages.some(
+          (lang) =>
+            previous.editor[lang]?.englishFallback !== next.editor[lang]?.englishFallback,
+        ))
       ? [hash]
       : [];
   });
-  if (!roots.length) return;
+  // A number that moves to a selected tooltip changes what its readers import.
+  if (plan.age)
+    for (const { hash } of documents)
+      for (const [alias, row] of Object.entries(plan.live.perks))
+        if ('aliasOf' in row && row.aliasOf !== hash && resolveAlias(Number(alias), aliases) === hash)
+          roots.push(Number(alias));
+  // What the release alone did to a tooltip (releaseLines) can end with the selected text beside it.
+  const refilled = plan.age ? Object.keys(plan.refills) : [];
+  if (!roots.length && !refilled.length) return;
   const withAuthoredRows = {
     ...plan.live,
     perks: { ...plan.live.perks, ...exported } as LegacyInput['perks'],
   };
   const importers = affectedRows(plan.live, withAuthoredRows, roots);
+  for (const hash of refilled) importers.add(hash);
   // English output can hide a different import in the published translation.
   for (const document of publishedDocuments(pub, tree, plan.live, 'optional')) {
     const row = plan.live.perks[document.hash];
@@ -1462,7 +1487,17 @@ export function refillImportedTooltips(
     pub,
     tree,
     plan.live,
-    { ...plan, options, ...(plan.age && { age: { ...plan.age, scope: { ...plan.age.scope, removed: [] } } }) },
+    {
+      ...plan,
+      options,
+      ...(plan.age && {
+        age: {
+          ...plan.age,
+          lines: [...plan.age.lines, ...plan.age.restored],
+          scope: { ...plan.age.scope, removed: [] },
+        },
+      }),
+    },
     [],
     {},
     plan.testNativeBaseEnhanced,
@@ -1543,6 +1578,11 @@ export function inPlacePublishError(
   const dependency = error instanceof Error ? error.cause : undefined;
   if (!(dependency instanceof UnpublishedGlobal)) return String(error);
   const { kind, globalName } = dependency;
+  if (removedLinesAt(pub, tree).some((line) => line.kind === kind && line.name === globalName))
+    return String(error).replace(
+      dependency.message,
+      `${globalName} was removed in English. Remove it from the text.`,
+    );
   const { published, saved } = inPlaceStores(pub, tree);
   const entry = saved.entries.find(
     (entry) => !entry.tombstone && entry.kind === kind && entry.name === globalName,
@@ -1641,8 +1681,10 @@ export function bundleInPlaceReview(
     if (canonical === showcaseTooltipHash) continue;
     try {
       const document = pub.read<Tooltip>(tree, `live/tooltips/${canonical}.json`);
-      if (document?.hash === canonical && tooltipSchema.safeParse(document).success)
-        reviewImports[hash] = document;
+      if (document?.hash !== canonical || !tooltipSchema.safeParse(document).success) continue;
+      reviewImports[hash] = document;
+      // Its published text can import what no saved text and no published page names.
+      if (fence.translationAge) for (const { text } of Object.values(document.text)) collect(text);
     } catch {
       // The review can omit an unreadable import. Release planning still refuses it.
     }
@@ -1798,11 +1840,19 @@ export function bundleInPlaceReview(
           (row) =>
             'editor' in row ? languages.filter((lang) => row.editor[lang]?.englishFallback) : [],
         ),
-        expired: list(
-          published.store.entries.filter(({ tombstone }) => !tombstone),
-          ({ id }) => id,
-          (entry) =>
-            languages.filter((lang) => !!entry.definitions[lang] && !usable(entry, lang)),
+        usableUntil: Object.fromEntries(
+          published.store.entries.flatMap(({ id, tombstone, definitions }) => {
+            const dates = Object.fromEntries(
+              languages.flatMap((lang) => {
+                const until =
+                  lang === 'en'
+                    ? undefined
+                    : translationUsableUntil(definitions.en, definitions[lang]?.sourceUpdatedAt);
+                return until === undefined ? [] : [[lang, new Date(until).toISOString()]];
+              }),
+            );
+            return tombstone || !Object.keys(dates).length ? [] : [[id, dates]];
+          }),
         ),
       },
     }),

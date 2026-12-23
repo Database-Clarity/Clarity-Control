@@ -37,6 +37,8 @@ export interface GlobalsInPlaceOptions {
    * translation, and the shared texts and imports it may use.
    */
   translationAge?: (hash: number, language: Lang) => { at: number; options: GlobalsInPlaceOptions };
+  /** With that rule: a published tooltip as the files have it, with its removed lines applied. */
+  released?: (tooltip: Tooltip) => Tooltip;
 }
 
 export class MissingGlobalTranslation extends Error {

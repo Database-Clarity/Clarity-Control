@@ -47,11 +47,23 @@ export function firstEnglishChange(
   const until = known.get(made) ?? (made + 1 === current ? undefined : known.get(made + 1));
   if (until !== undefined) return until;
   if (made > current) return undefined;
-  // A revision the record does not hold: the change is when the next one it does hold went live.
-  const [next] = all
+  // Marked beside the current English: it was outdated from the day that English went live.
+  if (made + 1 === current) return liveFrom(all[all.length - 1]!, all);
+  // A revision the record does not hold: the change is when the first later one went live. That is
+  // not always the next one by date, because a batch writes its English long before.
+  const later = all
     .filter(({ revision }) => revision > made && !known.has(revision + 1))
-    .sort((a, b) => a.revision - b.revision);
-  return next && liveFrom(next, all);
+    .map((revision) => liveFrom(revision, all));
+  return later.length ? Math.min(...later) : undefined;
+}
+
+/** The last moment at which a translation still counts; undefined while its English is the same. */
+export function translationUsableUntil(
+  english: English | undefined,
+  source: string | undefined,
+): number | undefined {
+  const first = firstEnglishChange(english, source);
+  return first === undefined ? undefined : first + translationMaxAge;
 }
 
 /** Strictly past the 90 days at `at`; exact equality still keeps the translation. */
@@ -60,8 +72,8 @@ export function translationTooOld(
   source: string | undefined,
   at: number,
 ): boolean {
-  const first = firstEnglishChange(english, source);
-  return first !== undefined && at > first + translationMaxAge;
+  const until = translationUsableUntil(english, source);
+  return until !== undefined && at > until;
 }
 
 /**

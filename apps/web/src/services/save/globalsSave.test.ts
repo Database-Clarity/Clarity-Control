@@ -230,7 +230,7 @@ describe('validation sees the whole save', () => {
     data.bundle.savedGlobals = [
       { ...damage, id: newId, kind: 'exports', name: 'Barrier', tombstone: { at: stamp, by: 'a' } },
     ];
-    data.bundle.translationAge = { removedLines: [line], english: {}, expired: {} };
+    data.bundle.translationAge = { removedLines: [line], english: {}, usableUntil: {} };
     const text = 'import Barrier from global\nimport Info from 124\nimport Other from 124';
     const messages = () => errors([textChange(123, text)]).map(({ message }) => message);
     expect(messages()[0]).toBe('Unresolved import "Barrier" from global.');
@@ -259,7 +259,7 @@ describe('validation sees the whole save', () => {
     data.bundle.tooltips[124] = german(124, 'Source', `Quelle\n${line}`);
     data.bundle.tooltips[123] = german(123, 'Reader', reader);
     data.bundle.tooltips[125] = german(125, 'Other', 'Anderer');
-    data.bundle.translationAge = { removedLines: [], english: {}, expired: {} };
+    data.bundle.translationAge = { removedLines: [], english: {}, usableUntil: {} };
     const follows = change(german(124, 'Source', 'Quelle'));
     expect(errors([follows])[0]!.message).toContain('Unresolved import "Info" from 124.');
     setTranslationAge(true);

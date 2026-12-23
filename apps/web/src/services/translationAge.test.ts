@@ -79,7 +79,7 @@ it('counts for the text of a batch as if it goes live now', () => {
 });
 
 it.each([
-  ['on', { removedLines: [], english: {}, expired: {} }, true],
+  ['on', { removedLines: [], english: {}, usableUntil: {} }, true],
   ['absent', undefined, false],
   ['unreadable', { removedLines: 'none' }, false],
 ])('takes the rule from the loaded data: %s', async (_label, translationAge, on) => {

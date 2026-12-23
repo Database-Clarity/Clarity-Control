@@ -2195,6 +2195,38 @@ describe('translation age in a scheduled publish', () => {
     }
   });
 
+  it('judges a batch by its claim when the run stopped after it and resumes a day later', async () => {
+    const f = await armed();
+    const en = entry('reviewed');
+    const base = tip({ text: { en, de: { ...entry('Deutsch'), sourceUpdatedAt: en.updatedAt } } });
+    f.change(D, { 'tooltips/123.json': base });
+    await f.push(PUSH1);
+    await f.pub.run();
+    f.clock.now += day;
+    const second = withReplacedEnglish(base, { ...base, text: { ...base.text, en: entry('second', iso(f.clock.now)) } }, f.clock.now);
+    f.change(D, { 'tooltips/123.json': second });
+    await f.push(PUSH2, [123], iso(f.clock.now));
+    await f.pub.run();
+    // Claimed at exactly 90 days, which still keeps the translation.
+    f.clock.now += 90 * day;
+    const claimed = f.clock.now;
+    await f.schedule([{ hash: 123, base: second, proposed: { ...second, text: { ...second.text, en: entry('batch text', iso(claimed)) } } }]);
+    const cas = f.git.cas.bind(f.git);
+    f.git.cas = (ref, old, next) => {
+      if (ref === paths(OP).candidate) throw new Error('crash');
+      cas(ref, old, next);
+    };
+    await expect(f.pub.run()).rejects.toThrow();
+    f.git.cas = cas;
+    f.clock.now += day;
+    await f.pub.run();
+    assertPublished(f);
+    expect(german(f)).toBe('Deutsch');
+    const saved = f.read<Tooltip>('tooltips/123.json')!;
+    expect(saved.text.en!.replaced).toMatchObject({ [second.text.en!.updatedAt]: iso(claimed) });
+    expect(f.read<Tooltip>('live/tooltips/123.json')).toEqual(saved);
+  });
+
   it('dates a removed line from the moment the batch goes live', async () => {
     const f = await armed();
     const en = entry('reviewed\nexport Info (\nLine\n)');

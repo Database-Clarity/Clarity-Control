@@ -2470,7 +2470,7 @@ export class Publisher {
         documents,
         aliases,
         moves,
-        now: receipt.now,
+        now: receipt.inPlace?.age?.at ?? receipt.now,
       });
       if (inPlace.age?.issues.size) throw new Error([...inPlace.age.issues.values()][0]);
       const neutral = neutralRenameHashes(this, frozen, receipt.entries, inPlace.rewritten);
@@ -3984,6 +3984,8 @@ export class Publisher {
     payload: BatchPublishPayload,
     aliases: Aliases,
     live = this.head(this.options.liveBranch),
+    /** When this operation claimed the batch, if it did so in an earlier run. */
+    claimedAt?: string,
   ): Promise<
     | { failure: Failure }
     | {
@@ -4027,7 +4029,8 @@ export class Publisher {
     const outcomes: BatchOutcome[] = [];
     const tooltips: Tooltip[] = [];
     const now = this.options.now();
-    const wentLive = activeGlobalsFence(this, tree)?.translationAge ? now : undefined;
+    const claimed = claimedAt ? Date.parse(claimedAt) : now;
+    const wentLive = activeGlobalsFence(this, tree)?.translationAge ? claimed : undefined;
     const savedChanges = createHash('sha256').update(
       `schedule-saved-changes-v1:${payload.batchId}\n`,
     );
@@ -4135,7 +4138,7 @@ export class Publisher {
         documents: tooltips,
         aliases,
         moves,
-        now,
+        now: claimed,
       });
     } catch (error) {
       return { failure: { status: 'rejected', error: String(error), retryable: true } };
@@ -4344,7 +4347,13 @@ export class Publisher {
       )
         return fail({ status: 'rejected', error: 'The batch changed after publishing started.' });
     }
-    const plan = await this.batchPlan(tree, payload, aliases, live);
+    const plan = await this.batchPlan(
+      tree,
+      payload,
+      aliases,
+      live,
+      claimed ? batch.claim?.claimedAt : undefined,
+    );
     if ('failure' in plan) {
       const { failure } = plan;
       if (

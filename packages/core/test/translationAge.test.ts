@@ -43,6 +43,20 @@ describe('the first English change after a translation', () => {
     expect(firstEnglishChange(en, iso(40))).toBe(Date.parse(iso(50)));
   });
 
+  it('is not hidden by a batch that was written before a later change', () => {
+    // "A", changed on day 55 and back on day 60. The batch of day 50 goes live on day 200, when
+    // the entry for day 0 has left the record.
+    let tooltip = { text: { en: english(iso(0)), de: { ...english(iso(0)), sourceUpdatedAt: iso(0) } } };
+    for (const [written, live] of [[55, 55], [60, 60], [50, 200]] as const)
+      tooltip = withReplacedEnglish(
+        tooltip,
+        { text: { ...tooltip.text, en: english(iso(written)) } },
+        start + live * day,
+      );
+    expect(tooltip.text.en).not.toHaveProperty(['replaced', iso(0)]);
+    expect(firstEnglishChange(tooltip.text.en, iso(0))).toBe(Date.parse(iso(55)));
+  });
+
   describe('for a translation marked outdated on purpose, 1 ms before an English', () => {
     const before = (days: number) => new Date(Date.parse(iso(days)) - 1).toISOString();
     const saved = (en: ReturnType<typeof english>, source: string) => ({

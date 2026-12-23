@@ -391,7 +391,12 @@ export function exportLegacy(
         if (globals) {
           try {
             try {
-              source = resolveGlobalsInPlace(resolved, language, globals);
+              // Text that goes out in English reads the shared texts in English as well.
+              source = resolveGlobalsInPlace(
+                resolved,
+                rule && englishFallback ? 'en' : language,
+                globals,
+              );
               if (language !== 'en' && !englishFallback) {
                 const imported = globals.importFallback?.(source, language);
                 if (imported) throw imported;

@@ -103,6 +103,17 @@ export const liveCanonical = (live: LegacyInput, hash: number) => {
   return row && 'aliasOf' in row ? row.aliasOf : hash;
 };
 
+/** What a number shows after a publish: it moves only together with the tooltip it moves to. */
+const releasedCanonical = (
+  live: LegacyInput,
+  drafts: ReadonlyMap<number, Tooltip>,
+  aliases: Aliases,
+  hash: number,
+) => {
+  const canonical = resolveAlias(hash, aliases);
+  return drafts.has(canonical) || !live.perks[hash] ? canonical : liveCanonical(live, hash);
+};
+
 /** The sources of the age rule: the selected drafts, and what is published of every other one. */
 export function ageOptions(
   options: GlobalsInPlaceOptions,
@@ -116,20 +127,20 @@ export function ageOptions(
   const drafts = new Map(scope.documents.map((document) => [document.hash, document]));
   const gone = new Set(scope.removed);
   const sources = new Map<number, ReturnType<Parameters<typeof withTranslationAge>[1]['source']>>();
+  const released = (document: Tooltip) => withRemovedLines(document, lines);
   return withTranslationAge(
-    { ...options, definitions: withKeptDefinitions(options.definitions, lines) },
+    { ...options, definitions: withKeptDefinitions(options.definitions, lines), released },
     {
       at: scope.at,
       replaces,
       exportOptions: { testNativeBaseEnhanced },
       source: (hash) => {
         if (sources.has(hash)) return sources.get(hash);
-        let canonical = resolveAlias(hash, scope.aliases);
-        if (canonical === hash && !drafts.has(hash)) canonical = liveCanonical(live, hash);
+        const canonical = releasedCanonical(live, drafts, scope.aliases, hash);
         const draft = drafts.get(canonical);
         const document = draft ?? (gone.has(canonical) ? undefined : published(canonical));
         const source = document && {
-          document: withRemovedLines(document, lines),
+          document: released(document),
           ...(!draft && { published: (lang: Lang) => publishedIn(live, canonical, lang) }),
         };
         sources.set(hash, source);
@@ -158,13 +169,22 @@ export interface LinePlanInput {
 }
 export interface LinePlan {
   lines: RemovedLine[];
-  /** Tooltips that read a line this publish takes from their language. */
+  /** Lines that English has again. They hold until the selected texts replace what is out. */
+  restored: RemovedLine[];
+  /**
+   * Tooltips, selected ones too, that read a line this publish takes from their language, and the
+   * tooltip that kept it.
+   */
   refill: number[];
   /** Why a selected shared text, or a selected tooltip, cannot be published. */
   sharedIssue?: string;
   tooltipIssues: Map<number, string>;
 }
-type Candidate = RemovedLine & { origin: 'pending' | 'english' | 'translation' | 'gone' };
+type Candidate = RemovedLine & {
+  origin: 'pending' | 'english' | 'translation' | 'gone';
+  /** Removed in some languages only: what the other ones still have. */
+  others?: RemovedLine['kept'];
+};
 
 /** Rows 1 to 17 of the removed-line table, from one view of now and one of after this publish. */
 export function planLines(input: LinePlanInput): LinePlan {
@@ -178,6 +198,7 @@ export function planLines(input: LinePlanInput): LinePlan {
     live.perks[hash]?.name || drafts.get(hash)?.custom?.name || String(hash);
 
   const candidates: Candidate[] = [];
+  const back: RemovedLine[] = [];
   const taken = new Set(
     input.current.flatMap((entry) =>
       entry.tombstone || !entry.definitions.en ? [] : [`${entry.kind}/${entry.name}`],
@@ -192,7 +213,8 @@ export function planLines(input: LinePlanInput): LinePlan {
           input.current.some(({ id, tombstone, definitions }) =>
             id === line.id && !tombstone && !!definitions.en,
           );
-    if (!restored) candidates.push({ ...line, kept: { ...line.kept }, origin: 'pending' });
+    if (restored) back.push(line);
+    else candidates.push({ ...line, kept: { ...line.kept }, origin: 'pending' });
   }
   const known = new Set(candidates.map(lineKey));
   for (const entry of selected) {
@@ -228,17 +250,21 @@ export function planLines(input: LinePlanInput): LinePlan {
         Object.hasOwn(exportsOf(document?.text[lang]?.text), name);
       const english = has(old, 'en') && !has(draft, 'en');
       const kept: RemovedLine['kept'] = {};
+      const others: RemovedLine['kept'] = {};
       for (const lang of translations)
         if (has(old, lang) && (!draft || english || !has(draft, lang)))
           kept[lang] = exportsOf(old.text[lang]!.text)[name];
+      if (draft && !english)
+        for (const lang of languages)
+          if (has(draft, lang)) others[lang] = exportsOf(draft.text[lang]!.text)[name];
       if (!draft || english || Object.keys(kept).length)
         candidates.push({
-          kind: 'tooltip', hash, name, removedAt: at, kept,
+          kind: 'tooltip', hash, name, removedAt: at, kept, others,
           origin: !draft ? 'gone' : english ? 'english' : 'translation',
         });
     }
   }
-  if (!candidates.length) return { lines: [], refill: [], tooltipIssues: new Map() };
+  if (!candidates.length) return { lines: [], restored: back, refill: [], tooltipIssues: new Map() };
 
   const published = new Map(input.documents().map((document) => [document.hash, document]));
   const historical = input.historical();
@@ -255,10 +281,7 @@ export function planLines(input: LinePlanInput): LinePlan {
     (hash) => globalsInPlaceLibraryText(hash) === undefined,
   );
   const afterHashes = hashes.filter((hash) => !gone.has(hash));
-  const afterCanonical = (hash: number) => {
-    const canonical = resolveAlias(hash, scope.aliases);
-    return canonical === hash && !drafts.has(hash) ? liveCanonical(live, hash) : canonical;
-  };
+  const afterCanonical = (hash: number) => releasedCanonical(live, drafts, scope.aliases, hash);
   const cell = (document: Tooltip | undefined, hash: number, lang: Lang, older: boolean) => {
     const text = document?.text[lang]?.text;
     if (text === undefined) return undefined;
@@ -344,11 +367,14 @@ export function planLines(input: LinePlanInput): LinePlan {
   };
   let after: ReturnType<typeof readers>;
   for (;;) {
+    const view = candidates.map((line) =>
+      line.others ? { ...line, kept: { ...line.others, ...line.kept } } : line,
+    );
     const options = ageOptions(
       input.after,
       live,
       (hash) => published.get(hash),
-      candidates,
+      view,
       { ...scope, documents: scope.documents.map(heldDraft) },
       (kind, name) => replaced.has(`${kind}/${name}`),
       input.testNativeBaseEnhanced,
@@ -364,7 +390,7 @@ export function planLines(input: LinePlanInput): LinePlan {
         cell: (hash, lang) => {
           const source = document(hash);
           return source && translated(hash, lang)
-            ? cell(withRemovedLines(heldDraft(source), candidates), hash, lang, !drafts.has(hash))
+            ? cell(withRemovedLines(heldDraft(source), view), hash, lang, !drafts.has(hash))
             : undefined;
         },
         definitions: options.definitions,
@@ -386,7 +412,7 @@ export function planLines(input: LinePlanInput): LinePlan {
     if (!retired) break;
   }
 
-  const plan: LinePlan = { lines: [], refill: [], tooltipIssues: new Map() };
+  const plan: LinePlan = { lines: [], restored: back, refill: [], tooltipIssues: new Map() };
   const refuse = (line: Candidate, issue: string) => {
     if (line.kind === 'tooltip') {
       if (!plan.tooltipIssues.has(line.hash)) plan.tooltipIssues.set(line.hash, issue);
@@ -477,18 +503,21 @@ export function planLines(input: LinePlanInput): LinePlan {
   }
 
   const refill = new Set<number>();
+  const stored = new Set(
+    lines.flatMap((line) => Object.keys(line.kept).map((lang) => `${lineKey(line)}/${lang}`)),
+  );
   for (const line of candidates) {
-    if (line.origin === 'pending') {
-      const before = lines.find((old) => lineKey(old) === lineKey(line))!;
-      for (const lang of Object.keys(before.kept) as Lang[])
-        if (!(lang in line.kept))
-          for (const hash of now.get(lineKey(line))![lang]?.tooltips ?? [])
-            if (!chosen.has(hash)) refill.add(hash);
-    }
     if (line.origin === 'translation' || line.origin === 'gone') continue;
-    const record: RemovedLine & { origin?: string } = { ...line };
+    for (const lang of translations) {
+      if (lang in line.kept) continue;
+      const readers = now.get(lineKey(line))![lang]?.tooltips ?? [];
+      for (const hash of readers) refill.add(hash);
+      if (line.kind === 'tooltip' && stored.has(`${lineKey(line)}/${lang}`)) refill.add(line.hash);
+    }
+    const record: Partial<Candidate> = { ...line };
     delete record.origin;
-    plan.lines.push(record);
+    delete record.others;
+    plan.lines.push(record as RemovedLine);
   }
   plan.refill = [...refill];
   return plan;

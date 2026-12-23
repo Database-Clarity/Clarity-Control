@@ -82,14 +82,15 @@ const fileSchema = z.object({
     .optional(),
   /**
    * Present where the translation age rule is on. What the texts do not tell: the lines English
-   * removed, the languages that apps show in English now, and the published translations of globals
-   * that are too old. Absent or malformed: the site shows the older rule and the server decides.
+   * removed, the languages that apps show in English now, and how long the published translation of
+   * a global still counts once its English has changed. Absent or malformed: the site shows the
+   * older rule and the server decides.
    */
   translationAge: z
     .object({
       removedLines: z.array(removedLineSchema),
       english: z.record(tooltipKey, z.array(z.enum(languages))),
-      expired: z.record(globalIdSchema, z.array(z.enum(languages))),
+      usableUntil: z.record(globalIdSchema, z.partialRecord(z.enum(languages), z.iso.datetime())),
     })
     .optional()
     .catch(undefined),

@@ -231,7 +231,7 @@ async function world({ on = true } = {}) {
     f.change({ [f.entryPath]: entry });
   };
   return {
-    ...f, save, stored, waiting, live, pending, publish, translate, done, refused, page, kept, alias, shared,
+    ...f, save, stored, waiting, live, pending, editorData, review, publish, translate, done, refused, page, kept, alias, shared,
     pass: (time: number) => (at += time),
     time: () => at,
   };
@@ -389,6 +389,47 @@ describe('translation age', () => {
     expect(await w.waiting(140)).toBe(false);
   });
 
+  it.each([['editor', false], ['translator', true]])(
+    'brings a reader back when the %s publishes its renewed source',
+    async (_label, translator) => {
+      const w = await world();
+      w.save(140, { en: 'enSource', de: 'deSource' });
+      w.save(142, { en: 'enReader', de: 'deReader' });
+      w.save(143, { en: 'enOther', de: 'deOther' });
+      await w.done([140, 142, 143]);
+      w.pass(day);
+      w.save(140, { en: 'enSource2' });
+      await w.done([140]);
+      w.pass(translationMaxAge + 1);
+      // The source still shows German, but is too old for a text that is published now.
+      w.save(142, { de: 'deReader2\nimport main from 140' });
+      await w.done([142]);
+      expect(w.page(140, 'de')).toBe('deSource');
+      expect(w.page(142, 'de')).toBe('enReader');
+      w.save(140, { de: 'deSource2' });
+      await w.pub.publishBundle();
+      if (translator) await w.translate([140], 'de');
+      else await w.done([140]);
+      expect(w.page(142, 'de')).toBe('deReader2 deSource2');
+      // Who imports the reader now gets one language as well.
+      w.save(143, { de: 'deOther2\nimport main from 142' });
+      await w.done([143]);
+      expect(w.page(143, 'de')).toBe('deOther2 deReader2 deSource2');
+    },
+  );
+
+  it('is never mixed where a tooltip asks itself for a line that it lacks', async () => {
+    const w = await world();
+    w.save(142, { en: 'enReader', de: 'deReader\nimport Info from 999' });
+    w.save(143, { en: 'enOther', de: 'deOther\nimport main from 999' });
+    w.save(144, { en: 'enAlone', de: 'deAlone' });
+    w.alias(142);
+    await w.publish([142, 144]);
+    await w.publish([143]);
+    expect(w.page(142, 'de')).toBe('enReader');
+    expect(w.page(143, 'de')).toBe('enOther');
+  });
+
   it('is never mixed where two tooltips import each other', async () => {
     const w = await world();
     const first = (lang: string) =>
@@ -400,6 +441,51 @@ describe('translation age', () => {
     w.save(143, { en: 'enReader\nimport main from 140', de: 'deReader\nimport main from 140' });
     await w.done([140, 141, 143, 144]);
     for (const hash of [140, 141, 143]) expect(w.page(hash, 'de')).toMatch(/^en\w+( en\w+)*$/);
+  });
+
+  it.each([['also', ' #Beta'], ['does not', '']])(
+    'publishes the English of an old translation that uses a shared text, which the translation %s',
+    async (_label, use) => {
+      const w = await world();
+      w.shared(({ definitions }) => {
+        definitions.en!.body = 'enBeta';
+        definitions.de = { ...definitions.de!, body: 'deBeta', sourceUpdatedAt: definitions.en!.updatedAt };
+      });
+      w.save(140, { en: 'enFirst #Beta', de: `deFirst${use}` });
+      await w.done([140], { globals: true });
+      w.pass(day);
+      w.save(140, { en: 'enSecond #Beta' });
+      await w.done([140]);
+      w.pass(translationMaxAge + 1);
+      w.save(140, { en: 'enThird #Beta' });
+      await w.done([140]);
+      expect(w.page(140, 'de')).toBe('enBeta enThird');
+    },
+  );
+
+  it('shows a shared text that got too old since the last save as the publish will', async () => {
+    const w = await world();
+    w.shared(({ definitions }) => {
+      definitions.en!.body = 'enBeta';
+      definitions.de = { ...definitions.de!, body: 'deBeta', sourceUpdatedAt: definitions.en!.updatedAt };
+    });
+    w.save(142, { en: 'enReader', de: 'deReader #Beta' });
+    await w.done([142], { globals: true });
+    w.shared(({ definitions: { en } }) => {
+      en!.replaced = { [en!.updatedAt]: iso(w.time()) };
+      en!.updatedAt = iso(w.time());
+      en!.body = 'enBeta2';
+    });
+    await w.done([], { globals: true });
+    w.pass(80 * day);
+    w.save(142, { en: 'enReader2' });
+    const data = w.editorData();
+    const shown = () => w.review(data, 142, 'de', 'next', new Set([142])).join(' ');
+    expect(shown()).toBe('deBeta deReader');
+    w.pass(10 * day + 1);
+    expect(shown()).toBe('enReader2');
+    await w.done([142]);
+    expect(w.page(142, 'de')).toBe('enReader2');
   });
 
   it('judges a shared text by the same clock', async () => {
@@ -700,6 +786,209 @@ describe('the removed-line table', () => {
     await w.done([142]);
     expect(w.kept()).toEqual({ Info: 'de' });
     expect(w.page(142, 'de')).toBe('deLine3 deReader2');
+  });
+
+  it('row 17: restored English serves a new reader in the same publish', async () => {
+    const w = await removed({ fr: false });
+    w.save(142, { de: 'deReader2' });
+    await w.done([142]);
+    expect(w.kept()).toEqual({ Info: '' });
+    w.save(140, { en: `enSource3\n${line('Info', 'enLine3')}`, de: `deSource3\n${line('Info', 'deLine3')}` });
+    w.save(142, { de: 'deReader3\nimport Info from 140' });
+    await w.done([140, 142]);
+    expect(w.kept()).toEqual({});
+    expect(w.page(142, 'de')).toBe('deLine3 deReader3');
+  });
+
+  it('row 17: restored English keeps a reader whose source had the line only as a removed one', async () => {
+    const w = await removed({ fr: false });
+    w.save(140, { de: 'deSource2' });
+    await w.done([140]);
+    expect(w.page(142, 'de')).toBe('deLine deReader');
+    w.save(140, { en: `enSource3\n${line('Info', 'enLine3')}`, de: `deSource3\n${line('Info', 'deLine3')}` });
+    await w.done([140]);
+    expect(w.kept()).toEqual({});
+    expect(w.page(142, 'de')).toBe('deLine3 deReader');
+  });
+
+  it('keeps a removed line in and out of a tooltip that another publish changes', async () => {
+    const w = await world();
+    const { definitions } = w.read(w.entryPath) as GlobalRecord;
+    w.shared((entry) => {
+      entry.definitions.en!.body = 'enBeta';
+      entry.definitions.de = { ...definitions.de!, body: 'deBeta', sourceUpdatedAt: definitions.en!.updatedAt };
+    });
+    w.save(140, { en: `enSource #Beta\n${line('Info', 'enLine')}\n${line('Rest', 'enRest')}`, de: `deSource #Beta\n${line('Info', 'deLine')}\n${line('Rest', 'deRest')}` });
+    w.save(142, { en: 'enReader', de: 'deReader\nimport Info from 140' });
+    w.save(143, { en: 'enOther', de: 'deOther\nimport main from 140' });
+    await w.done([140, 142, 143], { globals: true });
+    w.pass(day);
+    // Info keeps its reader. Nobody reads Rest, so it goes at once, though the saved text has it.
+    w.save(140, { en: 'enSource2 #Beta', de: `deSource2 #Beta\n${line('Rest', 'deRest')}` });
+    await w.done([140]);
+    expect(w.kept()).toEqual({ Info: 'de', Rest: '' });
+    // A changed shared text writes 140 again without selecting it.
+    w.shared(({ definitions: { de } }) => { de!.body = 'deBeta2'; });
+    await w.done([], { globals: true });
+    expect(w.page(140, 'de')).toBe('deBeta2 deSource2');
+    expect(w.page(142, 'de')).toBe('deLine deReader');
+    expect(w.page(143, 'de')).toBe('deBeta2 deOther deSource2');
+    const row = w.live().perks[140]!;
+    const { main } = 'editor' in row ? row.editor.de! : { main: '' };
+    expect(Object.keys(exportsOf(main))).toEqual(['Info']);
+  });
+
+  it('moves a number only together with the tooltip that it moves to', async () => {
+    const w = await removed({ fr: false, from: 999 });
+    w.save(141, { en: `enOuter2\n${line('Info', 'enNew')}`, de: `deOuter2\n${line('Info', 'deNew')}` });
+    w.alias(141);
+    w.save(140, { de: 'deSource3' });
+    await w.done([140]);
+    expect(w.kept()).toEqual({ Info: 'de' });
+    expect(w.page(142, 'de')).toBe('deLine deReader');
+    await w.done([141]);
+    expect(w.kept()).toEqual({ Info: '' });
+    expect(w.page(142, 'de')).toBe('deNew deReader');
+  });
+
+  /** 142 reads Info of 140 in German, and has a line of its own that 143 reads. 145 reads 143. */
+  const chain = async (name: string, remove = true) => {
+    const w = await world();
+    w.save(140, { en: `enSource\n${line('Info', 'enLine')}`, de: `deSource\n${line('Info', 'deLine')}` });
+    w.save(142, { en: `enReader\n${line('Own', 'enOwn')}`, de: `deReader\nimport Info from 140\n${line('Own', 'deOwn')}` });
+    w.save(143, { en: `enOther\nimport ${name} from 142`, de: `deOther\nimport ${name} from 142` });
+    w.save(145, { en: 'enLast\nimport main from 143', de: 'deLast\nimport main from 143' });
+    await w.done([140, 142, 143, 145]);
+    if (!remove) return w;
+    w.pass(day);
+    w.save(140, { en: 'enSource2', de: `deSource2\n${line('Info', 'deLine')}` });
+    await w.done([140]);
+    return w;
+  };
+  const english = (w: Awaited<ReturnType<typeof world>>, ...hashes: number[]) => {
+    for (const hash of hashes) expect(w.page(hash, 'de')).toMatch(/^en\w+( en\w+)*$/);
+  };
+  const german = (w: Awaited<ReturnType<typeof world>>, ...hashes: number[]) => {
+    for (const hash of hashes) expect(w.page(hash, 'de')).toMatch(/^de\w+( de\w+)*$/);
+  };
+
+  it.each([
+    ['main', 'reader', 142], ['main', 'source', 140],
+    ['Own', 'reader', 142], ['Own', 'source', 140],
+  ])('row 8: takes along who imports %s of a reader when the %s publishes', async (name, _label, hash) => {
+    const w = await chain(name);
+    w.pass(deadline + 1);
+    w.save(hash, hash === 140 ? { en: 'enSource3', de: 'deSource3' } : { en: `enReader2\n${line('Own', 'enOwn')}` });
+    await w.done([hash]);
+    expect(w.kept()).toEqual({ Info: '' });
+    english(w, 142, 143, 145);
+  });
+
+  it.each(['main', 'Own'])('row 7: leaves who imports %s of a reader that drops its use', async (name) => {
+    const later = await chain(name);
+    later.save(142, { de: `deReader2\n${line('Own', 'deOwn2')}` });
+    await later.done([142]);
+    expect(later.kept()).toEqual({ Info: '' });
+    german(later, 142, 143, 145);
+    // The same in the publish that removes the line.
+    const together = await chain(name, false);
+    together.save(140, { en: 'enSource2' });
+    together.save(142, { de: `deReader2\n${line('Own', 'deOwn2')}` });
+    await together.done([140, 142]);
+    expect(together.kept()).toEqual({ Info: '' });
+    german(together, 142, 143, 145);
+  });
+
+  it('row 3: removes a line whose translated source is too old, with its readers', async () => {
+    const w = await chain('Own', false);
+    w.pass(day);
+    w.save(140, { en: `enSource2\n${line('Info', 'enLine')}` });
+    await w.done([140]);
+    w.pass(deadline + 1);
+    w.save(140, { en: 'enSource3' });
+    await w.done([140]);
+    expect(w.kept()).toEqual({ Info: '' });
+    english(w, 140, 142, 143, 145);
+  });
+
+  it('takes a line only from the language that drops it', async () => {
+    const w = await world();
+    w.save(140, { en: `enSource\n${line('Info', 'enLine')}`, fr: `frSource\n${line('Info', 'frLine')}` });
+    w.save(143, {
+      en: `enOther\n${line('Info', 'enInfo')}`, de: `deOther\n${line('Info', 'deInfo')}`,
+      fr: `frOther\n${line('Info', 'frInfo')}`,
+    });
+    await w.done([140, 143]);
+    w.save(140, { en: 'enSource2' });
+    w.save(143, { de: 'deOther2' });
+    w.save(144, { en: 'enReader', fr: 'frReader\nimport Info from 140\nimport Info from 143' });
+    await w.done([140, 143, 144]);
+    expect(w.kept()).toEqual({ Info: 'fr' });
+    expect(w.page(144, 'fr')).toBe('frInfo frLine frReader');
+    expect(w.page(143, 'de')).toBe('deOther2');
+  });
+
+  it('shows a new reader of a moved number with the target that is out', async () => {
+    const w = await removed({ fr: false, from: 999 });
+    w.save(141, { en: 'enOuter2', de: 'deOuter2' });
+    w.alias(141);
+    w.save(145, { en: 'enLast', de: 'deLast\nimport main from 999' });
+    w.save(140, { de: 'deSource3' });
+    await w.done([140, 145]);
+    expect(w.page(145, 'de')).toBe('deLast deSource3');
+  });
+
+  it('shows what an import publishes with, also where only its published text names it', async () => {
+    const w = await world();
+    w.save(140, { en: 'enSource', de: 'deSource' });
+    w.save(144, { en: 'enAlone' });
+    w.save(142, { en: 'enReader', de: 'deReader\nimport main from 140\nimport main from 144' });
+    await w.done([140, 142, 144]);
+    expect(w.page(142, 'de')).toBe('enReader');
+    w.save(142, { de: 'deReader2' });
+    w.save(144, { de: 'deAlone' });
+    w.save(143, { en: 'enOther', de: 'deOther\nimport main from 142' });
+    await w.done([143, 144]);
+    expect(w.page(143, 'de')).toBe('deAlone deOther deReader deSource');
+  });
+
+  it('row 10: shows that a new reader of another line leaves an old removal alone', async () => {
+    const w = await chain('Own');
+    w.pass(deadline + 1);
+    w.save(144, { en: 'enNew', de: 'deNew\nimport Own from 142' });
+    await w.done([144]);
+    expect(w.kept()).toEqual({ Info: 'de' });
+    german(w, 142, 143, 144, 145);
+  });
+
+  it('takes a reader to English when its number moves to a tooltip without that language', async () => {
+    const w = await removed({ fr: false, from: 999 });
+    w.save(146, { en: `enPlain\n${line('Info', 'enPlainLine')}` });
+    w.alias(146);
+    await w.done([146]);
+    expect(w.page(142, 'de')).toBe('enReader');
+  });
+
+  it('refuses a removed shared text once the switch is off, and never shows its name', async () => {
+    const w = await world();
+    w.save(140, { en: 'enPlain', de: 'dePlain' });
+    w.save(141, { en: 'enPlain41', de: 'dePlain41' });
+    w.save(142, { en: 'enReader', de: 'deReader #Beta' });
+    w.shared(({ definitions }) => {
+      definitions.de = { ...definitions.de!, body: 'deBeta', sourceUpdatedAt: definitions.en!.updatedAt };
+    });
+    await w.done([140, 141, 142], { globals: true });
+    w.shared((entry) => { entry.tombstone = { at: iso(w.time()), by: 'alice' }; });
+    await w.done([], { globals: true });
+    const fence = w.read(globalsInPlacePath);
+    delete fence.translationAge;
+    w.change({ [globalsInPlacePath]: fence });
+    w.save(142, { en: 'enReader2' });
+    await w.refused('Beta was removed in English. Remove it from the text.', [142]);
+    expect(w.page(142, 'de')).toBe('deBeta deReader');
+    w.save(142, { de: 'deReader2' });
+    expect((await w.publish([142])).status).toBe('done');
+    expect(w.page(142, 'de')).toBe('deReader2');
   });
 
   it('row 18: without the switch, the older rules decide and nothing is recorded', async () => {

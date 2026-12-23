@@ -136,8 +136,10 @@ export function withTranslationAge(
       const match = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
       if (!match) continue;
       const name = match[1]!.trim();
-      const imported = cell(Number(match[2]), lang, judge);
-      if (imported === 'open') continue;
+      const found = cell(Number(match[2]), lang, judge);
+      // Two tooltips that import each other: only what the text itself holds is known so far.
+      const imported =
+        found === 'open' ? source(Number(match[2]))?.document.text[lang]?.text : found;
       if (
         imported === undefined ||
         (name !== 'main' && name !== 'secondary' && !Object.hasOwn(exportsOf(imported), name))

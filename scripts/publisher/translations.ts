@@ -61,7 +61,6 @@ import {
   publicationReaders,
   assertHistoricalSecondaries,
   authoredInPlaceOptions,
-  exportNames,
   publishedDocuments,
   releaseLines,
   inPlaceStores,
@@ -404,12 +403,14 @@ function context(pub: Publisher, tree: Tree, live: string, at: number) {
   const { published, saved } = inPlaceStores(pub, tree);
   const savedGlobals = new Map(saved.entries.map((entry) => [entry.id, entry]));
   const liveGlobals = new Map(published.store.entries.map((entry) => [entry.id, entry]));
-  const beforeOptions = releaseOptions(published.store, saved);
+  const age = !!fence.translationAge;
+  const storedLines = age ? removedLinesAt(pub, tree) : [];
+  /** Without the rule no text may use a line that only the rule can show. */
+  const held = age ? [] : removedLinesAt(pub, tree);
+  const beforeOptions = releaseOptions(published.store, saved, held);
   let priorLookup: ReturnType<typeof expandAliases> | undefined;
   let readers: ReturnType<typeof publicationReaders> | undefined;
   const document = (hash: number) => pub.read<Tooltip>(tree, snapshotPath(hash));
-  const age = !!fence.translationAge;
-  const storedLines = age ? removedLinesAt(pub, tree) : [];
   const optionsFor = (
     options = beforeOptions,
     drafts: readonly Tooltip[] = [],
@@ -423,7 +424,7 @@ function context(pub: Publisher, tree: Tree, live: string, at: number) {
         options,
         rewritten: new Map(),
         ...(age && {
-          age: { scope: { at, documents: drafts, aliases }, lines: [...lines], issues: new Map() },
+          age: { scope: { at, documents: drafts, aliases }, lines: [...lines], restored: [], issues: new Map() },
         }),
       },
       drafts,
@@ -452,17 +453,37 @@ function context(pub: Publisher, tree: Tree, live: string, at: number) {
     if (issue) throw new Error(issue);
     return plan;
   };
-  const snapshots = (lang: TranslationLanguage, excluded: ReadonlySet<number> = new Set()) => {
+  const snapshots = (
+    lang: TranslationLanguage,
+    excluded: ReadonlySet<number> = new Set(),
+    hashes: Iterable<string> = Object.keys(input.perks),
+  ) => {
     const documents: Tooltip[] = [];
-    for (const [key, value] of Object.entries(input.perks)) {
+    for (const key of hashes) {
       const hash = Number(key);
-      if (excluded.has(hash) || (hash >= 1 && hash <= 3) || !('editor' in value)) continue;
+      const value = input.perks[key];
+      if (excluded.has(hash) || (hash >= 1 && hash <= 3) || !value || !('editor' in value)) continue;
       const doc = document(hash);
       if (!doc && value.editor[lang])
         throw new Error(`Repair the published source for tooltip ${hash} first.`);
       if (doc?.text[lang] || (doc && value.editor[lang])) documents.push(lane(doc, lang));
     }
     return documents;
+  };
+
+  /** Who reads a tooltip in one language, also where apps show that reader in English now. */
+  const authored = new Map<TranslationLanguage, ReturnType<typeof publicationReaders>>();
+  const readersIn = (lang: TranslationLanguage) => {
+    let found = authored.get(lang);
+    if (!found) {
+      const texts = snapshots(lang).map(({ hash, text }) => [
+        hash,
+        { editor: { [lang]: { main: text[lang]?.text ?? '', secondary: '' } } },
+      ]);
+      found = publicationReaders(input, { perks: Object.fromEntries(texts) } as LegacyInput);
+      authored.set(lang, found);
+    }
+    return found;
   };
 
   function checkCombined(
@@ -473,7 +494,7 @@ function context(pub: Publisher, tree: Tree, live: string, at: number) {
     lines: readonly RemovedLine[] = storedLines,
   ) {
     const drafts = composed.map((doc) => withRemovedLines(lane(doc, lang), lines));
-    const options = optionsFor(releaseOptions(store, saved), drafts, lines);
+    const options = optionsFor(releaseOptions(store, saved, held), drafts, lines);
     const refills = refillPublishedDocuments(
       input,
       merged,
@@ -592,18 +613,20 @@ function context(pub: Publisher, tree: Tree, live: string, at: number) {
           },
         );
         changed.push(hash);
-        if (
-          Boolean(current.editor[lang]?.englishFallback) !==
-            Boolean(filled.editor[lang]?.englishFallback) ||
-          plan?.refill.length ||
-          (age &&
-            exportNames(current.editor[lang]?.main) !== exportNames(filled.editor[lang]?.main))
-        ) {
+        // With the age rule new dates alone can bring a reader back to its own language.
+        const near = plan && readersIn(lang)([hash, ...plan.refill]);
+        const documents = near
+          ? snapshots(lang, new Set([hash]), near)
+          : Boolean(current.editor[lang]?.englishFallback) !==
+              Boolean(filled.editor[lang]?.englishFallback)
+            ? snapshots(lang, new Set([hash]))
+            : [];
+        if (documents.length) {
           refill(
             refillPublishedDocuments(
               input,
               next,
-              snapshots(lang, new Set([hash])),
+              documents,
               optionsFor(),
               options,
               lang,
@@ -638,7 +661,7 @@ function context(pub: Publisher, tree: Tree, live: string, at: number) {
           ...published.store,
           entries: published.store.entries.map((old) => (old.id === global!.id ? global! : old)),
         };
-        const options = releaseOptions(store, saved);
+        const options = releaseOptions(store, saved, held);
         if (entry) {
           const check = (body: string, language: Lang) => {
             checkTranslationText(body);
