@@ -86,7 +86,8 @@ export function replaceDraftAt(
 /**
  * The drafts after a save of `submitted` came back: a submitted draft nobody changed meanwhile is
  * dropped; one edited during the save is rebased on the saved version (merge3, kept as is when
- * that conflicts). Only submitted keys are touched. `saved(key)` is the version the server stored
+ * that conflicts). Its edits are what differs from the sent version, or from its own base when a
+ * merge with another tab moved that meanwhile: the draft never held what else was sent. Only submitted keys are touched. `saved(key)` is the version the server stored
  * for that key; `gone(key)` says the save deleted it. A key with neither throws before anything
  * changes, so the drafts are retained.
  */
@@ -104,7 +105,8 @@ export function reconcileSaved(
     if (!current) continue;
     if (sameDraftContent(current, draft)) delete out[key];
     else if (head) {
-      const merged = merge3(draft.next, head, current.next);
+      const moved = stableStringify(current.base) !== stableStringify(draft.base);
+      const merged = merge3(moved ? current.base : draft.next, head, current.next);
       if (merged.ok) {
         const revised = { ...current.translationRevisions };
         for (const lang of languages) {

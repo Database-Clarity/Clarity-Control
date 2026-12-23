@@ -578,9 +578,12 @@ function SaveSession({
     try {
       await drafts.flush();
       if (accountChanged(generation)) return;
-      if (useDraftStore.getState().error)
+      const { error: notStored, external } = useDraftStore.getState();
+      if (notStored)
         throw new Error(
-          'Local drafts are not safely stored. Close this review and retry draft storage.',
+          external
+            ? 'You changed the same tooltip here and in another tab. Close this review, choose Reload or Keep mine, then save again.'
+            : 'Local drafts are not safely stored. Close this review and retry draft storage.',
         );
       // Saving English text on a linked tooltip records the Compendium cell as reviewed. Fetch
       // the current source now; if it differs from what the editor was shown, show the new diff
@@ -729,7 +732,7 @@ function SaveSession({
         rememberRemainder(result.accepted, result.accepted.size ? currentDestination : destination);
         const outcome = useConflictStore
           .getState()
-          .begin(result.result.conflicts, result.kept, result.result.serverAt);
+          .begin(result.result.conflicts, result.kept, result.result.serverAt, review.submitted);
         onSaved(conflictNotice(outcome, saved));
         close();
       } else if (result.kind === 'failed') {

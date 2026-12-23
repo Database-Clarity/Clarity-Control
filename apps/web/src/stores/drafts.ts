@@ -26,7 +26,7 @@ export interface AdoptionResult {
   left: number;
 }
 /** Whether a tooltip needs an answer before another tab's change to it may replace it here. */
-type AskAbout = (key: string, draft: Drafts[string] | undefined) => boolean;
+type AskAbout = (key: string) => boolean;
 type EditAssociations = (associated: readonly Association[]) => Association[];
 
 interface DraftState {
@@ -149,6 +149,8 @@ export const clashError =
   'Another tab changed a tooltip that you also changed here. Your version is NOT safely stored until you choose Reload or Keep mine.';
 
 const sameTooltip = 'another tab changed the same tooltip';
+/** What to do when the stored copy cannot be read: trying again cannot help. */
+const copyFirst = 'Copy the text you changed here to a safe place, then reload the page.';
 
 /** `target` with these keys as `source` has them: absent there, absent here. */
 function withKeys(target: Drafts, keys: readonly string[], source: Drafts): Drafts {
@@ -181,6 +183,14 @@ interface Unsaved {
   clashes: readonly string[];
   /** The other tab's version of the clashes: it stays in storage until the user answers. */
   theirs: Drafts;
+}
+
+/** The user's answer to a question: Reload (with `merge`), or Keep mine. */
+interface Answer {
+  clashes: readonly string[];
+  /** The other tab's versions the question was about. */
+  theirs: Drafts;
+  merge?: (ancestor: Drafts, mine: Drafts, theirs: Drafts) => Drafts;
 }
 
 export interface DraftStoreOptions {
@@ -223,6 +233,8 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
   // not turn a failed write into a successful read of an older disk snapshot.
   const unsaved = new Map<string | null, Unsaved>();
   let askAbout: AskAbout = () => false;
+  /** The last `previousAccountError` about edits that are not stored. */
+  let reported: string | null = null;
   return create<DraftState>((set, get) => {
     /** The account a read or write is for: a later switch must never redirect it. */
     const here = () => ({ owner, bucket: target, generation });
@@ -233,17 +245,30 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
      * Reads what is stored now and merges it in, also after a switch to another account: the
      * bucket counts these drafts as seen from here on, so the next write would replace them. A
      * tooltip only one tab changed is settled here. One both changed keeps this tab's version and
-     * is asked about, unless it is `answered`: with `merge` (Reload), or by keeping mine.
+     * is asked about, unless `answer` settles it. An answer ends with a switch to another
+     * account: the question returns with the first one.
      */
-    async function read(
-      account: Account,
-      answered: readonly string[] = [],
-      merge?: (ancestor: Drafts, mine: Drafts, theirs: Drafts) => Drafts,
-    ) {
+    async function read(account: Account, answer?: Answer) {
       const readStartedAt = Date.now();
       const theirs = await account.bucket.read();
+      if (left(account) && !unsaved.has(account.owner)) return;
+      try {
+        bringIn(account, theirs, readStartedAt, left(account) ? undefined : answer);
+      } catch (error) {
+        // Reload could not merge the clashes. The rest is brought in all the same, and they stay.
+        if (answer) bringIn(account, theirs, readStartedAt);
+        throw error;
+      }
+    }
+    function bringIn(account: Account, theirs: Drafts, readStartedAt: number, answer?: Answer) {
       const record = unsaved.get(account.owner);
-      if (!record && left(account)) return;
+      const merge = answer?.merge;
+      // A second click answers nothing once its question is settled. Keep mine replaces the
+      // versions the question was about, and a newer one is asked about again.
+      const answered = (answer?.clashes ?? []).filter(
+        (key) =>
+          record?.clashes.includes(key) && (merge || sameDraft(theirs[key], answer!.theirs[key])),
+      );
       const mine = (record ?? get()).drafts;
       const seen = record?.ancestor ?? get().stored;
       const ancestor = merge ? seen : withKeys(seen, answered, theirs);
@@ -253,7 +278,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
           !answered.includes(key) &&
           !sameDraft(mine[key], theirs[key]) &&
           !sameDraft(ancestor[key], theirs[key]) &&
-          (!sameDraft(ancestor[key], mine[key]) || askAbout(key, mine[key])),
+          (!sameDraft(ancestor[key], mine[key]) || (!left(account) && askAbout(key))),
       );
       const settled = changed.filter((key) => !clashes.includes(key));
       const pick = (drafts: Drafts) => withKeys({}, settled, drafts);
@@ -285,10 +310,10 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         readRevision: get().readRevision + 1,
       });
     }
-    const reportLeft = (account: Account, reason: string) =>
-      set({
-        previousAccountError: `The last edit of your previous account${account.owner ? ` (${account.owner})` : ''} was NOT stored: ${reason}. Keep this tab open, sign back in to that account, and check your drafts.`,
-      });
+    const reportLeft = (account: Account, reason: string) => {
+      reported = `The last edit of your previous account${account.owner ? ` (${account.owner})` : ''} was NOT stored: ${reason}. Keep this tab open, sign back in to that account, and check your drafts.`;
+      set({ previousAccountError: reported });
+    };
     /** Stores `snapshot`, after merging in what another tab stored first. */
     async function write(account: Account, snapshot: Drafts, queued: Unsaved) {
       for (;;) {
@@ -314,6 +339,9 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
             for (const listener of storedListeners) listener(account.owner, drafts);
           record.error = clashes.length ? clashError : null;
           if (record.drafts === drafts && !clashes.length) unsaved.delete(account.owner);
+          // The browser warns while this is set: every edit it was about is stored now.
+          if (!unsaved.size && reported && get().previousAccountError === reported)
+            set({ previousAccountError: null });
           if (!left(account)) set({ error: record.error, stored: record.ancestor });
           else if (clashes.length) reportLeft(account, sameTooltip);
           return;
@@ -332,9 +360,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
               canRetry = false;
             }
           }
-          const next = canRetry
-            ? 'Keep this tab open and retry.'
-            : 'Copy the text you changed here to a safe place, then reload the page.';
+          const next = canRetry ? 'Keep this tab open and retry.' : copyFirst;
           unsaved.get(account.owner)!.error = `Drafts are NOT safely stored: ${reason}. ${next}`;
           if (left(account)) reportLeft(account, reason);
           else set({ error: unsaved.get(account.owner)!.error, canRetry });
@@ -353,7 +379,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         .finally(() => set((state) => ({ pending: state.pending - 1 })));
     }
     function persist(drafts: Drafts) {
-      const record = unsaved.get(owner) ?? {
+      let record = unsaved.get(owner) ?? {
         ancestor: get().stored,
         drafts,
         error: null,
@@ -361,6 +387,25 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         theirs: {},
       };
       record.drafts = drafts;
+      // Both tabs agree by now, such as when each discarded the draft: nothing is left to ask.
+      const { theirs } = record;
+      const agreed = record.clashes.filter((key) => sameDraft(drafts[key], theirs[key]));
+      if (agreed.length) {
+        const clashes = record.clashes.filter((key) => !agreed.includes(key));
+        // A new record, so that a write queued earlier stores these drafts and not its own.
+        record = {
+          ...record,
+          ancestor: withKeys(record.ancestor, agreed, theirs),
+          error: clashes.length ? clashError : null,
+          clashes,
+        };
+        set({
+          stored: record.ancestor,
+          error: record.error,
+          external: clashes.length > 0,
+          clashes,
+        });
+      }
       unsaved.set(owner, record);
       queueWrite(here());
     }
@@ -383,24 +428,27 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         });
       });
     }
-    /**
-     * Answers the open question. Callers pass the clashes it named: one that arrives after the
-     * click is asked about too.
-     */
-    function answer(failure: string, run: (account: Account) => Promise<void>) {
+    /** Answers the open question. A clash that arrives after the click is asked about too. */
+    function answer(failure: string, merge?: Answer['merge']) {
       const account = here();
-      queue = queue.then(async () => {
-        if (left(account)) return;
-        try {
-          await run(account);
-          queueWrite(account);
-        } catch (error) {
-          if (!left(account))
-            set({
-              error: `${failure}: ${errorMessage(error).replace(/\.+$/, '')}. Keep this tab open and choose again.`,
-            });
-        }
-      });
+      const given = { clashes: get().clashes, theirs: unsaved.get(owner)?.theirs ?? {}, merge };
+      set((state) => ({ pending: state.pending + 1 }));
+      queue = queue
+        .then(async () => {
+          if (left(account)) return;
+          try {
+            await read(account, given);
+            queueWrite(account);
+          } catch (error) {
+            const next =
+              error instanceof UnreadableDrafts
+                ? copyFirst
+                : 'Keep this tab open and choose again.';
+            if (!left(account))
+              set({ error: `${failure}: ${errorMessage(error).replace(/\.+$/, '')}. ${next}` });
+          }
+        })
+        .finally(() => set((state) => ({ pending: state.pending - 1 })));
       return settled();
     }
     return {
@@ -422,8 +470,9 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         if (hydration) return hydration;
         const mine = generation;
         const account = here();
-        // Reading waits for earlier writes, so re-entering an account never sees stale drafts.
-        hydration = queue
+        // Reading waits for earlier writes, so re-entering an account never sees stale drafts,
+        // and later writes wait for it: a read tells the bucket that this tab has seen it all.
+        queue = hydration = queue
           .then(() => read(account))
           .then(
             async () => {
@@ -497,13 +546,13 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         const current = get().drafts;
         const moved: Drafts = {};
         const left: Drafts = {};
-        let adopted = 0;
+        const adopted: string[] = [];
         for (const [hash, draft] of Object.entries(unowned)) {
           const existing = current[hash];
           if (!existing) {
             moved[hash] = draft;
-            adopted++;
-          } else if (sameDraftContent(existing, draft)) adopted++;
+            adopted.push(hash);
+          } else if (sameDraftContent(existing, draft)) adopted.push(hash);
           else left[hash] = draft; // The account already has its own draft: keep both.
         }
         const merged = Object.keys(moved).length ? { ...current, ...moved } : current;
@@ -514,9 +563,11 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         persist(merged);
         let result = stale;
         // Include edits queued during the read, and serialize cleanup with later edits/switches.
-        // The snapshot must still be current and durably stored before deleting its source.
+        // The adopted drafts must be unchanged and durably stored before deleting their source.
         queue = queue.then(async () => {
-          if (mine !== generation || get().error || get().drafts !== merged) return;
+          const { drafts, error: failed } = get();
+          if (mine !== generation || failed) return;
+          if (adopted.some((key) => drafts[key] !== merged[key])) return;
           try {
             await storage.write(left);
           } catch (error) {
@@ -529,7 +580,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
           if (mine !== generation || get().error) return;
           rememberSeparate(account);
           set({ unowned: 0 });
-          result = { adopted, left: Object.keys(left).length };
+          result = { adopted: adopted.length, left: Object.keys(left).length };
         });
         await queue;
         return result;
@@ -694,20 +745,16 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         persist(drafts);
       },
       reloadFromStorage(merge) {
-        const { clashes } = get();
-        return answer('Cannot reload the drafts another tab stored', (account) =>
-          read(account, clashes, merge),
-        );
+        return answer('Cannot reload the drafts another tab stored', merge);
       },
       keepMine() {
-        const { clashes } = get();
-        return answer('Cannot replace the drafts another tab stored', (account) =>
-          read(account, clashes),
-        );
+        return answer('Cannot replace the drafts another tab stored');
       },
       askAbout(ask) {
         askAbout = ask;
-        return () => void (askAbout = () => false);
+        return () => {
+          if (askAbout === ask) askAbout = () => false;
+        };
       },
       onDiscard(listener) {
         discardListeners.add(listener);

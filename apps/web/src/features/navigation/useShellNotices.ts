@@ -64,14 +64,15 @@ function clashNames(store: DraftStore): string {
  * overwritten until the user answers. `reload` merges both versions.
  */
 function useDraftNotices(store: DraftStore, id: string, what: string, reload: () => Promise<void>) {
-  const { hydrated, external, clashes, error, canRetry } = useStore(
+  const { hydrated, external, clashes, error, canRetry, previousAccountError } = useStore(
     store,
-    useShallow(({ hydrated, external, clashes, error, canRetry }) => ({
+    useShallow(({ hydrated, external, clashes, error, canRetry, previousAccountError }) => ({
       hydrated,
       external,
       clashes,
       error,
       canRetry,
+      previousAccountError,
     })),
   );
   const notices: ShellNotice[] = [];
@@ -101,6 +102,13 @@ function useDraftNotices(store: DraftStore, id: string, what: string, reload: ()
             },
           ],
         }),
+    });
+  if (previousAccountError)
+    notices.push({
+      id: `${id}-previous-account`,
+      level: 'alert',
+      text: previousAccountError,
+      onDismiss: () => store.getState().dismissPreviousAccountError(),
     });
   return notices;
 }
@@ -143,18 +151,9 @@ function useSlowDraftSaving() {
  * recovering drafts are not here: they replace the page and stay in the page's own space.
  */
 export function useShellNotices(): ShellNotice[] {
-  const {
-    hydrated,
-    previousAccountError,
-    dismissPreviousAccountError,
-    unowned,
-    adopt,
-    keepSeparate,
-  } = useDraftStore(
+  const { hydrated, unowned, adopt, keepSeparate } = useDraftStore(
     useShallow((state) => ({
       hydrated: state.hydrated,
-      previousAccountError: state.previousAccountError,
-      dismissPreviousAccountError: state.dismissPreviousAccountError,
       unowned: state.unowned,
       adopt: state.adopt,
       keepSeparate: state.keepSeparate,
@@ -253,13 +252,6 @@ export function useShellNotices(): ShellNotice[] {
     });
   notices.push(...draftNotices);
   if (batchStore) notices.push(...batchNotices);
-  if (previousAccountError)
-    notices.push({
-      id: 'previous-account',
-      level: 'alert',
-      text: previousAccountError,
-      onDismiss: dismissPreviousAccountError,
-    });
   // Opening Settings is where a sync decision is made: do not repeat it over the dialog.
   if (!settingsOpen) notices.push(...settings);
   if (hydrated && unowned > 0)

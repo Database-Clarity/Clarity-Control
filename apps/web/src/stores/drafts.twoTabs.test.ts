@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import type { Tooltip } from '@clarity/core';
-import { reconcileDrafts } from '../features/conflicts/rebase';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { merge3, type Tooltip } from '@clarity/core';
+import { rebaseConflict, reconcileDrafts } from '../features/conflicts/rebase';
 import { markersIn } from '../features/conflicts/summary';
 import { UnreadableDrafts, type Drafts, type DraftStorage } from '../services/draftStorage';
+import { pendingCell } from '../services/pendingCopy';
 import { reconcileSaved } from '../services/save/drafts';
 import { createConflictStore } from './conflicts';
 import { memoryStorage } from './drafts.storageFlow.testSupport';
@@ -96,7 +97,11 @@ async function open(count: number, start: Drafts = {}) {
   const stored = () => shared.disk.get('7')!;
   return { ...shared, tabs, stored, settle: () => settle(...tabs) };
 }
+const conflictsOf = (drafts: Store, local: Storage) =>
+  createConflictStore({ drafts, storage: () => local, applyHead() {}, applyGlobal() {} });
 const quiet = { error: null, external: false, clashes: [], pending: 0 };
+
+beforeEach(() => sessionStorage.clear());
 
 describe('the drafts in two open tabs', () => {
   it.each([true, false])(
@@ -234,6 +239,8 @@ describe('the drafts in two open tabs', () => {
     expect(textOf(asked.getState().drafts[10])).toBe(mine);
     await asked.getState().keepMine();
     expect(textOf(stored()[10])).toBe(mine);
+    // Nothing is waiting any more, so the browser need not warn about that account.
+    expect(asked.getState().previousAccountError).toBeNull();
   });
 
   it('opens a row for a value both tabs changed that is not text', async () => {
@@ -264,19 +271,448 @@ describe('the drafts in two open tabs', () => {
     stops.forEach((stop) => stop());
   });
 
-  it('asks before another tab’s change replaces a conflict that is open here', async () => {
-    const marked = '<<<<<<< mine\nA\n=======\nB\n>>>>>>> theirs';
-    const { tabs, settle } = await open(2, {
-      10: { base: tooltip(10), next: tooltip(10, marked) },
+  /** Tab A saves tooltip 10, and the server holds another text by now. */
+  async function saveConflict() {
+    const all = await open(2);
+    const [a, b] = all.tabs as [Store, Store];
+    const local = memoryStorage();
+    const conflicts = all.tabs.map((tab) => conflictsOf(tab, local));
+    const stops = conflicts.map((store) => store.getState().start());
+    a.getState().edit(tooltip(10, 'one'), 'en', 'mine', 'alice');
+    await all.settle();
+    conflicts[0]!.getState().begin([
+      {
+        hash: 10,
+        base: tooltip(10, 'one'),
+        head: tooltip(10, 'theirs'),
+        next: a.getState().drafts[10]!.next,
+        fields: ['text.en'],
+      },
+    ]);
+    await all.settle();
+    expect(textOf(b.getState().drafts[10])).toContain('<<<<<<<');
+    return { ...all, a, b, conflicts, stop: () => stops.forEach((stop) => stop()) };
+  }
+
+  it('never asks about a conflict that only came in from the other tab', async () => {
+    const { a, b, stored, settle, stop } = await saveConflict();
+    b.getState().edit(tooltip(20), 'en', 'B works here', 'bob');
+    await settle();
+    a.getState().edit(tooltip(10, 'theirs'), 'en', 'resolved', 'alice');
+    await settle();
+    for (const tab of [a, b]) {
+      expect(tab.getState()).toMatchObject(quiet);
+      expect(Object.values(tab.getState().drafts).map(textOf)).toEqual([
+        'resolved',
+        'B works here',
+      ]);
+    }
+    expect(Object.keys(stored())).toEqual(['10', '20']);
+    stop();
+  });
+
+  it('asks about such a conflict when this tab has an edit the other has not seen', async () => {
+    const { a, b, control, settle, stop } = await saveConflict();
+    control.messages = false;
+    a.getState().edit(tooltip(10, 'theirs'), 'en', 'resolved', 'alice');
+    await a.getState().flush();
+    b.getState().edit(tooltip(10, 'theirs'), 'en', 'resolved by B', 'bob');
+    await settle();
+    expect(a.getState()).toMatchObject(quiet);
+    expect(b.getState()).toMatchObject({ external: true, clashes: ['10'] });
+    expect(textOf(b.getState().drafts[10])).toBe('resolved by B');
+    stop();
+  });
+
+  it('keeps what the other tab did to a tooltip while its save was refused here', async () => {
+    for (const other of ['edited', 'discarded'] as const) {
+      const { a, b, conflicts, stored, settle, stop } = await saveConflict();
+      a.getState().edit(tooltip(10, 'theirs'), 'en', 'resolved', 'alice');
+      await settle();
+      const submitted = a.getState().drafts;
+      if (other === 'edited') b.getState().edit(tooltip(10, 'theirs'), 'en', 'newer', 'bob');
+      else b.getState().discard(10);
+      await settle();
+      const change = { hash: 10, base: tooltip(10, 'theirs'), next: submitted[10]!.next };
+      const outcome = conflicts[0]!
+        .getState()
+        .begin(
+          [{ ...change, head: tooltip(10, 'newest'), fields: ['text.en'] }],
+          [change],
+          undefined,
+          submitted,
+        );
+      await settle();
+      expect(outcome).toMatchObject({ tooltips: 1, otherTab: 1, markers: 0 });
+      expect(Object.values(stored()).map(textOf)).toEqual(other === 'edited' ? ['newer'] : []);
+      expect(a.getState()).toMatchObject(quiet);
+      stop();
+    }
+  });
+
+  it('asks again when the other tab stored more just after Keep mine was chosen', async () => {
+    const { a, b, stored, control, settle } = await clash();
+    const [asked, writer] = a.getState().external ? [a, b] : [b, a];
+    control.messages = false;
+    writer.getState().edit(tooltip(10), 'en', 'Typed just now', 'x');
+    await writer.getState().flush();
+    await asked.getState().keepMine();
+    expect(asked.getState()).toMatchObject({ external: true, clashes: ['10'] });
+    expect(textOf(stored()[10])).toBe('Typed just now');
+    await asked.getState().keepMine();
+    await settle();
+    expect(asked.getState()).toMatchObject(quiet);
+    expect(textOf(stored()[10])).toBe(textOf(asked.getState().drafts[10]));
+  });
+
+  it('does not take a second click on Reload as the answer to a later question', async () => {
+    const { a, b, stored, control, settle } = await clash();
+    const [asked, writer] = a.getState().external ? [a, b] : [b, a];
+    control.failRead = new Error('Read aborted');
+    const clicks = [1, 2].map(() => asked.getState().reloadFromStorage(reconcileDrafts));
+    // The first click works, and the second waits behind an edit made meanwhile.
+    control.failRead = undefined;
+    await clicks[0];
+    const before = asked.getState().drafts[10]!;
+    control.messages = false;
+    writer.getState().discard(10);
+    await writer.getState().flush();
+    asked.getState().edit(before.base, 'en', `${textOf(before)} More`, 'x');
+    await settle();
+    expect(asked.getState()).toMatchObject({ external: true, clashes: ['10'] });
+    expect(stored()[10]).toBeUndefined();
+  });
+
+  it('brings in the other tooltips although Reload could not merge the clash', async () => {
+    const { a, b, stored, control, settle } = await clash();
+    const [asked, writer] = a.getState().external ? [a, b] : [b, a];
+    control.messages = false;
+    writer.getState().edit(tooltip(50), 'en', 'Only there', 'x');
+    await writer.getState().flush();
+    await asked.getState().reloadFromStorage(() => {
+      throw new Error('This cannot be merged');
+    });
+    expect(asked.getState().error).toContain('This cannot be merged');
+    asked.getState().edit(tooltip(60), 'en', 'Only here', 'x');
+    await settle();
+    expect(asked.getState()).toMatchObject({ external: true, clashes: ['10'] });
+    expect(textOf(stored()[50])).toBe('Only there');
+    expect(textOf(stored()[60])).toBe('Only here');
+  });
+
+  it('merges a linked tooltip while its Compendium copy is loading', async () => {
+    const compendium = {
+      gid: '1',
+      rowKey: 'r',
+      snapshot: pendingCell('a'.repeat(32)),
+      snapshotAt: at,
+    };
+    const base = tooltip(10, 'One\nTwo', { compendium } as unknown as Partial<Tooltip>);
+    const { tabs, stored, settle } = await open(2);
+    const local = memoryStorage();
+    const conflicts = tabs.map((tab) => conflictsOf(tab, local));
+    const stops = conflicts.map((store) => store.getState().start());
+    tabs[0]!.getState().edit(base, 'en', 'One from A\nTwo', 'alice');
+    tabs[1]!.getState().edit(base, 'en', 'One\nTwo from B', 'bob');
+    await settle();
+    const index = tabs.findIndex((tab) => tab.getState().external);
+    await conflicts[index]!.getState().reload();
+    await settle();
+    expect(tabs[index]!.getState()).toMatchObject(quiet);
+    expect(textOf(stored()[10])).toContain('One from A');
+    expect(textOf(stored()[10])).toContain('Two from B');
+    stops.forEach((stop) => stop());
+  });
+
+  describe('Reload when one tab started from an older saved text', () => {
+    const full = (en: string, fr: string, name: string): Tooltip => ({
+      ...tooltip(10, en, { custom: { name, categoryId: 'c' } }),
+      text: {
+        en: { text: en, updatedAt: at, updatedBy: 'owner' },
+        fr: { text: fr, updatedAt: at, updatedBy: 'owner' },
+      },
+    });
+    const old = full('One\n-\nTwo\n-\nThree\n-\nFour\n-\nFive', 'Ancien', 'Old name');
+    const saved = full('One\n-\nTwo, saved\n-\nThree\n-\nFour\n-\nFive', 'Nouveau', 'New name');
+    type Change = (from: Tooltip) => Tooltip;
+    const line =
+      (from: string, to: string): Change =>
+      (tooltip) => ({
+        ...tooltip,
+        text: {
+          ...tooltip.text,
+          en: { ...tooltip.text.en!, text: tooltip.text.en!.text.replace(from, to) },
+        },
+      });
+    const rename =
+      (name: string): Change =>
+      (tooltip) => ({ ...tooltip, custom: { ...tooltip.custom!, name } });
+    /** The tab that is asked is `asked`: it starts from `mine`, and the other from `theirs`. */
+    async function merge(mine: Tooltip, here: Change, theirs: Tooltip, there: Change) {
+      const { tabs, stored, control, settle } = await open(2);
+      const [a, b] = tabs as [Store, Store];
+      const local = memoryStorage();
+      const conflicts = conflictsOf(a, local);
+      const stop = conflicts.getState().start();
+      control.messages = false;
+      b.getState().updateDraft(theirs, there);
+      await b.getState().flush();
+      a.getState().updateDraft(mine, here);
+      await a.getState().flush();
+      expect(a.getState()).toMatchObject({ external: true, clashes: ['10'] });
+      await conflicts.getState().reload();
+      await settle();
+      expect(a.getState()).toMatchObject(quiet);
+      const draft = stored()[10]!;
+      const open_ = conflicts.getState().open();
+      stop();
+      /** What the next save makes of it on the server. */
+      return { ...draft, open: open_, landed: land(draft.base, draft.next) };
+    }
+    const text = (tooltip: Tooltip) => tooltip.text.en!.text;
+    /** The saved tooltip after the next save, if that asks nothing. */
+    function land(base: Tooltip, next: Tooltip) {
+      const merge = merge3(base, saved, next);
+      if (merge.ok) return merge.merged;
+      const fields = merge.conflicts.map(({ field }) => field);
+      const lines = rebaseConflict({ hash: 10, base, head: saved, next, fields });
+      return lines?.markers === 0 && !lines.rows.length ? lines.next : undefined;
+    }
+
+    it.each([
+      ['the other tab has the newer save', old, saved],
+      ['this tab has the newer save', saved, old],
+    ])('leaves every part nobody edited alone (%s)', async (_which, mine, theirs) => {
+      const result = await merge(
+        mine,
+        line('Four', 'Four, here'),
+        theirs,
+        line('One', 'One, there'),
+      );
+      expect(result.open).toEqual([]);
+      expect(text(result.next)).not.toContain('<<<<<<<');
+      expect(result.next.text.fr).toEqual(result.base.text.fr);
+      expect(result.next.custom).toEqual(result.base.custom);
+      expect(text(result.next).split('\n')[2]).toBe(text(result.base).split('\n')[2]);
+      expect(result.landed).toMatchObject({
+        custom: saved.custom,
+        text: {
+          en: { text: 'One, there\n-\nTwo, saved\n-\nThree\n-\nFour, here\n-\nFive' },
+          fr: { text: 'Nouveau' },
+        },
+      });
+    });
+
+    it.each([
+      ['the other tab has the newer save', old, saved, false],
+      ['this tab has the newer save', saved, old, false],
+      ['the other tab has the newer save', old, saved, true],
+      ['this tab has the newer save', saved, old, true],
+    ])('marks nothing when one tab edited a saved part (%s; that tab: %s)', async (...args) => {
+      const [, mine, theirs, swap] = args;
+      // The tab with the newer save edits what that save changed. The other edits another line.
+      const newer: Change = (from) => rename('Newer name')(line('Two, saved', 'Two, newer')(from));
+      const other = line('Five', 'Five, too');
+      const edits = mine === saved ? [newer, other] : [other, newer];
+      const result = swap
+        ? await merge(mine, line('Four', 'Four, here'), theirs, line('One', 'One, there'))
+        : await merge(mine, edits[0]!, theirs, edits[1]!);
+      expect(result.open).toEqual([]);
+      expect(text(result.next)).not.toContain('<<<<<<<');
+      expect(result.landed).toMatchObject({
+        custom: { name: swap ? 'New name' : 'Newer name' },
+        text: {
+          en: {
+            text: swap
+              ? 'One, there\n-\nTwo, saved\n-\nThree\n-\nFour, here\n-\nFive'
+              : 'One\n-\nTwo, newer\n-\nThree\n-\nFour\n-\nFive, too',
+          },
+          fr: { text: 'Nouveau' },
+        },
+      });
+    });
+
+    it.each([
+      ['the other tab has the newer save', old, saved],
+      ['this tab has the newer save', saved, old],
+    ])('never drops an edit without a question (%s)', async (_which, mine, theirs) => {
+      // Each tab edits what the other's save changed, or did not have yet.
+      const edit =
+        (what: string): Change =>
+        (from) =>
+          rename(`Name ${what}`)(line(text(from).split('\n')[2]!, `Two, ${what}`)(from));
+      const { next, open: rows } = await merge(mine, edit('here'), theirs, edit('there'));
+      expect(text(next)).toContain('Two, here');
+      expect(text(next)).toContain('Two, there');
+      expect(rows).toMatchObject([{ hash: 10, rows: 1 }]);
+    });
+  });
+
+  it('takes nothing out of a landed save that the draft never held', () => {
+    const french = (text: string) => ({ text, updatedAt: at, updatedBy: 'owner' });
+    const make = (en: string, fr?: string): Tooltip => ({
+      ...tooltip(10, en),
+      text: { ...tooltip(10, en).text, ...(fr && { fr: french(fr) }) },
+    });
+    const sent = { base: make('One', 'Nouveau'), next: make('One, sent', 'Nouveau') };
+    const after = (current: Drafts[string]) =>
+      reconcileSaved({ 10: current }, { 10: sent }, () => sent.next)[10];
+    // Reload merged the draft of a tab that started from an older save, without the French.
+    const older = { base: make('One'), next: make('One, there') };
+    const kept = after(older)!;
+    expect(merge3(kept.base, sent.next, kept.next)).toMatchObject({ ok: false });
+    expect(kept).toEqual(older);
+    const renamed = after({ base: make('One'), next: { ...make('One'), associated: [] } });
+    expect(renamed?.next.text.fr ?? french('Nouveau')).toEqual(french('Nouveau'));
+    // Typing on during the request stays an edit of what was sent.
+    expect(after({ base: sent.base, next: make('One, sent, more', 'Nouveau') })).toMatchObject({
+      base: sent.next,
+      next: { text: { en: { text: 'One, sent, more' }, fr: { text: 'Nouveau' } } },
+    });
+    // And so does a line, or a translation, taken out on purpose during the request.
+    const cut = after({ base: sent.base, next: make('One') })!;
+    expect(cut.base).toEqual(sent.next);
+    expect(cut.next.text.en!.text).toBe('One');
+    expect(cut.next.text.fr).toBeUndefined();
+    expect(after({ base: sent.base, next: sent.next })).toBeUndefined();
+  });
+
+  it('says what to do when the stored copy cannot be read while a question is open', async () => {
+    const { a, b, control, stored } = await clash();
+    const asked = a.getState().external ? a : b;
+    const before = JSON.stringify(stored());
+    control.failRead = new UnreadableDrafts('newer');
+    for (const answer of [
+      () => asked.getState().keepMine(),
+      () => asked.getState().reloadFromStorage(reconcileDrafts),
+    ]) {
+      await answer();
+      expect(asked.getState().error).toContain('Copy the text you changed here');
+      expect(asked.getState().error).not.toContain('choose again');
+    }
+    expect(JSON.stringify(stored())).toBe(before);
+  });
+
+  it('stops asking when both tabs discarded the draft', async () => {
+    const { tabs, stored, control, settle } = await open(2, {
+      10: { base: tooltip(10), next: tooltip(10, 'Draft') },
     });
     const [a, b] = tabs as [Store, Store];
-    const conflicts = createConflictStore({
-      drafts: a,
-      storage: memoryStorage,
-      applyHead() {},
-      applyGlobal() {},
+    control.messages = false;
+    b.getState().discard(10);
+    await b.getState().flush();
+    a.getState().edit(tooltip(10), 'en', 'Draft, and more', 'alice');
+    await a.getState().flush();
+    expect(a.getState()).toMatchObject({ external: true, clashes: ['10'] });
+    a.getState().discard(10);
+    await settle();
+    expect(a.getState()).toMatchObject({ ...quiet, drafts: {} });
+    expect(stored()).toEqual({});
+  });
+
+  it('adopts signed-out drafts although another tab has just written', async () => {
+    const shared = sharedBuckets();
+    const draft = (hash: number, text: string) => ({
+      [hash]: { base: tooltip(hash), next: tooltip(hash, text) },
     });
-    const stop = conflicts.getState().start();
+    shared.disk.set('signed-out', draft(10, 'Signed out'));
+    const a = createDraftStore(shared.storage(0));
+    await a.getState().activate(7);
+    await a.getState().flush();
+    shared.disk.set('7', draft(20, 'Other tab'));
+    expect(await a.getState().adopt()).toEqual({ adopted: 1, left: 0 });
+    expect(Object.values(shared.disk.get('7')!).map(textOf)).toEqual(['Signed out', 'Other tab']);
+    expect(shared.disk.get('signed-out')).toEqual({});
+    expect(a.getState()).toMatchObject({ ...quiet, unowned: 0 });
+  });
+
+  it('never writes over another tab while it reads the drafts of an account again', async () => {
+    const held: (() => void)[] = [];
+    let hold = false;
+    const shared = sharedBuckets((tab, run) => void (hold && tab === 0 ? held.push(run) : run()));
+    const tabs = [0, 1].map((tab) => createDraftStore(shared.storage(tab)));
+    const [a, b] = tabs as [Store, Store];
+    for (const tab of tabs) await tab.getState().activate(7);
+    shared.control.messages = false;
+    b.getState().edit(tooltip(10), 'en', 'From B', 'bob');
+    await b.getState().flush();
+    a.getState().edit(tooltip(10), 'en', 'From A', 'alice');
+    await a.getState().flush();
+    expect(a.getState()).toMatchObject({ external: true, clashes: ['10'] });
+    // B discards its version, and tab A changes the account and back while it reads that.
+    shared.control.messages = hold = true;
+    b.getState().discard(10);
+    await b.getState().flush();
+    held.shift()!();
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    void a.getState().activate(8);
+    void a.getState().activate(7);
+    held.shift()!();
+    await vi.waitFor(() => expect(held).not.toHaveLength(0));
+    b.getState().edit(tooltip(10), 'en', 'B again', 'bob');
+    b.getState().edit(tooltip(30), 'en', 'Only B', 'bob');
+    await b.getState().flush();
+    for (let turn = 0; turn < 50; turn++) {
+      held.shift()?.();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    hold = false;
+    await settle(a, b);
+    expect(Object.values(shared.disk.get('7')!).map(textOf)).toEqual(['B again', 'Only B']);
+    expect(a.getState()).toMatchObject({ external: true, clashes: ['10'] });
+    expect(textOf(a.getState().drafts[10])).toBe('From A');
+  });
+
+  it('keeps the question or the row when the account changes at any moment of Reload', async () => {
+    const custom = (name: string) => ({ custom: { name, categoryId: 'c' } });
+    const seen = new Set<string>();
+    for (let moment = 0; moment < 40; moment++) {
+      const { tabs, stored, settle } = await open(2);
+      const local = memoryStorage();
+      const conflicts = tabs.map((tab) => conflictsOf(tab, local));
+      const stops = conflicts.map((store) => store.getState().start());
+      for (const [index, tab] of tabs.entries())
+        tab.getState().updateDraft(tooltip(10, 'Saved', custom('Old')), (next) => ({
+          ...next,
+          ...custom(`Name ${index}`),
+        }));
+      await settle();
+      const index = tabs.findIndex((tab) => tab.getState().external);
+      const asked = tabs[index]!;
+      const reload = conflicts[index]!.getState().reload();
+      for (let turn = 0; turn < moment; turn++) await Promise.resolve();
+      void asked.getState().activate(8);
+      await reload;
+      await settle();
+      await asked.getState().activate(7);
+      await settle();
+      const { external } = asked.getState();
+      seen.add(external ? 'asked again' : 'row');
+      if (external) await conflicts[index]!.getState().reload();
+      await settle();
+      expect(asked.getState(), `moment ${moment}`).toMatchObject(quiet);
+      const [conflict] = conflicts[index]!.getState().open();
+      expect(conflict, `moment ${moment}`).toMatchObject({ hash: 10, rows: 1 });
+      const { head, mine } = conflicts[index]!.getState().sessions[10]!;
+      expect([head!.custom!.name, mine.custom!.name].sort()).toEqual(['Name 0', 'Name 1']);
+      expect(stored()[10]!.next.custom!.name).toBe(`Name ${index}`);
+      stops.forEach((stop) => stop());
+    }
+    expect([...seen].sort()).toEqual(['asked again', 'row']);
+  });
+
+  it('asks before another tab’s change replaces a conflict this tab worked on', async () => {
+    const marked = '<<<<<<< mine\nA\n=======\nB\n>>>>>>> theirs';
+    const { tabs, settle } = await open(2, {
+      10: { base: tooltip(10), next: tooltip(10, 'Draft') },
+    });
+    const [a, b] = tabs as [Store, Store];
+    const stopOlder = conflictsOf(a, memoryStorage()).getState().start();
+    const stop = conflictsOf(a, memoryStorage()).getState().start();
+    // Stopping an older store leaves the newer one in charge.
+    stopOlder();
+    a.getState().edit(tooltip(10), 'en', marked, 'alice');
+    await settle();
     b.getState().edit(tooltip(20), 'en', 'Other tooltip', 'bob');
     await settle();
     expect(a.getState()).toMatchObject(quiet);
@@ -302,8 +738,9 @@ const firstOrder = Number(process.env.DRAFT_FIRST_ORDER ?? 0);
 
 /**
  * Every edit adds one line with a mark of its own. After each run, every mark is stored, unless a
- * person dropped it: discarded or saved it, answered the question about that tooltip, or left a
- * page that warned about it. And no discarded or saved mark is stored as a change again.
+ * person dropped it: discarded or saved it, chose Keep mine over it, or left a page that warned
+ * about it. Reload drops none. No discarded or saved mark is stored as a change again, and a tab
+ * is never asked about a tooltip its person did not touch.
  */
 async function runOrder(seed: number) {
   const next = random(seed);
@@ -314,6 +751,10 @@ async function runOrder(seed: number) {
     if (!closed.has(tab)) waiting.push({ tab, run });
   });
   const withConflicts = next(2) === 0;
+  // A person who keeps the signed-out drafts separate is not asked about them again.
+  for (const account of ['7', '8'])
+    if (next(2)) sessionStorage.setItem(`clarity-drafts-keep-separate:${account}`, '1');
+    else sessionStorage.removeItem(`clarity-drafts-keep-separate:${account}`);
   shared.control.messages = next(4) > 0;
   const hashes = [10, 20, 30];
   const accounts = ['7', '8'];
@@ -322,6 +763,9 @@ async function runOrder(seed: number) {
     store: Store;
     saved: Record<number, Tooltip>;
     saving?: { hash: string; submitted: Drafts; account: string };
+    conflicts?: ReturnType<typeof createConflictStore>;
+    /** What its person edited, discarded, saved, or answered, by account and tooltip. */
+    touched: Set<string>;
     stop(): void;
   }
   let ids = 0;
@@ -331,6 +775,7 @@ async function runOrder(seed: number) {
   const made = new Map<string, Set<string>>();
   const maker = new Map<string, number>();
   const dropped = new Set<string>();
+  const discarded = new Set<string>();
   /** Discarded or saved, and by which tabs. */
   const ended = new Map<string, Set<number>>();
   const end = (tab: Tab, draft?: Drafts[string]) => {
@@ -339,28 +784,24 @@ async function runOrder(seed: number) {
   };
   /** The saved tooltips on the server, which merges what each save adds. */
   const server = new Map(hashes.map((hash) => [hash, tooltip(hash)]));
-  /** Where a person answered a question: either version may stay, with all it held. */
+  /** Where a person answered a question: a version that was discarded elsewhere may stay. */
   const answered = new Set<string>();
   const marksIn = (text: string): string[] => text.match(/m\d+/g) ?? [];
   const idle = () => new Promise<void>((resolve) => setImmediate(resolve));
   const start = (account: string): Tab => {
     const id = ids++;
     const store = createDraftStore(shared.storage(id));
-    const stop = withConflicts
-      ? createConflictStore({
-          drafts: store,
-          storage: () => local,
-          applyHead() {},
-          applyGlobal() {},
-        })
-          .getState()
-          .start()
-      : () => {};
+    const conflicts = withConflicts ? conflictsOf(store, local) : undefined;
+    const stop = conflicts?.getState().start() ?? (() => {});
     void store.getState().activate(account);
-    return { id, store, saved: Object.fromEntries(hashes.map((h) => [h, tooltip(h)])), stop };
+    const saved = Object.fromEntries(hashes.map((h) => [h, tooltip(h)]));
+    return { id, store, saved, conflicts, touched: new Set(), stop };
   };
   const tabs = Array.from({ length: 2 + next(2) }, () => start('7'));
+  /** Often the same millisecond, and the same for the same seed. */
+  const tick = () => vi.setSystemTime(Date.now() + next(3));
   const release = async () => {
+    tick();
     // What one tab asked for happens in order; between tabs any order is possible.
     if (!waiting.length) return;
     const { tab } = waiting[next(waiting.length)]!;
@@ -373,14 +814,25 @@ async function runOrder(seed: number) {
   };
   const answer = (tab: Tab, mine: boolean) => {
     const state = tab.store.getState();
-    for (const key of state.clashes) answered.add(`${state.owner}:${key}`);
+    const keys = state.clashes.map((key) => `${state.owner}:${key}`);
+    for (const key of keys) answered.add(key);
     log.push(`${tab.id} ${mine ? 'keep mine' : 'reload'} ${state.clashes.join()}`);
-    void (mine ? state.keepMine() : state.reloadFromStorage(reconcileDrafts));
+    if (!mine)
+      return void (tab.conflicts?.getState().reload() ?? state.reloadFromStorage(reconcileDrafts));
+    // It replaces what is stored now, and nothing the other tab stores after the click.
+    for (const key of state.clashes) {
+      const kept = marksIn(textOf(state.drafts[key]));
+      for (const mark of marksIn(textOf(shared.disk.get(state.owner!)?.[key])))
+        if (!kept.includes(mark)) dropped.add(mark);
+    }
+    void state.keepMine();
   };
   const discard = (tab: Tab, hash: number) => {
     const state = tab.store.getState();
     log.push(`${tab.id} discard ${hash}`);
+    tab.touched.add(`${state.owner}:${hash}`);
     end(tab, state.drafts[hash]);
+    for (const mark of marksIn(textOf(state.drafts[hash]))) discarded.add(mark);
     if (state.clashes.includes(String(hash))) answered.add(`${state.owner}:${hash}`);
     state.discard(hash);
   };
@@ -389,7 +841,24 @@ async function runOrder(seed: number) {
     tab.saving = undefined;
     const state = tab.store.getState();
     if (state.owner !== account || !state.hydrated) return;
-    const before = server.get(Number(hash))!.text.en!.text;
+    tab.touched.add(`${account}:${hash}`);
+    const head = server.get(Number(hash))!;
+    const before = head.text.en!.text;
+    const { base, next: sentNext } = submitted[hash]!;
+    if (tab.conflicts && before !== base.text.en!.text && state.drafts[hash] && next(2)) {
+      // The server refuses the save: the conflict opens in this tab.
+      log.push(`${tab.id} save conflict ${hash}`);
+      tab.saved[Number(hash)] = head;
+      tab.conflicts
+        .getState()
+        .begin(
+          [{ hash: Number(hash), base, head, next: sentNext, fields: ['text.en'] }],
+          [],
+          undefined,
+          submitted,
+        );
+      return;
+    }
     const added = marksIn(textOf(submitted[hash])).filter(
       (mark) => !marksIn(before).includes(mark),
     );
@@ -406,12 +875,27 @@ async function runOrder(seed: number) {
 
   const steps = 25 + next(40);
   for (let step = 0; step < steps; step++) {
+    tick();
     const index = next(tabs.length);
     const tab = tabs[index]!;
     const state = tab.store.getState();
     const hash = hashes[next(hashes.length)]!;
-    const action = next(24);
-    if (action < 11) await release();
+    const action = next(26);
+    const text = textOf(state.drafts[hash]);
+    if (state.external)
+      for (const key of state.clashes)
+        expect(
+          [...tab.touched],
+          `order ${seed}: tab ${tab.id} is asked about ${key}\n${log.join('\n')}`,
+        ).toContain(`${state.owner}:${key}`);
+    if (action > 23) {
+      if (!state.hydrated || state.external || !text.includes('<<<<<<<')) continue;
+      // A person resolves the conflict and keeps both versions.
+      log.push(`${tab.id} resolve ${hash}`);
+      tab.touched.add(`${state.owner}:${hash}`);
+      const lines = text.split('\n').filter((line) => !/^(<{7}|={7}|>{7})/.test(line));
+      state.edit(tab.saved[hash]!, 'en', [...new Set(lines)].join('\n'), 'x');
+    } else if (action < 11) await release();
     else if (action < 17) {
       // As in the app, the editor is read-only while a question is open.
       if (!state.hydrated || state.external) continue;
@@ -420,9 +904,9 @@ async function runOrder(seed: number) {
       if (!made.has(key)) made.set(key, new Set());
       made.get(key)!.add(mark);
       maker.set(mark, tab.id);
+      tab.touched.add(key);
       log.push(`${tab.id} edit ${key} ${mark}`);
-      const text = `${textOf(state.drafts[hash]) || tab.saved[hash]!.text.en!.text}\n${mark}`;
-      state.edit(tab.saved[hash]!, 'en', text, 'x');
+      state.edit(tab.saved[hash]!, 'en', `${text || tab.saved[hash]!.text.en!.text}\n${mark}`, 'x');
     } else if (action === 17) {
       if (state.hydrated && state.drafts[hash] && !state.external) discard(tab, hash);
     } else if (action === 18) {
@@ -506,9 +990,12 @@ async function runOrder(seed: number) {
     // An edit made while a save ran goes on from the saved text, so it still holds saved marks.
     const saved = marksIn(server.get(Number(hash))!.text.en!.text);
     const base = marksIn(draft?.base.text.en?.text ?? '');
+    expect(stored, failure(`${key} undoes what was saved`)).toEqual(
+      expect.arrayContaining(base.filter((mark) => !dropped.has(mark) && !discarded.has(mark))),
+    );
     const alive = stored.some((mark) => !ended.has(mark));
     for (const mark of set) {
-      const gone = ended.has(mark) || dropped.has(mark) || answered.has(key);
+      const gone = ended.has(mark) || dropped.has(mark);
       if (!gone) expect(stored, failure(`${mark} was lost`)).toContain(mark);
       if (
         ended.has(mark) &&
@@ -523,11 +1010,13 @@ async function runOrder(seed: number) {
 }
 
 describe('any order of events in two and three tabs', () => {
+  afterEach(() => void vi.useRealTimers());
   it(`loses no edit and brings none back (${orders} orders)`, async () => {
     let asked = 0;
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-23T00:00:00.000Z') });
     for (let seed = firstOrder; seed < firstOrder + orders; seed++)
       asked += (await runOrder(seed)).asked;
     // The orders do reach the question, and most tooltips never need it.
     expect(asked).toBeGreaterThan(orders / 20);
-  }, 60_000);
+  }, 600_000);
 });

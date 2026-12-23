@@ -62,7 +62,12 @@ const memory = {
 };
 const stops: (() => void)[] = [];
 const conflictsFor = (drafts: typeof useDraftStore) => {
-  const conflicts = createConflictStore({ drafts, storage: () => memory, applyHead: () => {}, applyGlobal: () => {} });
+  const conflicts = createConflictStore({
+    drafts,
+    storage: () => memory,
+    applyHead: () => {},
+    applyGlobal: () => {},
+  });
   stops.push(conflicts.getState().start());
   return conflicts;
 };
@@ -127,9 +132,27 @@ async function agree(tabs: Tabs) {
 }
 
 describe('Keep mine after another tab deleted an imported conflict session', () => {
-  it('honours the deletion of an untouched session; the kept draft keeps its markers', async () => {
+  it('follows the other tab while nobody has worked on the conflict here', async () => {
     const tabs = await twoTabs();
     await bResolves(tabs);
+    await tabs.aDrafts.getState().flush();
+    expect(tabs.aDrafts.getState()).toMatchObject({ external: false, error: null, drafts: {} });
+    expect(await agree(tabs)).toBeNull();
+    expect(tabs.a.getState().open()).toEqual([]);
+  });
+
+  it('honours the deletion of a session; the kept draft keeps its markers', async () => {
+    const tabs = await twoTabs();
+    tabs.aDrafts
+      .getState()
+      .updateDraft(head, (next) => ({ ...next, associated: [{ hash: 3, kind: 'related' }] }));
+    await tabs.aDrafts.getState().flush();
+    // B opened the conflict, so it is asked about this change first.
+    await useDraftStore.getState().flush();
+    expect(useDraftStore.getState().external).toBe(true);
+    await useDraftStore.getState().reloadFromStorage((_stored, _mine, theirs) => theirs);
+    await bResolves(tabs);
+    await tabs.aDrafts.getState().flush();
     expect(tabs.aDrafts.getState().external).toBe(true);
     await tabs.aDrafts.getState().keepMine();
     expect(await agree(tabs)).toBeNull();
