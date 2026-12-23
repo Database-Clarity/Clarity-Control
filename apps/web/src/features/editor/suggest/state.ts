@@ -376,11 +376,8 @@ export function insertItem(
   const changes = blankAt === undefined ? change : [{ from: blankAt, insert: '\n' }, change];
   const inserted = view.state.update({ changes, filter: false }).state;
   const fields = item.stops.map((stop) => ({ from: start + stop.from, to: start + stop.to }));
-  const stops = visibleStops(
-    inserted,
-    fields,
-    target.typed ? '' : view.state.sliceDoc(item.from, item.to),
-  );
+  const kept = target.typed ? '' : view.state.sliceDoc(item.from, item.to);
+  const stops = visibleStops(inserted, fields, kept);
   const end = start + item.insert.length;
   const keep = target.keepSelection;
   const first = stops[0];
@@ -394,7 +391,7 @@ export function insertItem(
     effects: [
       closeEffect.of(null),
       setStops.of({ ranges: keep ? [] : stops, end }),
-      rememberPlaceholders(inserted, fields),
+      rememberPlaceholders(inserted, fields, kept),
       ...(keep ? [] : stopEffects(inserted, first)),
     ],
     annotations: [Transaction.userEvent.of('input.complete'), isolateHistory.of('full')],

@@ -45,78 +45,61 @@ export function hiddenLinkAt(state: EditorState, pos: number): LinkRange | null 
   );
 }
 
-interface Placeholder {
-  from: number;
-  to: number;
-  text: string;
-}
-const setPlaceholders = StateEffect.define<Placeholder[]>();
+type Placeholders = Record<LinkFieldName, ReadonlySet<string>>;
+const setPlaceholders = StateEffect.define<string[]>();
 
-/** What insertions left in links to be written over, for as long as this text is open. */
-const placeholders = StateField.define<readonly Placeholder[]>({
-  create: () => [],
+/**
+ * What insertions left in links to be written over, for as long as this text is open. By their
+ * words, not their place: undo, redo, and a removed link bring the same words back.
+ */
+const placeholders = StateField.define<Placeholders>({
+  create: () => ({ text: new Set(), target: new Set() }),
   update(value, tr) {
-    if (tr.docChanged && value.length)
-      value = value.map(({ from, to, text }) => ({
-        from: tr.changes.mapPos(from, -1),
-        to: tr.changes.mapPos(to, 1),
-        text,
-      }));
     for (const effect of tr.effects) {
-      if (effect.is(setPlaceholders)) value = [...value, ...effect.value];
+      if (effect.is(setPlaceholders) && effect.value.length)
+        value = { ...value, target: new Set([...value.target, ...effect.value]) };
       // A new link opened to be filled in: its words are a placeholder too (in any language).
       if (effect.is(open) && effect.value.blank.text) {
         const link = hiddenLinkAt(tr.state, effect.value.pos);
-        if (link) value = [...value, placeholder(tr.state, link.openTo, link.closeFrom)];
+        const words = link && tr.state.sliceDoc(link.openTo, link.closeFrom);
+        if (words) value = { ...value, text: new Set([...value.text, words]) };
       }
     }
     return value;
   },
 });
 
-const placeholder = (state: EditorState, from: number, to: number): Placeholder => ({
-  from,
-  to,
-  text: state.sliceDoc(from, to),
-});
-
 /**
  * Remembers which addresses and titles an insertion left to fill in, so they open empty however
- * they are reached. `state` has the insertion in it, `stops` are its fields. The words of a
- * snippet's link are not a placeholder: they are what the snippet is for.
+ * they are reached. `state` has the insertion in it, `stops` are its fields, and `kept` is the
+ * selection that went in: that one is the author's own, as is an address with a field in only a
+ * part of it. The words of a snippet's link are not a placeholder: they are what the snippet is for.
  */
 export function rememberPlaceholders(
   state: EditorState,
   stops: readonly { from: number; to: number }[],
+  kept: string,
 ) {
   const links = stops.length ? findLinks(state.doc.toString()) : [];
   return setPlaceholders.of(
     links
       .filter(({ target }) =>
-        stops.some((stop) => target.from <= stop.from && stop.to <= target.to),
+        stops.some((stop) => stop.from <= target.from && target.to <= stop.to),
       )
-      .map(({ target }) => placeholder(state, target.from, target.to)),
+      .map(({ target }) => state.sliceDoc(target.from, target.to))
+      .filter((text) => text !== kept),
   );
 }
 
 /** Which fields of a link still hold their placeholder. */
 function unfilled(state: EditorState, link: LinkRange): Blank {
-  const holds = (from: number, to: number, usual: string) => {
-    const text = state.sliceDoc(from, to);
-    return (
-      text === usual ||
-      state
-        .field(placeholders)
-        .some((entry) => entry.from === from && entry.to === to && entry.text === text)
-    );
-  };
+  const left = state.field(placeholders);
+  const text = state.sliceDoc(link.openTo, link.closeFrom);
+  const target = state.sliceDoc(link.target.from, link.target.to);
+  const usual = link.name === 'title' ? 'Name' : placeholderAddress;
   return {
-    text: holds(link.openTo, link.closeFrom, 'Text'),
-    target: holds(
-      link.target.from,
-      link.target.to,
-      link.name === 'title' ? 'Name' : placeholderAddress,
-    ),
+    text: text === 'Text' || left.text.has(text),
+    target: target === usual || left.target.has(target),
   };
 }
 

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView, keymap, runScopeHandlers } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, undo } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, redo, undo } from '@codemirror/commands';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseMarkup, type MarkupGlobals } from '@clarity/core';
 import { ClarityEditor } from './ClarityEditor';
@@ -374,7 +374,7 @@ describe('the fields', () => {
   });
 
   /** A snippet of the team's, at the caret of an empty text. */
-  const insertSnippet = (view: EditorView, insert: string, stops: string[]) =>
+  const insertSnippet = (view: EditorView, insert: string, stops: string[], over = 0) =>
     insertItem(
       view,
       {
@@ -386,7 +386,7 @@ describe('the fields', () => {
         preview: null,
         keys: '',
         from: 0,
-        to: 0,
+        to: over,
         insert,
         stops: stops.map((word) => ({
           from: insert.indexOf(word),
@@ -414,6 +414,49 @@ describe('the fields', () => {
     caret(view, first!.openTo + 1);
     tapLink(view);
     expect(openLinkOf(view.state)).toMatchObject({ blank: { text: false, target: true } });
+  });
+
+  it('undo and redo keep what is a placeholder, and only that', () => {
+    const view = editor('');
+    insertSnippet(view, '<link Perk [https://light.test/] />', ['Perk', 'https://light.test/']);
+    const target = () => {
+      closeLink(view);
+      caret(view, findLinks(text(view))[0]!.openTo + 1);
+      openLinkAtCaret(view);
+      return openLinkOf(view.state)!.blank.target;
+    };
+    expect(target()).toBe(true);
+    undo(view);
+    expect(text(view)).toBe('');
+    redo(view);
+    expect(target()).toBe(true);
+    removeLink(view);
+    expect(text(view)).toBe('Perk');
+    undo(view);
+    expect(target()).toBe(true);
+    writeLinkField(view, 'target', 'https://d2clarity.com');
+    expect(target()).toBe(false);
+    undo(view);
+    expect(target()).toBe(true);
+    redo(view);
+    expect(target()).toBe(false);
+  });
+
+  it.each([
+    [
+      'the selection that went into it',
+      'https://d2clarity.com/guide',
+      'https://d2clarity.com/guide',
+    ],
+    ['a stop in a part of it', '', '123'],
+  ])('an address with %s shows', (_, selected, stop) => {
+    const view = editor(selected);
+    const insert = `<link Guide [${selected || 'https://light.gg/db/items/123'}] />`;
+    insertSnippet(view, insert, [stop], selected.length);
+    expect(openLinkOf(view.state)).toMatchObject({ focus: 'target', blank: { target: false } });
+    closeLink(view);
+    openLinkAtCaret(view);
+    expect(openLinkOf(view.state)).toMatchObject({ blank: { target: false } });
   });
 
   it.each([
