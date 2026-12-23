@@ -19,15 +19,7 @@ import { keyOf } from './help/reference';
 import { describeGap, type ParityGap } from './parity';
 
 export type StatusPanel =
-  | 'help'
-  | 'issues'
-  | 'glyphs'
-  | 'conflicts'
-  | 'retired'
-  | 'diff'
-  | 'parity'
-  | 'terms'
-  | 'numbers';
+  'help' | 'issues' | 'glyphs' | 'conflicts' | 'retired' | 'diff' | 'parity' | 'terms' | 'numbers';
 
 export const CursorStatusBar = memo(function CursorStatusBar({
   cursor,
@@ -728,12 +720,22 @@ export function GlyphPanel({
   );
 }
 
+const fixLabel = (fix: string) =>
+  fix === ''
+    ? 'Remove the spaces'
+    : fix.startsWith('\n')
+      ? 'Move it to its own line'
+      : `Write ${fix}`;
+
 /** The markup issues in the text; it closes itself once there are none. */
 export function IssuesPanel({
   issues,
+  onFix,
   onClose,
 }: {
   issues: readonly ValidationIssue[];
+  /** Applies an issue's `fix`; undefined while the text is read-only or being checked. */
+  onFix?(issue: ValidationIssue): void;
   onClose(): void;
 }) {
   return (
@@ -741,7 +743,12 @@ export function IssuesPanel({
       <ul aria-label="Markup issues">
         {issues.slice(0, 50).map((issue, index) => (
           <li key={index} data-severity={issue.severity}>
-            {issue.severity}: {issue.message}
+            {issue.severity}: {issue.message}{' '}
+            {issue.fix !== undefined && (
+              <button type="button" disabled={!onFix} onClick={() => onFix?.(issue)}>
+                {fixLabel(issue.fix)}
+              </button>
+            )}
           </li>
         ))}
         {issues.length > 50 && <li>{issues.length - 50} more issues highlighted in the editor.</li>}

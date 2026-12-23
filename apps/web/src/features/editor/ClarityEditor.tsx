@@ -56,6 +56,7 @@ import {
   type RetiredFix,
   type RetiredOccurrence,
   type RequireEnglish,
+  type ValidationIssue,
 } from '@clarity/core';
 import { clarityHighlighting, clarityLanguage } from './language';
 import { numberSource } from './numbers/model';
@@ -679,6 +680,21 @@ export function ClarityEditor({
     editor.focus();
   }
 
+  /** One undo step: an issue's own replacement, while the text is the one it was found in. */
+  function fixIssue({ from, to, fix }: ValidationIssue) {
+    const editor = view.current;
+    if (!editor || editor.state.readOnly || fix === undefined) return;
+    if (editor.state.doc.toString() !== value) return;
+    editor.dispatch({
+      changes: { from, to, insert: fix },
+      selection: { anchor: from + fix.length },
+      annotations: isolateHistory.of('full'),
+      userEvent: 'input.fix',
+      scrollIntoView: true,
+    });
+    editor.focus();
+  }
+
   /** One undo step; the occurrence is found again on the live text, so a late click is harmless. */
   function applyRetired(occurrence: RetiredOccurrence, fix: RetiredFix) {
     const editor = view.current;
@@ -1223,7 +1239,13 @@ export function ClarityEditor({
             onClose={closeAndFocus}
           />
         )}
-        {open === 'issues' && <IssuesPanel issues={issues} onClose={closeAndFocus} />}
+        {open === 'issues' && (
+          <IssuesPanel
+            issues={issues}
+            onFix={readOnly || diagnostics.pending ? undefined : fixIssue}
+            onClose={closeAndFocus}
+          />
+        )}
         {open === 'parity' && <ParityPanel gaps={diagnostics.parity} onClose={closeAndFocus} />}
         {open === 'terms' && (
           <TermsPanel

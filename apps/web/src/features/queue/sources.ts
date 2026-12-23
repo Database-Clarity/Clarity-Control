@@ -11,12 +11,7 @@ import {
   worklistStamp,
 } from './savedSources';
 import { loadWorklist } from './worklists';
-import {
-  translationStateOf,
-  type CompendiumData,
-  type Lang,
-  type Tooltip,
-} from '@clarity/core';
+import { translationStateOf, type CompendiumData, type Lang, type Tooltip } from '@clarity/core';
 import type { User } from '../../services/api';
 import type { Drafts } from '../../services/draftStorage';
 import type { EditorData } from '../../stores/data';
@@ -301,6 +296,11 @@ export const customSource: QueueSource = {
     return savedItems(list.items, data).map((item) => previous.get(item.key) ?? item);
   },
 };
+/** The queue's own list name: its label, and "Draft updates" for a run of those. */
+export const queueLabel = (queue: WorkQueue): string =>
+  queue.source === 'drafts' && (queue.origin.restore as DraftsRestore | undefined)?.updates
+    ? 'Draft updates'
+    : queueSources[queue.source].label;
 interface DraftsRestore {
   category?: string;
   /** The run lists draft updates, not drafts for empty tooltips. */

@@ -52,6 +52,7 @@ export function EditorPaneHeader({
   inactiveHash,
   markHash,
   reserveDraft = false,
+  loading,
 }: {
   lang: Lang;
   onLanguage?(lang: Lang): void;
@@ -89,6 +90,8 @@ export function EditorPaneHeader({
   inactiveHash?: number;
   markHash?: number;
   reserveDraft?: boolean;
+  /** The loading frame: the language cannot be changed yet. */
+  loading?: boolean;
 }) {
   const phone = useMedia(phoneQuery);
   if (phone)
@@ -112,6 +115,7 @@ export function EditorPaneHeader({
           inactiveHash,
           markHash,
           reserveDraft,
+          loading,
         }}
       />
     );
@@ -135,6 +139,7 @@ export function EditorPaneHeader({
         inactiveHash,
         markHash,
         reserveDraft,
+        loading,
       }}
     />
   );
@@ -153,7 +158,15 @@ function RawMarkupButton({ control }: { control: RawMarkupControl | null }) {
  * a step, not a tool: the marks' names become a count ("Marks (2)") on the line. Grouped, Add to
  * worklist, and Move to Inactive are not here: they are always in More.
  */
-export const spillOrder = ['worklist', 'marksLabels', 'overrides', 'marks'] as const;
+export const spillOrder = [
+  'worklist',
+  'marksLabels',
+  'overrides',
+  'marks',
+  'discard',
+  'markup',
+  'raw',
+] as const;
 export type SpillTool = (typeof spillOrder)[number];
 /** How many of the line's spare tools sit in More, and whether the line still wraps. */
 export interface RowFit {
@@ -272,15 +285,19 @@ function useRowFit(
     const header = element?.parentElement;
     if (!element || !header) return;
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const box = getComputedStyle(header);
     const gap = parseFloat(getComputedStyle(element).columnGap) || 0;
-    for (const tool of element.querySelectorAll<HTMLElement>(':scope > [data-spill]'))
-      widths.current[tool.dataset.spill as SpillTool] =
-        (tool.getBoundingClientRect().width + gap) / rem;
+    // Spare tools stand on the line itself (Discard, Markup tools, Raw) and in the right-hand group.
+    for (const group of [header, element])
+      for (const tool of group.querySelectorAll<HTMLElement>(':scope > [data-spill]'))
+        widths.current[tool.dataset.spill as SpillTool] =
+          (tool.getBoundingClientRect().width +
+            (group === header ? parseFloat(box.columnGap) || 0 : gap)) /
+          rem;
     const moved = toolsRef.current.filter((tool) => fitRef.current.names.includes(tool)).length;
     const inPlace = toolsRef.current[0] === 'marksLabels' ? 1 : 0;
     const trigger = moved > inPlace ? (element.lastElementChild as HTMLElement | null) : null;
     if (trigger) more.current = (trigger.getBoundingClientRect().width + gap) / rem;
-    const box = getComputedStyle(header);
     const room =
       header.clientWidth - (parseFloat(box.paddingLeft) || 0) - (parseFloat(box.paddingRight) || 0);
     const next = nextFit(
@@ -367,6 +384,7 @@ function DesktopToolRow({
   inactiveHash,
   markHash,
   reserveDraft: reserve = false,
+  loading,
 }: Parameters<typeof EditorPaneHeader>[0]) {
   // With a version open the line is at its fullest: the first edit must not move the text.
   const reserveDraft = reserve || (!!activeOverride && !reason);
@@ -381,6 +399,9 @@ function DesktopToolRow({
     // Edit enhanced goes last; an open override's Back to base always stays on the line.
     overrides: !activeOverride && overrides.length > 0,
     marks: marksShown,
+    discard: draft || reserveDraft,
+    markup: !!markup,
+    raw: rawControl !== undefined,
   };
   const tools = spillOrder.filter((tool) => present[tool]);
   const fit = useRowFit(
@@ -410,54 +431,49 @@ function DesktopToolRow({
   const marksControl = marksShown && markHash !== undefined && (
     <MarksControl hash={markHash} language={lang} className={styles.ghost} compact={marksCount} />
   );
-  const markupTools = markup && (
-    <button
-      type="button"
-      className={styles.ghost}
-      aria-pressed={markup.open}
-      aria-keyshortcuts="Control+."
-      title="Show or hide the markup row at the top of the editor (Ctrl+.)"
-      onClick={markup.toggle}
-    >
-      {/* One flex item: the button's gap must not land between the two words. */}
-      <span>
-        Markup<span className={styles.markupWord}> tools</span>
-      </span>
-    </button>
+  const markupTools = markup && !inMore.has('markup') && (
+    <span data-spill="markup">
+      <button
+        type="button"
+        className={styles.ghost}
+        aria-pressed={markup.open}
+        aria-keyshortcuts="Control+."
+        title="Show or hide the markup row at the top of the editor (Ctrl+.)"
+        onClick={markup.toggle}
+      >
+        {/* One flex item: the button's gap must not land between the two words. */}
+        <span>
+          Markup<span className={styles.markupWord}> tools</span>
+        </span>
+      </button>
+    </span>
   );
   return (
     <>
-      <LanguageSelect lang={lang} onLanguage={onLanguage} />
+      <LanguageSelect lang={lang} onLanguage={onLanguage} disabled={loading} />
       {/* Starts at its clock and grows to the batch name: in a header that wraps (queue mode) it
           never breaks the line at its whole width, so the line keeps one row. */}
       <span className={styles.destination}>{destination}</span>
       {activeOverride && <OverrideTag target={activeOverride} several={overrides.length > 1} />}
-      {!draft && !reserveDraft && (
-        // Holds the place of the draft dot and Discard on a phone, where this row wraps, so the
-        // first edit does not push the text down. It takes no space elsewhere.
-        <span className={styles.draftSpacer} aria-hidden="true">
-          <span className={styles.dot} />
-          <span className={styles.ghost}>Discard</span>
-        </span>
-      )}
-      {!draft && reserveDraft && (
-        <>
+      {/* The dot's place is always held, and Discard goes to More where the line has no room: the
+          first edit (or a kept change) must not give the header another row. */}
+      {draft ? (
+        <span className={styles.dot} role="img" aria-label="Unsaved draft" title="Unsaved draft" />
+      ) : (
+        !reason && (
           <span className={styles.dot} style={{ visibility: 'hidden' }} aria-hidden="true" />
-          <span className={styles.ghost} style={{ visibility: 'hidden' }} aria-hidden="true">
-            Discard
-          </span>
-        </>
+        )
       )}
-      {draft && (
-        <>
-          <span
-            className={styles.dot}
-            role="img"
-            aria-label="Unsaved draft"
-            title="Unsaved draft"
-          />
-          <DiscardConfirm className={styles.ghost} saving={saving} onDiscard={onDiscard} />
-        </>
+      {(draft || reserveDraft) && !inMore.has('discard') && (
+        <span data-spill="discard">
+          {draft ? (
+            <DiscardConfirm className={styles.ghost} saving={saving} onDiscard={onDiscard} />
+          ) : (
+            <span className={styles.ghost} style={{ visibility: 'hidden' }} aria-hidden="true">
+              Discard
+            </span>
+          )}
+        </span>
       )}
       {draftLoader}
       {reason && (
@@ -472,7 +488,11 @@ function DesktopToolRow({
           )}
         </span>
       )}
-      {rawControl !== undefined && <RawMarkupButton control={rawControl} />}
+      {rawControl !== undefined && !inMore.has('raw') && (
+        <span data-spill="raw">
+          <RawMarkupButton control={rawControl} />
+        </span>
+      )}
       {markupTools}
       {queue}
       <span
@@ -510,7 +530,9 @@ function DesktopToolRow({
           // Grouped, the rare actions, and the tools that did not fit, in the phone's More (same
           // rows, same handlers).
           <EditorMore
-            draft={false}
+            raw={rawControl}
+            markup={markup}
+            draft={draft}
             saving={saving}
             onDiscard={onDiscard}
             grouped={grouped}
@@ -519,6 +541,7 @@ function DesktopToolRow({
             renderGrouped={(perks) => <GroupedPerks perks={perks} currentHash={inactiveHash} />}
             rows={
               new Set<ToolId>([
+                ...(['raw', 'markup', 'discard'] as const).filter((tool) => inMore.has(tool)),
                 ...(grouped ? (['grouped'] as const) : []),
                 ...(inMore.has('overrides')
                   ? overrides.map((target) => `override:${target.hash}` as const)
@@ -570,13 +593,21 @@ function BackToBase({ onBack }: { onBack(): void }) {
   );
 }
 
-function LanguageSelect({ lang, onLanguage }: { lang: Lang; onLanguage?(lang: Lang): void }) {
+function LanguageSelect({
+  lang,
+  onLanguage,
+  disabled = !onLanguage,
+}: {
+  lang: Lang;
+  onLanguage?(lang: Lang): void;
+  disabled?: boolean;
+}) {
   return (
     <select
       className={styles.langSelect}
       aria-label="Language"
       value={lang}
-      disabled={!onLanguage}
+      disabled={disabled}
       onChange={(event) => onLanguage?.(langSchema.parse(event.target.value))}
     >
       {(onLanguage ? languages : [lang]).map((language) => (
@@ -620,6 +651,7 @@ function PhoneToolRow({
   inactiveHash,
   markHash,
   reserveDraft: reserve = false,
+  loading,
 }: Parameters<typeof EditorPaneHeader>[0]) {
   const reserveDraft = reserve || (!!activeOverride && !reason);
   const { shown: marksShown } = useHeaderMarks(markHash, lang);
@@ -628,7 +660,7 @@ function PhoneToolRow({
   );
   return (
     <>
-      <LanguageSelect lang={lang} onLanguage={onLanguage} />
+      <LanguageSelect lang={lang} onLanguage={onLanguage} disabled={loading} />
       {destination}
       {activeOverride ? (
         <>
