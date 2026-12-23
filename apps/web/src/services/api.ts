@@ -5,7 +5,6 @@ import {
   type GlobalRecord,
 } from '../../../../packages/core/src/globals/model';
 import { hashSchema } from '../../../../packages/core/src/legacy';
-import { syncedSettingsSchema } from '../../../../packages/core/src/settings';
 import { tooltipSchema, type Tooltip } from '../../../../packages/core/src/schemas';
 import {
   translationRevisionsSchema,
@@ -66,6 +65,7 @@ export type SaveResult =
 // Sign-in, sessions, `/me`, and authorized requests live in a zod/mini module the public report
 // page loads instead of this one, without the editor's save and settings schemas.
 import { apiRequest, failure } from './apiAuth';
+import { settingsSchema, type SyncedSettings } from './settingsSchema';
 export {
   apiUrl,
   apiRequest,
@@ -190,17 +190,11 @@ export async function readSaveResult(response: Response): Promise<SaveResult> {
   return { kind: 'saved', ...data, ...(savedAt === undefined ? {} : { savedAt }) };
 }
 
-/**
- * The account's settings as the site uses them. The server still sends and accepts `symbolReveal`, a
- * setting the site no longer has: older open tabs and stored copies hold it. It is dropped here.
- */
-export const settingsSchema = syncedSettingsSchema.omit({ symbolReveal: true }).strip();
-export type SyncedSettings = z.infer<typeof settingsSchema>;
-
 const remoteSettingsSchema = z.object({
   settings: settingsSchema.nullable(),
   revision: z.string().nullable(),
 });
+export type { SyncedSettings };
 export type RemoteSettings = z.infer<typeof remoteSettingsSchema>;
 export type SettingsPutResult =
   | { kind: 'synced'; remote: RemoteSettings }

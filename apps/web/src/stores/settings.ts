@@ -12,11 +12,10 @@ import {
   apiUrl,
   getSettings,
   putSettings,
-  settingsSchema,
   type RemoteSettings,
   type SettingsPutResult,
-  type SyncedSettings,
 } from '../services/api';
+import { settingsSchema, type SyncedSettings } from '../services/settingsSchema';
 import { errorMessage } from '../services/http';
 import { applyTheme, themePreferences } from '../ui/theme';
 
