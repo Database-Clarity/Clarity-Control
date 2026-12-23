@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Tooltip } from '../schemas.js';
 import { numberValues, reconcileNumberMap } from '../numbers/map.js';
 import { usesEnglishFallback } from '../exportLegacy.js';
+import { translationStateOf } from '../status/index.js';
 import {
   activate,
   changedFields,
@@ -242,7 +243,7 @@ describe('number-safe activation and composition', () => {
     if (result.status === 'stale') throw new Error(result.reason);
     expect(numberValues(result.tooltip.text.en!).get(1)).toBe('10');
   });
-  it('refuses a resolving-head remap that changes staged token identities', () => {
+  it('a translation of current keeps its numbers when the batch English is chosen', () => {
     const head = {
       ...before,
       text: { ...before.text, en: entry('Deals 20 damage over 5 seconds.', T2) },
@@ -253,10 +254,12 @@ describe('number-safe activation and composition', () => {
       proposed: insertion,
       choices: { 'text.en': 'upcoming' },
     });
-    expect(result).toMatchObject({
-      ok: false,
-      reason: expect.stringContaining('Tooltip 7: English number identities changed'),
-    });
+    // The batch leaves German alone, so its ids are those of current's English.
+    if (!result.ok || !result.tooltip) throw new Error('Expected a clean resolution');
+    expect(result.tooltip.text.de).toEqual(head.text.de);
+    expect(numberValues(result.tooltip.text.en!).get(1)).toBe('20');
+    expect(numberValues(result.tooltip.text.en!).get(2)).toBe('5');
+    expect(translationStateOf(result.tooltip, 'de').state).toBe('outdated');
   });
   it('activation and resolution refuse a new retired reference even when English is unchanged', () => {
     const head: Tooltip = {
@@ -930,4 +933,10 @@ it.each([
     expect(result.tooltip.text.en).toMatchObject({ text, updatedAt: T2 });
     expect(result.tooltip.text.de).toEqual(de);
   }
+  // A new translation of these words in the batch is current.
+  const fresh = entry('Neue Glut', T1, { sourceUpdatedAt: T0 });
+  const translated = { ...retagged, text: { ...retagged.text, de: fresh } };
+  expect(activate({ base, current: saved, proposed: translated })).toMatchObject({
+    tooltip: { text: { de: { ...fresh, sourceUpdatedAt: T2 } } },
+  });
 });

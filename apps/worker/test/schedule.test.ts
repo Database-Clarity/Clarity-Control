@@ -1358,6 +1358,26 @@ describe('resolve', () => {
       'Clarity-Changed: 123=de',
     );
   });
+  it('asks about a batch translation whose numbers belong to neither English, and keeps current', async () => {
+    const base = withText(withText(tooltip(), 'en', 'Deals 10 damage'), 'de', '#{=1} Schaden');
+    const current = withText(base, 'en', 'Deals 15 damage');
+    const proposed = withText(withText(base, 'en', 'Deals 10 fire damage'), 'de', '#{=2} Feuer');
+    proposed.text.en!.numbers = { ids: [2], next: 3, retired: {} };
+    published();
+    const path = 'schedule/activation-conflicts/123.json';
+    const conflict = { ...(stored(path) as object), base, proposed, currentAtRecord: current };
+    f.moveData({ [path]: conflict, 'tooltips/123.json': current });
+    const expectedCurrent = await contentHash(current);
+    const resolve = (choices: object) =>
+      call(`/batches/${ID}/resolve`, { hash: 123, expectedCurrent, choices });
+    const asked = await resolve({ 'text.en': 'current' });
+    expect([asked.status, asked.body.missing]).toEqual([409, ['text.de']]);
+    const refused = await resolve({ 'text.en': 'current', 'text.de': 'upcoming' });
+    expect(refused.status).toBe(422);
+    expect((await resolve({ 'text.en': 'current', 'text.de': 'current' })).status).toBe(200);
+    expect(stored(path)).toBeUndefined();
+    expect(stored('tooltips/123.json')).toEqual(current);
+  });
   it('S4: keeping older current English marks an upcoming translation outdated without fallback', async () => {
     const { current } = published();
     const path = 'schedule/activation-conflicts/123.json';
@@ -1893,7 +1913,8 @@ describe('the age of a translation saved into a batch', () => {
   });
 
   it('a translation of a newer English in Current is saved beside older batch English, and is outdated', async () => {
-    const base = german(tooltip('Scorch', at(1)), 'Glut', 1);
+    // The English of the batch's base is over 90 days old.
+    const base = german(tooltip('Scorch', '2025-06-01T00:00:00.000Z'), 'Glut', 1);
     const proposal = { ...base, text: { ...base.text, en: tooltip('Batch words', at(2)).text.en } };
     const current = {
       ...base,
@@ -1907,6 +1928,7 @@ describe('the age of a translation saved into a batch', () => {
     expect(proposed.text.en!.text).toBe('Batch words');
     expect(proposed.text.de!.text).toBe('Neue Glut');
     expect(translationStateOf(proposed, 'de').state).toBe('outdated');
+    expect(usesEnglishFallback(proposed, 'de')).toBe(false);
   });
 
   it('asks about a translation whose number the batch English lost in the meantime', async () => {
@@ -1920,5 +1942,48 @@ describe('the age of a translation saved into a batch', () => {
     expect(response.status).toBe(409);
     const [conflict] = response.body.conflicts;
     expect(conflict).toMatchObject({ head: proposal, fields: ['text.de'] });
+  });
+
+  it('a number typed out beside batch English says nothing about newer English in Current', async () => {
+    const base = german(tooltip('Deals 10 damage', at(1)), 'Macht #{=1} Schaden', 1);
+    const proposal = {
+      ...base,
+      text: { ...base.text, en: tooltip('Deals 12 damage', at(2)).text.en },
+    };
+    // The number of Current changed later, and carried into its German.
+    const current = german(tooltip('Deals 15 damage', at(3)), 'Macht #{=1} Schaden', 3);
+    f.moveData({ [memberPath()]: member(proposal, base), 'tooltips/123.json': current });
+    const next = german(proposal, 'Macht 12 Schaden', 2, 4);
+    expect((await call(`/batches/${ID}/save`, saveBody(next, proposal))).status).toBe(200);
+    const { proposed } = stored(memberPath()) as BatchMember;
+    const published = (choice: 'current' | 'upcoming') => {
+      const result = resolveActivation({ base, current, proposed, choices: { 'text.en': choice } });
+      if (!result.ok || !result.tooltip) throw new Error('Expected a clean resolution');
+      return translationStateOf(result.tooltip, 'de').state;
+    };
+    expect(published('current')).toBe('outdated');
+    expect(published('upcoming')).not.toBe('outdated');
+  });
+
+  it('a translation that started from Current is saved into a batch that leaves it alone', async () => {
+    const base = german(tooltip('Scorch', at(1)), 'Glut', 1);
+    const proposal = { ...base, custom: { name: 'Perk', categoryId: 'c' } };
+    // German changed in Current after the tooltip joined the batch.
+    const current = german(base, 'Neue Glut', 1, 2);
+    f.moveData({ [memberPath()]: member(proposal, base), 'tooltips/123.json': current });
+    const next = german(current, 'Ganz neue Glut', 1, 3);
+    expect((await call(`/batches/${ID}/save`, saveBody(next, current))).status).toBe(200);
+    const { proposed } = stored(memberPath()) as BatchMember;
+    expect(proposed).toEqual({ ...proposal, text: { ...proposal.text, de: next.text.de } });
+  });
+
+  it('a translation of Current is saved beside other English that the batch created', async () => {
+    const proposal = tooltip('Batch words', at(2));
+    const current = tooltip('Current words', at(3));
+    f.moveData({ [memberPath()]: member(proposal, null), 'tooltips/123.json': current });
+    const next = german(current, 'Glut', 3, 4);
+    expect((await call(`/batches/${ID}/save`, saveBody(next, current))).status).toBe(200);
+    const { proposed } = stored(memberPath()) as BatchMember;
+    expect(translationStateOf(proposed, 'de').state).toBe('outdated');
   });
 });

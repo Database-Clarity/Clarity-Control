@@ -9,6 +9,7 @@ import {
   existsField,
   isOpenStatus,
   scheduleLimits,
+  upcomingOf,
   type ActivationConflict,
   type Batch,
   type BatchMember,
@@ -16,7 +17,6 @@ import {
   type ScheduleIndex,
 } from '@clarity/core/schedule';
 import { languageLabel } from '../../../languageLabels';
-import { upcomingOf } from '../../tooltip/UpcomingSwitch.load';
 
 export type IndexEntry = ScheduleIndex['batches'][number];
 

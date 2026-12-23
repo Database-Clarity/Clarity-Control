@@ -150,6 +150,52 @@ it('saves only batch text, preserving Current saved and draft bytes, with future
   ).toBe(true);
 });
 
+it('a translation of the English typed beside it is saved as current, with its own numbers', async () => {
+  const s = await setup();
+  const { useAuthStore } = await import('../../stores/auth');
+  const { translationStateOf, numberValues } = await import('@clarity/core');
+  useAuthStore.setState({ user: { id: 1, login: 'm', role: 'maintainer' } });
+  s.fixture.setUser({ id: 1, login: 'm', role: 'maintainer' });
+  const key = s.batchDraftKey(s.batch.id, 123);
+  const next = () => s.useBatchDraftStore.getState().drafts[key]!.next;
+  const member = () => s.fixture.members.get(s.batch.id)!.get(123)!.proposed;
+  const reload = async () => {
+    await s.loader.refreshBatches();
+    await vi.waitFor(() => {
+      const load = s.upcomingStore().getState().loads[s.batch.id];
+      if (load?.state !== 'ready') throw new Error('loading');
+      expect(load.revision).toBe(s.fixture.batches.get(s.batch.id)!.revision);
+      expect(s.upcomingStore().getState().memberOf[123]!.revision).toBe(load.revision);
+      expect(load.upcoming.members[123]!.proposed).toEqual(member());
+    });
+  };
+  const edit = (future: Tooltip, lang: 'en' | 'de', text: string) =>
+    s.runtime.edit(s.batch.id, member(), future, lang, text, 'm');
+  edit(s.future, 'en', 'Deals 10 damage');
+  await s.runtime.saveBatchDrafts(s.batch.id);
+  await reload();
+  // A line before it moves the numbers: the ids shown while typing are those that are saved.
+  edit(member(), 'en', 'Stuns 3 enemies\nDeals 10 damage');
+  const values = [...numberValues(next().text.en!)];
+  const id = (value: string) => values.find(([, shown]) => shown === value)![0];
+  edit(next(), 'de', `Betäubt #{=${id('3')}} Gegner\nMacht #{=${id('10')}} Schaden`);
+  await s.runtime.saveBatchDrafts(s.batch.id);
+  const saved = numberValues(member().text.en!);
+  expect(member().text.de!.text.replace(/#\{=(\d+)\}/g, (_, n) => saved.get(Number(n))!)).toBe(
+    'Betäubt 3 Gegner\nMacht 10 Schaden',
+  );
+  expect(translationStateOf(member(), 'de').state).not.toBe('outdated');
+  await reload();
+  // English that is put back before the save was never a revision.
+  const english = member().text.en!;
+  edit(member(), 'en', 'Something else');
+  edit(next(), 'de', 'Etwas anderes');
+  edit(next(), 'en', english.text);
+  expect(await s.runtime.saveBatchDrafts(s.batch.id)).toContain('Saved 1 tooltip');
+  expect(member().text.de!.text).toBe('Etwas anderes');
+  expect(translationStateOf(member(), 'de').state).toBe('outdated');
+});
+
 it('a closed batch retains its drafts and refuses a save', async () => {
   const s = await setup();
   s.runtime.edit(s.batch.id, s.future, s.future, 'de', 'Kept German', 'm');

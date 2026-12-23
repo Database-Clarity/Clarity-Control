@@ -4126,12 +4126,12 @@ export class Publisher {
     };
   }
   /**
-   * compose() for one member (C1-C4), with the stamps of English and the Bungie snapshot taken
+   * compose() for one member (C1-C4), with the stamps of the texts and the Bungie snapshot taken
    * from activation: when current already holds the batch's content for such a field, merge3's
    * stamped rule keeps current's stamps in RECORD, so live takes them too and equals a manual
    * publish of the activated tooltip (CONSUMER OUTPUT byte identity). Content always comes from
    * the proposal (a clean activation has the proposal's content in every non-translation changed
-   * field); translations take the upcoming entry, then source stamps are bounded against final
+   * field, and its text of every changed translation); source stamps are bounded against final
    * English exactly as in activation. `current` is the
    * saved tooltip at the snapshot the claim validated (S, equal to S' outside schedule/).
    */
@@ -4152,7 +4152,7 @@ export class Publisher {
     let tooltip = result.tooltip;
     if (activation.ok)
       for (const field of result.changed)
-        if (field === 'text.en' || field === 'bungieSnapshot')
+        if (field.startsWith('text.') || field === 'bungieSnapshot')
           tooltip = withField(tooltip, activation.tooltip, field);
     return { ...result, tooltip: boundTranslationSources(tooltip) };
   }

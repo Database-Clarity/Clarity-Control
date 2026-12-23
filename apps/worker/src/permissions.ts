@@ -4,6 +4,7 @@ import {
   gluedNumberIssues,
   isMarkupOnly,
   languages,
+  moveTranslationSources,
   numberValues,
   isTextlessDescription,
   permissionsSchema,
@@ -30,7 +31,10 @@ export type Access = Permissions['users'][string];
 export function requireShowcasePublication(access: Access, pin: unknown) {
   if (access.role !== 'maintainer') throw new HttpError(403, showcaseMaintainerMessage);
   if (pinVersion(pin) < 1)
-    throw new HttpError(409, 'Update the installed publisher before publishing the Feature showcase.');
+    throw new HttpError(
+      409,
+      'Update the installed publisher before publishing the Feature showcase.',
+    );
 }
 
 export function canEditLanguage(access: Access, lang: Lang): boolean {
@@ -313,11 +317,15 @@ export function keepsTranslationRevision(
   if (!before) return false;
   if (text === before.text) return true;
   const tokenEdit = before.text.includes('#{=') || text.includes('#{=');
-  return isMarkupOnly(
-    before.text,
-    text,
-    tokenEdit && head?.text.en ? numberValues(head.text.en, lang) : undefined,
-    tokenEdit && english ? numberValues(english, lang) : undefined,
+  return (
+    // The same tokens, or the same numbers.
+    isMarkupOnly(before.text, text) ||
+    isMarkupOnly(
+      before.text,
+      text,
+      tokenEdit && head?.text.en ? numberValues(head.text.en, lang) : undefined,
+      tokenEdit && english ? numberValues(english, lang) : undefined,
+    )
   );
 }
 
@@ -351,6 +359,7 @@ export function alignEnglishRevision(
       updatedAt: kept >= Date.parse(at) ? new Date(kept + 1).toISOString() : at,
       updatedBy: login,
     };
+    return { ...next, text: { ...moveTranslationSources(next, en.updatedAt).text, en } };
   }
   return en === english ? next : { ...next, text: { ...next.text, en } };
 }

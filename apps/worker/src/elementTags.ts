@@ -116,10 +116,7 @@ export function refuseUnlowerable(
 ): void {
   if (tooltip.hash === showcaseTooltipHash) {
     if (pinVersion(pin?.value) < 1)
-      throw new HttpError(
-        409,
-        'Update the installed publisher before changing the Feature showcase.',
-      );
+      throw new HttpError(409, 'Update the installed publisher before changing the Feature showcase.');
     refuseReservedMarkers(tooltip);
     refuseReservedNames(tooltip);
     try {
@@ -152,9 +149,9 @@ export function refuseUnlowerable(
 }
 
 /**
- * After a merge, the translations of this save whose number tokens the newer English no longer has.
- * Their editor still sees the older English, so a refusal would name an error they cannot see: it
- * is a conflict, which brings them the newer English.
+ * After a merge, the translations of this save whose number tokens do not fit the newer English
+ * (it lost the number). Their editor still sees the older English, so a refusal would name an
+ * error they cannot see: it is a conflict, which brings them the newer English.
  */
 export function replacedNumberFields(merged: Tooltip, head: Tooltip): string[] {
   if (merged.hash === showcaseTooltipHash) return [];

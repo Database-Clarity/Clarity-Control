@@ -358,6 +358,19 @@ it('changed resolved values, wording, and unknown tokens cannot masquerade as ma
   });
 });
 
+it('markup alone keeps the age of a translation whose number the same save changes', () => {
+  const before = structuredClone(tooltip);
+  before.text.de = {
+    ...before.text.de!,
+    text: '<solar/>Glut: #{=1} Schaden.',
+    sourceUpdatedAt: '2026-10-01T00:00:00.000Z',
+  };
+  const next = structuredClone(before);
+  next.text.en!.text = 'Deals 6 damage.';
+  next.text.de!.text = '<solar Glut />: #{=1} Schaden.';
+  expect(stampRevisions(before, next, 'current', nextDate).text.de).toEqual(next.text.de);
+});
+
 it('conversion inside comments follows the same resolved-byte revision rule', () => {
   const before = structuredClone(tooltip);
   before.text.de!.text = '/* 5 */\nVerursacht 5 Schaden.';

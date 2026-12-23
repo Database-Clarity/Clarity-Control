@@ -217,8 +217,7 @@ export async function saveChanges(
   const globalPaths = globalEntryPaths(globals);
   const publisher = exporter.publisherEnabled();
   // Carry the active exporter's PIN with the current copies whenever submitted markup needs it.
-  const needsPin = (tooltip: Tooltip) =>
-    tooltip.hash === showcaseTooltipHash || needsLowering(tooltip);
+  const needsPin = (tooltip: Tooltip) => tooltip.hash === showcaseTooltipHash || needsLowering(tooltip);
   const readsPin =
     (publisher && input.changes.some(({ next }) => needsPin(next))) || globals.length > 0;
   const paths = [

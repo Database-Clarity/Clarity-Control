@@ -1,6 +1,7 @@
 import {
   isMarkupOnly,
   languages,
+  moveTranslationSources,
   numberValues,
   reconcileNumberMap,
   type Lang,
@@ -69,11 +70,10 @@ export function stampRevisions(
             ...next.text.en,
             numbers: reconcileNumberMap(before.text.en, next.text.en, next),
           };
-    return isMarkupOnly(
-      previous,
-      after,
-      numberValues(before.text.en, lang),
-      numberValues(english, lang),
+    return (
+      // The same tokens, or the same numbers.
+      isMarkupOnly(previous, after) ||
+      isMarkupOnly(previous, after, numberValues(before.text.en, lang), numberValues(english, lang))
     );
   };
   const keepEnglish = noTranslationImpact && noImpactApplies(before, next);
@@ -143,7 +143,7 @@ export function stampRevisions(
  * `next` with its English aligned to `current` by the Worker's English revision rule, for writes
  * that compose English from elsewhere (a batch rebase choosing the upcoming English): the same or
  * markup-only text keeps current's revision; other text keeps its own revision when that is newer
- * than current's, else gets a new one (now, or current's plus 1 ms). Translations are untouched.
+ * than current's, else gets a new one (now, or current's plus 1 ms), which its translations follow.
  */
 export function stampEnglish(
   current: Tooltip | null,
@@ -164,6 +164,7 @@ export function stampEnglish(
       updatedAt: kept >= Date.parse(now) ? new Date(kept + 1).toISOString() : now,
       updatedBy: login,
     };
+    return { ...next, text: { ...moveTranslationSources(next, en.updatedAt).text, en } };
   }
   return en === english ? next : { ...next, text: { ...next.text, en } };
 }

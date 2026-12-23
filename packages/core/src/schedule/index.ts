@@ -59,6 +59,7 @@ export {
   activate,
   existsField,
   resolveActivation,
+  upcomingOf,
   reconcileScheduledNumbers,
   type ActivationChoice,
   type ActivationInput,
