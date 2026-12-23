@@ -6,6 +6,8 @@ import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findWidgetExtension, findWidgetPanel } from './findWidget';
 import { findTags, symbolExtensions, toggleRaw } from './symbols';
+import { numberExtension, numberHost } from './numbers/state';
+import { numberSource } from './numbers/model';
 import { tagDeletion } from './tagDelete';
 import type { SymbolReveal } from '../../stores/settings';
 
@@ -37,6 +39,8 @@ function open(text: string, mode: SymbolReveal = 'popover') {
         search({ top: true, createPanel: findWidgetPanel }),
         findWidgetExtension,
         symbolExtensions({ mode: () => mode, raw: () => false }),
+        numberHost.of({ source: numberSource('Gain 25 damage', undefined, 'de'), lang: 'de' }),
+        numberExtension(),
         tagDeletion,
       ],
     }),
@@ -165,6 +169,67 @@ describe('replace in the normal view', () => {
     openSearchPanel(view);
     expect(getSearchQuery(view.state).search).toBe('Arc damage grants');
   });
+});
+
+describe('replacing with a regular expression', () => {
+  const run = (doc: string, find: string, by: string, name: string) => {
+    open(doc);
+    press('re');
+    type('search', find);
+    type('replace', by);
+    press(name);
+    if (name === 'replace') press(name);
+    return text();
+  };
+
+  // A group holds the text as drawn: put back, it would lose the code and the symbols.
+  it.each([
+    ['an icon', 'Gain <arc/> damage'],
+    ['a tag icon', 'Gain <solar Scorch />'],
+    ['a number', 'Gain #{=1} damage'],
+    ['a link', 'See <link the wiki [https://x.example/z] /> for more'],
+    ['a bold part', 'Deals <bold 15% /> more damage'],
+  ])('leaves a line with %s as it is when the line is put back by a group', (_, line) => {
+    for (const by of ['• $1', '• $&'])
+      for (const name of ['replace', 'replaceAll'])
+        expect(run(`${line}\nplain line`, '^(.*)$', by, name)).toBe(
+          name === 'replace' ? `${line}\nplain line` : `${line}\n• plain line`,
+        );
+    press('replace');
+    expect(text()).toContain('• ');
+  });
+
+  it('puts groups back where the match holds plain text, in a tag too', () => {
+    expect(run('Deals <bold 15% /> more', '(\\d+)%', '$1 percent', 'replaceAll')).toBe(
+      'Deals <bold 15 percent /> more',
+    );
+    expect(run('Deals <bold 15% /> more', '(\\d+%) more', '$1 bonus', 'replaceAll')).toBe(
+      'Deals <bold 15% /> more',
+    );
+  });
+
+  it('puts the text of a line start before a tag that opens there', () => {
+    expect(run('<bold One />\nTwo\n\n<arc/> three', '^', '• ', 'replaceAll')).toBe(
+      '• <bold One />\n• Two\n• \n• <arc/> three',
+    );
+  });
+});
+
+it('Replace without a match keeps the selection', () => {
+  open(doc);
+  type('search', 'nothing like it');
+  view.dispatch({ selection: { anchor: 2, head: 9 } });
+  press('replace');
+  expect(selected()).toBe(doc.slice(2, 9));
+});
+
+it('Find with only an icon selected keeps the last search', () => {
+  open('Gain <arc/> damage');
+  type('search', 'gain');
+  closeSearchPanel(view);
+  view.dispatch({ selection: { anchor: 5, head: 11 } });
+  openSearchPanel(view);
+  expect(getSearchQuery(view.state).search).toBe('gain');
 });
 
 /** What the editor draws, read from its page: every symbol as one character. */

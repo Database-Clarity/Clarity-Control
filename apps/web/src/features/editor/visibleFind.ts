@@ -101,8 +101,11 @@ function visible(state: EditorState): Visible | null {
     drawn,
     text: EditorState.create({ doc: text }),
     toDoc(match) {
-      const from = start(match.from);
-      return { ...match, from, to: match.to > match.from ? end(match.to) : from };
+      if (match.to > match.from) return { ...match, from: start(match.from), to: end(match.to) };
+      // A line's start (`^`) is before a tag that opens there.
+      const opens = !match.from || text[match.from - 1] === '\n';
+      const at = !opens ? start(match.from) : match.from && end(match.from);
+      return { ...match, from: at, to: at };
     },
     toText(at) {
       const run = runAt('from', at);
@@ -172,7 +175,8 @@ function searched(state: EditorState, query: SearchQuery): string {
   const asRead = (text: string) => (query.literal ? text : text.replace(/\n/g, '\\n'));
   if (query.search !== asRead(state.sliceDoc(from, to))) return query.search;
   const words = seen.text.sliceDoc(seen.toText(from), seen.toText(to)).split(symbol);
-  return asRead(words.reduce((longest, part) => (part.length > longest.length ? part : longest)));
+  const longest = words.reduce((best, part) => (part.length > best.length ? part : best));
+  return asRead(longest) || getSearchQuery(state).search;
 }
 
 /** Every query set in the editor becomes one over the visible text; changing the view searches again. */
@@ -203,9 +207,22 @@ export const visibleFind: Extension = EditorState.transactionExtender.of((tr) =>
 function finder(state: EditorState) {
   const query = getSearchQuery(state);
   const seen = visible(state);
-  return seen && query instanceof VisibleQuery && query.valid && !state.readOnly
-    ? { seen, find: query.create() }
-    : null;
+  if (!seen || !(query instanceof VisibleQuery) || !query.valid || state.readOnly) return null;
+  const find = query.create();
+  const reuses = query.regexp && /\$[&\d]/.test(query.replace);
+  return {
+    seen,
+    find,
+    /**
+     * The new text of a match; null where it stays as it is. A group (`$1`, `$&`) holds the text as
+     * drawn, so putting one back would lose the symbols and the hidden code the match runs over.
+     */
+    replacement(match: Match): string | null {
+      const drawn = reuses ? ((match as Match & { match?: RegExpExecArray }).match?.[0] ?? '') : '';
+      if (reuses && (drawn.length !== match.to - match.from || drawn.includes(symbol))) return null;
+      return find.getReplacement(match);
+    },
+  };
 }
 
 /** Replace: the selected match, by the rules of typing over it; then on to the next one. */
@@ -215,13 +232,14 @@ export function replaceMatch(view: EditorView): boolean {
   const found = finder(state);
   if (!found) return replaceNext(view);
   const match = found.find.nextMatch(state, from, from);
-  if (match?.from !== from || match.to !== to) {
+  if (!match) return false;
+  if (match.from !== from || match.to !== to) {
     // Not on a match yet: go to the first one from the start of the selection.
     view.dispatch({ selection: { anchor: from } });
     return findNext(view);
   }
-  if (!match.precise) return findNext(view);
-  const insert = found.find.getReplacement(match);
+  const insert = match.precise ? found.replacement(match) : null;
+  if (insert === null) return findNext(view);
   const changes = replaceDrawn(found.seen.drawn, [{ from, to, insert }]);
   view.dispatch({
     changes,
@@ -242,11 +260,10 @@ export function replaceMatches(view: EditorView): boolean {
   if (!found) return replaceAll(view);
   const edits = (found.find.matchAll(state, 1e9) ?? [])
     .filter((match) => match.precise)
-    .map((match) => ({
-      from: match.from,
-      to: match.to,
-      insert: found.find.getReplacement(match),
-    }));
+    .flatMap((match) => {
+      const insert = found.replacement(match);
+      return insert === null ? [] : [{ from: match.from, to: match.to, insert }];
+    });
   if (!edits.length) return false;
   view.dispatch({
     changes: replaceDrawn(found.seen.drawn, edits),
