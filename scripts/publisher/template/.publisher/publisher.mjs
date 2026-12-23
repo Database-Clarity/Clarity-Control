@@ -19913,21 +19913,21 @@ function visit(schema, fnOrHandlers) {
       case "object": {
         const oldShape = def.shape;
         const keys = Object.keys(oldShape);
-        let changed = false;
+        let changed2 = false;
         const newShape = {};
         for (const k of keys) {
           const mapped = run(oldShape[k]);
           if (mapped !== oldShape[k])
-            changed = true;
+            changed2 = true;
           newShape[k] = mapped;
         }
         let newCatchall = def.catchall;
         if (def.catchall) {
           newCatchall = run(def.catchall);
           if (newCatchall !== def.catchall)
-            changed = true;
+            changed2 = true;
         }
-        return changed ? clone(s, { ...def, shape: newShape, catchall: newCatchall }) : s;
+        return changed2 ? clone(s, { ...def, shape: newShape, catchall: newCatchall }) : s;
       }
       case "array": {
         const mapped = run(def.element);
@@ -19935,21 +19935,21 @@ function visit(schema, fnOrHandlers) {
       }
       case "tuple": {
         const oldItems = def.items;
-        let changed = false;
+        let changed2 = false;
         const newItems = [];
         for (const item of oldItems) {
           const mapped = run(item);
           if (mapped !== item)
-            changed = true;
+            changed2 = true;
           newItems.push(mapped);
         }
         let newRest = def.rest;
         if (def.rest) {
           newRest = run(def.rest);
           if (newRest !== def.rest)
-            changed = true;
+            changed2 = true;
         }
-        return changed ? clone(s, { ...def, items: newItems, rest: newRest }) : s;
+        return changed2 ? clone(s, { ...def, items: newItems, rest: newRest }) : s;
       }
       case "record":
       case "map": {
@@ -19963,15 +19963,15 @@ function visit(schema, fnOrHandlers) {
       }
       case "union": {
         const oldOptions = def.options;
-        let changed = false;
+        let changed2 = false;
         const newOptions = [];
         for (const opt of oldOptions) {
           const mapped = run(opt);
           if (mapped !== opt)
-            changed = true;
+            changed2 = true;
           newOptions.push(mapped);
         }
-        return changed ? clone(s, { ...def, options: newOptions }) : s;
+        return changed2 ? clone(s, { ...def, options: newOptions }) : s;
       }
       case "intersection": {
         const newLeft = run(def.left);
@@ -20588,7 +20588,7 @@ function scanBaseEnhanced(text, allowEmpty = false) {
     const from = text.indexOf("{{", cursor);
     if (from < 0) break;
     let pos = from + 2;
-    const braced = (at) => text[at - 1] === "#" ? /^\{(?:[a-zA-Z0-9]+|=[1-9]\d*)\}/.exec(text.slice(at))?.[0].length ?? 0 : 0;
+    const braced = (at2) => text[at2 - 1] === "#" ? /^\{(?:[a-zA-Z0-9]+|=[1-9]\d*)\}/.exec(text.slice(at2))?.[0].length ?? 0 : 0;
     const arm = () => {
       const begin = pos;
       while (pos < text.length && text[pos] !== "}" && !/[\r\n]/.test(text[pos])) {
@@ -20927,7 +20927,9 @@ var init_schemas3 = __esm({
       updatedAt: timestampSchema,
       updatedBy: external_exports.string(),
       sourceUpdatedAt: timestampSchema.optional(),
-      numbers: numberMapSchema.optional()
+      numbers: numberMapSchema.optional(),
+      /** English only, server-owned: when each earlier revision was replaced (translationAge.ts). */
+      replaced: external_exports.record(timestampSchema, timestampSchema).optional()
     }).strict();
     tooltipSchema = external_exports.object({
       hash: hashSchema,
@@ -21073,13 +21075,13 @@ function* inlineTokenRanges(text, mode) {
 }
 function markupInlineParts(text, mode) {
   const parts = [];
-  let at = 0;
+  let at2 = 0;
   for (const { from, to } of inlineTokenRanges(text, mode)) {
-    if (from > at) parts.push({ text: text.slice(at, from), token: false });
+    if (from > at2) parts.push({ text: text.slice(at2, from), token: false });
     parts.push({ text: text.slice(from, to), token: true });
-    at = to;
+    at2 = to;
   }
-  if (at < text.length) parts.push({ text: text.slice(at), token: false });
+  if (at2 < text.length) parts.push({ text: text.slice(at2), token: false });
   return parts;
 }
 function bracketRange(line, open2, close) {
@@ -21135,17 +21137,17 @@ function lower(text, open2, close) {
   const tags = findElementTags(text);
   if (!tags.length) return text;
   let lowered = "";
-  let at = 0;
+  let at2 = 0;
   for (const tag of tags) {
     const body2 = tag.text.trim();
     const start = tag.text.length - tag.text.trimStart().length;
     const lead = tag.text.slice(0, start);
     const trail = tag.text.slice(start + body2.length);
     const [o, c] = unsafeTint.test(body2) ? ["", ""] : [open2, close];
-    lowered += `${text.slice(at, tag.from)}<${tag.element}/>${lead}${o}${body2}${c}${trail}`;
-    at = tag.to;
+    lowered += `${text.slice(at2, tag.from)}<${tag.element}/>${lead}${o}${body2}${c}${trail}`;
+    at2 = tag.to;
   }
-  return lowered + text.slice(at);
+  return lowered + text.slice(at2);
 }
 function markElementTags(text) {
   let result = marked.get(text);
@@ -21202,13 +21204,13 @@ function markupCommentContext(text) {
     let last = 0;
     for (const { from, to } of ranges) {
       remaining += text.slice(last, from);
-      for (let at = last; at < from; at++) remainingOffsets.push(offsets[at]);
+      for (let at2 = last; at2 < from; at2++) remainingOffsets.push(offsets[at2]);
       if (kind2 !== "carriageReturn")
         comments.push({ from: offsets[from], to: offsets[to - 1] + 1 });
       last = to;
     }
     remaining += text.slice(last);
-    for (let at = last; at < text.length; at++) remainingOffsets.push(offsets[at]);
+    for (let at2 = last; at2 < text.length; at2++) remainingOffsets.push(offsets[at2]);
     text = remaining;
     offsets = remainingOffsets;
   }
@@ -21251,12 +21253,12 @@ function* markupBlocks(text, opener) {
 }
 function removeMarkupBlocks(text, opener) {
   let result = "";
-  let at = 0;
+  let at2 = 0;
   for (const { from, to } of markupBlocks(text, opener)) {
-    result += text.slice(at, from);
-    at = to;
+    result += text.slice(at2, from);
+    at2 = to;
   }
-  return result + text.slice(at);
+  return result + text.slice(at2);
 }
 function extractBlocks(text, kind2) {
   const opener = kind2 === "title" ? titleBlockOpen : /^export [A-z0-9 ]+ \(/gm;
@@ -21438,12 +21440,12 @@ function spans(line, titles, options = {}) {
     if (part === elementTextOpen) {
       if (!tinting) continue;
       closed = void 0;
-      let at = out.length - 1;
-      while (at >= 0 && space(out[at])) at--;
-      const icon = out[at];
+      let at2 = out.length - 1;
+      while (at2 >= 0 && space(out[at2])) at2--;
+      const icon = out[at2];
       const element = icon && icon.text === void 0 ? icon.classNames?.[0] : void 0;
       tint = element && elements.has(element) ? element : void 0;
-      lead = tint ? at + 1 : -1;
+      lead = tint ? at2 + 1 : -1;
       continue;
     }
     if (part === elementTextClose) {
@@ -21611,7 +21613,7 @@ function evaluateExpression(expression) {
 function evaluateMarkupMath(text) {
   if (!text.includes("${")) return text;
   let result = "";
-  let at = 0;
+  let at2 = 0;
   let from = -1;
   for (const { 0: delimiter, index } of text.matchAll(/\$\{|[}\r\n\u2028\u2029]/g)) {
     if (delimiter === "${") {
@@ -21619,12 +21621,12 @@ function evaluateMarkupMath(text) {
     } else if (delimiter !== "}") {
       from = -1;
     } else if (from >= 0 && index > from + 2) {
-      result += text.slice(at, from) + evaluateExpression(text.slice(from, index + 1));
-      at = index + 1;
+      result += text.slice(at2, from) + evaluateExpression(text.slice(from, index + 1));
+      at2 = index + 1;
       from = -1;
     }
   }
-  return result + text.slice(at);
+  return result + text.slice(at2);
 }
 var init_arithmetic = __esm({
   "packages/core/src/markup/arithmetic.ts"() {
@@ -21635,17 +21637,17 @@ var init_arithmetic = __esm({
 // packages/core/src/markup/numberFormat.ts
 function formatNumbers(text, lang = "en") {
   if (!commaLanguages.has(lang) || !/[.,]/.test(text)) return text;
-  let output2 = "", at = 0;
+  let output2 = "", at2 = 0;
   for (const slot of numberSlots(text)) {
     if (slot.kind === "M") continue;
     const value2 = slot.value.replace(
       /\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+/g,
       (number5) => number5.replaceAll(",", "").replace(".", ",")
     );
-    output2 += text.slice(at, slot.from) + value2;
-    at = slot.to;
+    output2 += text.slice(at2, slot.from) + value2;
+    at2 = slot.to;
   }
-  return output2 + text.slice(at);
+  return output2 + text.slice(at2);
 }
 var commaLanguages;
 var init_numberFormat = __esm({
@@ -21727,30 +21729,30 @@ function nativePieces(text) {
   if (!text.includes("{{")) return [text];
   const pieces = [];
   const visible = markupCommentContext(text);
-  let at = 0;
+  let at2 = 0;
   for (const pair2 of scanBaseEnhanced(visible.text, true).pairs) {
     const from = visible.offsets[pair2.from], to = visible.offsets[pair2.to - 1] + 1;
-    pieces.push(text.slice(at, from), { base: pair2.base, enhanced: pair2.enhanced });
-    at = to;
+    pieces.push(text.slice(at2, from), { base: pair2.base, enhanced: pair2.enhanced });
+    at2 = to;
   }
-  pieces.push(text.slice(at));
+  pieces.push(text.slice(at2));
   return pieces;
 }
 function nativeSlice(pieces, from, to) {
   const output2 = [];
-  let at = 0;
+  let at2 = 0;
   for (const piece of pieces) {
-    const end = at + pieceLength(piece);
-    if (end > from && at < to) {
+    const end = at2 + pieceLength(piece);
+    if (end > from && at2 < to) {
       if (typeof piece === "string")
-        output2.push(piece.slice(Math.max(0, from - at), Math.min(piece.length, to - at)));
+        output2.push(piece.slice(Math.max(0, from - at2), Math.min(piece.length, to - at2)));
       else {
-        if (from > at || to < end)
+        if (from > at2 || to < end)
           throw new Error("Structural cleanup crossed a native inline token");
         output2.push(piece);
       }
     }
-    at = end;
+    at2 = end;
   }
   return output2;
 }
@@ -21770,23 +21772,23 @@ function nativeKeep(pieces, offsets) {
 function nativeRemove(pieces, pattern, keepPrefix = 0) {
   const output2 = [];
   const source2 = nativeStructure(pieces);
-  let at = 0;
+  let at2 = 0;
   for (const match of source2.matchAll(pattern)) {
-    output2.push(...nativeSlice(pieces, at, match.index + keepPrefix));
-    at = match.index + match[0].length;
+    output2.push(...nativeSlice(pieces, at2, match.index + keepPrefix));
+    at2 = match.index + match[0].length;
   }
-  output2.push(...nativeSlice(pieces, at, source2.length));
+  output2.push(...nativeSlice(pieces, at2, source2.length));
   return output2;
 }
 function nativeRemoveBlocks(pieces, opener) {
   const output2 = [];
   const source2 = nativeStructure(pieces);
-  let at = 0;
+  let at2 = 0;
   for (const { from, to } of markupBlocks(source2, opener)) {
-    output2.push(...nativeSlice(pieces, at, from));
-    at = to;
+    output2.push(...nativeSlice(pieces, at2, from));
+    at2 = to;
   }
-  output2.push(...nativeSlice(pieces, at, source2.length));
+  output2.push(...nativeSlice(pieces, at2, source2.length));
   return output2;
 }
 function cleanNative(pieces, removeTitles = true) {
@@ -21899,13 +21901,13 @@ function prepareMarkup(text, globals2, diagnostics, onCondition) {
     const matches3 = markupConditionMatches(text, keyword);
     for (const [block] of matches3) onCondition?.(keyword, block);
     if (matches3.length && globals2.type !== type) {
-      let at = 0;
+      let at2 = 0;
       let kept = "";
       for (const match of matches3) {
-        kept += text.slice(at, match.index);
-        at = match.index + match[0].length;
+        kept += text.slice(at2, match.index);
+        at2 = match.index + match[0].length;
       }
-      text = kept + text.slice(at);
+      text = kept + text.slice(at2);
       if (keyword === "enhanced")
         text = text.replaceAll("#e", "").replaceAll(enhancedArrowMarkup, "");
     }
@@ -21986,7 +21988,7 @@ function numberProse(text) {
   if (!comments.length) return text.replace(/\r/g, " ");
   const chars = text.split("");
   for (const { from, to } of comments)
-    for (let at = from; at < to; at++) if (chars[at] !== "\n") chars[at] = " ";
+    for (let at2 = from; at2 < to; at2++) if (chars[at2] !== "\n") chars[at2] = " ";
   return chars.join("").replace(/\r/g, " ");
 }
 function numberMathRanges(text) {
@@ -21994,12 +21996,12 @@ function numberMathRanges(text) {
   const refs = new Map(variableReferences(text).map((ref) => [ref.from, ref.to]));
   const closes = new Int32Array(text.length + 1).fill(-1);
   let rawClose = -1;
-  for (let at = text.length - 1; at >= 0; at--) {
-    if (text[at] === "}") {
-      rawClose = closes[at] = at;
-    } else if (text[at] !== "\n") {
-      const after = refs.get(at) ?? (rawClose >= 0 && text.startsWith("#{=", at) ? rawClose + 1 : at + 1);
-      closes[at] = closes[after];
+  for (let at2 = text.length - 1; at2 >= 0; at2--) {
+    if (text[at2] === "}") {
+      rawClose = closes[at2] = at2;
+    } else if (text[at2] !== "\n") {
+      const after = refs.get(at2) ?? (rawClose >= 0 && text.startsWith("#{=", at2) ? rawClose + 1 : at2 + 1);
+      closes[at2] = closes[after];
     }
   }
   const ranges = [];
@@ -22018,12 +22020,12 @@ function numberTargetRanges(line, inline = markupInlineRanges(line)) {
   });
 }
 function numberTemplate(text, slots = numberSlots(text)) {
-  let result = "", at = 0;
+  let result = "", at2 = 0;
   for (const slot of slots) {
-    result += text.slice(at, slot.from).replaceAll("", "") + "" + slot.kind;
-    at = slot.to;
+    result += text.slice(at2, slot.from).replaceAll("", "") + "" + slot.kind;
+    at2 = slot.to;
   }
-  return result + text.slice(at).replaceAll("", "");
+  return result + text.slice(at2).replaceAll("", "");
 }
 function numberSlots(text, hash2) {
   if (hash2 !== void 0 && hash2 >= 1 && hash2 <= 3) return [];
@@ -22071,7 +22073,7 @@ function numberSlots(text, hash2) {
         coverage[from]++;
         coverage[to]--;
       }
-      for (let at = 1; at < line.length; at++) coverage[at] += coverage[at - 1];
+      for (let at2 = 1; at2 < line.length; at2++) coverage[at2] += coverage[at2 - 1];
     }
     const math = new Map(numberMathRanges(line).map((range) => [range.from, range.to]));
     const pairs = scanBaseEnhanced(line).pairs;
@@ -22080,50 +22082,50 @@ function numberSlots(text, hash2) {
     );
     const start = /^\s*var [a-zA-Z0-9]+ = /.exec(line)?.[0].length ?? 0;
     const lineStart = slots.length;
-    for (let at = start; !skip && at < line.length; ) {
-      if (coverage?.[at]) {
-        at++;
+    for (let at2 = start; !skip && at2 < line.length; ) {
+      if (coverage?.[at2]) {
+        at2++;
         continue;
       }
-      let kind2 = "N", to = math.get(at);
+      let kind2 = "N", to = math.get(at2);
       if (to !== void 0) kind2 = "M";
       else {
-        const previous = line[at - 1] ?? "";
-        const before = line[at - 2] ?? "";
-        if (!/[0-9+-]/.test(line[at]) || /[\p{L}\p{N}_.#]/u.test(previous) && !(previous === "x" && !/[\p{L}\p{N}_]/u.test(before))) {
-          at++;
+        const previous = line[at2 - 1] ?? "";
+        const before = line[at2 - 2] ?? "";
+        if (!/[0-9+-]/.test(line[at2]) || /[\p{L}\p{N}_.#]/u.test(previous) && !(previous === "x" && !/[\p{L}\p{N}_]/u.test(before))) {
+          at2++;
           continue;
         }
-        stack.lastIndex = number4.lastIndex = at;
+        stack.lastIndex = number4.lastIndex = at2;
         const stacked = inTable ? null : stack.exec(line);
         const match = stacked ?? number4.exec(line);
         if (!match) {
-          at++;
+          at2++;
           continue;
         }
-        to = at + match[0].length;
+        to = at2 + match[0].length;
         if (!unitAfter.test(line.slice(to)) || line[to] === "." && /\d/.test(line[to + 1] ?? "")) {
-          at = to;
+          at2 = to;
           continue;
         }
         if (stacked) kind2 = "S";
       }
       let arm = "";
       for (const range of inline)
-        if (contains(range, at)) arm += line.slice(range.from + 1, range.from + 4);
+        if (contains(range, at2)) arm += line.slice(range.from + 1, range.from + 4);
       for (const pair2 of pairs)
-        if (contains(pair2, at))
-          arm += at < pair2.from + 2 + pair2.base.length ? "/base" : "/enhanced";
-      if (inTable) arm += `/cell${line.slice(0, at).split("|").length - 1}`;
+        if (contains(pair2, at2))
+          arm += at2 < pair2.from + 2 + pair2.base.length ? "/base" : "/enhanced";
+      if (inTable) arm += `/cell${line.slice(0, at2).split("|").length - 1}`;
       slots.push({
         kind: kind2,
-        value: text.slice(base + at, base + to),
-        from: base + at,
+        value: text.slice(base + at2, base + to),
+        from: base + at2,
         to: base + to,
         line: lineNo,
         scope: scope + arm
       });
-      at = to;
+      at2 = to;
     }
     if (isHeading) {
       const local = slots.slice(lineStart).map((slot) => ({ ...slot, from: slot.from - base, to: slot.to - base }));
@@ -22145,7 +22147,7 @@ var init_numberSlots = __esm({
     number4 = new RegExp(`[-+]?${digits}`, "y");
     stack = new RegExp(`[-+]?${digits}%?(?: ?\\| ?(?:${digits}%?|\u2026|\\.\\.\\.|\\?))+`, "y");
     unitAfter = /^(?:%|x\b|×|ms\b|s\b|m\b|HP\b|hp\b|k\b|\+|[^\p{L}\p{N}_]|$)/u;
-    contains = (range, at) => at >= range.from && at < range.to;
+    contains = (range, at2) => at2 >= range.from && at2 < range.to;
     numberBlockOpen = /^(?:(?:title|export)\b.*\(|(?:enhanced|catalyst|exotic perk) \()\s*$/;
     heading = (line) => /^<\s.*>\s*$/.test(line) || /:\s*$/.test(line);
   }
@@ -22391,7 +22393,7 @@ var init_libesm = __esm({
 // packages/core/src/numbers/identity.ts
 function units(text, slots) {
   const lines2 = [[]];
-  let at = 0;
+  let at2 = 0;
   const push = (part) => {
     for (const match of part.matchAll(/\n|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu)) {
       if (match[0] === "\n") lines2.push([]);
@@ -22399,11 +22401,11 @@ function units(text, slots) {
     }
   };
   slots.forEach((slot, index) => {
-    push(text.slice(at, slot.from));
+    push(text.slice(at2, slot.from));
     lines2.at(-1).push({ text: "" + slot.kind, slot: index, line: lines2.length - 1 });
-    at = slot.to;
+    at2 = slot.to;
   });
-  push(text.slice(at));
+  push(text.slice(at2));
   return lines2;
 }
 function matches(a, b) {
@@ -22572,9 +22574,9 @@ function freezeFormula(formula, english, numbers, translations) {
   const visiting = /* @__PURE__ */ new Set();
   let valid = true;
   const expand = (source2) => {
-    let result = "", at = 0;
+    let result = "", at2 = 0;
     for (const ref of variableReferences(source2)) {
-      result += source2.slice(at, ref.from);
+      result += source2.slice(at2, ref.from);
       if (!locals.has(ref.name)) result += source2.slice(ref.from, ref.to);
       else {
         if (visiting.has(ref.name)) {
@@ -22599,9 +22601,9 @@ function freezeFormula(formula, english, numbers, translations) {
         }
         result += value2;
       }
-      at = ref.to;
+      at2 = ref.to;
     }
-    return result + source2.slice(at);
+    return result + source2.slice(at2);
   };
   const frozen = expand(formula);
   if (!valid) return null;
@@ -22684,7 +22686,7 @@ function numberValues(english, lang) {
 }
 function resolveNumberTokens(text, values) {
   if (!text.includes("#{=")) return text;
-  let result = "", at = 0;
+  let result = "", at2 = 0;
   for (const token2 of numberTokens(text)) {
     const value2 = token2.id === void 0 ? void 0 : values.get(token2.id);
     if (typeof value2 !== "string")
@@ -22692,10 +22694,10 @@ function resolveNumberTokens(text, values) {
         token2.id === void 0 ? "Malformed number token." : `Unknown or unfreezable number #{=${token2.id}}.`
       );
     if (value2.includes("#{=")) throw new Error("A number value cannot contain number tokens.");
-    result += text.slice(at, token2.from) + value2;
-    at = token2.to;
+    result += text.slice(at2, token2.from) + value2;
+    at2 = token2.to;
   }
-  return result + text.slice(at);
+  return result + text.slice(at2);
 }
 function reconcileNumberMap(before, after, tooltip) {
   const old = before ?? { text: "" };
@@ -22817,33 +22819,33 @@ function lowerReferences(text, historicalArrow) {
   if (!text.includes("#{") && !(historicalArrow && text.includes(enhancedArrowMarkup))) return text;
   const pattern = historicalArrow ? historicalDelimited : delimited;
   const lines2 = text.split("\n");
-  let changed = false;
+  let changed2 = false;
   for (let index = 0; index < lines2.length; index++) {
     const line = lines2[index];
     if (!line.includes("#{") && !(historicalArrow && line.includes(enhancedArrowMarkup))) continue;
     const declarations2 = [];
     let out = "";
-    let at = 0;
+    let at2 = 0;
     for (const match of line.matchAll(pattern)) {
-      if (match.index < at) continue;
+      if (match.index < at2) continue;
       const legacy = match[1] === void 0 ? legacyEnhancedArrow : `#${match[1]}`;
       const end = match.index + match[0].length;
       const word = /^[a-zA-Z0-9]+/.exec(line.slice(end))?.[0];
-      out += line.slice(at, match.index) + legacy;
-      at = end;
+      out += line.slice(at2, match.index) + legacy;
+      at2 = end;
       if (word === void 0) continue;
       for (const part of word === "empty" ? ["empt", "y"] : [word]) {
         out += `#${holderName(part)}`;
         declarations2.push(`var ${holderName(part)} = ${part}`);
       }
-      at = end + word.length;
+      at2 = end + word.length;
     }
-    if (out === "" && at === 0) continue;
-    changed = true;
-    out += line.slice(at);
+    if (out === "" && at2 === 0) continue;
+    changed2 = true;
+    out += line.slice(at2);
     lines2[index] = declarations2.length ? [out, ...new Set(declarations2)].join("\n") : out;
   }
-  return changed ? lines2.join("\n") : text;
+  return changed2 ? lines2.join("\n") : text;
 }
 function renderEnhancedArrow(text) {
   return text.replaceAll(enhancedArrowMarkup, enhancedArrowGlyph);
@@ -23060,6 +23062,8 @@ var init_model = __esm({
       updatedBy: external_exports.string(),
       sourceUpdatedAt: timestampSchema.optional(),
       sourceRevision: globalRevisionSchema.optional(),
+      /** English only, server-owned: when each earlier revision was replaced (translationAge.ts). */
+      replaced: external_exports.record(timestampSchema, timestampSchema).optional(),
       /** Present if and only if migrated. */
       provenance: sourceSchema.optional()
     }).strict();
@@ -23185,7 +23189,12 @@ var init_inPlaceReview = __esm({
       destination: external_exports.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
       legacyData: oid,
       legacyLive: oid,
-      migratedLive: oid
+      migratedLive: oid,
+      /**
+       * Translations age by calendar time, and removed lines wait for them (translationAge.ts,
+       * removedLines.ts). Absent = off. Needs publisher version 4.
+       */
+      translationAge: external_exports.literal(true).optional()
     }).strict();
     globalsPendingSchema = external_exports.array(
       external_exports.object({
@@ -23325,20 +23334,20 @@ var init_copyTime = __esm({
 // packages/core/src/numbers/carry.ts
 function changedNumberSlots(before, after) {
   const alignment = alignSlots(before, after);
-  const changed = new Set(alignment.changed);
+  const changed2 = new Set(alignment.changed);
   const definitions = numberVariables(before);
   const names = new Set(
     definitions.filter(
       (variable) => alignment.before.some(
-        (slot, i) => changed.has(i) && slot.from >= variable.from && slot.to <= variable.from + variable.value.length
+        (slot, i) => changed2.has(i) && slot.from >= variable.from && slot.to <= variable.from + variable.value.length
       )
     ).map((variable) => variable.name)
   );
   alignment.before.forEach((slot, i) => {
     if (slot.kind === "M" && [...formulaLocals(slot.value, before)].some((name2) => names.has(name2)))
-      changed.add(i);
+      changed2.add(i);
   });
-  return changed;
+  return changed2;
 }
 function numericLiterals(source2) {
   const normalized = source2.normalize("NFKC");
@@ -23367,10 +23376,10 @@ function canCarryNumbers(before, after, translation) {
   const oldMap = readNumberMap(before), newMap = readNumberMap(after);
   if (oldMap.ids.length !== newMap.ids.length || oldMap.ids.some((id, i) => id !== newMap.ids[i]))
     return false;
-  const changed = changedNumberSlots(before.text, after.text);
+  const changed2 = changedNumberSlots(before.text, after.text);
   const prose = numberProse(translation.text);
   const maths = numberMathRanges(prose);
-  if (changed.size && maths.length) {
+  if (changed2.size && maths.length) {
     const definitions = numberVariables(translation.text);
     const names = new Set(definitions.map((local) => local.name));
     if (maths.some(({ from, to }) => {
@@ -23385,9 +23394,9 @@ function canCarryNumbers(before, after, translation) {
       return false;
   }
   const tokens = new Set(numberTokens(translation.text).map((token2) => token2.id));
-  if ([...changed].some((index) => !tokens.has(oldMap.ids[index]))) return false;
+  if ([...changed2].some((index) => !tokens.has(oldMap.ids[index]))) return false;
   const oldValues = /* @__PURE__ */ new Set();
-  for (const index of changed) {
+  for (const index of changed2) {
     const slot = alignment.before[index];
     numericLiterals(slot.value).forEach((value2) => oldValues.add(value2));
     if (slot.kind === "M") {
@@ -23611,10 +23620,10 @@ function reconcileScheduledNumbers(base, source2, proposed, tooltip) {
   if (numbers) en.numbers = numbers;
   return { ok: true, tooltip: { ...tooltip, text: { ...tooltip.text, en } } };
 }
-function mergeChanged(base, current2, proposed, changed, choices = {}, identityBase = base) {
+function mergeChanged(base, current2, proposed, changed2, choices = {}, identityBase = base) {
   let from = current2;
   let to = current2;
-  for (const field of changed) {
+  for (const field of changed2) {
     const choice = choices[field] ?? (isTranslationField(field) ? "upcoming" : void 0);
     if (choice === "current") continue;
     if (choice === void 0 && !sameFieldValue(field, fieldValue(base, field), fieldValue(current2, field)))
@@ -23655,7 +23664,7 @@ function mergeChanged(base, current2, proposed, changed, choices = {}, identityB
       ok: false,
       reason: `Tooltip ${proposed.hash} (${issues[0].lang}): ${issues[0].message}`,
       conflicts: issues.map((issue2) => ({
-        field: changed.includes(`text.${issue2.lang}`) ? `text.${issue2.lang}` : "text.en",
+        field: changed2.includes(`text.${issue2.lang}`) ? `text.${issue2.lang}` : "text.en",
         base: void 0,
         head: void 0,
         next: issue2.message
@@ -23664,23 +23673,23 @@ function mergeChanged(base, current2, proposed, changed, choices = {}, identityB
   return result;
 }
 function activate({ base, current: current2, proposed }) {
-  const changed = changedFields(base, proposed);
-  if (base === null !== (current2 === null)) return { ok: false, fields: [existsField], changed };
+  const changed2 = changedFields(base, proposed);
+  if (base === null !== (current2 === null)) return { ok: false, fields: [existsField], changed: changed2 };
   const empty2 = { hash: proposed.hash, text: {}, associated: [] };
   const sides = mergeSides(base, current2, proposed);
-  const result = mergeChanged(sides.base ?? empty2, current2 ?? empty2, sides.next, changed);
+  const result = mergeChanged(sides.base ?? empty2, current2 ?? empty2, sides.next, changed2);
   if (!result.ok)
     return {
       ok: false,
       fields: [...new Set(result.conflicts.map(({ field }) => field))],
-      changed,
+      changed: changed2,
       ..."reason" in result ? { reason: String(result.reason) } : {}
     };
   return {
     ok: true,
     tooltip: boundTranslationSources(result.merged),
     created: current2 === null,
-    changed
+    changed: changed2
   };
 }
 function resolveActivation({
@@ -23689,8 +23698,8 @@ function resolveActivation({
   proposed,
   choices
 }) {
-  const changed = changedFields(base, proposed);
-  const allowed2 = /* @__PURE__ */ new Set([...changed, existsField]);
+  const changed2 = changedFields(base, proposed);
+  const allowed2 = /* @__PURE__ */ new Set([...changed2, existsField]);
   const unknown2 = Object.keys(choices).filter((field) => !allowed2.has(field));
   if (unknown2.length)
     throw new Error(`Choices for fields the batch does not change: ${unknown2.join(", ")}`);
@@ -23712,7 +23721,7 @@ function resolveActivation({
   if (choices[existsField]) throw new Error("No existence choice applies here");
   const sides = mergeSides(base, current2, proposed);
   const from = sides.base ?? { hash: proposed.hash, text: {}, associated: [] };
-  const result = mergeChanged(from, current2 ?? from, sides.next, changed, choices);
+  const result = mergeChanged(from, current2 ?? from, sides.next, changed2, choices);
   if (!result.ok)
     return {
       ok: false,
@@ -24074,8 +24083,8 @@ var init_schemas4 = __esm({
         issue2("Conflict tooltips must carry the file hash");
         return;
       }
-      const changed = changedFields(file2.base, file2.proposed);
-      if (changed.join("\n") !== file2.changed.join("\n"))
+      const changed2 = changedFields(file2.base, file2.proposed);
+      if (changed2.join("\n") !== file2.changed.join("\n"))
         issue2("changed must equal the batch-changed fields");
       const result = activate({
         base: file2.base,
@@ -24233,7 +24242,7 @@ function composeParsed(input2, boundSources = true) {
   for (const tooltip2 of [base, proposed, input2.snapshot])
     if (tooltip2 && tooltip2.hash !== hash2)
       throw new Error(`Tooltip does not belong to member ${hash2}`);
-  const changed = changedFields(base, proposed);
+  const changed2 = changedFields(base, proposed);
   let tooltip = proposed;
   let unpublished = [];
   if (snapshot) {
@@ -24267,11 +24276,11 @@ function composeParsed(input2, boundSources = true) {
   if (issue2)
     return { status: "stale", reason: `Tooltip ${hash2} (${issue2.lang}): ${issue2.message}` };
   tooltip = boundSources ? boundTranslationSources(tooltipSchema.parse(tooltip)) : tooltipSchema.parse(tooltip);
-  if (snapshot) return { status: "overlay", tooltip, changed, unpublished };
+  if (snapshot) return { status: "overlay", tooltip, changed: changed2, unpublished };
   return {
     status: "whole",
     tooltip,
-    changed
+    changed: changed2
   };
 }
 var missingSnapshotReason;
@@ -24916,19 +24925,19 @@ var LocalRepository = class {
     const output2 = this.gitBytes(["cat-file", "--batch"], oids.map((oid5) => `${oid5}
 `).join(""));
     const read = /* @__PURE__ */ new Map();
-    let at = 0;
+    let at2 = 0;
     for (const oid5 of oids) {
-      const end = output2.indexOf("\n", at);
-      const header = end < 0 ? "" : output2.toString("latin1", at, end);
-      at = end + 1;
+      const end = output2.indexOf("\n", at2);
+      const header = end < 0 ? "" : output2.toString("latin1", at2, end);
+      at2 = end + 1;
       if (header === `${oid5} missing`) continue;
       const [, named, type, size] = /^([0-9a-f]{40}) ([a-z]+) (\d+)$/.exec(header) ?? [];
-      const stop = at + Number(size);
+      const stop = at2 + Number(size);
       if (named !== oid5 || output2[stop] !== 10) throw new Error("Unexpected Git batch output");
-      if (type === "blob") read.set(oid5, output2.toString("utf8", at, stop));
-      at = stop + 1;
+      if (type === "blob") read.set(oid5, output2.toString("utf8", at2, stop));
+      at2 = stop + 1;
     }
-    if (at !== output2.length) throw new Error("Unexpected Git batch output");
+    if (at2 !== output2.length) throw new Error("Unexpected Git batch output");
     for (const [oid5, bytes] of read) this.blobs.set(oid5, bytes);
   }
   treeModes(commit2) {
@@ -25621,7 +25630,7 @@ function parseNumberSlots(text, globals2, ids) {
   const variables = numberVariables(text);
   const slots = numberSlots(text);
   const markers = [];
-  let source2 = "", at = 0;
+  let source2 = "", at2 = 0;
   for (const [index, slot] of slots.entries()) {
     const id = ids[index];
     if (id === void 0 || variables.some(
@@ -25646,10 +25655,10 @@ function parseNumberSlots(text, globals2, ids) {
     markers.push({ from: ref.from, to: ref.to, key: "w" + ref.name });
   }
   for (const marker2 of markers.sort((a, b) => a.from - b.from)) {
-    source2 += text.slice(at, marker2.from) + open2 + marker2.key + close + text.slice(marker2.from, marker2.to) + open2 + close;
-    at = marker2.to;
+    source2 += text.slice(at2, marker2.from) + open2 + marker2.key + close + text.slice(marker2.from, marker2.to) + open2 + close;
+    at2 = marker2.to;
   }
-  source2 += text.slice(at);
+  source2 += text.slice(at2);
   const parsed = parseOrdinary(source2, globals2, true);
   const spans2 = (parts) => {
     let active;
@@ -25660,11 +25669,11 @@ function parseNumberSlots(text, globals2, ids) {
       const slots2 = [];
       const variables2 = [];
       let output2 = "";
-      let at2 = 0, slot = active;
+      let at3 = 0, slot = active;
       for (const marker2 of part.text.matchAll(/\uE100(w[a-zA-Z0-9]+|[g-v]*)\uE101/g)) {
-        if (marker2.index > at2) {
+        if (marker2.index > at3) {
           const from = output2.length;
-          output2 += part.text.slice(at2, marker2.index);
+          output2 += part.text.slice(at3, marker2.index);
           if (typeof slot === "number") slots2.push({ id: slot, from, to: output2.length });
           else if (slot) variables2.push({ name: slot, from, to: output2.length });
         }
@@ -25672,11 +25681,11 @@ function parseNumberSlots(text, globals2, ids) {
           [...marker2[1]].map((char) => (char.charCodeAt(0) - 103).toString(16)).join(""),
           16
         ) : void 0;
-        at2 = marker2.index + marker2[0].length;
+        at3 = marker2.index + marker2[0].length;
       }
-      if (at2 < part.text.length) {
+      if (at3 < part.text.length) {
         const from = output2.length;
-        output2 += part.text.slice(at2);
+        output2 += part.text.slice(at3);
         if (typeof slot === "number") slots2.push({ id: slot, from, to: output2.length });
         else if (slot) variables2.push({ name: slot, from, to: output2.length });
       }
@@ -26342,7 +26351,7 @@ function placementCandidates(source2) {
         const insert = edit.insert;
         if (fix.id === "to-yellow") return [{ from, to, insert }];
         if (item.kind === "wrapper" || item.kind === "marker") {
-          const compact2 = positions.slice(item.from, item.to).map((at) => source2[at]).join("");
+          const compact2 = positions.slice(item.from, item.to).map((at2) => source2[at2]).join("");
           const content = item.kind === "wrapper" ? wrapper.exec(compact2)?.[2] : void 0;
           if (item.kind === "wrapper" && content === void 0) return [];
           const contentAt = content === void 0 ? -1 : compact2.indexOf(content, compact2.indexOf(item.name) + item.name.length);
@@ -26356,10 +26365,10 @@ function placementCandidates(source2) {
             else if (lineEnd && source2[from - 1] === " ") deleted.unshift(from - 1);
           }
           const edits = [];
-          for (const at of deleted) {
+          for (const at2 of deleted) {
             const previous = edits.at(-1);
-            if (previous?.to === at) previous.to++;
-            else edits.push({ from: at, to: at + 1, insert: "" });
+            if (previous?.to === at2) previous.to++;
+            else edits.push({ from: at2, to: at2 + 1, insert: "" });
           }
           return edits;
         }
@@ -26369,7 +26378,7 @@ function placementCandidates(source2) {
           const edits = [
             { from: editFrom, to: editFrom + lines2[0].length + 1, insert: "" }
           ];
-          let at = editFrom + lines2[0].length + 1;
+          let at2 = editFrom + lines2[0].length + 1;
           for (const row of lines2.slice(1, -1)) {
             const next = tableRowToLine(row);
             let prefix = 0;
@@ -26380,13 +26389,13 @@ function placementCandidates(source2) {
               suffix++;
             if (row !== next)
               edits.push({
-                from: at + prefix,
-                to: at + row.length - suffix,
+                from: at2 + prefix,
+                to: at2 + row.length - suffix,
                 insert: next.slice(prefix, next.length - suffix)
               });
-            at += row.length + 1;
+            at2 += row.length + 1;
           }
-          edits.push({ from: at - 1, to: editTo, insert: "" });
+          edits.push({ from: at2 - 1, to: editTo, insert: "" });
           return edits;
         }
         return [{ from: editFrom, to: editTo, insert }];
@@ -26523,11 +26532,11 @@ function fallbackBlock(source2, name2, count) {
     to: offsets[match.index + match[0].length - 1] + 1
   }));
   const blocks = [...tables];
-  let at = 0;
+  let at2 = 0;
   for (const line of source2.split("\n")) {
-    const to = at + line.length;
-    if (!tables.some((table2) => at < table2.to && to > table2.from)) blocks.push({ from: at, to });
-    at = to + 1;
+    const to = at2 + line.length;
+    if (!tables.some((table2) => at2 < table2.to && to > table2.from)) blocks.push({ from: at2, to });
+    at2 = to + 1;
   }
   const block = blocks.find(
     ({ from, to }) => parserNames(parseMarkup(source2.slice(0, from) + source2.slice(to)).lines).filter(
@@ -26633,9 +26642,9 @@ function findRetiredMarkup(source2) {
           id: hidden ? "plain-export" : "rename-exotic",
           label: hidden ? "Change to export" : "Change to <exotic \u2026 />",
           structural: false,
-          edits: positions.map((at, index) => ({
-            from: at,
-            to: at + 1,
+          edits: positions.map((at2, index) => ({
+            from: at2,
+            to: at2 + 1,
             insert: index === 0 && !hidden ? "exotic" : ""
           }))
         }
@@ -26827,14 +26836,14 @@ function variableNameIssues(text, defined, native) {
       )
     )
   ];
-  const at = (name2) => references.find((ref) => ref.name === name2);
+  const at2 = (name2) => references.find((ref) => ref.name === name2);
   for (const [index, earlier] of order.entries()) {
     if (!defined(earlier)) continue;
     for (const later of order.slice(index + 1)) {
       if (later.length <= earlier.length || !later.startsWith(earlier)) continue;
       const holder = isHolderName(later);
       if (!holder && !defined(later)) continue;
-      const range = (holder ? at(earlier) : at(later)) ?? { from: 0, to: 0 };
+      const range = (holder ? at2(earlier) : at2(later)) ?? { from: 0, to: 0 };
       push({
         severity: "warning",
         message: holder ? `Variable #${earlier} clashes with the names braces generate (Zb\u2026): rename #${earlier}.` : `#${earlier} is used before #${later}, so its value also replaces the start of #${later}: rename one of them.`,
@@ -26850,6 +26859,52 @@ function variableNameIssues(text, defined, native) {
 // packages/core/src/exportLegacy.ts
 init_map();
 init_numbers();
+
+// packages/core/src/translationAge.ts
+var translationMaxAge = 90 * 24 * 60 * 60 * 1e3;
+function firstEnglishChange(english, source2) {
+  if (!english?.updatedAt || !source2) return void 0;
+  const made = Date.parse(source2);
+  const current2 = Date.parse(english.updatedAt);
+  if (made === current2) return void 0;
+  const revisions = [];
+  for (const [revision2, at2] of Object.entries(english.replaced ?? {})) {
+    if (Date.parse(revision2) === made) return Date.parse(at2);
+    revisions.push(Date.parse(revision2));
+  }
+  if (made > current2) return void 0;
+  return Math.min(current2, ...revisions.filter((revision2) => revision2 > made));
+}
+function translationTooOld(english, source2, at2) {
+  const first = firstEnglishChange(english, source2);
+  return first !== void 0 && at2 > first + translationMaxAge;
+}
+function replacedEnglish(before, after, at2) {
+  if (!before?.updatedAt || !after) return before?.replaced;
+  if (before.updatedAt === after.updatedAt) return before.replaced;
+  const when = new Date(at2).toISOString();
+  const current2 = Date.parse(after.updatedAt ?? "");
+  const entries = Object.entries({
+    ...before.replaced,
+    [before.updatedAt]: when,
+    // A batch can bring English written earlier. boundTranslationSources then marks the
+    // translations of the English it replaces as made just before it.
+    ...current2 < Date.parse(before.updatedAt) && {
+      [new Date(current2 - 1).toISOString()]: when
+    }
+  }).filter(([revision2]) => revision2 !== after.updatedAt).sort(([, a], [, b]) => Date.parse(a) - Date.parse(b));
+  const old = entries.filter(([, date5]) => at2 > Date.parse(date5) + translationMaxAge).length;
+  const kept = entries.slice(Math.max(0, old - 1));
+  return kept.length ? Object.fromEntries(kept) : void 0;
+}
+function withReplacedEnglish(before, after, at2) {
+  const { en } = after.text;
+  const stored = before?.text.en;
+  if (!en || at2 === void 0 && !en.replaced && !stored?.replaced) return after;
+  const { replaced: _submitted, ...entry } = en;
+  const replaced = at2 === void 0 ? stored?.replaced : replacedEnglish(stored, en, at2);
+  return { ...after, text: { ...after.text, en: { ...entry, ...replaced && { replaced } } } };
+}
 
 // packages/core/src/globals/inPlace.ts
 init_braces();
@@ -26921,15 +26976,15 @@ function rewriteGlobalRenames(source2, renames) {
 function rewriteTooltipGlobals(document, renames) {
   if (!renames.length) return document;
   const text = { ...document.text };
-  let changed = false;
+  let changed2 = false;
   for (const lang of Object.keys(text)) {
     const cell = text[lang];
     const rewritten = rewriteGlobalRenames(cell.text, renames);
     if (rewritten === cell.text) continue;
     text[lang] = { ...cell, text: rewritten };
-    changed = true;
+    changed2 = true;
   }
-  return changed ? { ...document, text } : document;
+  return changed2 ? { ...document, text } : document;
 }
 
 // packages/core/src/showcasePublication.ts
@@ -27187,7 +27242,7 @@ function protectCommentedGlobalImports(source2) {
     (line, offset) => comments.some(({ from, to }) => from <= offset && offset < to) ? ` ${line}` : line
   );
 }
-function resolveGlobalsInPlace(source2, language, { definitions, unavailable }) {
+function resolveGlobalsInPlace(source2, language, { definitions, unavailable, onRead }) {
   source2 = bindInPlaceLocalVariables(source2, { definitions, unavailable });
   const requirePublished = (kind2, name2) => {
     if (unavailable?.[kind2]?.has(name2) && !Object.hasOwn(definitions[kind2] ?? {}, name2))
@@ -27197,6 +27252,7 @@ function resolveGlobalsInPlace(source2, language, { definitions, unavailable }) 
     const entries = definitions[kind2];
     if (!entries || !Object.hasOwn(entries, name2)) return;
     const entry = entries[name2];
+    if (needed) onRead?.(kind2, name2);
     const selected = globalsInPlaceDefinition(entry, language);
     if (!selected && needed)
       throw new MissingGlobalTranslation(
@@ -27224,14 +27280,14 @@ function resolveGlobalsInPlace(source2, language, { definitions, unavailable }) 
   );
   const fill = (text2) => {
     let result = "";
-    let at = 0;
+    let at2 = 0;
     for (const { name: name2, from, to } of inPlaceVariableUses(text2)) {
       const body2 = lookup("variables", name2)?.trim();
       if (body2 === void 0) continue;
-      result += text2.slice(at, from) + (body2 === "empty" ? "" : body2);
-      at = to;
+      result += text2.slice(at2, from) + (body2 === "empty" ? "" : body2);
+      at2 = to;
     }
-    return at ? result + text2.slice(at) : text2;
+    return at2 ? result + text2.slice(at2) : text2;
   };
   if (unavailable?.variables?.size)
     for (const { name: name2 } of inPlaceVariableUses(source2)) requirePublished("variables", name2);
@@ -27330,12 +27386,11 @@ function exportFacts(facts) {
     ...facts.itemName === void 0 ? {} : { itemName: facts.itemName }
   };
 }
-var translationMaxAge = 90 * 24 * 60 * 60 * 1e3;
-function usesEnglishFallback(tooltip, language) {
+function usesEnglishFallback(tooltip, language, at2) {
   const english = tooltip.text.en;
   const translation = tooltip.text[language];
   return Boolean(
-    language !== "en" && english && english.text.trim() !== "" && translation && (translation.sourceUpdatedAt !== void 0 && Date.parse(english.updatedAt) - Date.parse(translation.sourceUpdatedAt) > translationMaxAge || translation.text.includes("#{=") && numberTokens(translation.text).some((token2) => {
+    language !== "en" && english && english.text.trim() !== "" && translation && ((at2 === void 0 ? translation.sourceUpdatedAt !== void 0 && Date.parse(english.updatedAt) - Date.parse(translation.sourceUpdatedAt) > translationMaxAge : translationTooOld(english, translation.sourceUpdatedAt, at2)) || translation.text.includes("#{=") && numberTokens(translation.text).some((token2) => {
       const retired2 = token2.id === void 0 ? void 0 : english.numbers?.retired[token2.id];
       return retired2 === null || typeof retired2 === "object" && retired2.fallback.includes(language);
     }))
@@ -27499,15 +27554,17 @@ function exportLegacy(tooltips, now, catalog, aliases = {}, options) {
     if (canonical[tooltip.hash]) throw new Error(`Duplicate tooltip hash: ${tooltip.hash}`);
     const english = tooltip.text.en;
     const editor = {};
-    const globals2 = options?.globalsInPlace;
-    const libraryText = globals2 ? globalsInPlaceLibraryText(tooltip.hash) : void 0;
+    const shared = options?.globalsInPlace;
+    const libraryText = shared ? globalsInPlaceLibraryText(tooltip.hash) : void 0;
     const descriptions = {
       ...tooltip.legacy?.updateTracker?.descriptions
     };
     for (const language of languages2) {
       const translation = tooltip.text[language];
       if (!translation) continue;
-      let englishFallback = usesEnglishFallback(tooltip, language);
+      const rule = language === "en" ? void 0 : shared?.translationAge?.(tooltip.hash, language);
+      const globals2 = rule?.options ?? shared;
+      let englishFallback = usesEnglishFallback(tooltip, language, rule?.at);
       let exported = englishFallback && english ? english : translation;
       let resolved = exported.text.includes("#{=") && english ? resolveNumberTokens(exported.text, numberValues(english, language)) : exported.text;
       if (libraryText === void 0) {
@@ -27770,10 +27827,10 @@ function admitToPublishAccount(raw, entry) {
 }
 function recordInPublishAccount(raw, opId, outcome2) {
   const index = readPublishAccount(raw);
-  const at = index.entries.findIndex((entry) => entry.opId === opId);
-  if (at < 0) return void 0;
+  const at2 = index.entries.findIndex((entry) => entry.opId === opId);
+  if (at2 < 0) return void 0;
   const entries = [...index.entries];
-  entries[at] = { ...entries[at], ...outcome2 };
+  entries[at2] = { ...entries[at2], ...outcome2 };
   return { entries };
 }
 
@@ -27922,7 +27979,7 @@ function translationEnglishGate(input2) {
 function translationExpectedDigest(entry) {
   return translationReviewDigest(entry ?? null);
 }
-function translationEnglishDigest(entry) {
+function translationEnglishDigest({ replaced: _replaced, ...entry }) {
   if (!("text" in entry) || !entry.numbers) return translationReviewDigest(entry);
   const { numbers, ...english } = entry;
   const retired2 = Object.fromEntries(
@@ -27964,7 +28021,7 @@ async function composeTooltipTranslation(live, lang, entry, fallbackIds, liveAli
   }
   if (english && numbers) {
     const retired2 = { ...numbers.retired };
-    let changed = false;
+    let changed2 = false;
     for (const [id, value2] of Object.entries(numbers.retired)) {
       if (!value2 || typeof value2 !== "object") continue;
       const enabled = wanted.has(Number(id));
@@ -27973,9 +28030,9 @@ async function composeTooltipTranslation(live, lang, entry, fallbackIds, liveAli
         ...value2,
         fallback: enabled ? [...value2.fallback, lang] : value2.fallback.filter((code) => code !== lang)
       };
-      changed = true;
+      changed2 = true;
     }
-    if (changed) text.en = { ...english, numbers: { ...numbers, retired: retired2 } };
+    if (changed2) text.en = { ...english, numbers: { ...numbers, retired: retired2 } };
   }
   const tooltip = { ...live, text };
   return { tooltip, marker: await publishableHash(tooltip, liveAliases) };
@@ -29027,6 +29084,325 @@ init_prepare();
 init_schemas3();
 init_model();
 
+// packages/core/src/globals/translationAge.ts
+init_prepare();
+
+// packages/core/src/removedLines.ts
+init_zod();
+init_languages();
+init_legacy();
+init_schemas3();
+init_model();
+init_syntax();
+var removedLinesPath = "live/removed-lines.json";
+var removedLineSchema = external_exports.union([
+  external_exports.object({
+    kind: globalKindSchema,
+    id: globalIdSchema,
+    name: external_exports.string(),
+    removedAt: timestampSchema,
+    kept: external_exports.partialRecord(langSchema, external_exports.string())
+  }).strict(),
+  external_exports.object({
+    kind: external_exports.literal("tooltip"),
+    hash: hashSchema,
+    name: external_exports.string(),
+    removedAt: timestampSchema,
+    kept: external_exports.partialRecord(langSchema, external_exports.string())
+  }).strict()
+]);
+var removedLinesSchema = external_exports.object({
+  version: external_exports.literal(1),
+  destination: external_exports.string(),
+  lines: external_exports.array(removedLineSchema)
+}).strict();
+var lineKey = (line) => line.kind === "tooltip" ? `${line.hash}/${line.name}` : line.id;
+var linePast = (line, at2) => at2 > Date.parse(line.removedAt) + translationMaxAge;
+var exportOpen = /^export [A-z0-9 ]+ \(/gm;
+var exportName = (block) => block.slice(0, block.indexOf("(")).replace(/export|hidden/gi, "").trim();
+var exportsOf = (text) => text?.includes("export ") ? extractBlocks(text.replace(/\r/g, ""), "export") : {};
+var lineSource = (line) => line.kind === "tooltip" ? line.hash : globalAggregateHash(line.kind);
+function definesLine(document, line) {
+  const text = document?.text.en?.text.replace(/\r/g, "") ?? "";
+  const names = line.kind === "variables" ? extractVariables(text) : line.kind === "titles" ? extractBlocks(text, "title") : exportsOf(text);
+  return Object.hasOwn(names, line.name);
+}
+function withoutExport(text, name2) {
+  let result = "";
+  let at2 = 0;
+  for (const { from, to } of markupBlocks(text, exportOpen)) {
+    if (exportName(text.slice(from, to)) !== name2) continue;
+    result += text.slice(at2, from);
+    at2 = text[to] === "\n" ? to + 1 : to;
+  }
+  return at2 ? (result + text.slice(at2)).trimEnd() : text;
+}
+function withRemovedLines(tooltip, lines2) {
+  const own2 = lines2.filter((line) => line.kind === "tooltip" && line.hash === tooltip.hash);
+  if (!own2.length) return tooltip;
+  const text = { ...tooltip.text };
+  for (const [key, cell] of Object.entries(text)) {
+    const lang = key;
+    if (lang === "en") continue;
+    let body2 = cell.text.replace(/\r/g, "");
+    for (const { name: name2, kept } of own2) {
+      const declared = Object.hasOwn(exportsOf(body2), name2);
+      if (kept[lang] === void 0) {
+        if (declared) body2 = withoutExport(body2, name2);
+      } else if (!declared) body2 = `${body2}
+export hidden ${name2} (
+${kept[lang]}
+)`;
+    }
+    text[lang] = { ...cell, text: body2 };
+  }
+  return { ...tooltip, text };
+}
+function withKeptDefinitions(definitions, lines2) {
+  const shared = lines2.filter((line) => line.kind !== "tooltip");
+  if (!shared.length) return definitions;
+  const result = {
+    exports: Object.assign(/* @__PURE__ */ Object.create(null), definitions.exports),
+    variables: Object.assign(/* @__PURE__ */ Object.create(null), definitions.variables),
+    titles: Object.assign(/* @__PURE__ */ Object.create(null), definitions.titles)
+  };
+  for (const line of shared) {
+    if (result[line.kind][line.name]?.en) continue;
+    result[line.kind][line.name] = Object.fromEntries(
+      Object.entries(line.kept).map(([lang, body2]) => [lang, { body: body2 }])
+    );
+  }
+  return result;
+}
+
+// packages/core/src/globals/translationAge.ts
+function definitionsAt(definitions, expired, only) {
+  return Object.fromEntries(
+    Object.entries(definitions).map(([kind2, entries]) => [
+      kind2,
+      Object.assign(
+        /* @__PURE__ */ Object.create(null),
+        Object.fromEntries(
+          Object.entries(entries ?? {}).map(([name2, entry]) => {
+            const judged = !only || only(kind2, name2);
+            return [
+              name2,
+              Object.fromEntries(
+                Object.entries(entry).flatMap(
+                  ([lang, value2]) => lang !== "en" && judged && expired(kind2, name2, lang) ? [] : [[lang, lang === "en" ? value2 : { body: value2.body }]]
+                )
+              )
+            ];
+          })
+        )
+      )
+    ])
+  );
+}
+function withTranslationAge(options, {
+  at: at2,
+  source: source2,
+  replaces,
+  exportOptions,
+  expired = (kind2, name2, lang) => {
+    const entry = options.definitions[kind2]?.[name2];
+    return translationTooOld(entry?.en, entry?.[lang]?.sourceUpdatedAt, at2);
+  }
+}) {
+  const cells = /* @__PURE__ */ new Map();
+  const cell = (hash2, lang, judge) => {
+    const key = `${hash2}/${lang}/${judge}`;
+    const cached2 = cells.get(key);
+    if (cached2) return cached2 === "open" ? "open" : cached2.text;
+    cells.set(key, "open");
+    const input2 = source2(hash2);
+    const translation = input2?.document.text[lang];
+    let text;
+    if (input2 && translation) {
+      const { en } = input2.document.text;
+      const row = exportLegacy(
+        [{ ...input2.document, text: { ...en && { en }, [lang]: translation } }],
+        0,
+        void 0,
+        {},
+        {
+          ...exportOptions,
+          globalsInPlace: {
+            // The pending names govern authored text only.
+            definitions: options.definitions,
+            ...!input2.published && { unavailable: options.unavailable },
+            translationAge: () => rule(judge || !keeps(input2, lang))
+          }
+        }
+      )[input2.document.hash];
+      const entry = row && !isLegacyAliasStub(row) ? row.editor[lang] : void 0;
+      if (entry && !entry.englishFallback) text = entry.main;
+    }
+    cells.set(key, { text });
+    return text;
+  };
+  const keeps = (input2, lang) => !!input2?.published?.(lang);
+  const imports = (judge) => (text, lang) => {
+    if (!text.includes("import ")) return void 0;
+    for (const line of markupImports(text)) {
+      const match = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
+      if (!match) continue;
+      const name2 = match[1].trim();
+      const imported = cell(Number(match[2]), lang, judge);
+      if (imported === "open") continue;
+      if (imported === void 0 || name2 !== "main" && name2 !== "secondary" && !Object.hasOwn(exportsOf(imported), name2))
+        return new MissingGlobalTranslation("exports", name2, lang, "missing");
+    }
+  };
+  const judged = {
+    ...options,
+    definitions: definitionsAt(options.definitions, expired),
+    importFallback: imports(true)
+  };
+  const kept = {
+    ...options,
+    definitions: definitionsAt(options.definitions, expired, replaces ?? (() => false)),
+    importFallback: imports(false)
+  };
+  const rule = (judge) => judge ? { at: at2, options: judged } : { at: -Infinity, options: kept };
+  return {
+    ...options,
+    // The proof reads every reader with one library: all translations a reader may still use.
+    definitions: definitionsAt(options.definitions, expired, () => false),
+    translationAge: (hash2, lang) => rule(!keeps(source2(hash2), lang)),
+    translated: (hash2, lang) => typeof cell(hash2, lang, false) === "string",
+    rule
+  };
+}
+
+// packages/core/src/lineReaders.ts
+init_languages();
+init_prepare();
+function reader(view, lines2, lang) {
+  const kinds = {
+    exports: { ...view.definitions.exports },
+    variables: { ...view.definitions.variables },
+    titles: { ...view.definitions.titles }
+  };
+  const names = /* @__PURE__ */ new Map();
+  const exported = /* @__PURE__ */ new Map();
+  for (const line of lines2) {
+    if (line.kind === "tooltip") {
+      exported.set(`${line.hash}/${line.name}`, lineKey(line));
+      continue;
+    }
+    names.set(`${line.kind}/${line.name}`, lineKey(line));
+    const body2 = line.text?.[lang] ?? kinds[line.kind][line.name]?.[lang]?.body;
+    kinds[line.kind][line.name] = { [lang]: { body: body2 || "x" } };
+  }
+  const direct = (source2) => {
+    const found = /* @__PURE__ */ new Set();
+    let text = source2;
+    if (names.size || source2.includes("import "))
+      try {
+        text = resolveGlobalsInPlace(source2, lang, {
+          definitions: kinds,
+          onRead: (kind2, name2) => {
+            const key = names.get(`${kind2}/${name2}`);
+            if (key) found.add(key);
+          }
+        });
+      } catch {
+      }
+    return { found, text };
+  };
+  const resolved = /* @__PURE__ */ new Map();
+  const cellOf = (hash2, part) => {
+    const key = `${hash2}/${part}`;
+    let value2 = resolved.get(key);
+    if (!value2) {
+      const cell = view.cell(hash2, lang);
+      value2 = direct(cell?.[part] ?? "");
+      resolved.set(key, value2);
+    }
+    return value2;
+  };
+  const follow = ({ found, text }, hash2, part, reads, visited) => {
+    for (const key of found) reads.add(key);
+    if (!text.includes("import ")) return;
+    const other = part === "main" ? "secondary" : "main";
+    for (const line of markupImports(text)) {
+      const match = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
+      const target = match ? view.canonical(Number(match[2])) : hash2;
+      if (target === void 0 || !match && !line.startsWith("import self")) continue;
+      const name2 = match ? match[1].trim() : other;
+      if (match) {
+        const key = exported.get(`${target}/${name2}`);
+        if (key) reads.add(key);
+      }
+      const node2 = `${target}/${name2}/${part}`;
+      if (visited.has(node2)) continue;
+      visited.add(node2);
+      if (name2 === "main" || name2 === "secondary") {
+        follow(cellOf(target, name2), target, part, reads, visited);
+        continue;
+      }
+      const body2 = exportsOf(view.cell(target, lang)?.[other])[name2];
+      if (body2 !== void 0) follow(direct(body2), target, part, reads, visited);
+    }
+  };
+  return {
+    tooltip: (hash2) => {
+      const reads = /* @__PURE__ */ new Set();
+      const cell = view.cell(hash2, lang);
+      if (!cell) return reads;
+      follow(cellOf(hash2, "main"), hash2, "main", reads, /* @__PURE__ */ new Set());
+      if (cell.secondary !== cell.main)
+        follow(cellOf(hash2, "secondary"), hash2, "secondary", reads, /* @__PURE__ */ new Set());
+      return reads;
+    },
+    shared: (body2) => {
+      const reads = /* @__PURE__ */ new Set();
+      follow(direct(body2), void 0, "main", reads, /* @__PURE__ */ new Set());
+      return reads;
+    }
+  };
+}
+function lineReaders(view, lines2, langs) {
+  const result = new Map(
+    lines2.map((line) => [lineKey(line), {}])
+  );
+  if (!lines2.length) return result;
+  for (const lang of langs) {
+    const find = reader(view, lines2, lang);
+    const add = (key) => result.get(key)[lang] ??= { tooltips: [], shared: [] };
+    for (const hash2 of view.hashes) {
+      for (const key of find.tooltip(hash2)) add(key).tooltips.push(hash2);
+    }
+    for (const [kind2, entries] of Object.entries(view.definitions))
+      for (const [name2, entry] of Object.entries(entries ?? {})) {
+        const body2 = entry[lang]?.body;
+        const self = lines2.find((line) => line.kind === kind2 && line.name === name2);
+        if (!body2 || self) continue;
+        for (const key of find.shared(body2)) add(key).shared.push(name2);
+      }
+  }
+  return result;
+}
+function newLineUses({ hash: hash2, before, after }, lines2, canonical) {
+  const others = lines2.filter((line) => line.kind !== "tooltip" || line.hash !== hash2);
+  if (!others.length) return [];
+  return languages2.flatMap((lang) => {
+    const text = after[lang]?.text;
+    if (!text || text === before?.[lang]?.text) return [];
+    const reads = (source2) => reader(
+      { hashes: [], canonical, cell: () => void 0, definitions: { exports: {}, variables: {}, titles: {} } },
+      others,
+      lang
+    ).shared(source2?.replace(/\r/g, "") ?? "");
+    const old = reads(before?.[lang]?.text);
+    const now = reads(text);
+    return others.flatMap(
+      (line) => now.has(lineKey(line)) && !old.has(lineKey(line)) ? [{ line, lang }] : []
+    );
+  });
+}
+
 // packages/core/src/index.ts
 init_inPlaceReview();
 
@@ -29065,21 +29441,22 @@ init_map();
 function isTranslatable(tooltip, aliases = {}) {
   return tooltip.hash !== showcaseTooltipHash && resolveAlias(tooltip.hash, aliases) === tooltip.hash && !!tooltip.text.en?.text.trim() && !tooltip.archive;
 }
-function translationStateOf(tooltip, language) {
+function translationStateOf(tooltip, language, at2) {
   const english = tooltip.text.en;
   const translation = tooltip.text[language];
   if (!translation) return { state: "missing" };
   const sourceUpdatedAt = translation.sourceUpdatedAt;
   const ageMs = sourceUpdatedAt ? Date.parse(english.updatedAt) - Date.parse(sourceUpdatedAt) : 0;
+  const changed2 = at2 === void 0 ? void 0 : firstEnglishChange(english, sourceUpdatedAt);
   const retired2 = english.numbers?.retired;
   const removedNumbers = retired2 && numberTokens(translation.text).some(({ id }) => id !== void 0 && Object.hasOwn(retired2, id));
   if (removedNumbers || sourceUpdatedAt && ageMs > 0)
     return {
       state: "outdated",
       ...removedNumbers ? { reason: "numbers" } : {},
-      ageMs: Math.max(0, ageMs),
+      ageMs: Math.max(0, at2 !== void 0 && changed2 !== void 0 ? at2 - changed2 : ageMs),
       sourceUpdatedAt,
-      exportedInEnglish: usesEnglishFallback(tooltip, language)
+      exportedInEnglish: usesEnglishFallback(tooltip, language, at2)
     };
   return { state: "current" };
 }
@@ -30608,7 +30985,7 @@ function fittingAliases(generated, config2, items) {
       ([key, { members: members3 }]) => members3.map((hash2) => [hash2, Number(key)])
     )
   );
-  for (const [key, { canonical, by, at }] of Object.entries(config2.removed ?? {})) {
+  for (const [key, { canonical, by, at: at2 }] of Object.entries(config2.removed ?? {})) {
     const hash2 = Number(key);
     if (home.has(hash2)) continue;
     const main2 = home.get(canonical) ?? canonical;
@@ -30616,7 +30993,7 @@ function fittingAliases(generated, config2, items) {
     const members3 = [...group?.members ?? [main2], hash2];
     const basis = group?.basis ?? aliasGroupBasis(main2, members3, items);
     if (!basis) continue;
-    groups[main2] = { ...group ?? { kind: "S", by, at }, basis, members: members3 };
+    groups[main2] = { ...group ?? { kind: "S", by, at: at2 }, basis, members: members3 };
     home.set(main2, main2).set(hash2, main2);
   }
   return effectiveAliases(generated, { version: 1, rejected: {}, groups }, items).aliases;
@@ -30642,15 +31019,15 @@ function effectiveAliases(generated, input2, items) {
       issues.push({ canonical, reason: "Canonical missing, excluded, or generated alias" });
       continue;
     }
-    const changed2 = "Canonical no longer satisfies alias group basis";
+    const changed3 = "Canonical no longer satisfies alias group basis";
     if (category(base) !== historicalCategoryKey(group.basis.categoryId)) {
-      issues.push({ canonical, reason: changed2 });
+      issues.push({ canonical, reason: changed3 });
       continue;
     }
     const renamed = name(base) !== group.basis.name.trim().toLowerCase();
     const same2 = (hash2) => sameSandboxPerks(items[hash2], base);
     if (renamed && !group.members.every((hash2) => generated[hash2] || same2(hash2)))
-      issues.push({ canonical, reason: changed2 });
+      issues.push({ canonical, reason: changed3 });
     const eligibleMembers = [];
     for (const hash2 of group.members) {
       if (hash2 === canonical) continue;
@@ -30686,9 +31063,9 @@ function effectiveAliases(generated, input2, items) {
     }
   }
   for (const key of Object.keys(aliases)) resolveAlias(Number(key), aliases);
-  let changed;
+  let changed2;
   do {
-    changed = false;
+    changed2 = false;
     for (const [key, group] of Object.entries(groups.groups)) {
       const canonical = Number(key), item = items[key];
       if (!item || !enhanced(item) || generated[key]) continue;
@@ -30703,11 +31080,11 @@ function effectiveAliases(generated, input2, items) {
             member,
             reason: "Enhanced member no longer shares the canonical base group"
           });
-          changed = true;
+          changed2 = true;
         }
       }
     }
-  } while (changed);
+  } while (changed2);
   return { aliases, issues };
 }
 function composeAliases(generated, groups, items, conflicts = {}, pointers) {
@@ -31784,10 +32161,10 @@ import { createHash as createHash8, createPublicKey as createPublicKey3, verify 
 init_schedule();
 
 // apps/worker/src/stamp.ts
-function stampUploads(entries, changed, livePerks, now, uploader) {
+function stampUploads(entries, changed2, livePerks, now, uploader) {
   for (const [key, entry] of Object.entries(entries)) {
     if (isLegacyAliasStub(entry)) continue;
-    if (changed.has(entry.hash)) {
+    if (changed2.has(entry.hash)) {
       entry.lastUpload = now;
       entry.uploadedBy = uploader;
       continue;
@@ -31817,6 +32194,11 @@ function splitCompendiumCopies(tooltips) {
   }
   return { tooltips: rest, links, copies };
 }
+
+// apps/web/src/services/translationAge.ts
+var on = false;
+var at = () => on ? Date.now() : void 0;
+var usesEnglishFallback2 = (tooltip, lang) => usesEnglishFallback(tooltip, lang, at());
 
 // apps/web/src/services/draftKeys.ts
 var isGlobalKey = (key) => typeof key === "string" && /^g_[A-Za-z0-9_-]{8,80}$/.test(key);
@@ -31919,7 +32301,7 @@ function previewNumberGlobals(tooltip, lang, globals2) {
         ...input2,
         // Only the deferred parser reads this; constructing editor globals never scans a draft.
         get fallback() {
-          return usesEnglishFallback(tooltip, lang);
+          return usesEnglishFallback2(tooltip, lang);
         },
         hasImportedNumbers: (hash2) => !!globals2.imports && !!numberedImports.get(globals2.imports)?.(hash2)
       }
@@ -31929,9 +32311,9 @@ function previewNumberGlobals(tooltip, lang, globals2) {
   return result;
 }
 function resolvedImport(tooltip, lang, text, live = false) {
-  if (live && usesEnglishFallback(tooltip, lang)) text = tooltip.text.en.text;
+  if (live && usesEnglishFallback2(tooltip, lang)) text = tooltip.text.en.text;
   if (lang === "en" || !text.includes("#{=")) return text;
-  if (!live && usesEnglishFallback(tooltip, lang)) return tooltip.text.en?.text ?? "?";
+  if (!live && usesEnglishFallback2(tooltip, lang)) return tooltip.text.en?.text ?? "?";
   try {
     return resolveNumberTokens(
       text,
@@ -32807,10 +33189,10 @@ function editDue(io, tree, edit) {
   if (stableStringify(next.data) !== stableStringify(current2.data))
     tree[schedulePaths.due] = io.writeBlob(json2(next.data));
 }
-function editIndex(io, tree, batch, hashes, at) {
+function editIndex(io, tree, batch, hashes, at2) {
   const current2 = scheduleIndexSchema.safeParse(advisory(io, tree, schedulePaths.index));
   if (!current2.success) return;
-  const entry = scheduleIndexEntry(batch, hashes, at);
+  const entry = scheduleIndexEntry(batch, hashes, at2);
   const batches = current2.data.batches.some((b) => b.id === batch.id) ? current2.data.batches.map((b) => b.id === batch.id ? entry : b) : [...current2.data.batches, entry];
   const terminal = batches.filter((b) => b.status === "published" || b.status === "cancelled").sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
   const drop2 = new Set(
@@ -33113,8 +33495,8 @@ function withoutTagSymbols(parts) {
     if (part.text !== void 0 || part.classNames?.length !== 1) return part;
     const element = part.classNames[0];
     if (!elementTagNames.includes(element)) return part;
-    for (let at = index + 1; at < parts.length; at++) {
-      const next = parts[at];
+    for (let at2 = index + 1; at2 < parts.length; at2++) {
+      const next = parts[at2];
       if (next.classNames?.[0] === "enhancedArrow" || next.text?.trim() === "" && !next.classNames?.length)
         continue;
       if (next.classNames?.[0] === "elementText" && next.classNames[1] === element) return {};
@@ -33743,10 +34125,10 @@ function setProjectedAssociations(perks, hash2, associated) {
   const row = perks[hash2];
   if (!row || !("editor" in row)) return;
   if (sameAssociations(row.associated ?? [], associated)) return;
-  const changed = { ...row };
-  if (associated.length) changed.associated = associated;
-  else delete changed.associated;
-  perks[hash2] = changed;
+  const changed2 = { ...row };
+  if (associated.length) changed2.associated = associated;
+  else delete changed2.associated;
+  perks[hash2] = changed2;
 }
 function sameAssociations(before, after, compareKind = true) {
   const kind2 = (entry) => typeof entry === "number" ? "related" : entry.kind;
@@ -33776,14 +34158,14 @@ function preservePublishedConsumerData(previous, candidate) {
         };
     }
     for (const language of Object.keys(old.editor)) {
-      const reader = old.editor[language];
+      const reader2 = old.editor[language];
       const next = current2.editor[language];
-      if (!reader || !next || next.main !== reader.main || next.secondary !== reader.secondary || next.englishFallback !== reader.englishFallback)
+      if (!reader2 || !next || next.main !== reader2.main || next.secondary !== reader2.secondary || next.englishFallback !== reader2.englishFallback)
         continue;
-      const source2 = /^import secondary from (\d+) *$/.exec(reader.secondary)?.[1];
+      const source2 = /^import secondary from (\d+) *$/.exec(reader2.secondary)?.[1];
       if (!source2) continue;
-      if (reader.main.trim() === `import main from ${source2}`) continue;
-      const importLanguage = reader.englishFallback ? "en" : language;
+      if (reader2.main.trim() === `import main from ${source2}`) continue;
+      const importLanguage = reader2.englishFallback ? "en" : language;
       const oldSource = previous[source2];
       const nextSource = candidate[source2];
       const oldPart = oldSource && "editor" in oldSource && oldSource.editor[importLanguage];
@@ -33791,7 +34173,7 @@ function preservePublishedConsumerData(previous, candidate) {
       if (oldPart && /^import self *$/.test(oldPart.secondary) && nextPart && nextPart.main === nextPart.secondary && nextPart.secondary.trim() !== "import self") {
         output2 = {
           ...output2,
-          editor: { ...output2.editor, [language]: { ...next, secondary: reader.main } }
+          editor: { ...output2.editor, [language]: { ...next, secondary: reader2.main } }
         };
       }
     }
@@ -33800,18 +34182,18 @@ function preservePublishedConsumerData(previous, candidate) {
   return candidate;
 }
 function comparePublishImpact(convert, before, after, selected, resolveConsumer = (_preset, compare) => compare()) {
-  const changed = /* @__PURE__ */ new Map();
+  const changed2 = /* @__PURE__ */ new Map();
   let compared = 0;
   for (const preset of legacyPresets) {
     const result = resolveConsumer(preset, () => compareConsumer(preset), compared);
     compared += result.compared;
     for (const row of result.rows) {
-      const prior = changed.get(row.hash);
+      const prior = changed2.get(row.hash);
       if (prior) {
         prior.descriptions.push(...row.descriptions);
         prior.metadata.push(...row.metadata);
       } else {
-        changed.set(row.hash, {
+        changed2.set(row.hash, {
           ...row,
           descriptions: [...row.descriptions],
           metadata: [...row.metadata]
@@ -33819,7 +34201,7 @@ function comparePublishImpact(convert, before, after, selected, resolveConsumer 
       }
     }
   }
-  return [...changed.values()].sort(
+  return [...changed2.values()].sort(
     (a, b) => Number(b.dependent && !!b.descriptions.length) - Number(a.dependent && !!a.descriptions.length) || Number(!!b.descriptions.length) - Number(!!a.descriptions.length) || a.hash - b.hash
   );
   function compareConsumer(preset) {
@@ -33912,6 +34294,364 @@ function unloweredEntry(entries) {
   for (const [hash2, entry] of Object.entries(entries))
     if (strings2(entry).some(unlowered)) return hash2;
   return void 0;
+}
+
+// scripts/publisher/removedLines.ts
+function ageScope({
+  documents,
+  aliases,
+  moves
+}, at2) {
+  const selected = selectedInactiveMoves(
+    moves,
+    documents.map(({ hash: hash2 }) => hash2),
+    aliases
+  );
+  const inactive = ({ hash: hash2 }) => isMovedInactive(hash2, selected);
+  return {
+    at: at2,
+    documents: documents.filter((document) => document.hash !== showcaseTooltipHash && !inactive(document)),
+    removed: documents.filter(inactive).map(({ hash: hash2 }) => hash2),
+    aliases: activeAliases(aliases, selected)
+  };
+}
+var releasedDocuments = ({ age }, documents) => age ? documents.map((document) => withRemovedLines(document, age.lines)) : documents;
+function recordRemovedLines(pub, tree, lines2) {
+  if (!lines2.length && !tree[removedLinesPath]) return;
+  tree[removedLinesPath] = pub.git.writeBlob(removedLinesFile(pub, lines2));
+}
+var removedLinesFile = (pub, lines2) => `${JSON.stringify(
+  removedLinesSchema.parse({ version: 1, destination: pub.options.liveBranch, lines: lines2 }),
+  null,
+  2
+)}
+`;
+function removedLinesAt(pub, tree) {
+  if (!tree[removedLinesPath]) return [];
+  const record3 = removedLinesSchema.parse(pub.read(tree, removedLinesPath));
+  if (record3.destination !== pub.options.liveBranch)
+    throw new Error("The removed lines belong to another LIVE branch.");
+  return record3.lines;
+}
+var liveCell = (live, hash2, lang) => {
+  const row = live.perks[hash2];
+  return row && "editor" in row ? row.editor[lang] : void 0;
+};
+var publishedIn = (live, hash2, lang) => {
+  const cell = liveCell(live, hash2, lang);
+  return !!cell && !cell.englishFallback;
+};
+var liveCanonical = (live, hash2) => {
+  const row = live.perks[hash2];
+  return row && "aliasOf" in row ? row.aliasOf : hash2;
+};
+function ageOptions(options, live, published, lines2, scope, replaces, testNativeBaseEnhanced = false) {
+  const drafts = new Map(scope.documents.map((document) => [document.hash, document]));
+  const gone = new Set(scope.removed);
+  const sources = /* @__PURE__ */ new Map();
+  return withTranslationAge(
+    { ...options, definitions: withKeptDefinitions(options.definitions, lines2) },
+    {
+      at: scope.at,
+      replaces,
+      exportOptions: { testNativeBaseEnhanced },
+      source: (hash2) => {
+        if (sources.has(hash2)) return sources.get(hash2);
+        let canonical = resolveAlias(hash2, scope.aliases);
+        if (canonical === hash2 && !drafts.has(hash2)) canonical = liveCanonical(live, hash2);
+        const draft = drafts.get(canonical);
+        const document = draft ?? (gone.has(canonical) ? void 0 : published(canonical));
+        const source2 = document && {
+          document: withRemovedLines(document, lines2),
+          ...!draft && { published: (lang) => publishedIn(live, canonical, lang) }
+        };
+        sources.set(hash2, source2);
+        return source2;
+      }
+    }
+  );
+}
+function planLines(input2) {
+  const { live, scope, lines: lines2, selected, previous } = input2;
+  const at2 = new Date(scope.at).toISOString();
+  const drafts = new Map(scope.documents.map((document) => [document.hash, document]));
+  const gone = new Set(scope.removed);
+  const scoped = scope.language ? [scope.language] : languages2;
+  const translations = scoped.filter((lang) => lang !== "en");
+  const label = (hash2) => live.perks[hash2]?.name || drafts.get(hash2)?.custom?.name || String(hash2);
+  const candidates = [];
+  const taken = new Set(
+    input2.current.flatMap(
+      (entry) => entry.tombstone || !entry.definitions.en ? [] : [`${entry.kind}/${entry.name}`]
+    )
+  );
+  for (const line of lines2) {
+    const restored = line.kind === "tooltip" ? Object.hasOwn(exportsOf(drafts.get(line.hash)?.text.en?.text), line.name) || gone.has(line.hash) : taken.has(`${line.kind}/${line.name}`) || input2.current.some(
+      ({ id, tombstone, definitions }) => id === line.id && !tombstone && !!definitions.en
+    );
+    if (!restored) candidates.push({ ...line, kept: { ...line.kept }, origin: "pending" });
+  }
+  const known = new Set(candidates.map(lineKey));
+  for (const entry of selected) {
+    const old = previous.get(entry.id);
+    if (!old || old.tombstone || known.has(entry.id)) continue;
+    const english = !!old.definitions.en && (!!entry.tombstone || !entry.definitions.en);
+    const kept = {};
+    for (const lang of translations) {
+      const definition = old.definitions[lang];
+      if (definition && (english || !entry.definitions[lang]) && !translationTooOld(old.definitions.en, definition.sourceUpdatedAt, scope.at))
+        kept[lang] = definition.body;
+    }
+    if (english || Object.keys(kept).length)
+      candidates.push({
+        kind: entry.kind,
+        id: entry.id,
+        name: old.name,
+        removedAt: at2,
+        kept,
+        origin: english ? "english" : "translation"
+      });
+  }
+  for (const hash2 of [...drafts.keys(), ...gone]) {
+    const source2 = input2.source(hash2);
+    if (!source2) continue;
+    const old = withRemovedLines(source2, lines2);
+    const draft = drafts.get(hash2);
+    const names = new Set(Object.values(old.text).flatMap(({ text }) => Object.keys(exportsOf(text))));
+    if (!draft) names.add("main");
+    for (const name2 of names) {
+      if (known.has(`${hash2}/${name2}`)) continue;
+      const has = (document, lang) => Object.hasOwn(exportsOf(document?.text[lang]?.text), name2);
+      const english = has(old, "en") && !has(draft, "en");
+      const kept = {};
+      for (const lang of translations)
+        if (has(old, lang) && (!draft || english || !has(draft, lang)))
+          kept[lang] = exportsOf(old.text[lang].text)[name2];
+      if (!draft || english || Object.keys(kept).length)
+        candidates.push({
+          kind: "tooltip",
+          hash: hash2,
+          name: name2,
+          removedAt: at2,
+          kept,
+          origin: !draft ? "gone" : english ? "english" : "translation"
+        });
+    }
+  }
+  if (!candidates.length) return { lines: [], refill: [], tooltipIssues: /* @__PURE__ */ new Map() };
+  const published = new Map(input2.documents().map((document) => [document.hash, document]));
+  const historical2 = input2.historical();
+  const texts = candidates.map((line) => ({
+    ...line,
+    text: {
+      ...line.kind !== "tooltip" && {
+        en: previous.get(line.id)?.definitions.en?.body ?? "x"
+      },
+      ...line.kept
+    }
+  }));
+  const hashes = [.../* @__PURE__ */ new Set([...published.keys(), ...drafts.keys()])].filter(
+    (hash2) => globalsInPlaceLibraryText(hash2) === void 0
+  );
+  const afterHashes = hashes.filter((hash2) => !gone.has(hash2));
+  const afterCanonical = (hash2) => {
+    const canonical = resolveAlias(hash2, scope.aliases);
+    return canonical === hash2 && !drafts.has(hash2) ? liveCanonical(live, hash2) : canonical;
+  };
+  const cell = (document, hash2, lang, older) => {
+    const text = document?.text[lang]?.text;
+    if (text === void 0) return void 0;
+    const main2 = text.replace(/\r/g, "");
+    const row = older ? liveCell(live, hash2, lang) : void 0;
+    return {
+      main: main2,
+      secondary: row && !row.englishFallback && row.secondary !== row.main ? row.secondary : main2
+    };
+  };
+  const memo2 = (read) => {
+    const values = /* @__PURE__ */ new Map();
+    return (hash2, lang) => {
+      const key = `${hash2}/${lang}`;
+      if (!values.has(key)) values.set(key, read(hash2, lang));
+      return values.get(key);
+    };
+  };
+  const readers = (view, counts2) => {
+    const found = lineReaders({ ...view, cell: memo2(view.cell) }, texts, scoped);
+    for (const use of historical2) {
+      const line = texts.find(
+        ({ kind: kind2, name: name2 }) => kind2 === use.kind && name2 === use.name
+      );
+      if (!line || !scoped.includes(use.lang) || !counts2(use.hash, use.lang)) continue;
+      const entry = found.get(lineKey(line))[use.lang] ??= { tooltips: [], shared: [] };
+      if (!entry.tooltips.includes(use.hash)) entry.tooltips.push(use.hash);
+    }
+    return found;
+  };
+  const beforeDefinitions = withKeptDefinitions(input2.before.definitions, lines2);
+  const beforeDocument = new Map(
+    hashes.flatMap((hash2) => {
+      const document = published.get(hash2);
+      return document ? [[hash2, withRemovedLines(document, lines2)]] : [];
+    })
+  );
+  const isPublished = (hash2, lang) => publishedIn(live, hash2, lang);
+  const now = readers(
+    {
+      hashes,
+      canonical: (hash2) => liveCanonical(live, hash2),
+      cell: (hash2, lang) => isPublished(hash2, lang) ? cell(beforeDocument.get(hash2), hash2, lang, true) : void 0,
+      definitions: beforeDefinitions
+    },
+    isPublished
+  );
+  const chosen = /* @__PURE__ */ new Set([...drafts.keys(), ...gone]);
+  const changed2 = new Set(selected.map(({ id }) => id));
+  const changedNames = new Set(selected.flatMap(({ id, name: name2 }) => [name2, previous.get(id)?.name]));
+  const uses = (found) => !!found && found.tooltips.length + found.shared.length > 0;
+  const touched = (line, lang) => {
+    if (line.kind === "tooltip" ? drafts.has(line.hash) : changed2.has(line.id)) return true;
+    const found = now.get(lineKey(line))?.[lang];
+    return !!found && (found.tooltips.some((hash2) => chosen.has(hash2)) || found.shared.some((name2) => changedNames.has(name2)));
+  };
+  const replaced = new Set(selected.map((entry) => `${entry.kind}/${entry.name}`));
+  const heldDraft = (document) => {
+    let text = document.text;
+    for (const line of candidates)
+      if (line.kind === "tooltip" && line.hash === document.hash) {
+        for (const lang of Object.keys(line.kept))
+          if (!text[lang])
+            text = {
+              ...text,
+              [lang]: { ...published.get(line.hash).text[lang], text: "", sourceUpdatedAt: document.text.en?.updatedAt }
+            };
+      }
+    return text === document.text ? document : { ...document, text };
+  };
+  let after;
+  for (; ; ) {
+    const options = ageOptions(
+      input2.after,
+      live,
+      (hash2) => published.get(hash2),
+      candidates,
+      { ...scope, documents: scope.documents.map(heldDraft) },
+      (kind2, name2) => replaced.has(`${kind2}/${name2}`),
+      input2.testNativeBaseEnhanced
+    );
+    const document = (hash2) => drafts.get(hash2) ?? published.get(hash2);
+    const translated = memo2(
+      (hash2, lang) => lang === "en" ? !!document(hash2)?.text.en : options.translated(hash2, lang)
+    );
+    after = readers(
+      {
+        hashes: afterHashes,
+        canonical: afterCanonical,
+        cell: (hash2, lang) => {
+          const source2 = document(hash2);
+          return source2 && translated(hash2, lang) ? cell(withRemovedLines(heldDraft(source2), candidates), hash2, lang, !drafts.has(hash2)) : void 0;
+        },
+        definitions: options.definitions
+      },
+      (hash2, lang) => !chosen.has(hash2) && isPublished(hash2, lang) && translated(hash2, lang)
+    );
+    let retired2 = false;
+    for (const line of candidates)
+      for (const lang of Object.keys(line.kept)) {
+        if (!scoped.includes(lang)) continue;
+        if (uses(after.get(lineKey(line))?.[lang]) && !(line.origin === "pending" && linePast(line, scope.at) && touched(line, lang)))
+          continue;
+        delete line.kept[lang];
+        retired2 = true;
+      }
+    if (!retired2) break;
+  }
+  const plan = { lines: [], refill: [], tooltipIssues: /* @__PURE__ */ new Map() };
+  const refuse2 = (line, issue2) => {
+    if (line.kind === "tooltip") {
+      if (!plan.tooltipIssues.has(line.hash)) plan.tooltipIssues.set(line.hash, issue2);
+    } else plan.sharedIssue ??= issue2;
+  };
+  for (const line of candidates) {
+    const found = after.get(lineKey(line));
+    const name2 = line.kind !== "tooltip" ? line.name : line.name === "main" ? `tooltip ${label(line.hash)}` : `${line.name} of tooltip ${label(line.hash)}`;
+    for (const lang of scoped) {
+      const readers2 = found[lang];
+      const held = lang === "en" ? line.origin !== "translation" : lang in line.kept;
+      if (!readers2 || !held) continue;
+      const homeless = line.kind === "tooltip" && lang !== "en" && chosen.has(line.hash) && !drafts.get(line.hash)?.text[lang];
+      if (line.origin === "pending" && !homeless) continue;
+      if (line.origin === "english" && lang !== "en" && !homeless) continue;
+      const tooltips = readers2.tooltips.filter(
+        (hash2) => line.kind !== "tooltip" || hash2 !== line.hash
+      );
+      const names = [...tooltips.map((hash2) => `tooltip ${label(hash2)}`), ...readers2.shared];
+      if (!names.length) continue;
+      const list = names.slice(0, 5).join(", ") + (names.length > 5 ? `, and ${names.length - 5} more` : "");
+      const language = lang === "en" ? "" : ` in ${lang}`;
+      refuse2(
+        line,
+        `${list[0].toUpperCase()}${list.slice(1)} still ${names.length > 1 ? "use" : "uses"} ${name2}${language}.`
+      );
+    }
+  }
+  const pending = candidates.filter(({ origin }) => origin === "pending");
+  if (pending.length) {
+    const authored2 = (document, canonical, among, definitions, older) => lineReaders(
+      {
+        hashes: among,
+        canonical,
+        cell: memo2((hash2, lang) => cell(document(hash2), hash2, lang, older(hash2))),
+        definitions
+      },
+      texts.filter(({ origin }) => origin === "pending"),
+      scoped
+    );
+    const had = authored2(
+      (hash2) => published.get(hash2),
+      (hash2) => liveCanonical(live, hash2),
+      hashes,
+      beforeDefinitions,
+      () => true
+    );
+    const has = authored2(
+      (hash2) => drafts.get(hash2) ?? published.get(hash2),
+      afterCanonical,
+      afterHashes,
+      withKeptDefinitions(input2.after.definitions, pending),
+      (hash2) => !drafts.has(hash2)
+    );
+    for (const line of pending)
+      for (const lang of scoped) {
+        const old = had.get(lineKey(line))[lang];
+        const next = has.get(lineKey(line))[lang];
+        const hash2 = next?.tooltips.find((hash3) => !old?.tooltips.includes(hash3));
+        if (hash2 !== void 0)
+          plan.tooltipIssues.set(
+            drafts.has(hash2) ? hash2 : [...drafts.keys()][0] ?? hash2,
+            `Tooltip ${label(hash2)}${lang === "en" ? "" : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`
+          );
+        const shared = next?.shared.find((name2) => !old?.shared.includes(name2));
+        if (shared !== void 0)
+          plan.sharedIssue ??= `${shared}${lang === "en" ? "" : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`;
+      }
+  }
+  const refill = /* @__PURE__ */ new Set();
+  for (const line of candidates) {
+    if (line.origin === "pending") {
+      const before = lines2.find((old) => lineKey(old) === lineKey(line));
+      for (const lang of Object.keys(before.kept))
+        if (!(lang in line.kept)) {
+          for (const hash2 of now.get(lineKey(line))[lang]?.tooltips ?? [])
+            if (!chosen.has(hash2)) refill.add(hash2);
+        }
+    }
+    if (line.origin === "translation" || line.origin === "gone") continue;
+    const { origin: _origin, ...record3 } = line;
+    plan.lines.push(record3);
+  }
+  plan.refill = [...refill];
+  return plan;
 }
 
 // scripts/publisher/globalsInPlace.ts
@@ -34234,7 +34974,18 @@ function releaseOptions(published, saved) {
       unavailable[entry.kind].add(entry.name);
   return { definitions, unavailable };
 }
-function authoredInPlaceOptions(pub, tree, live, plan, documents, aliases) {
+function authoredInPlaceOptions(pub, tree, live, plan, documents, aliases, testNativeBaseEnhanced = false) {
+  const { age } = plan;
+  if (age)
+    return ageOptions(
+      plan.options,
+      live,
+      (hash2) => plan.rewritten.get(hash2) ?? pub.read(tree, `live/tooltips/${hash2}.json`),
+      age.lines,
+      { ...age.scope, documents, aliases },
+      void 0,
+      testNativeBaseEnhanced
+    );
   const drafts = new Map(documents.map((doc) => [doc.hash, doc]));
   return withImportedGlobalsFallback(plan.options, (hash2) => {
     const canonical = resolveAlias(hash2, aliases);
@@ -34333,7 +35084,7 @@ function historicalSecondaries(pub, tree, live) {
     const row = live.perks[hash2];
     const active = row && "editor" in row ? row.editor[lang] : void 0;
     if (!active?.secondary || !independentSecondary(active)) return [];
-    return [{ lang, kind: kind2, name: name2, row: row.name || hash2 }];
+    return [{ hash: hash2, lang, kind: kind2, name: name2, row: row.name || hash2 }];
   });
 }
 function assertHistoricalSecondaries(pub, tree, live, selected, language, uses = historicalSecondaries(pub, tree, live)) {
@@ -34349,7 +35100,14 @@ function refillLanguage(current2, approved) {
   if (!current2 || !approved || current2.secondary === current2.main) return approved;
   return { ...approved, secondary: current2.secondary };
 }
-function withdrawalIssue(selected, previous, saved, published, documents, live) {
+function refillCell(editor, lang, approved, age) {
+  const current2 = editor[lang];
+  if (!age || !current2 || !approved || !!current2.englishFallback === !!approved.englishFallback)
+    return refillLanguage(current2, approved);
+  const { en } = editor;
+  return approved.englishFallback && en && en.secondary !== en.main ? { ...approved, secondary: en.secondary } : approved;
+}
+function withdrawalIssue(selected, previous, saved, published, documents, live, language) {
   if (!previous || previous.tombstone) return;
   const names = /* @__PURE__ */ new Set([selected.name, previous.name]);
   const empty2 = /* @__PURE__ */ new Set();
@@ -34369,10 +35127,11 @@ function withdrawalIssue(selected, previous, saved, published, documents, live) 
     selected.kind === "variables" ? names : empty2,
     selected.kind === "titles" ? names : empty2
   ) || selected.kind === "titles" && text.includes("<title") && text.includes("#") && effectiveSharedNotes(lowerConsumerMarkup(text), { variables: "", titles: "" }, names).length > 0;
-  const reader = documents.find((doc) => Object.values(doc.text).some((cell) => reads(cell.text)));
-  if (reader) return `Tooltip ${reader.custom?.name || reader.hash} still uses ${selected.name}.`;
+  const cells = (values) => language ? values[language] ? [values[language]] : [] : Object.values(values);
+  const reader2 = documents.find((doc) => cells(doc.text).some((cell) => reads(cell.text)));
+  if (reader2) return `Tooltip ${reader2.custom?.name || reader2.hash} still uses ${selected.name}.`;
   const dependency = [...saved.entries, ...published.entries].find(
-    (entry) => entry.id !== selected.id && !entry.tombstone && Object.values(entry.definitions).some((cell) => reads(cell.body))
+    (entry) => entry.id !== selected.id && !entry.tombstone && cells(entry.definitions).some((cell) => reads(cell.body))
   );
   if (dependency) return `${dependency.name} still uses ${selected.name}.`;
 }
@@ -34522,15 +35281,31 @@ function reviewScope(review, published, selected) {
   }
   return scope;
 }
-function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBaseEnhanced = false, review) {
+function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBaseEnhanced = false, review, scope) {
   const { published, saved } = review?.stores ?? inPlaceStores(pub, tree);
-  if (!selection2.length)
-    return {
-      options: releaseOptions(published.store, saved),
-      published,
-      refills: {},
-      rewritten: /* @__PURE__ */ new Map()
-    };
+  if (!selection2.length) {
+    const options2 = releaseOptions(published.store, saved);
+    const rewritten2 = /* @__PURE__ */ new Map();
+    if (!scope) return { options: options2, published, refills: {}, rewritten: rewritten2 };
+    const { age, refill } = releaseLines(pub, tree, live, scope, {
+      before: options2,
+      after: options2,
+      selected: [],
+      previous: new Map(published.store.entries.map((entry) => [entry.id, entry])),
+      current: published.store.entries,
+      documents: () => publishedDocuments(pub, tree, live),
+      testNativeBaseEnhanced
+    });
+    const refills2 = refill.length ? refillPublishedDocuments(
+      live,
+      live,
+      refill.map((hash2) => pub.read(tree, `live/tooltips/${hash2}.json`)),
+      ...age.options(options2, options2),
+      scope.language,
+      testNativeBaseEnhanced
+    ) : {};
+    return { options: options2, published, refills: refills2, rewritten: rewritten2, age };
+  }
   const previous = new Map(published.store.entries.map((entry) => [entry.id, entry]));
   const selected = selection2.map(({ id, expected }) => {
     const entry = saved.entries.find((candidate) => candidate.id === id);
@@ -34540,14 +35315,25 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
       throw new Error(`Only a maintainer can publish the removal of ${entry.name}.`);
     return entry;
   });
-  assertHistoricalSecondaries(pub, tree, live, selected, void 0, review?.secondaries);
+  assertHistoricalSecondaries(
+    pub,
+    tree,
+    live,
+    scope ? selected.filter((entry) => !withdrawsEnglish(entry, previous.get(entry.id))) : selected,
+    void 0,
+    review?.secondaries
+  );
   const allDocs = review?.docs ?? publishedDocuments(pub, tree, live);
-  const scope = review && reviewScope(review, published.store, selected);
-  const liveDocs = scope ? allDocs.filter(({ hash: hash2 }) => scope.has(hash2)) : allDocs;
+  const reach = review && reviewScope(review, published.store, selected);
+  const liveDocs = reach ? allDocs.filter(({ hash: hash2 }) => reach.has(hash2)) : allDocs;
   const globals2 = new GlobalsPublisher(pub);
   const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
+  const chosen = /* @__PURE__ */ new Set([
+    ...scope?.documents.map(({ hash: hash2 }) => hash2) ?? [],
+    ...scope?.removed ?? []
+  ]);
   const removalDocs = withdrawals.length ? [
-    ...allDocs,
+    ...allDocs.filter(({ hash: hash2 }) => !chosen.has(hash2)),
     ...Object.values(globals2.documents(tree, "tooltips")),
     ...globals2.upcoming(tree).flatMap(Object.values)
   ] : [];
@@ -34556,9 +35342,16 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
       entry,
       previous.get(entry.id),
       saved,
-      published.store,
+      // What this publish replaces no longer counts.
+      scope ? {
+        ...published.store,
+        entries: published.store.entries.map(
+          (old) => selected.find(({ id }) => id === old.id) ?? old
+        )
+      } : published.store,
       removalDocs,
-      live
+      live,
+      scope && "en"
     );
     if (issue2) throw new Error(issue2);
   }
@@ -34620,7 +35413,7 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
       if (doc) return rewriteTooltipGlobals(doc, priorRename);
     };
     for (const row of Object.values(live.perks)) {
-      if (!("editor" in row) || scope && !scope.has(row.hash)) continue;
+      if (!("editor" in row) || reach && !reach.has(row.hash)) continue;
       for (const lang of languages2) {
         const cell = row.editor[lang];
         if (!cell || !conflicts(cell.main) && !conflicts(cell.secondary)) continue;
@@ -34697,7 +35490,7 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
   });
   if (selected.some(({ kind: kind2 }) => kind2 === "variables")) {
     for (const tooltip of updatedDocs)
-      for (const [lang, cell] of scope && !scope.has(tooltip.hash) ? [] : Object.entries(tooltip.text))
+      for (const [lang, cell] of reach && !reach.has(tooltip.hash) ? [] : Object.entries(tooltip.text))
         assertLinkVariableValues(
           cell.text,
           `Tooltip ${tooltip.custom?.name || tooltip.hash} (${lang})`,
@@ -34730,31 +35523,87 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
     }
   }
   const publishedDocs = new Map(updatedDocs.map((doc) => [doc.hash, doc]));
+  const lines2 = scope && releaseLines(pub, tree, live, scope, {
+    before: { definitions: globalsInPlaceDefinitions(before.entries) },
+    after: options,
+    selected,
+    previous,
+    current: next.entries,
+    documents: () => updatedDocs,
+    secondaries: review?.secondaries,
+    testNativeBaseEnhanced
+  });
+  if (lines2?.issue) throw new Error(lines2.issue);
   const source2 = (hash2) => {
     const row = live.perks[hash2];
     const document = publishedDocs.get(row && "aliasOf" in row ? row.aliasOf : hash2);
     if (document) return { document };
   };
-  const oldOptions = withImportedGlobalsFallback(
+  const [oldOptions, publishedOptions] = lines2 ? lines2.age.options(
     { definitions: globalsInPlaceDefinitions(before.entries) },
-    source2
-  );
-  const publishedOptions = withImportedGlobalsFallback(
     { definitions: options.definitions },
-    source2
-  );
+    (hash2) => publishedDocs.get(hash2),
+    selected
+  ) : [
+    withImportedGlobalsFallback(
+      { definitions: globalsInPlaceDefinitions(before.entries) },
+      source2
+    ),
+    withImportedGlobalsFallback({ definitions: options.definitions }, source2)
+  ];
   const refills = refillPublishedDocuments(
     live,
     live,
-    scope ? updatedDocs.filter(({ hash: hash2 }) => scope.has(hash2)) : updatedDocs,
+    reach ? updatedDocs.filter(({ hash: hash2 }) => reach.has(hash2)) : updatedDocs,
     oldOptions,
     publishedOptions,
     void 0,
     testNativeBaseEnhanced
   );
-  return { options, published: { ...published, store: next }, refills, rewritten };
+  return {
+    options,
+    published: { ...published, store: next },
+    refills,
+    rewritten,
+    ...lines2 && { age: lines2.age }
+  };
+}
+function releaseLines(pub, tree, live, scope, input2) {
+  const stored = input2.lines ?? removedLinesAt(pub, tree);
+  const read = (hash2) => pub.read(tree, `live/tooltips/${hash2}.json`);
+  const plan = planLines({
+    ...input2,
+    live,
+    scope,
+    lines: stored,
+    source: (hash2) => live.perks[hash2] ? read(hash2) : void 0,
+    historical: () => input2.secondaries ?? historicalSecondaries(pub, tree, live)
+  });
+  return {
+    issue: plan.sharedIssue,
+    refill: plan.refill,
+    age: {
+      scope,
+      lines: plan.lines,
+      issues: plan.tooltipIssues,
+      options: (before, after, source2 = read, selected = []) => {
+        const unselected = { ...scope, documents: [], removed: [], aliases: {} };
+        const rule = (options, lines2, replace2) => ageOptions(
+          options,
+          live,
+          source2,
+          lines2,
+          unselected,
+          replace2 ? (kind2, name2) => selected.some((entry) => entry.kind === kind2 && entry.name === name2) : void 0,
+          input2.testNativeBaseEnhanced
+        );
+        return [rule(before, stored, false), rule(after, plan.lines, true)];
+      }
+    }
+  };
 }
 function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions, publishedOptions, language, testNativeBaseEnhanced = false) {
+  const age = !!publishedOptions.translationAge;
   const affected = [];
   const changedLanguages = /* @__PURE__ */ new Map();
   const refills = {};
@@ -34783,16 +35632,16 @@ function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions,
     if (isLegacyAliasStub(old) || isLegacyAliasStub(filled) || stableStringify(old.editor) === stableStringify(filled.editor))
       continue;
     const perk = live.perks[doc.hash];
-    const changed = (language ? [language] : languages2).filter(
+    const changed2 = (language ? [language] : languages2).filter(
       (lang) => stableStringify(old.editor[lang] ?? null) !== stableStringify(filled.editor[lang] ?? null)
     );
-    if (!changed.length) continue;
+    if (!changed2.length) continue;
     affected.push(doc);
-    changedLanguages.set(doc.hash, changed);
+    changedLanguages.set(doc.hash, changed2);
     const editor = { ...perk.editor };
     const beforeEditor = { ...perk.editor };
-    for (const lang of changed) {
-      editor[lang] = refillLanguage(perk.editor[lang], filled.editor[lang]);
+    for (const lang of changed2) {
+      editor[lang] = refillCell(perk.editor, lang, filled.editor[lang], age);
       beforeEditor[lang] = refillLanguage(perk.editor[lang], old.editor[lang]);
     }
     expectedBefore.perks[doc.hash] = {
@@ -34823,10 +35672,10 @@ function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions,
       const existing = rawPerks[hash2], source2 = raw[hash2];
       if (!("editor" in existing) || isLegacyAliasStub(source2))
         throw new Error(`Missing shared text proof input for ${hash2}.`);
-      const changed = changedLanguages.get(hash2);
+      const changed2 = changedLanguages.get(hash2);
       const editor = { ...existing.editor };
-      for (const lang of changed)
-        editor[lang] = refillLanguage(existing.editor[lang], source2.editor[lang]);
+      for (const lang of changed2)
+        editor[lang] = refillCell(existing.editor, lang, source2.editor[lang], age);
       rawPerks[hash2] = { ...existing, editor };
     }
     proveInPlaceInputs(
@@ -34842,12 +35691,13 @@ function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions,
   }
   return refills;
 }
+var exportNames = (text) => Object.keys(exportsOf(text)).sort().join("/");
 function refillImportedTooltips(pub, tree, plan, documents, aliases, exported) {
   const roots = documents.flatMap(({ hash: hash2 }) => {
     const previous = plan.live.perks[hash2];
     const next = exported[hash2];
     return previous && "editor" in previous && next && !isLegacyAliasStub(next) && languages2.some(
-      (lang) => previous.editor[lang]?.englishFallback !== next.editor[lang]?.englishFallback
+      (lang) => previous.editor[lang]?.englishFallback !== next.editor[lang]?.englishFallback || plan.age && lang !== "en" && (!previous.editor[lang] !== !next.editor[lang] || exportNames(previous.editor[lang]?.main) !== exportNames(next.editor[lang]?.main))
     ) ? [hash2] : [];
   });
   if (!roots.length) return;
@@ -34874,14 +35724,23 @@ function refillImportedTooltips(pub, tree, plan, documents, aliases, exported) {
   });
   if (!snapshots.length) return;
   const options = { definitions: plan.options.definitions };
-  const before = authoredInPlaceOptions(pub, tree, plan.live, { ...plan, options }, [], {});
+  const before = authoredInPlaceOptions(
+    pub,
+    tree,
+    plan.live,
+    { ...plan, options, ...plan.age && { age: { ...plan.age, scope: { ...plan.age.scope, removed: [] } } } },
+    [],
+    {},
+    plan.testNativeBaseEnhanced
+  );
   const after = authoredInPlaceOptions(
     pub,
     tree,
     plan.live,
     { ...plan, options },
     documents,
-    aliases
+    aliases,
+    plan.testNativeBaseEnhanced
   );
   const refills = refillPublishedDocuments(
     plan.live,
@@ -34889,14 +35748,14 @@ function refillImportedTooltips(pub, tree, plan, documents, aliases, exported) {
     snapshots,
     before,
     after,
-    void 0,
+    plan.age?.scope.language,
     plan.testNativeBaseEnhanced
   );
   Object.assign(plan.refills, refills);
   plan.live = { ...plan.live, perks: { ...plan.live.perks, ...refills } };
 }
-function planInPlaceRelease(pub, tree, live, selection2, maintainer, hasTooltipSelection = false, inspectRefusals = false, testNativeBaseEnhanced = false, review) {
-  const plan = (items) => selectedRelease(pub, tree, live, items, maintainer, testNativeBaseEnhanced, review);
+function planInPlaceRelease(pub, tree, live, selection2, maintainer, hasTooltipSelection = false, inspectRefusals = false, testNativeBaseEnhanced = false, review, scope) {
+  const plan = (items) => selectedRelease(pub, tree, live, items, maintainer, testNativeBaseEnhanced, review, scope);
   const refusals = [];
   try {
     return { ...plan(selection2), globals: selection2.map(({ id }) => id), refusals };
@@ -35010,6 +35869,16 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
     }
   }
   const pending = pendingEntries(published.store, saved);
+  const scope = fence.translationAge && {
+    at: pub.options.now(),
+    documents: [],
+    // Without a tooltip in the selection every pointer stays as LIVE has it.
+    aliases: {}
+  };
+  const usable = (entry, lang) => {
+    const cell = entry.definitions[lang];
+    return scope ? !!cell && (lang === "en" || !translationTooOld(entry.definitions.en, cell.sourceUpdatedAt, scope.at)) : !!globalsInPlaceDefinition(entry.definitions, lang);
+  };
   let testNativeBaseEnhanced;
   let review;
   const globalsPending = pending.map((entry) => {
@@ -35031,7 +35900,8 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
         false,
         false,
         testNativeBaseEnhanced,
-        review
+        review,
+        scope
       );
       affected = [.../* @__PURE__ */ new Set([...Object.keys(plan.refills).map(Number), ...plan.rewritten.keys()])];
       renameOnly = !!renamed && Object.keys(plan.refills).length === 0 && stableStringify(sourceIdentity({ ...previous, name: entry.name })) === stableStringify(sourceIdentity(entry));
@@ -35052,8 +35922,9 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
       languages: Object.fromEntries(
         languages2.flatMap((lang) => {
           const before = cell(previous, lang), after = cell(entry, lang);
-          const beforeAvailable = !!previous && !previous.tombstone && !!globalsInPlaceDefinition(previous.definitions, lang);
-          const afterAvailable = !entry.tombstone && !!globalsInPlaceDefinition(entry.definitions, lang);
+          const beforeAvailable = !!previous && !previous.tombstone && // What is out keeps a translation of any age.
+          (scope ? before !== null : usable(previous, lang));
+          const afterAvailable = !entry.tombstone && usable(entry, lang);
           return before !== after || beforeAvailable !== afterAvailable || previous?.name !== entry.name && (before !== null || after !== null) ? [
             [
               lang,
@@ -35086,7 +35957,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
       if (entry.tombstone || pendingIds.has(entry.id)) continue;
       const before = Object.fromEntries(
         languages2.flatMap((lang) => {
-          const definition = globalsInPlaceDefinition(entry.definitions, lang);
+          const definition = scope ? entry.definitions[lang] : globalsInPlaceDefinition(entry.definitions, lang);
           return definition ? [[lang, definition.body]] : [];
         })
       );
@@ -35094,7 +35965,33 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
         reviewDefinitions[entry.id] = before;
     }
   }
-  return { globalsPending, pushed, reviewImports, reviewDefinitions };
+  const list = (items, key, langs) => Object.fromEntries(
+    items.flatMap((item) => {
+      const found = langs(item);
+      return found.length ? [[key(item), found]] : [];
+    })
+  );
+  return {
+    globalsPending,
+    pushed,
+    reviewImports,
+    reviewDefinitions,
+    ...scope && {
+      translationAge: {
+        removedLines: removedLinesAt(pub, tree),
+        english: list(
+          Object.values(input2.perks),
+          ({ hash: hash2 }) => hash2,
+          (row) => "editor" in row ? languages2.filter((lang) => row.editor[lang]?.englishFallback) : []
+        ),
+        expired: list(
+          published.store.entries.filter(({ tombstone }) => !tombstone),
+          ({ id }) => id,
+          (entry) => languages2.filter((lang) => !!entry.definitions[lang] && !usable(entry, lang))
+        )
+      }
+    }
+  };
 }
 
 // scripts/publisher/globals.ts
@@ -35175,6 +36072,8 @@ var publicGlobalSync = (sync) => ({
 // apps/worker/src/globals/plan.ts
 init_merge3();
 init_model();
+init_braces();
+init_aliases();
 init_languages();
 
 // apps/worker/src/http.ts
@@ -35257,8 +36156,8 @@ function checkEnglishRevision(access, head, next, noTranslationImpact, now = Dat
   const after = next.text.en;
   if (!after) return "none";
   const future = () => {
-    const at = Date.parse(after.updatedAt);
-    if (at > now + 5 * 6e4 && !(before && at === Date.parse(before.updatedAt) + 1))
+    const at2 = Date.parse(after.updatedAt);
+    if (at2 > now + 5 * 6e4 && !(before && at2 === Date.parse(before.updatedAt) + 1))
       throw new HttpError(
         422,
         `Tooltip ${next.hash}: the English revision is in the future; check your device clock`
@@ -35367,7 +36266,7 @@ function authorize(access, { base, next }) {
     if (textOf(base, lang) !== textOf(next, lang) && !canEditLanguage(access, lang))
       throw new HttpError(403, "Permission denied");
 }
-function planGlobalChange(change, stored, access, login, at, revision2, aliases) {
+function planGlobalChange(change, stored, access, login, at2, revision2, aliases, age) {
   const { id, base, next } = change;
   if (stored && (stored.id !== id || globalAggregateHash(stored.kind) !== next.hash))
     throw new HttpError(409, "This global has another identity on the server");
@@ -35395,7 +36294,7 @@ function planGlobalChange(change, stored, access, login, at, revision2, aliases)
     if (!stored || !sameContent(base, head)) return conflict(["$exists"]);
     return {
       before: stored,
-      entry: { ...stored, revision: revision2, tombstone: { by: login, at } },
+      entry: { ...stored, revision: revision2, tombstone: { by: login, at: at2 } },
       langs: [],
       changed: true,
       structural: true
@@ -35413,7 +36312,7 @@ function planGlobalChange(change, stored, access, login, at, revision2, aliases)
       refuse(
         `${stored.name} was already renamed ${globalRenameLimit} times. Keep this name, or create a new global`
       );
-    entry.nameHistory.push({ name: stored.name, revision: stored.revision, at, by: login });
+    entry.nameHistory.push({ name: stored.name, revision: stored.revision, at: at2, by: login });
     entry.name = merged.custom.name;
   }
   const langs = [];
@@ -35435,18 +36334,23 @@ function planGlobalChange(change, stored, access, login, at, revision2, aliases)
     const seen = base?.text.en?.updatedAt;
     const behind = !!english && !!seen && !langs.includes("en") && Date.parse(seen) < Date.parse(english.updatedAt);
     const provenance = entry.definitions[lang]?.provenance;
+    const old = entry.definitions[lang];
+    const kept = age && lang === "en" && old && isMarkupOnly(old.body, body2) ? old : void 0;
+    const updatedAt = kept?.updatedAt ?? at2;
+    const replaced = lang !== "en" ? void 0 : age ? replacedEnglish(old, { updatedAt }, Date.parse(at2)) : old?.replaced;
     entry.definitions[lang] = {
       body: body2,
       revision: revision2,
-      updatedAt: at,
-      updatedBy: login,
+      updatedAt,
+      updatedBy: kept?.updatedBy ?? login,
+      ...replaced && { replaced },
       ...lang !== "en" && english && (behind ? { sourceUpdatedAt: seen } : { sourceRevision: english.revision, sourceUpdatedAt: english.updatedAt }),
       // Real migration ancestry is kept; a new definition never gets any.
       ...provenance && { provenance }
     };
   }
-  const changed = !stored || renamed || langs.length > 0;
-  if (changed) entry.revision = revision2;
+  const changed2 = !stored || renamed || langs.length > 0;
+  if (changed2) entry.revision = revision2;
   const checked = entrySchema2.safeParse(entry);
   if (!checked.success)
     throw new HttpError(422, `${entry.name}: ${checked.error.issues[0]?.message ?? "invalid"}`);
@@ -35456,10 +36360,22 @@ function planGlobalChange(change, stored, access, login, at, revision2, aliases)
     before: stored,
     entry: checked.data,
     langs,
-    changed,
-    structural: !stored || renamed || langs.includes("en") && !entry.definitions.en
+    changed: changed2,
+    structural: !stored || renamed || langs.includes("en") && !entry.definitions.en || // Only the Action can tell whether that language still uses it.
+    !!age && langs.some((lang) => !entry.definitions[lang]) || // Only the Action can tell whether English has the line again.
+    !!newLines({ before: stored, entry: checked.data }, age?.lines ?? [], aliases ?? {}).length
   };
 }
+var newLines = ({ before, entry }, lines2, aliases) => {
+  const texts = (record3) => Object.fromEntries(
+    Object.entries(record3?.definitions ?? {}).map(([lang, { body: body2 }]) => [lang, { text: body2 }])
+  );
+  return lines2.length && !entry.tombstone ? newLineUses(
+    { before: texts(before), after: texts(entry) },
+    lines2,
+    (hash2) => resolveAlias(hash2, aliases)
+  ) : [];
+};
 var globalsTrailer = (plans) => plans.length ? `
 Clarity-Globals: ${plans.map(
   ({ before, entry, langs }) => `${entry.id}=${[
@@ -35791,11 +36707,16 @@ var GlobalsPublisher = class {
         }
     return localNames;
   }
+  /** The translation age rule, where it is on, with the lines English has removed. */
+  age(tree) {
+    return globalsFence(this.publisher, tree)?.translationAge ? { lines: removedLinesAt(this.publisher, tree) } : void 0;
+  }
   /** Merges the globals of one staged save into their saved entries; writes nothing. */
   planSave(tree, globals2, access, login, aliases) {
-    const at = new Date(this.options.now()).toISOString();
+    const at2 = new Date(this.options.now()).toISOString();
     const plans = [];
     const conflicts = [];
+    const age = this.age(tree);
     for (const change of globals2) {
       const stored = this.read(tree, paths.entry(change.id));
       try {
@@ -35804,9 +36725,10 @@ var GlobalsPublisher = class {
           stored === void 0 ? null : entrySchema2.parse(stored),
           access,
           login,
-          at,
+          at2,
           randomUUID(),
-          aliases
+          aliases,
+          age
         );
         if ("conflict" in plan) conflicts.push(plan.conflict);
         else plans.push(plan);
@@ -35827,9 +36749,9 @@ var GlobalsPublisher = class {
     const before = captured.saved;
     const stored = new Map(before.entries.map((entry) => [entry.id, entry]));
     const refuse2 = (global, message2) => new HttpError(422, message2, { global });
-    const changed = plans.filter((plan) => plan.changed);
-    const planned = new Map(changed.map((plan) => [plan.entry.id, plan]));
-    const named = changed.filter(
+    const changed2 = plans.filter((plan) => plan.changed);
+    const planned = new Map(changed2.map((plan) => [plan.entry.id, plan]));
+    const named = changed2.filter(
       ({ before: before2, entry }) => !entry.tombstone && before2?.name !== entry.name
     );
     const localNames = named.length ? this.localNames(tree, captured) : /* @__PURE__ */ new Set();
@@ -35839,7 +36761,7 @@ var GlobalsPublisher = class {
     const waiting = before.entries.filter(
       ({ id, tombstone }) => !tombstone && !isPublished.has(id)
     ).length;
-    const beyond = changed.filter((plan) => !plan.before)[Math.max(0, unpublishedGlobalLimit - waiting)];
+    const beyond = changed2.filter((plan) => !plan.before)[Math.max(0, unpublishedGlobalLimit - waiting)];
     if (beyond)
       throw refuse2(
         beyond.entry.id,
@@ -35868,7 +36790,7 @@ var GlobalsPublisher = class {
     const documents = this.documents(tree, "tooltips");
     const entries = [
       ...before.entries.map((entry) => planned.get(entry.id)?.entry ?? entry),
-      ...changed.flatMap((plan) => plan.before ? [] : [plan.entry])
+      ...changed2.flatMap((plan) => plan.before ? [] : [plan.entry])
     ].map((entry) => structuredClone(entry));
     if (renames.length) {
       const revision2 = randomUUID();
@@ -35892,9 +36814,40 @@ var GlobalsPublisher = class {
       preserveNewLanguageSourceStamp: true
     });
     assertGlobalTransition(before, after, documents);
-    const withdrawn = changed.filter(
+    const age = this.age(tree);
+    for (const plan of changed2)
+      for (const { line, lang } of newLines(plan, age?.lines ?? [], captured.authored.aliases)) {
+        const restored = line.kind === "tooltip" ? definesLine(documents[line.hash], line) : after.entries.some(
+          ({ id, kind: kind2, name: name2, tombstone, definitions }) => !tombstone && !!definitions.en && (id === line.id || kind2 === line.kind && name2 === line.name)
+        );
+        if (!restored)
+          throw refuse2(
+            plan.entry.id,
+            `${plan.entry.name}${lang === "en" ? "" : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`
+          );
+      }
+    const withdrawn = changed2.filter(
       ({ before: before2, entry }) => entry.tombstone || before2?.definitions.en && !entry.definitions.en
     );
+    for (const { before: old, entry } of age ? changed2 : []) {
+      if (!old || withdrawn.some((plan) => plan.entry === entry)) continue;
+      for (const lang of languages2) {
+        if (!old.definitions[lang] || entry.definitions[lang]) continue;
+        const readers = Object.values(documents).filter(
+          (document) => document.hash > 3 && !usesEnglishFallback(document, lang, this.options.now())
+        );
+        const used = withdrawalIssue(
+          entry,
+          old,
+          after,
+          after,
+          readers,
+          liveGlobalsInput(this.publisher, live),
+          lang
+        );
+        if (used) throw refuse2(entry.id, used.replace(/\.$/, ` in ${lang}.`));
+      }
+    }
     if (withdrawn.length) {
       const liveInput = liveGlobalsInput(this.publisher, live);
       const tooltips = (sides) => sides.flatMap(Object.values).filter(({ hash: hash2 }) => hash2 > 3);
@@ -35908,7 +36861,9 @@ var GlobalsPublisher = class {
           after,
           captured.published,
           texts,
-          liveInput
+          liveInput,
+          // Other languages may keep the removed text for a while (removedLines.ts).
+          age && "en"
         );
         const used = issue2(saved);
         if (used) throw refuse2(entry.id, used);
@@ -35916,7 +36871,7 @@ var GlobalsPublisher = class {
         if (published)
           throw refuse2(entry.id, `${published} This is its published or scheduled version.`);
         try {
-          assertHistoricalSecondaries(this.publisher, tree, liveInput, [entry]);
+          assertHistoricalSecondaries(this.publisher, tree, liveInput, [entry], age && "en");
         } catch (error62) {
           throw refuse2(entry.id, error62 instanceof Error ? error62.message : String(error62));
         }
@@ -35926,7 +36881,7 @@ var GlobalsPublisher = class {
       if (stableStringify(entry) === stableStringify(stored.get(entry.id) ?? null)) continue;
       this.write(tree, paths.entry(entry.id), entrySchema2.parse(entry));
     }
-    this.append(tree, changed.flatMap((plan) => plan.before ? [] : [plan.entry.id]));
+    this.append(tree, changed2.flatMap((plan) => plan.before ? [] : [plan.entry.id]));
     this.project(tree, after);
   }
   /** New globals go to the end of the catalogue. */
@@ -36168,11 +37123,11 @@ function validateBatchSave({
         merged = result.merged;
       }
       checkEdit(access, stored.proposed, merged);
-      const changed = changedFields(stored.proposed, merged);
-      if (!changed.length) continue;
-      if (batch.status !== "draft" && changed.some((field) => !isTranslationField(field)))
-        throw new HttpError(409, "Unschedule to edit", { hash: change.hash, fields: changed });
-      const proposed = overlay(stored.proposed, merged, changed);
+      const changed2 = changedFields(stored.proposed, merged);
+      if (!changed2.length) continue;
+      if (batch.status !== "draft" && changed2.some((field) => !isTranslationField(field)))
+        throw new HttpError(409, "Unschedule to edit", { hash: change.hash, fields: changed2 });
+      const proposed = overlay(stored.proposed, merged, changed2);
       if (proposed.text.en) {
         const english2 = { ...proposed.text.en };
         const numbers = stored.proposed.text.en?.text === english2.text ? stored.proposed.text.en.numbers : reconcileNumberMap(stored.proposed.text.en, english2, proposed);
@@ -36190,7 +37145,7 @@ function validateBatchSave({
       const edited = change.base.text.en;
       for (const lang of languages2) {
         const entry = proposed.text[lang];
-        if (lang === "en" || !entry || !changed.includes(`text.${lang}`)) continue;
+        if (lang === "en" || !entry || !changed2.includes(`text.${lang}`)) continue;
         let seen = shown.text[lang];
         if (seen && english && !isMarkupOnly(seen.text, entry.text) && Date.parse(seen.sourceUpdatedAt ?? "") > Date.parse(english.updatedAt))
           seen = {
@@ -36255,9 +37210,9 @@ function validateBatchSave({
         continue;
       }
       checkEdit(access, current2, next);
-      const changed = changedFields(current2, next);
-      if (!changed.length) continue;
-      const proposed = overlay(current2, next, changed);
+      const changed2 = changedFields(current2, next);
+      if (!changed2.length) continue;
+      const proposed = overlay(current2, next, changed2);
       if (proposed.text.en) {
         const english = { ...proposed.text.en };
         const numbers = current2?.text.en?.text === english.text ? current2.text.en.numbers : reconcileNumberMap(current2?.text.en, english, proposed);
@@ -36337,6 +37292,57 @@ function validateScheduleMembers(hashes, files, pushed, checkUnpublished = true)
   if (checkUnpublished && unpublished.length)
     refuseScheduleMembers(unpublishedMessage2, unpublished);
   return { members: members3, composed, snapshots, first };
+}
+
+// apps/worker/src/translationAge.ts
+function ageRule(fence, removed, destination, saved) {
+  const { data } = globalsInPlaceFenceSchema.safeParse(fence);
+  if (!data?.translationAge || data.destination !== destination) return void 0;
+  if (removed === void 0 || removed === null) return { lines: [], saved };
+  const record3 = removedLinesSchema.safeParse(removed);
+  if (!record3.success || record3.data.destination !== destination)
+    throw new HttpError(502, `Invalid repository file: ${removedLinesPath}`);
+  return { lines: record3.data.lines, saved };
+}
+var newUses = ({ lines: lines2 }, before, after, aliases) => newLineUses(
+  { hash: after.hash, before: before?.text, after: after.text },
+  lines2,
+  (hash2) => resolveAlias(hash2, aliases)
+);
+function refuseUses(after, uses, source2, globals2 = []) {
+  for (const { line, lang } of uses) {
+    const hash2 = lineSource(line);
+    const created = globals2.some(
+      ({ next }) => next.hash === hash2 && !next.archive && !!next.text.en && next.custom?.name === line.name
+    );
+    if (created || definesLine(source2(hash2), line)) continue;
+    throw new HttpError(
+      422,
+      `Tooltip ${after.custom?.name || after.hash}${lang === "en" ? "" : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`,
+      { hash: after.hash }
+    );
+  }
+}
+var changed = (changes, hash2) => changes.find(({ next }) => next.hash === hash2)?.next;
+async function withAgeRule(rule, before, after, now, aliases, { changes = [], globals: globals2 } = {}) {
+  const uses = rule ? newUses(rule, before, after, aliases) : [];
+  const sources = /* @__PURE__ */ new Map();
+  for (const { line } of uses) {
+    const hash2 = lineSource(line);
+    if (!sources.has(hash2))
+      sources.set(hash2, changed(changes, hash2) ?? await rule.saved(hash2));
+  }
+  refuseUses(after, uses, (hash2) => sources.get(hash2), globals2);
+  return withReplacedEnglish(before, after, rule && now);
+}
+function refuseBatchUses(rule, changes, aliases) {
+  if (!rule?.lines.length) return;
+  for (const { before, next } of changes)
+    refuseUses(
+      next,
+      newUses(rule, before, next, aliases),
+      (hash2) => changed(changes, hash2) ?? rule.saved(hash2)
+    );
 }
 
 // scripts/publisher/currentSave.ts
@@ -36593,11 +37599,11 @@ async function verifyTranslationRevisions(change, head, merged, access, now, his
   }
   return { verified, marked: marked2, restored };
 }
-async function planSaveChanges(input2, access, current2, saveAliases, exporterPin, now = Date.now(), revisionHistory, partTrailers) {
+async function planSaveChanges(input2, access, current2, saveAliases, exporterPin, now = Date.now(), revisionHistory, partTrailers, age) {
   const conflicts = [];
   const tooltips = [];
   const writes = {};
-  const changed = [];
+  const changed2 = [];
   const carried = [];
   const kept = [];
   const marked2 = [];
@@ -36662,6 +37668,7 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
         delete english.numbers;
         if (numbers) english.numbers = numbers;
       }
+      merged = await withAgeRule(age, head, merged, now, saveAliases, input2);
       for (const lang of languages2)
         if (lang !== "en" && merged.text[lang]?.text !== head?.text[lang]?.text)
           refreshNumberFallbacks(merged, lang);
@@ -36719,13 +37726,13 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
       if ((rebased || change.translationRevisions) && !fields.length && head && stableStringify(head) === stableStringify(merged))
         continue;
       writes[`tooltips/${merged.hash}.json`] = merged;
-      changed.push(`${merged.hash}=${fields.join(",") || "none"}`);
+      changed2.push(`${merged.hash}=${fields.join(",") || "none"}`);
     }
   } catch (error62) {
     throw partRefusal(error62, reviewingHash);
   }
   if (conflicts.length) return { conflicts };
-  if (partTrailers) Object.assign(partTrailers, { kept, changed, carried, marked: marked2, restored });
+  if (partTrailers) Object.assign(partTrailers, { kept, changed: changed2, carried, marked: marked2, restored });
   return {
     writes,
     tooltips,
@@ -36733,7 +37740,7 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
     message: `${input2.message}
 
 ${kept.length ? `Clarity-No-Translation-Impact: ${kept.join(",")}
-` : ""}Clarity-Changed: ${changed.join(";") || "none"}${carried.length ? `
+` : ""}Clarity-Changed: ${changed2.join(";") || "none"}${carried.length ? `
 Clarity-Carried: ${carried.join(";")}` : ""}${marked2.length ? `
 Clarity-Still-Correct: ${marked2.join(";")}` : ""}${restored.length ? `
 Clarity-Restored-Translation-Revision: ${restored.join(";")}` : ""}`
@@ -36848,7 +37855,17 @@ async function drainCurrentSaves(pub) {
                 const value2 = pub.read(pub.git.tree(commit2), `tooltips/${hash2}.json`);
                 return value2 === void 0 ? null : tooltipSchema.parse(value2);
               }
-            }
+            },
+            void 0,
+            ageRule(
+              pub.read(tree, globalsInPlacePath),
+              pub.read(tree, removedLinesPath),
+              pub.options.liveBranch,
+              (hash2) => {
+                const value2 = pub.read(tree, `tooltips/${hash2}.json`);
+                return value2 === void 0 ? null : tooltipSchema.parse(value2);
+              }
+            )
           );
           if (!("conflicts" in validated) && Object.keys(validated.writes).some((path) => globalAggregatePath.test(path)) && hasGlobals(tree))
             throw new HttpError(409, "Shared text documents change only through their globals");
@@ -36866,7 +37883,7 @@ async function drainCurrentSaves(pub) {
               globalConflicts: merged.conflicts
             };
           else if (!("conflicts" in validated)) {
-            globals2 = merged.plans.filter(({ changed }) => changed);
+            globals2 = merged.plans.filter(({ changed: changed2 }) => changed2);
             landed = { ...tree };
             for (const [path, tooltip] of Object.entries(validated.writes))
               landed[path] = pub.writeBlob(json2(tooltip));
@@ -37187,6 +38204,24 @@ var SchedulePreparer = class {
         user: intent.requester,
         head: intent.sourceCommit
       });
+      const stored = new Map(members3.map(({ hash: hash2, proposed }) => [hash2, proposed]));
+      refuseBatchUses(
+        ageRule(
+          this.pub.read(tree, globalsInPlacePath),
+          this.pub.read(tree, removedLinesPath),
+          this.pub.options.liveBranch,
+          (hash2) => {
+            const value2 = this.pub.read(tree, `tooltips/${hash2}.json`);
+            return stored.get(hash2) ?? (value2 === void 0 ? null : tooltipSchema.parse(value2));
+          }
+        ),
+        result.written.map(({ hash: hash2, base, proposed }) => ({
+          hash: hash2,
+          before: stored.get(hash2) ?? base,
+          next: proposed
+        })),
+        aliases
+      );
     } catch (error62) {
       if (error62 instanceof HttpError && error62.status < 500)
         throw new ProposalRejected(error62.message, error62.details);
@@ -37382,7 +38417,7 @@ var SchedulePreparer = class {
       }
       ready = request.requestId;
     }
-    const at = iso(this.pub.options.now());
+    const at2 = iso(this.pub.options.now());
     const updated = withEvent(
       this.pub,
       tree,
@@ -37399,7 +38434,7 @@ var SchedulePreparer = class {
       {
         action: "prepared",
         by: intent.requester,
-        at,
+        at: at2,
         hashes: stagedHashes ?? batchMembers(this.pub, tree, batch.id).map((m) => m.hash)
       }
     );
@@ -37408,7 +38443,7 @@ var SchedulePreparer = class {
       json2({
         ...request,
         status: "completed",
-        updatedAt: at,
+        updatedAt: at2,
         retryable: false,
         reasons: [],
         ...this.pub.options.runUrl.startsWith("https://") ? { workflowUrl: this.pub.options.runUrl } : {},
@@ -37460,7 +38495,7 @@ var SchedulePreparer = class {
   }
   async failure(tree, batch, request, error62, checked) {
     const semantic = error62 instanceof PreparationRejected || error62 instanceof ProposalOutputRejected || error62 instanceof InvalidScheduleIntent || error62 instanceof external_exports.ZodError || error62 instanceof SyntaxError || error62 instanceof HttpError && error62.status < 500;
-    const at = iso(this.pub.options.now());
+    const at2 = iso(this.pub.options.now());
     const reason = (error62 instanceof Error ? error62.message : String(error62)).slice(0, 2e3) || "Preparation failed";
     const details = error62 instanceof PreparationRejected || error62 instanceof HttpError ? error62.details : void 0;
     const parsed = external_exports.array(
@@ -37517,9 +38552,9 @@ var SchedulePreparer = class {
       batch,
       {
         ...update,
-        lastPreparationFailure: keepsEarlier ? earlier : { requestId: request.requestId, at, reason }
+        lastPreparationFailure: keepsEarlier ? earlier : { requestId: request.requestId, at: at2, reason }
       },
-      { at, by: checked?.intent.requester ?? batch.createdBy, action: "preparation_failed" }
+      { at: at2, by: checked?.intent.requester ?? batch.createdBy, action: "preparation_failed" }
     );
     tree[schedulePaths.batch(batch.id)] = this.pub.writeBlob(json2(updated));
     const { result: _result, savedChangesDigest: _previousDigest, ...record3 } = request;
@@ -37535,7 +38570,7 @@ var SchedulePreparer = class {
         ...record3,
         status: restored || draftFailed ? "failed" : "needs_attention",
         retryable: !semantic,
-        updatedAt: at,
+        updatedAt: at2,
         reasons,
         ...savedChanges2 ? { savedChangesDigest: savedChanges2.digest } : {},
         ...this.pub.options.runUrl.startsWith("https://") ? { workflowUrl: this.pub.options.runUrl } : {}
@@ -37649,8 +38684,8 @@ var SchedulePreparer = class {
       const due = batch.notBefore ? Date.parse(batch.notBefore) : -Infinity;
       const now = this.pub.options.now();
       const consumed = !!batch.claim || batch.status === "published" || batch.status === "scheduled" && now >= due;
-      const changed = batch.status !== "scheduled" || batch.revision !== stage.revision;
-      if (!stage.ready && !consumed && !changed && now - Date.parse(stage.updatedAt) < 864e5)
+      const changed2 = batch.status !== "scheduled" || batch.revision !== stage.revision;
+      if (!stage.ready && !consumed && !changed2 && now - Date.parse(stage.updatedAt) < 864e5)
         continue;
       if (stage.ready) {
         const requestPath = scheduleIntentPaths.request(stage.id);
@@ -37659,7 +38694,7 @@ var SchedulePreparer = class {
           const request = record3.data;
           try {
             if (consumed) reject("Batch published before these edits landed");
-            if (changed) reject("The accepted schedule changed before these edits landed");
+            if (changed2) reject("The accepted schedule changed before these edits landed");
             const checked = verifiedRequest(this.pub, tree, requestPath);
             const { intent } = checked;
             if (intent.kind !== "save" || intent.scheduledParts !== stage.parts || intent.expectedRevision !== stage.revision || intent.requester.id !== stage.ownerId)
@@ -37830,8 +38865,8 @@ function refuseHeldSetBonuses(tooltips, facts) {
 }
 
 // apps/web/src/features/review/publishDependencies.ts
-var textIn = (tooltip, lang) => usesEnglishFallback(tooltip, lang) ? tooltip.text.en?.text : tooltip.text[lang]?.text;
-function tooltipReads(tooltips, aliases, readers, read, changes, readAssociations = true) {
+var textIn = (tooltip, lang, byAge) => usesEnglishFallback(tooltip, lang, byAge ? -Infinity : void 0) ? tooltip.text.en?.text : tooltip.text[lang]?.text;
+function tooltipReads(tooltips, aliases, readers, read, changes, readAssociations = true, byAge = false) {
   for (const tooltip of readers)
     if (readAssociations)
       for (const { hash: hash2 } of tooltip.associated)
@@ -37840,9 +38875,9 @@ function tooltipReads(tooltips, aliases, readers, read, changes, readAssociation
   for (const lang of languages2) {
     const replacements = /* @__PURE__ */ new Map();
     for (const [hash2, tooltip] of saved) {
-      const before = tooltips[hash2] && textIn(tooltips[hash2], lang);
-      if (!before?.includes("export ")) continue;
-      const after = textIn(tooltip, lang) ?? "";
+      const before = tooltips[hash2] && textIn(tooltips[hash2], lang, byAge);
+      if (!before?.includes("export ") || byAge && lang !== "en") continue;
+      const after = textIn(tooltip, lang, byAge) ?? "";
       if (before === after) continue;
       const exports = extractBlocks(after, "export");
       if (Object.keys(extractBlocks(before, "export")).some((name2) => !Object.hasOwn(exports, name2)))
@@ -37856,7 +38891,7 @@ function tooltipReads(tooltips, aliases, readers, read, changes, readAssociation
           const hash2 = typeof key === "string" ? Number(key) : NaN;
           if (hash2 === replacing) return replacements.get(hash2);
           const t = tooltips[hash2];
-          return t ? textIn(t, lang) ?? "" : void 0;
+          return t ? textIn(t, lang, byAge) ?? "" : void 0;
         }
       }
     );
@@ -37867,7 +38902,7 @@ function tooltipReads(tooltips, aliases, readers, read, changes, readAssociation
       }
     });
     for (const tooltip of readers) {
-      const text = textIn(tooltip, lang);
+      const text = textIn(tooltip, lang, byAge);
       if (text === void 0) continue;
       const validate2 = () => validateTextWithReads(
         text,
@@ -37898,7 +38933,8 @@ function publishDependencies(tooltips, aliases, pending, selected, {
   moves = {},
   published = {},
   projectDormantAssociations = false,
-  livePointers
+  livePointers,
+  translationAge = false
 } = {}) {
   const result = new Map(selected.map((t) => [t.hash, /* @__PURE__ */ new Set()]));
   const active = selected.filter((tooltip) => !isMovedInactive(tooltip.hash, moves));
@@ -37906,11 +38942,12 @@ function publishDependencies(tooltips, aliases, pending, selected, {
     tooltips,
     aliases,
     active,
-    (reader, _source, hash2) => {
-      if (pending.has(hash2)) result.get(reader).add(hash2);
+    (reader2, _source, hash2) => {
+      if (pending.has(hash2)) result.get(reader2).add(hash2);
     },
     void 0,
-    !projectDormantAssociations
+    !projectDormantAssociations,
+    translationAge
   );
   const removedBy = /* @__PURE__ */ new Map();
   for (const key of Object.keys(selectedInactiveMoves(moves, result.keys(), aliases))) {
@@ -37930,14 +38967,16 @@ function publishDependencies(tooltips, aliases, pending, selected, {
       live,
       livePointers ?? aliases,
       selected.flatMap(({ hash: hash2 }) => published[hash2] ? [published[hash2]] : []),
-      (reader, source2, hash2) => {
+      (reader2, source2, hash2) => {
         for (const target of [removedBy.get(source2), removedBy.get(hash2)])
-          if (target !== void 0 && target !== reader) result.get(target).add(reader);
+          if (target !== void 0 && target !== reader2) result.get(target).add(reader2);
         if (livePointers) return;
         if (![1, 2, 3].includes(source2) && !(removedBy.size === 1 && removedBy.has(source2)))
-          uncertain.add(reader);
+          uncertain.add(reader2);
       },
-      { saved: active, beforeEdit: (source2, reader) => result.get(source2).add(reader) }
+      { saved: active, beforeEdit: (source2, reader2) => result.get(source2).add(reader2) },
+      void 0,
+      translationAge
     );
     const [first, ...rest] = uncertain.size ? /* @__PURE__ */ new Set([...removedBy.values(), ...uncertain]) : [];
     if (first !== void 0) {
@@ -37951,19 +38990,19 @@ function publishDependencies(tooltips, aliases, pending, selected, {
 }
 
 // scripts/publisher/selection.ts
-function snapshotReads(reader, tree) {
+function snapshotReads(reader2, tree) {
   const files = async (paths3) => paths3.map((path) => {
-    const value2 = reader.read(tree, path);
+    const value2 = reader2.read(tree, path);
     return value2 === void 0 ? null : { sha: tree[path], value: value2 };
   });
   return { files };
 }
 var message = (error62) => error62 instanceof Error ? error62.message : String(error62);
 var reasonOf = (text) => text.length > 1e3 ? `${text.slice(0, 997)}...` : text;
-function savedDocuments(reader, tree) {
+function savedDocuments(reader2, tree) {
   const read = (key) => {
     if (typeof key !== "string" || !/^(0|[1-9]\d*)$/.test(key)) return void 0;
-    const parsed = tooltipSchema.safeParse(reader.read(tree, `tooltips/${key}.json`)).data;
+    const parsed = tooltipSchema.safeParse(reader2.read(tree, `tooltips/${key}.json`)).data;
     return parsed?.hash === Number(key) ? parsed : void 0;
   };
   return new Proxy({}, {
@@ -37976,12 +39015,12 @@ function savedDocuments(reader, tree) {
     }
   });
 }
-function pairEnglish(reader, tree, prefix, hash2) {
-  const tooltip = tooltipSchema.safeParse(reader.read(tree, `${prefix}/${hash2}.json`)).data;
+function pairEnglish(reader2, tree, prefix, hash2) {
+  const tooltip = tooltipSchema.safeParse(reader2.read(tree, `${prefix}/${hash2}.json`)).data;
   return tooltip?.hash === hash2 ? tooltip.text.en?.text : void 0;
 }
-function switchingPair(reader, tree, pair2, proposed = []) {
-  const english = (prefix, hash2) => pairEnglish(reader, tree, prefix, hash2);
+function switchingPair(reader2, tree, pair2, proposed = []) {
+  const english = (prefix, hash2) => pairEnglish(reader2, tree, prefix, hash2);
   const live = english("live/tooltips", pair2.enhanced);
   const base = english("tooltips", pair2.base);
   const proposedEnglish = (hash2) => proposed.find((tooltip) => tooltip.hash === hash2)?.text.en?.text;
@@ -37989,31 +39028,31 @@ function switchingPair(reader, tree, pair2, proposed = []) {
     (source2) => changedEnhancedVariantSource(source2, english("live/tooltips", pair2.base))
   );
 }
-function composedEnhancedPairRewrites(reader, tree, hashes, aliases, proposed) {
+function composedEnhancedPairRewrites(reader2, tree, hashes, aliases, proposed) {
   const selected = new Set(hashes.map((hash2) => resolveAlias(hash2, aliases)));
   const english = (hash2) => proposed.find((tooltip) => tooltip.hash === hash2)?.text.en?.text;
   return enhancedPublishPairs.filter((pair2) => {
     if (!selected.has(pair2.base) || !selected.has(pair2.enhanced)) return false;
     const base = english(pair2.base);
     const enhanced2 = english(pair2.enhanced);
-    const liveBase = pairEnglish(reader, tree, "live/tooltips", pair2.base);
-    const liveEnhanced = pairEnglish(reader, tree, "live/tooltips", pair2.enhanced);
+    const liveBase = pairEnglish(reader2, tree, "live/tooltips", pair2.base);
+    const liveEnhanced = pairEnglish(reader2, tree, "live/tooltips", pair2.enhanced);
     return liveEnhanced !== void 0 && !sharedEnhancedEnglish(pair2, liveEnhanced) && sharedEnhancedEnglish(pair2, enhanced2) && changedEnhancedVariantSource(base, liveBase) && splitComposedEnhancedPair(pair2, base, enhanced2, liveBase, liveEnhanced);
   });
 }
-function splitEnhancedPair(reader, tree, hashes, aliases, proposed, rewrites = []) {
+function splitEnhancedPair(reader2, tree, hashes, aliases, proposed, rewrites = []) {
   const selected = new Set(hashes.map((hash2) => resolveAlias(hash2, aliases)));
   const split = enhancedPublishPairs.find((pair2) => {
     const hasBase = selected.has(pair2.base);
     const hasEnhanced = selected.has(pair2.enhanced);
     if (!hasBase && !hasEnhanced || hasBase && hasEnhanced && !proposed) return false;
-    if (!switchingPair(reader, tree, pair2, proposed)) return false;
+    if (!switchingPair(reader2, tree, pair2, proposed)) return false;
     if (!hasBase || !hasEnhanced) return true;
     const english = (hash2) => proposed?.find((tooltip) => tooltip.hash === hash2)?.text.en?.text;
     const base = english(pair2.base);
     const enhanced2 = english(pair2.enhanced);
-    const liveBase = pairEnglish(reader, tree, "live/tooltips", pair2.base);
-    const liveEnhanced = pairEnglish(reader, tree, "live/tooltips", pair2.enhanced);
+    const liveBase = pairEnglish(reader2, tree, "live/tooltips", pair2.base);
+    const liveEnhanced = pairEnglish(reader2, tree, "live/tooltips", pair2.enhanced);
     if (base === void 0 || enhanced2 === void 0) return true;
     if (rewrites.includes(pair2)) return false;
     return !sharedEnhancedEnglish(pair2, enhanced2) && changedEnhancedVariantSource(base, liveBase) || splitComposedEnhancedPair(pair2, base, enhanced2, liveBase, liveEnhanced);
@@ -38023,14 +39062,14 @@ function splitEnhancedPair(reader, tree, hashes, aliases, proposed, rewrites = [
     hash: selected.has(split.base) ? split.base : split.enhanced
   };
 }
-function changesPublished(reader, tree, document, moves) {
+function changesPublished(reader2, tree, document, moves) {
   const published = tooltipSchema.safeParse(
-    reader.read(tree, `live/tooltips/${document.hash}.json`)
+    reader2.read(tree, `live/tooltips/${document.hash}.json`)
   ).data;
   return isMovedInactive(document.hash, moves) || !published || publishableHashInput(published) !== publishableHashInput(document);
 }
-function changesDeparted(reader, tree, document, moves, left) {
-  return left.some(({ shown }) => shown !== document.hash) || left.length > 0 && changesPublished(reader, tree, document, moves);
+function changesDeparted(reader2, tree, document, moves, left) {
+  return left.some(({ shown }) => shown !== document.hash) || left.length > 0 && changesPublished(reader2, tree, document, moves);
 }
 function departedMainMessage(main2, showing, facts, perks = {}) {
   const named = (hash2) => `${facts[hash2]?.name ?? perks[hash2]?.name ?? "Tooltip"} (${hash2})`;
@@ -38067,14 +39106,14 @@ function departedMainMessage(main2, showing, facts, perks = {}) {
 }
 var clearedPointerMessage = (hash2) => `Apps show another entry's text for tooltip ${hash2}, so clearing its own text removes nothing. Reload the editor and review again.`;
 async function heldRows(inputs, payload) {
-  const { reader, tree, aliases, stored, moves, facts, perks } = inputs;
+  const { reader: reader2, tree, aliases, stored, moves, facts, perks } = inputs;
   const held = /* @__PURE__ */ new Map();
   const hold = (row) => {
     if (!held.has(row.hash))
       held.set(row.hash, heldRowSchema.parse({ ...row, reason: reasonOf(row.reason) }));
   };
   const document = (prefix, hash2) => {
-    const raw = reader.read(tree, `${prefix}/${hash2}.json`);
+    const raw = reader2.read(tree, `${prefix}/${hash2}.json`);
     const parsed = raw === void 0 ? void 0 : tooltipSchema.safeParse(raw).data;
     return parsed?.hash === hash2 ? parsed : void 0;
   };
@@ -38085,7 +39124,7 @@ async function heldRows(inputs, payload) {
   }
   const saved = /* @__PURE__ */ new Map();
   for (const [canonical, hashes] of roots) {
-    const source2 = document("tooltips", canonical) ?? (isMovedInactive(canonical, stored) && reader.read(tree, `tooltips/${canonical}.json`) === void 0 ? { hash: canonical, text: {}, associated: [] } : void 0);
+    const source2 = document("tooltips", canonical) ?? (isMovedInactive(canonical, stored) && reader2.read(tree, `tooltips/${canonical}.json`) === void 0 ? { hash: canonical, text: {}, associated: [] } : void 0);
     if (!source2) {
       hold({ hash: canonical, code: "changed", reason: "The saved tooltip is missing." });
       continue;
@@ -38106,8 +39145,8 @@ async function heldRows(inputs, payload) {
         code: "activation",
         reason: "A scheduled batch activation conflict on this tooltip waits to be resolved."
       });
-  const github = snapshotReads(reader, tree);
-  const pin = { value: reader.read(tree, publisherPinPath) };
+  const github = snapshotReads(reader2, tree);
+  const pin = { value: reader2.read(tree, publisherPinPath) };
   const active = [...roots.keys()].filter(
     (hash2) => !isMovedInactive(hash2, stored) && moves[hash2]?.derived !== "removed"
   );
@@ -38161,39 +39200,39 @@ async function heldRows(inputs, payload) {
   }
   const dependencies = selectedDependencies(inputs, roots, saved);
   const pairs = enhancedPublishPairs.filter(
-    (pair2) => roots.has(pair2.base) && roots.has(pair2.enhanced) && switchingPair(reader, tree, pair2)
+    (pair2) => roots.has(pair2.base) && roots.has(pair2.enhanced) && switchingPair(reader2, tree, pair2)
   );
   const close = () => {
-    for (let changed = true; changed; ) {
-      changed = false;
+    for (let changed2 = true; changed2; ) {
+      changed2 = false;
       for (const [hash2, showing] of inputs.departedMains ?? []) {
         const document2 = saved.get(hash2);
         const left = showing.filter(
           ({ clearedBy }) => !roots.has(clearedBy) || held.has(clearedBy)
         );
         if (held.has(hash2) || !document2) continue;
-        if (!changesDeparted(reader, tree, document2, moves, left)) continue;
+        if (!changesDeparted(reader2, tree, document2, moves, left)) continue;
         hold({ hash: hash2, code: "refused", reason: departedMainMessage(hash2, left, facts, perks) });
-        changed = true;
+        changed2 = true;
       }
       for (const pair2 of pairs) {
         const { base, enhanced: enhanced2 } = pair2;
         if (held.has(base) === held.has(enhanced2)) continue;
-        const [hash2, on] = held.has(base) ? [enhanced2, base] : [base, enhanced2];
-        hold({ hash: hash2, code: "dependency", reason: enhancedPairPublishMessage(pair2), on });
-        changed = true;
+        const [hash2, on2] = held.has(base) ? [enhanced2, base] : [base, enhanced2];
+        hold({ hash: hash2, code: "dependency", reason: enhancedPairPublishMessage(pair2), on: on2 });
+        changed2 = true;
       }
       for (const [root, needs] of dependencies) {
         if (held.has(root)) continue;
-        const on = needs.find((hash2) => held.has(hash2));
-        if (on === void 0) continue;
+        const on2 = needs.find((hash2) => held.has(hash2));
+        if (on2 === void 0) continue;
         hold({
           hash: root,
           code: "dependency",
-          reason: `Publishes together with held tooltip ${on}.`,
-          on
+          reason: `Publishes together with held tooltip ${on2}.`,
+          on: on2
         });
-        changed = true;
+        changed2 = true;
       }
     }
   };
@@ -38230,7 +39269,8 @@ function retainedReaders({
   publishedAssociations,
   orphans,
   waiting,
-  isPointer
+  isPointer,
+  translationAge
 }, document, kept, stays, saved) {
   const removals = new Set(kept.filter((hash2) => isMovedInactive(hash2, moves)));
   const dropped = /* @__PURE__ */ new Map();
@@ -38245,6 +39285,7 @@ function retainedReaders({
     if (!before || !after) continue;
     const names = /* @__PURE__ */ new Set();
     for (const [lang, cell] of Object.entries(before.text)) {
+      if (translationAge && lang !== "en") continue;
       const now = extractBlocks(after.text[lang]?.text ?? "", "export");
       for (const name2 of Object.keys(extractBlocks(cell?.text ?? "", "export")))
         if (!Object.hasOwn(now, name2)) names.add(name2);
@@ -38273,52 +39314,53 @@ function retainedReaders({
       );
   }
   const read = (hash2) => leaving.get(hash2) ?? resolveAlias(hash2, aliases);
-  const refuse2 = (target, reader, source2, verb) => {
+  const refuse2 = (target, reader2, source2, verb) => {
     const derived2 = moves[target]?.derived;
     refused.set(
       target,
-      derived2 === "removed" ? `${facts[reader]?.name ?? perks?.[reader]?.name ?? "Tooltip"} (${reader}) still ${verb} this text. Change it, or remove it too, and publish that before or together with this removal.` : `Tooltip ${reader} ${verb} ${derived2 ?? "inactive"} tooltip ${source2} on live.`
+      derived2 === "removed" ? `${facts[reader2]?.name ?? perks?.[reader2]?.name ?? "Tooltip"} (${reader2}) still ${verb} this text. Change it, or remove it too, and publish that before or together with this removal.` : `Tooltip ${reader2} ${verb} ${derived2 ?? "inactive"} tooltip ${source2} on live.`
     );
   };
-  const check2 = (reader, { text }, associated, onlyRemoved = false) => {
-    const leaves = (target) => target !== reader && removals.has(target) && !refused.has(target) && (!onlyRemoved || moves[target]?.derived === "removed");
+  const check2 = (reader2, { text }, associated, onlyRemoved = false) => {
+    const leaves = (target) => target !== reader2 && removals.has(target) && !refused.has(target) && (!onlyRemoved || moves[target]?.derived === "removed");
     for (const hash2 of associated)
-      if (leaves(read(hash2))) refuse2(read(hash2), reader, hash2, "associates");
-    for (const cell of Object.values(text))
+      if (leaves(read(hash2))) refuse2(read(hash2), reader2, hash2, "associates");
+    for (const [lang, cell] of Object.entries(text))
       for (const line of markupImports(cell?.text ?? "")) {
         const parts = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
         if (!parts) continue;
         const target = read(Number(parts[2]));
-        if (leaves(target)) refuse2(target, reader, Number(parts[2]), "imports");
-        if (onlyRemoved || target === reader || refused.has(target) || removals.has(target))
+        if (leaves(target)) refuse2(target, reader2, Number(parts[2]), "imports");
+        if (onlyRemoved || target === reader2 || refused.has(target) || removals.has(target))
           continue;
+        if (translationAge && lang !== "en") continue;
         const from = Number(parts[2]);
         const names = dropped.get(waiting?.has(from) ? from : target);
         const name2 = parts[1].split(" ").find((word) => names?.has(word));
         if (name2)
           refused.set(
             target,
-            waiting?.has(from) ? `Tooltip ${reader} imports ${name2} from tooltip ${from} on live, which would show this text, and this text has no ${name2}.` : `Tooltip ${reader} imports ${name2} from this tooltip on live, which this edit removes.`
+            waiting?.has(from) ? `Tooltip ${reader2} imports ${name2} from tooltip ${from} on live, which would show this text, and this text has no ${name2}.` : `Tooltip ${reader2} imports ${name2} from this tooltip on live, which this edit removes.`
           );
       }
   };
   for (const path of Object.keys(tree)) {
-    const reader = Number(/^live\/tooltips\/(\d+)\.json$/.exec(path)?.[1]);
-    if (!Number.isInteger(reader) || !stays(reader) || isPointer?.(reader)) continue;
-    const live = document("live/tooltips", reader);
+    const reader2 = Number(/^live\/tooltips\/(\d+)\.json$/.exec(path)?.[1]);
+    if (!Number.isInteger(reader2) || !stays(reader2) || isPointer?.(reader2)) continue;
+    const live = document("live/tooltips", reader2);
     if (live)
       check2(
-        reader,
+        reader2,
         live,
-        publishedAssociations?.(reader) ?? live.associated.map((entry) => entry.hash)
+        publishedAssociations?.(reader2) ?? live.associated.map((entry) => entry.hash)
       );
   }
   if (gone.length)
-    for (const reader of kept) {
-      const edit = removals.has(reader) ? void 0 : saved.get(reader);
+    for (const reader2 of kept) {
+      const edit = removals.has(reader2) ? void 0 : saved.get(reader2);
       if (edit)
         check2(
-          reader,
+          reader2,
           edit,
           edit.associated.map((entry) => entry.hash),
           true
@@ -38326,7 +39368,7 @@ function retainedReaders({
     }
   return refused;
 }
-function selectedDependencies({ reader, tree, aliases, moves, perks }, roots, saved) {
+function selectedDependencies({ reader: reader2, tree, aliases, moves, perks, translationAge }, roots, saved) {
   const selected = [...roots.keys()].flatMap((hash2) => saved.get(hash2) ?? []);
   const removing = Object.keys(
     selectedInactiveMoves(
@@ -38337,7 +39379,7 @@ function selectedDependencies({ reader, tree, aliases, moves, perks }, roots, sa
   ).some((hash2) => isMovedInactive(Number(hash2), moves));
   let published = {};
   if (removing) {
-    const pushed = pushedSchema.parse(reader.read(tree, "live/pushed.json") ?? {});
+    const pushed = pushedSchema.parse(reader2.read(tree, "live/pushed.json") ?? {});
     published = Object.fromEntries(
       selected.map(({ hash: hash2 }) => {
         if (pushed[hash2] === void 0) {
@@ -38347,13 +39389,13 @@ function selectedDependencies({ reader, tree, aliases, moves, perks }, roots, sa
           );
           return [hash2, perks && silent ? null : void 0];
         }
-        const live = tooltipSchema.safeParse(reader.read(tree, `live/tooltips/${hash2}.json`)).data;
+        const live = tooltipSchema.safeParse(reader2.read(tree, `live/tooltips/${hash2}.json`)).data;
         return [hash2, live?.hash === hash2 ? live : null];
       })
     );
   }
   return publishDependencies(
-    savedDocuments(reader, tree),
+    savedDocuments(reader2, tree),
     aliases,
     // An edit waits for new text it reads, and not for a removal: that one waits for the edit.
     new Set([...roots.keys()].filter((hash2) => moves[hash2]?.derived !== "removed")),
@@ -38361,6 +39403,7 @@ function selectedDependencies({ reader, tree, aliases, moves, perks }, roots, sa
     {
       moves,
       published,
+      translationAge,
       ...perks && {
         livePointers: Object.fromEntries(
           Object.entries(perks).flatMap(
@@ -38369,7 +39412,7 @@ function selectedDependencies({ reader, tree, aliases, moves, perks }, roots, sa
         )
       },
       projectDormantAssociations: pinProjectsDormantAssociations(
-        reader.read(tree, publisherPinPath)
+        reader2.read(tree, publisherPinPath)
       )
     }
   );
@@ -38510,7 +39553,7 @@ function liveEntry(input2, hash2) {
   if (!row || !("editor" in row)) throw new Error(`Missing LIVE tooltip ${hash2}.`);
   return row;
 }
-function effectFacts(input2, hash2, lang, aliases, facts, lookup) {
+function effectFacts(input2, hash2, lang, aliases, facts, lookup, lines2 = []) {
   const perk = lookup[hash2];
   if (!perk) throw new Error(`Missing LIVE tooltip ${hash2}.`);
   const cell = perk.editor[lang];
@@ -38521,6 +39564,9 @@ function effectFacts(input2, hash2, lang, aliases, facts, lookup) {
   if (unloweredEntry({ [hash2]: cell }) || cell.main.includes("{{") || cell.secondary.includes("{{"))
     throw new Error(`Tooltip ${hash2} (${lang}) contains markup held from publication.`);
   const language = cell.englishFallback ? "en" : lang;
+  const keepsLine = lines2.some(
+    (line) => line.kind === "tooltip" && line.kept[lang] !== void 0 && line.hash === (aliases[hash2]?.to ?? hash2)
+  );
   const reads = /* @__PURE__ */ new Set();
   let importWork;
   const importLanguages = /* @__PURE__ */ new Set([lang, "en"]);
@@ -38558,7 +39604,8 @@ function effectFacts(input2, hash2, lang, aliases, facts, lookup) {
     };
     const checked = validateTextWithReads(expanded, language, globals2, false, hash2, aliases);
     const issue2 = checked.issues.find(
-      (value2) => value2.severity === "error" || value2.code === "retired"
+      (value2) => value2.severity === "error" || // A kept line is published as a hidden export, which no author may write any more.
+      value2.code === "retired" && !(keepsLine && value2.message.includes("export hidden"))
     );
     if (issue2) throw new Error(`Tooltip ${hash2} (${lang}): ${issue2.message}`);
     const converted = convertDescription(args);
@@ -38606,7 +39653,7 @@ function effectFacts(input2, hash2, lang, aliases, facts, lookup) {
     } : {}
   };
 }
-function context(pub, tree, live) {
+function context(pub, tree, live, at2) {
   const fence = requireGlobalsMode(pub, tree);
   if (!pub.git.ancestor(fence.migratedLive, live))
     throw new Error("LIVE has no in-place migration.");
@@ -38621,7 +39668,39 @@ function context(pub, tree, live) {
   let priorLookup;
   let readers;
   const document = (hash2) => pub.read(tree, snapshotPath(hash2));
-  const optionsFor = (options = beforeOptions, drafts = []) => authoredInPlaceOptions(pub, tree, input2, { options, rewritten: /* @__PURE__ */ new Map() }, drafts, aliases);
+  const age = !!fence.translationAge;
+  const storedLines = age ? removedLinesAt(pub, tree) : [];
+  const optionsFor = (options = beforeOptions, drafts = [], lines2 = storedLines) => authoredInPlaceOptions(
+    pub,
+    tree,
+    input2,
+    {
+      options,
+      rewritten: /* @__PURE__ */ new Map(),
+      ...age && {
+        age: { scope: { at: at2, documents: drafts, aliases }, lines: [...lines2], issues: /* @__PURE__ */ new Map() }
+      }
+    },
+    drafts,
+    aliases
+  );
+  const linesFor = (lang, documents, selected = [], lines2 = storedLines) => {
+    const store = published.store.entries.map(
+      (old) => selected.find(({ id }) => id === old.id) ?? old
+    );
+    const plan = releaseLines(pub, tree, input2, { at: at2, documents, aliases, language: lang }, {
+      before: beforeOptions,
+      after: releaseOptions({ ...published.store, entries: store }, saved),
+      selected,
+      previous: liveGlobals,
+      current: store,
+      documents: () => publishedDocuments(pub, tree, input2),
+      lines: lines2
+    });
+    const issue2 = plan.issue ?? [...plan.age.issues.values()][0];
+    if (issue2) throw new Error(issue2);
+    return plan;
+  };
   const snapshots = (lang, excluded = /* @__PURE__ */ new Set()) => {
     const documents = [];
     for (const [key, value2] of Object.entries(input2.perks)) {
@@ -38634,9 +39713,9 @@ function context(pub, tree, live) {
     }
     return documents;
   };
-  function checkCombined(store, lang, composed, merged) {
-    const drafts = composed.map((doc) => lane2(doc, lang));
-    const options = optionsFor(releaseOptions(store, saved), drafts);
+  function checkCombined(store, lang, composed, merged, lines2 = storedLines) {
+    const drafts = composed.map((doc) => withRemovedLines(lane2(doc, lang), lines2));
+    const options = optionsFor(releaseOptions(store, saved), drafts, lines2);
     const refills = refillPublishedDocuments(
       input2,
       merged,
@@ -38668,10 +39747,10 @@ function context(pub, tree, live) {
     const { lang } = row;
     const id = row.kind === "tooltip" ? { kind: row.kind, hash: row.hash, lang } : { kind: row.kind, id: row.id, lang };
     const next = { ...input2, perks: { ...input2.perks } };
-    const changed = [];
+    const changed2 = [];
     const refill = (rows) => {
       Object.assign(next.perks, rows);
-      changed.push(...Object.keys(rows).map(Number));
+      changed2.push(...Object.keys(rows).map(Number));
     };
     let tooltip;
     let global;
@@ -38681,6 +39760,7 @@ function context(pub, tree, live) {
     let unchanged;
     let removed;
     let globalFallback = false;
+    let lines2 = storedLines;
     const gate = (result) => {
       if (result.status !== "ready") throw new RowRefusal(result.reason);
     };
@@ -38718,8 +39798,10 @@ function context(pub, tree, live) {
       removed = !entry;
       if (!unchanged) {
         tooltip = await composeTooltipTranslation(liveDoc, lang, entry, fallback, aliases);
-        const projected2 = lane2(tooltip.tooltip, lang);
-        const options = optionsFor(beforeOptions, [projected2]);
+        const plan = age ? linesFor(lang, [tooltip.tooltip]) : void 0;
+        lines2 = plan?.age.lines ?? [];
+        const projected2 = withRemovedLines(lane2(tooltip.tooltip, lang), lines2);
+        const options = optionsFor(beforeOptions, [projected2], lines2);
         assertInPlaceDocuments([projected2], options);
         const filled = exportLegacy([projected2], 0, void 0, {}, { globalsInPlace: options })[hash2];
         if (!filled || isLegacyAliasStub(filled))
@@ -38733,8 +39815,8 @@ function context(pub, tree, live) {
             value: entry ? filled.updateTracker?.descriptions[lang] : void 0
           }
         );
-        changed.push(hash2);
-        if (Boolean(current2.editor[lang]?.englishFallback) !== Boolean(filled.editor[lang]?.englishFallback)) {
+        changed2.push(hash2);
+        if (Boolean(current2.editor[lang]?.englishFallback) !== Boolean(filled.editor[lang]?.englishFallback) || plan?.refill.length || age && exportNames(current2.editor[lang]?.main) !== exportNames(filled.editor[lang]?.main)) {
           refill(
             refillPublishedDocuments(
               input2,
@@ -38767,6 +39849,8 @@ function context(pub, tree, live) {
       removed = !entry;
       if (!unchanged) {
         global = composeGlobalTranslation(previous, lang, entry);
+        const plan = age ? linesFor(lang, [], [global]) : void 0;
+        lines2 = plan?.age.lines ?? [];
         assertHistoricalSecondaries(pub, tree, input2, [global], lang);
         const store = {
           ...published.store,
@@ -38794,8 +39878,7 @@ function context(pub, tree, live) {
             input2,
             next,
             snapshots(lang),
-            optionsFor(),
-            optionsFor(options),
+            ...plan ? plan.age.options(beforeOptions, options, void 0, [global]) : [optionsFor(), optionsFor(options)],
             lang
           )
         );
@@ -38803,7 +39886,7 @@ function context(pub, tree, live) {
     }
     const beforeLookup = priorLookup ??= expandAliases(input2.perks);
     const lookup = Object.create(beforeLookup);
-    for (const hash2 of changed) {
+    for (const hash2 of changed2) {
       const updated = liveEntry(next, hash2);
       lookup[hash2] = updated;
       for (const [alias] of incomingAliases(hash2, aliases)) {
@@ -38816,12 +39899,12 @@ function context(pub, tree, live) {
           };
       }
     }
-    const fact = (data, hash2, expanded) => effectFacts(data, hash2, lang, aliases, pub.options.facts, expanded);
-    const facts = changed.map((hash2) => [hash2, fact(next, hash2, lookup)]);
-    if (changed.length) {
-      for (const key of (readers ??= publicationReaders(input2))(changed)) {
+    const fact = (data, hash2, expanded) => effectFacts(data, hash2, lang, aliases, pub.options.facts, expanded, data === input2 ? storedLines : lines2);
+    const facts = changed2.map((hash2) => [hash2, fact(next, hash2, lookup)]);
+    if (changed2.length) {
+      for (const key of (readers ??= publicationReaders(input2))(changed2)) {
         const hash2 = Number(key);
-        if (changed.includes(hash2) || !beforeLookup[hash2] && !lookup[hash2]) continue;
+        if (changed2.includes(hash2) || !beforeLookup[hash2] && !lookup[hash2]) continue;
         const before2 = beforeLookup[hash2] && fact(input2, hash2, beforeLookup);
         const after = lookup[hash2] && fact(next, hash2, lookup);
         if (!same(before2, after)) facts.push([hash2, after]);
@@ -38846,16 +39929,27 @@ function context(pub, tree, live) {
       affectedHashes: affected,
       ...id.kind === "tooltip" ? { snapshot: tree[snapshotPath(id.hash)] } : {}
     };
-    return { unchanged, ready, tooltip, global, changed, next, facts };
+    return { unchanged, ready, tooltip, global, changed: changed2, next, facts };
   }
-  return { input: input2, aliases, published, savedGlobals, liveGlobals, assess, active, checkCombined };
+  return {
+    input: input2,
+    aliases,
+    published,
+    savedGlobals,
+    liveGlobals,
+    assess,
+    active,
+    checkCombined,
+    linesFor: age ? linesFor : void 0,
+    storedLines
+  };
 }
 async function planTranslations(pub, tree, live, payload, timeout = translationPlanTimeout) {
   const deadline = performance.now() + Math.min(timeout, translationPlanTimeout);
   const checkTime = () => {
     if (performance.now() >= deadline) throw translationCheckRefusal(payload.rows);
   };
-  const ctx = context(pub, tree, live);
+  const ctx = context(pub, tree, live, Date.parse(payload.createdAt));
   const catalog = structuredClone(ctx.published);
   const input2 = { ...ctx.input, perks: { ...ctx.input.perks } };
   const entries = /* @__PURE__ */ new Map();
@@ -38928,6 +40022,30 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
   }
   checkTime();
   if (refused.length) throw new TranslationPartRefusal(refused);
+  let lines2 = ctx.storedLines;
+  if (ctx.linesFor)
+    for (const lang of new Set(effects.map(({ id }) => id.lang))) {
+      const own2 = effects.flatMap(({ id }) => id.lang === lang ? [id] : []);
+      try {
+        lines2 = ctx.linesFor(
+          lang,
+          own2.flatMap((id) => id.kind === "tooltip" ? [entries.get(id.hash).tooltip] : []),
+          own2.flatMap(
+            (id) => id.kind === "global" ? catalog.store.entries.filter((entry) => entry.id === id.id) : []
+          ),
+          lines2
+        ).age.lines;
+      } catch (error62) {
+        throw new TranslationPartRefusal(
+          own2.map((id) => ({
+            ...id,
+            status: "rejected",
+            reason: "review-changed",
+            message: error62 instanceof Error ? error62.message : String(error62)
+          }))
+        );
+      }
+    }
   if (effects.length > 1) {
     const lookup = expandAliases(input2.perks);
     for (const { id, facts } of effects) {
@@ -38936,7 +40054,7 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
         if (facts.every(
           ([hash2, expected]) => same(
             expected,
-            effectFacts(input2, hash2, id.lang, ctx.aliases, pub.options.facts, lookup)
+            effectFacts(input2, hash2, id.lang, ctx.aliases, pub.options.facts, lookup, lines2)
           )
         ))
           continue;
@@ -38964,14 +40082,15 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
           catalog.store,
           lang,
           selected2.flatMap((id) => id.kind === "tooltip" ? [entries.get(id.hash).tooltip] : []),
-          input2
+          input2,
+          lines2
         );
         const reviewed = new Set(lane3.flatMap(({ facts }) => facts.map(([hash2]) => hash2)));
-        for (const key of readers(lane3.flatMap(({ changed }) => changed))) {
+        for (const key of readers(lane3.flatMap(({ changed: changed2 }) => changed2))) {
           const hash2 = Number(key);
           if (reviewed.has(hash2) || !lookup[hash2] && !beforeLookup[hash2]) continue;
-          const before = beforeLookup[hash2] && effectFacts(ctx.input, hash2, lang, ctx.aliases, pub.options.facts, beforeLookup);
-          const after = lookup[hash2] && effectFacts(input2, hash2, lang, ctx.aliases, pub.options.facts, lookup);
+          const before = beforeLookup[hash2] && effectFacts(ctx.input, hash2, lang, ctx.aliases, pub.options.facts, beforeLookup, ctx.storedLines);
+          const after = lookup[hash2] && effectFacts(input2, hash2, lang, ctx.aliases, pub.options.facts, lookup, lines2);
           if (!same(before, after))
             throw new Error(`Combined translation changes affect tooltip ${hash2}.`);
         }
@@ -39009,6 +40128,7 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
     globalPublishedSchema.parse(catalog);
     data.set(globalsReleasePaths.published(pub.options.liveBranch), json5(catalog));
   }
+  if (!same(lines2, ctx.storedLines)) data.set(removedLinesPath, removedLinesFile(pub, lines2));
   const exported = Object.fromEntries(
     Object.entries(input2.perks).filter(
       ([hash2, row]) => row !== ctx.input.perks[hash2] && !same(row, ctx.input.perks[hash2])
@@ -39018,7 +40138,7 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
   return { data, exported, rows, changed: data.size > 0 };
 }
 async function bundleTranslations(pub, tree, liveCommit, tooltips) {
-  const ctx = context(pub, tree, liveCommit);
+  const ctx = context(pub, tree, liveCommit, pub.options.now());
   const lanes = {};
   const only = { tooltips: [], globals: [] };
   const add = async (id, sameEntry, snapshot) => {
@@ -39251,10 +40371,10 @@ var Publisher = class _Publisher {
           return { ...entry, digest: await digestOf(held) };
         })
       );
-    const changed = entries.filter(
+    const changed2 = entries.filter(
       ({ hash: hash2, digest: digest5 }) => !neutral?.has(hash2) && pushed[hash2] !== digest5
     );
-    if (!capable(aliasUploadStampCapability)) return changed.map(({ hash: hash2 }) => hash2);
+    if (!capable(aliasUploadStampCapability)) return changed2.map(({ hash: hash2 }) => hash2);
     let liveAliases;
     const aliasOnly = async (hash2, digest5) => {
       const marker2 = pushed[hash2];
@@ -39296,7 +40416,7 @@ var Publisher = class _Publisher {
       return stableStringify(main2(before.editor)) === stableStringify(main2(after.editor)) && (marker2 === bare || !!snapshot && marker2 === await legacyPublishableHash(snapshot));
     };
     const stamps = [];
-    for (const { hash: hash2, digest: digest5 } of changed) {
+    for (const { hash: hash2, digest: digest5 } of changed2) {
       if (!await aliasOnly(hash2, digest5)) stamps.push(hash2);
     }
     return stamps;
@@ -40264,12 +41384,12 @@ var Publisher = class _Publisher {
       );
       const pin2 = this.read(sourceTree, ".publisher/PIN");
       if (referenceDocuments && !r.translations && Array.isArray(pin2?.capabilities) && pin2.capabilities.includes(referenceUploadStampCapability)) {
-        const changed = new Set(r.changed);
+        const changed2 = new Set(r.changed);
         for (const [index, document] of referenceDocuments.entries()) {
           const { hash: hash2, digest: digest5 } = ordinaryEntries[index];
           const old = live.perks[hash2];
           const next = perks[hash2];
-          if (!changed.has(hash2) && old && "editor" in old && next && "editor" in next && !sameAssociations(old.associated ?? [], next.associated ?? []) && this.heldReferences(sourceTree, document, digest5))
+          if (!changed2.has(hash2) && old && "editor" in old && next && "editor" in next && !sameAssociations(old.associated ?? [], next.associated ?? []) && this.heldReferences(sourceTree, document, digest5))
             perks[hash2] = { ...next, lastUpload: r.now, uploadedBy: r.requester.login };
         }
       }
@@ -40527,6 +41647,7 @@ var Publisher = class _Publisher {
         departedMains: publisher.departedMains(tree, liveInput.perks, moves),
         waiting: waitingRows(aliases, liveInput.perks),
         isPointer: (hash2) => "aliasOf" in (liveInput.perks[hash2] ?? {}),
+        translationAge: !!activeGlobalsFence(this, tree)?.translationAge,
         testNativeBaseEnhanced: !!holds,
         setBonusesReleased: holds === "production",
         ...associationParent && {
@@ -40557,8 +41678,10 @@ var Publisher = class _Publisher {
                 hashes: payload.hashes.filter((hash2) => kept.includes(resolveAlias(hash2, aliases)))
               },
               live,
-              checkInstalledPin
+              checkInstalledPin,
+              { documents: documents2, aliases, moves, now: this.options.now() }
             );
+            for (const [hash2, issue2] of inPlace.age?.issues ?? []) refused.set(hash2, issue2);
             const selected = selectedInactiveMoves(moves, kept, aliases);
             options = authoredInPlaceOptions(
               publisher,
@@ -40682,7 +41805,8 @@ var Publisher = class _Publisher {
           member,
           document("live/tooltips"),
           document("tooltips"),
-          pushed[hash2] !== void 0
+          pushed[hash2] !== void 0,
+          receipt.inPlace.age?.at
         );
         if (composed.status === "stale" || this.git.writeBlob(json6(composed.tooltip)) !== entries.get(hash2)?.tooltipBlob)
           throw new ConsumerOutputRejected(
@@ -40708,10 +41832,17 @@ var Publisher = class _Publisher {
             throw new Error(`Tooltip ${entry.hash} does not match the frozen source snapshot`);
         }
       }
-      const inPlace = verifier.inPlaceOptions(frozen, signed, receipt.liveParent, false);
+      const inPlace = verifier.inPlaceOptions(frozen, signed, receipt.liveParent, false, {
+        documents,
+        aliases,
+        moves,
+        now: receipt.now
+      });
+      if (inPlace.age?.issues.size) throw new Error([...inPlace.age.issues.values()][0]);
       const neutral = neutralRenameHashes(this, frozen, receipt.entries, inPlace.rewritten);
-      const publishable = documents.filter(
-        ({ hash: hash2 }) => hash2 !== showcaseTooltipHash && !neutral?.has(hash2)
+      const publishable = releasedDocuments(
+        inPlace,
+        documents.filter(({ hash: hash2 }) => hash2 !== showcaseTooltipHash && !neutral?.has(hash2))
       );
       const selected = selectedInactiveMoves(
         moves,
@@ -40727,7 +41858,8 @@ var Publisher = class _Publisher {
         inPlace.live,
         inPlace,
         active,
-        activeAliases(aliases, selected)
+        activeAliases(aliases, selected),
+        inPlace.testNativeBaseEnhanced
       );
       assertInPlaceDocuments(active, globalsInPlace);
       if (signed.kind === "batch") assertScheduledGlobalNames(active, inPlace);
@@ -41088,6 +42220,7 @@ var Publisher = class _Publisher {
           pushed[e.hash] = e.digest;
           tree[`live/tooltips/${e.hash}.json`] = e.tooltipBlob;
         }
+        if (receipt.inPlace?.age) recordRemovedLines(this, tree, receipt.inPlace.age.removedLines);
         const perks = this.livePerks(atomicLive?.candidate);
         const kept = this.ownMarkers(pushed, perks);
         const joined = this.read(tree, aliasGroupsPath)?.joined ?? {};
@@ -41468,13 +42601,13 @@ var Publisher = class _Publisher {
             held = await this.wholeSelectionHeld(tree, push, aliases, live);
             push = keptPayload(push, held, aliases);
             if (!push.impact && !push.hashes.length && !push.globals?.length) {
-              const changed = held.some(({ code }) => code === "changed");
+              const changed2 = held.some(({ code }) => code === "changed");
               await this.record(
                 opId,
                 void 0,
                 void 0,
                 {
-                  status: changed ? "stale" : "rejected",
+                  status: changed2 ? "stale" : "rejected",
                   error: "Nothing in this publish could go live. Review the held tooltips.",
                   held
                 },
@@ -41566,19 +42699,18 @@ var Publisher = class _Publisher {
             rewrites
           );
           if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
-          const inPlace = this.inPlaceOptions(tree, push, live);
-          const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
-          const publishable = neutral?.size ? tooltips.filter(({ hash: hash2 }) => !neutral.has(hash2)) : tooltips;
           const preview = await this.impactPreview(tree, push);
           const checkpoint = push.impact === "inspect" ? this.read(tree, publishImpactProgressPath(opId)) : void 0;
-          const checked = this.checkAndExport(
-            tree,
-            publishable,
+          const now = preview?.now ?? (Number.isSafeInteger(checkpoint?.now) ? checkpoint.now : this.options.now());
+          const inPlace = this.inPlaceOptions(tree, push, live, true, {
+            documents: tooltips,
             aliases,
-            inPlace,
             moves,
-            preview?.now ?? (Number.isSafeInteger(checkpoint?.now) ? checkpoint?.now : void 0)
-          );
+            now
+          });
+          const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
+          const publishable = neutral?.size ? tooltips.filter(({ hash: hash2 }) => !neutral.has(hash2)) : tooltips;
+          const checked = this.checkAndExport(tree, publishable, aliases, inPlace, moves, now);
           if ("error" in checked) {
             await this.record(
               opId,
@@ -41779,6 +42911,9 @@ var Publisher = class _Publisher {
       return { error: baseEnhancedPublishMessage, proposalRejected: true };
     if (!inPlace.setBonusesReleased && active.some((t) => isHeldSetBonus(t, this.options.facts[t.hash])))
       return { error: setBonusHoldMessage, proposalRejected: true };
+    const [issue2] = inPlace.age?.issues.values() ?? [];
+    if (issue2) return { error: issue2, proposalRejected: true };
+    tooltips = releasedDocuments(inPlace, tooltips);
     let exported;
     try {
       const globalsInPlace = authoredInPlaceOptions(
@@ -41787,7 +42922,8 @@ var Publisher = class _Publisher {
         inPlace.live,
         inPlace,
         active,
-        activeAliases(aliases, moves)
+        activeAliases(aliases, moves),
+        inPlace.testNativeBaseEnhanced
       );
       assertInPlaceDocuments(active, globalsInPlace);
       exported = exportWithInactiveMoves(tooltips, now, this.options.facts, aliases, moves, {
@@ -41848,7 +42984,7 @@ var Publisher = class _Publisher {
     ))
       return release;
   }
-  inPlaceOptions(tree, payload, live, checkInstalledPin = true) {
+  inPlaceOptions(tree, payload, live, checkInstalledPin = true, after) {
     try {
       const selection2 = payload.kind === "push" ? payload.globals ?? [] : [];
       const fence = requireGlobalsMode(this, tree);
@@ -41872,7 +43008,9 @@ var Publisher = class _Publisher {
         role === "maintainer",
         payload.hashes.length > 0,
         payload.kind === "push" && !!payload.impact,
-        testNativeBaseEnhanced
+        testNativeBaseEnhanced,
+        void 0,
+        fence.translationAge && after ? ageScope(after, payload.kind === "push" ? Date.parse(payload.createdAt) : after.now) : void 0
       );
       return {
         ...plan,
@@ -41891,7 +43029,8 @@ var Publisher = class _Publisher {
       inPlace: {
         globals: plan.globals,
         refills: Object.keys(plan.refills).filter((hash2) => !exported[hash2]).map(Number),
-        ...plan.refusals.length ? { refusals: plan.refusals } : {}
+        ...plan.refusals.length ? { refusals: plan.refusals } : {},
+        ...plan.age ? { age: { at: plan.age.scope.at, removedLines: plan.age.lines } } : {}
       }
     };
   }
@@ -41948,6 +43087,8 @@ var Publisher = class _Publisher {
     }
     const outcomes = [];
     const tooltips = [];
+    const now = this.options.now();
+    const wentLive = activeGlobalsFence(this, tree)?.translationAge ? now : void 0;
     const savedChanges2 = createHash8("sha256").update(
       `schedule-saved-changes-v1:${payload.batchId}
 `
@@ -41987,7 +43128,13 @@ var Publisher = class _Publisher {
         });
         continue;
       }
-      const composed = this.composeMember(m, snapshot, current2, pushed[m.hash] !== void 0);
+      const composed = this.composeMember(
+        m,
+        snapshot,
+        current2,
+        pushed[m.hash] !== void 0,
+        wentLive
+      );
       if (composed.status === "stale") {
         outcomes.push({ hash: m.hash, status: "stale", reason: composed.reason });
         continue;
@@ -42037,7 +43184,12 @@ var Publisher = class _Publisher {
       return { failure: { status: "rejected", error: proposedPairError.message } };
     let inPlace;
     try {
-      inPlace = this.inPlaceOptions(tree, payload, live);
+      inPlace = this.inPlaceOptions(tree, payload, live, true, {
+        documents: tooltips,
+        aliases,
+        moves,
+        now
+      });
     } catch (error62) {
       return { failure: { status: "rejected", error: String(error62), retryable: true } };
     }
@@ -42049,7 +43201,7 @@ var Publisher = class _Publisher {
     } catch (error62) {
       return { failure: { status: "rejected", error: String(error62) } };
     }
-    const checked = this.checkAndExport(tree, tooltips, aliases, inPlace);
+    const checked = this.checkAndExport(tree, tooltips, aliases, inPlace, moves, now);
     if ("error" in checked) return { failure: { status: "rejected", ...checked } };
     const entries = [];
     for (const tooltip of tooltips)
@@ -42083,7 +43235,7 @@ var Publisher = class _Publisher {
    * English exactly as in activation. `current` is the
    * saved tooltip at the snapshot the claim validated (S, equal to S' outside schedule/).
    */
-  composeMember(m, snapshot, current2, pushed) {
+  composeMember(m, snapshot, current2, pushed, live) {
     const result = compose(
       { hash: m.hash, base: m.base, proposed: m.proposed, snapshot, pushed },
       false
@@ -42096,7 +43248,11 @@ var Publisher = class _Publisher {
         if (field.startsWith("text.") || field === "bungieSnapshot")
           tooltip = withField(tooltip, activation.tooltip, field);
     }
-    return { ...result, tooltip: boundTranslationSources(tooltip) };
+    tooltip = boundTranslationSources(tooltip);
+    return {
+      ...result,
+      tooltip: live === void 0 ? tooltip : withReplacedEnglish(current2, tooltip, live)
+    };
   }
   /** S' for a batch this opId already claimed: the oldest commit of the head's claimed run. */
   claimCommit(batchId, opId, head = this.head(this.options.dataBranch)) {
@@ -42322,8 +43478,10 @@ var Publisher = class _Publisher {
       const current2 = raw === void 0 ? null : tooltipSchema.parse(raw);
       const activation = activate({ base: m.base, current: current2, proposed: m.proposed });
       if (activation.ok) {
-        if (!current2 || stableStringify(current2) !== stableStringify(activation.tooltip))
-          tree[currentPath] = this.git.writeBlob(json6(activation.tooltip));
+        const age = receipt.inPlace?.age;
+        const activated = age ? withReplacedEnglish(current2, activation.tooltip, age.at) : activation.tooltip;
+        if (!current2 || stableStringify(current2) !== stableStringify(activated))
+          tree[currentPath] = this.git.writeBlob(json6(activated));
         outcomes.push({ hash: m.hash, status: activation.created ? "created" : "activated" });
         continue;
       }
@@ -42505,6 +43663,7 @@ var Publisher = class _Publisher {
       globalsPending: inPlace.globalsPending,
       // Review reads only the text of these.
       globalsReviewImports: splitCompendiumCopies(inPlace.reviewImports).tooltips,
+      ...inPlace.translationAge ? { translationAge: inPlace.translationAge } : {},
       ...scoped ? { translationPublish: scoped.value } : {},
       ...Object.keys(inPlace.reviewDefinitions).length ? { globalsReviewDefinitions: inPlace.reviewDefinitions } : {},
       // The globals catalogue at this same head; null (never a partial list) when malformed,
@@ -43352,6 +44511,7 @@ function productionGlobalsBaseline(pub, original, heads) {
   });
   const tree = { ...original, [publishedPath]: pub.git.writeBlob(json7(published)) };
   delete tree[globalsInPlacePath];
+  delete tree[removedLinesPath];
   const markers = {};
   for (const document of Object.values(tooltips)) {
     const { hash: hash2 } = document;

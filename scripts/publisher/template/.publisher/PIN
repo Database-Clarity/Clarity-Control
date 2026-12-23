@@ -1,8 +1,8 @@
 {
-  "sourceSha": "df4f025040c5583560943bc8115ea19e340be74d",
-  "sha256": "a58b71c49b88594569f3966b52aee19430d31e4f66fe1ecd5662610b868670ca",
+  "sourceSha": "0e5c8a30b7f775f6b49967ddd5de626e8aa2e851",
+  "sha256": "e7127a382d3c53f00ab2315f92452c2546613347d767eb32fed6e86bc1e87609",
   "verifierSha256": "d960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f",
-  "publisherVersion": 3,
+  "publisherVersion": 4,
   "capabilities": [
     "elementTags",
     "sandboxPointers",
