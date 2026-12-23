@@ -348,7 +348,7 @@ describe('EXPORT-FALLBACK-VALIDATION: the live English fallback is validated', (
     const { data, edit } = fixture(LIMIT);
     const change = edit(english2);
     await expect(prepareChanges([change], editor, data)).rejects.toThrow(
-      'This save would break dependent tooltip(s): 126.',
+      'This save would break dependent tooltip: 126.',
     );
     // Ticked: nothing flips, the save is valid, and English keeps its revision.
     const [prepared] = await prepareChanges([change], editor, data, undefined, {

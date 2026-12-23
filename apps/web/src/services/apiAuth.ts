@@ -8,6 +8,7 @@ import {
 } from '../../../../packages/core/src/dataVersion';
 import { noteRefusedVersion } from './dataVersion';
 import { assertCopiesLoaded } from './pendingCopy';
+import { serverError } from './httpError';
 export {
   setSession,
   clearSession,
@@ -111,12 +112,23 @@ export class UnauthorizedError extends Error {
   }
 }
 
+export const tryAgain = 'Try again in a minute.';
+/**
+ * The words for a 5xx or 429 answer without the server's own JSON `error` (an error page, or no
+ * body). `outcome` says what was not confirmed. The status stays in the console.
+ */
+export function serverProblem(status: number, body: string, outcome?: string): string | undefined {
+  if ((status < 500 && status !== 429) || serverError(body)) return undefined;
+  console.error(`API HTTP ${status}`);
+  return ['The server had a problem.', outcome, tryAgain].filter(Boolean).join(' ');
+}
+
 export async function failure(response: Response): Promise<never> {
   if (response.status === dataVersionStatus) throw new Error(dataVersionMessage);
   if (response.status === 401) throw new UnauthorizedError();
   // The status is known even when the body drops: never report it as a network error.
   const body = await response.text().catch(() => '');
-  throw new Error(`API HTTP ${response.status}: ${body}`);
+  throw new Error(serverProblem(response.status, body) ?? `API HTTP ${response.status}: ${body}`);
 }
 
 const legacyOrigin = 'https://database-clarity.github.io';

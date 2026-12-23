@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   languages,
   type CompendiumData,
@@ -5,6 +6,8 @@ import {
   type Lang,
   type Tooltip,
 } from '@clarity/core';
+import { RichCell } from '../compendium/RichCell';
+import { SheetCell } from '../compendium/sheetSurface';
 import { SourceRef } from '../compendium/SourceRef';
 import { linkLocation } from '../compendium/sourceLocation';
 import { useCompendiumStore } from '../compendium/store';
@@ -20,6 +23,7 @@ import type { DraftKey } from '../../services/draftKeys';
 import { PanelRow } from '../../ui/PanelRow';
 import { fieldValue } from './reducer';
 import { markersIn } from './summary';
+import styles from './ConflictRows.module.scss';
 
 const fieldNames: Record<string, string> = {
   compendium: 'Compendium link',
@@ -83,6 +87,18 @@ export function describe(session: ConflictSession, field: string, source: Compen
     };
     const mine = place(session.mine);
     const theirs = place(session.head);
+    if (mine && theirs && mine.label === theirs.label)
+      // The place says nothing here: the two copies of its text are what to choose from.
+      return {
+        label: fieldNames[field],
+        summary: 'You and someone else saved different text from the same Compendium cells.',
+        copies: {
+          mine: session.mine.compendium!.snapshot,
+          theirs: session.head!.compendium!.snapshot,
+        },
+        mine: 'Keep my copy',
+        theirs: 'Use their copy',
+      };
     return {
       label: fieldNames[field],
       summary: `Mine ${mine?.label ?? 'none'} · theirs ${theirs?.label ?? 'none'}`,
@@ -111,6 +127,26 @@ export function describe(session: ConflictSession, field: string, source: Compen
   };
 }
 
+type Copies = Record<RowChoice, CompendiumLink['snapshot']>;
+
+function CopyChoice({ sentence, copies }: { sentence: string; copies: Copies }) {
+  return (
+    <>
+      <p className={styles.sentence}>{sentence}</p>
+      <div className={styles.copies}>
+        {(['mine', 'theirs'] as const).map((side) => (
+          <section key={side} aria-label={side === 'mine' ? 'Mine' : 'Theirs'}>
+            <h4>{side === 'mine' ? 'Mine' : 'Theirs'}</h4>
+            <SheetCell>
+              <RichCell cell={copies[side]} />
+            </SheetCell>
+          </section>
+        ))}
+      </div>
+    </>
+  );
+}
+
 /**
  * What a conflict leaves besides the text blocks: a row per non-text field that still needs a
  * choice (mine or theirs), and a pointer to other languages whose text carries marker blocks.
@@ -137,6 +173,7 @@ export function ConflictRows({
     if (moved) onMoved?.(moved);
   };
   const paused = usePausedForOtherTab();
+  const [copiesOpen, setCopiesOpen] = useState(true);
   const draft = useDraftStore((state) => state.drafts[hash]);
   const markers = draft ? markersIn(draft.next) : {};
   const others = languages.filter((other) => other !== lang && markers[other]);
@@ -161,14 +198,20 @@ export function ConflictRows({
       {session &&
         open.map(([field]) => {
           const text = describe(session, field, source);
+          const copies = 'copies' in text ? text.copies : undefined;
           return (
             <PanelRow
               key={field}
               label={<span title={text.summary}>{text.label}</span>}
               // The explanation is the label's tooltip; a one-line summary only where it can fit.
               summary={
-                field === '$exists' ? undefined : 'detail' in text ? text.detail : text.summary
+                field === '$exists' || copies
+                  ? undefined
+                  : 'detail' in text
+                    ? text.detail
+                    : text.summary
               }
+              {...(copies && { open: copiesOpen, onOpenChange: setCopiesOpen })}
               actions={
                 <>
                   <button
@@ -191,7 +234,9 @@ export function ConflictRows({
                   </button>
                 </>
               }
-            />
+            >
+              {copies && <CopyChoice sentence={text.summary} copies={copies} />}
+            </PanelRow>
           );
         })}
     </section>

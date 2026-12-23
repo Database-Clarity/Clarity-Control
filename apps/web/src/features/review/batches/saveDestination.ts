@@ -16,7 +16,7 @@
  *    acceptBatchSaved (only the confirmed ones).
  */
 import { changedFields, withField, type Batch, type BatchMember } from '@clarity/core/schedule';
-import { stableStringify } from '@clarity/core';
+import { compendiumContent, stableStringify } from '@clarity/core';
 import { UnauthorizedError, type Change } from '../../../services/api';
 import type { Drafts } from '../../../services/draftStorage';
 import { zonedNotBefore } from '../../../services/format/date';
@@ -89,11 +89,17 @@ export function confirms(member: BatchMember | null | undefined, sent: Change): 
     savedLink && sentLink
       ? { ...sent.next, compendium: { ...sentLink, snapshotAt: savedLink.snapshotAt } }
       : sent.next;
+  // Saving English takes the same cells again with a new time. That is no change to the link, so
+  // the batch may hold somebody else's.
+  const sameCells =
+    stableStringify(compendiumContent(sent.base?.compendium) ?? null) ===
+    stableStringify(compendiumContent(sentLink) ?? null);
   return changedFields(sent.base, sent.next).every((field) =>
     // English number IDs are allocated by the publisher, and can be absent in the request.
     field === 'text.en'
       ? member.proposed.text.en?.text === next.text.en?.text
-      : !changedFields(member.proposed, withField(member.proposed, next, field)).length,
+      : (field === 'compendium' && sameCells) ||
+        !changedFields(member.proposed, withField(member.proposed, next, field)).length,
   );
 }
 

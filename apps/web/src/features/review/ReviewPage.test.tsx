@@ -506,7 +506,7 @@ it('keeps the acknowledgment without reloading the bundle, then follows manual r
   expect(vi.mocked(loadBundle)).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledTimes(1);
   expect(counts()).toEqual([0, 0]);
-  expect(host.textContent).toContain('Pushed 1 tooltip(s) to synthetic-test');
+  expect(host.textContent).toContain('Pushed 1 tooltip to synthetic-test');
   const request = JSON.parse(post.mock.calls[0][0]!.body as string);
   expect(request).toEqual({ hashes: [10], expected: { 10: await publishableHash(tooltip) } });
   bundle.tooltips[10].text.en!.text = 'New saved content';
@@ -916,7 +916,10 @@ it('keeps matching ticks usable when the background queue is prepared after a pu
 it('keeps partial-live error details and never acknowledges a failed publish', async () => {
   await mount();
   post.mockResolvedValueOnce(
-    new Response('partial live write: liveCommit=synthetic; markers not recorded', { status: 502 }),
+    Response.json(
+      { error: 'partial live write: liveCommit=synthetic; markers not recorded' },
+      { status: 502 },
+    ),
   );
   await selectAll();
   await push();

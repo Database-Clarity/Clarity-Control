@@ -42,7 +42,8 @@ vi.mock('./pipeline', () => ({
 }));
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
 vi.mock('../../features/navigation/ShellOverlay', () => ({
-  ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+  ShellOverlay: ({ children }: { children: ReactNode }) =>
+    createElement('div', { role: 'dialog', tabIndex: -1 }, children),
 }));
 vi.mock('../../ui/Dialog', () => ({
   Dialog: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) =>
@@ -170,6 +171,31 @@ describe('SaveController save submission', () => {
     expect(review().changes[0].next.associated).toEqual([]);
     await act(async () => primary().click());
     expect(mocks.save.mock.calls[1][0][0].next.associated).toEqual([]);
+  });
+
+  it('brings the focus back after a failed save, so Escape works in the dialog again', async () => {
+    await render();
+    await open();
+    const save = host.ownerDocument.querySelector<HTMLButtonElement>('[data-save-primary]')!;
+    save.focus();
+    let fail!: () => void;
+    mocks.save.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          fail = () => resolve({ kind: 'retry', error: 'try later' });
+        }),
+    );
+    await act(async () => save.click());
+    // A browser drops the focus of a control that is disabled while the save runs; jsdom keeps it
+    // until it goes to another element.
+    expect(save.disabled).toBe(true);
+    const other = document.body.appendChild(document.createElement('input'));
+    other.focus();
+    other.remove();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => fail());
+    expect(save.textContent).toBe('Retry');
+    expect(document.activeElement).toBe(save);
   });
 
   it('submits Enter only outside commit-message text composition', async () => {
@@ -310,7 +336,7 @@ describe('SaveController save submission', () => {
     });
     await render();
     await openAndSave();
-    expect(useSaveNotice.getState().notice).toContain('Saved 1 tooltip(s)');
+    expect(useSaveNotice.getState().notice).toContain('Saved 1 tooltip.');
     expect(useSaveState.getState().review).toBeNull();
     expect(mocks.post).toHaveBeenCalledTimes(1);
     useAiHunks.setState({ counts: {}, sessions: {} });

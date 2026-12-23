@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   hashSchema,
+  ignoreCopyTimes,
   merge3,
   reconcileNumberMap,
   stableStringify,
@@ -117,22 +118,13 @@ export function validateBatchSave({
       // (save.ts:107/:127); the second check is the authoritative one.
       checkEdit(access, change.base, change.next);
       if (!sameTooltip(change.base, stored.proposed)) {
-        const currentLink = stored.proposed.compendium;
-        const incomingLink = change.next.compendium;
-        // English saves recapture the same Compendium selection with a new timestamp.
-        // Keep the stored review when the link and all captured cells already agree.
-        const next =
-          currentLink &&
-          incomingLink &&
-          currentLink.snapshotAt !== incomingLink.snapshotAt &&
-          stableStringify(currentLink) ===
-            stableStringify({ ...incomingLink, snapshotAt: currentLink.snapshotAt })
-            ? { ...change.next, compendium: currentLink }
-            : change.next;
-        const result = merge3(change.base, stored.proposed, next);
+        // English saves take the same Compendium cells again with a new time.
+        const sides = ignoreCopyTimes(change.base, stored.proposed, change.next);
+        const result = merge3(sides.base, stored.proposed, sides.next);
         if (!result.ok) {
           conflicts.push({
             ...change,
+            ...sides,
             head: stored.proposed,
             fields: result.conflicts.map(({ field }) => field),
           });
@@ -209,8 +201,10 @@ export function validateBatchSave({
       const current = file ? tooltipSchema.parse(file.value) : null;
       if (current && current.hash !== change.hash)
         throw new HttpError(502, 'Stored tooltip hash mismatch');
+      const { base, next } =
+        change.base && current ? ignoreCopyTimes(change.base, current, change.next) : change;
       // Adding sets base = current at this head; the client must have started from it.
-      if (!sameTooltip(change.base, current)) {
+      if (!sameTooltip(base, current)) {
         conflicts.push({
           ...change,
           head: current,
@@ -218,10 +212,10 @@ export function validateBatchSave({
         });
         continue;
       }
-      checkEdit(access, current, change.next);
-      const changed = changedFields(current, change.next);
+      checkEdit(access, current, next);
+      const changed = changedFields(current, next);
       if (!changed.length) continue; // nothing to stage
-      const proposed = overlay(current, change.next, changed);
+      const proposed = overlay(current, next, changed);
       if (proposed.text.en) {
         const english = { ...proposed.text.en };
         const numbers =
