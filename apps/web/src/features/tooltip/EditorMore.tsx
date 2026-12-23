@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Popover } from '../../ui/Popover';
+import type { RawMarkupControl } from '../editor/ClarityEditor';
 import { scaledPx } from '../../ui/scale';
 import type { GroupedPerk } from './grouping';
 import { groupedLabel, groupedTitle } from './GroupedPerks';
@@ -20,12 +21,27 @@ export interface QueueBack {
   onClick?(): void;
 }
 
+/** The Raw toggle, wherever it stands. Null while the editor loads: the button keeps its place. */
+export const rawButton = (control: RawMarkupControl | null) => ({
+  type: 'button' as const,
+  'data-raw-toggle': true,
+  'aria-pressed': control?.active ?? false,
+  'aria-label': 'Raw markup',
+  'aria-keyshortcuts': 'Control+Shift+Period',
+  title: 'Show the raw markup instead of symbols and colours (Ctrl+Shift+.)',
+  disabled: !control,
+  // The text keeps the focus, and with it the keyboard.
+  onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
+  onClick: control?.toggle,
+});
+
 /**
  * Phones: the editor's rarely used tools in one bottom sheet, in place of the inline buttons the
  * desktop tool row keeps. Every row calls the same handler as the button it replaces. Rendered
  * only when it has at least one row.
  */
 export function EditorMore({
+  raw,
   markup,
   draft,
   saving,
@@ -38,6 +54,8 @@ export function EditorMore({
   rows,
   extra,
 }: {
+  /** The raw markup toggle (touch layouts only); null while the editor loads. */
+  raw?: RawMarkupControl | null;
   /** The markup row toggle; undefined where the text is read-only. */
   markup?: { open: boolean; toggle(): void };
   draft: boolean;
@@ -57,12 +75,22 @@ export function EditorMore({
 }) {
   const [groupedOpen, setGroupedOpen] = useState(false);
   if (rows) {
+    raw = rows.has('raw') ? raw : undefined;
     markup = rows.has('markup') ? markup : undefined;
     draft = draft && rows.has('discard');
     grouped = rows.has('grouped') ? grouped : undefined;
     overrides = overrides.filter((target) => rows.has(`override:${target.hash}`));
   }
-  if (!markup && !draft && !grouped && !overrides.length && !queueBack && !extra) return null;
+  if (
+    raw === undefined &&
+    !markup &&
+    !draft &&
+    !grouped &&
+    !overrides.length &&
+    !queueBack &&
+    !extra
+  )
+    return null;
   return (
     <Popover
       label="Editor tools"
@@ -90,6 +118,14 @@ export function EditorMore({
           </header>
           <ul className={styles.rows}>
             {extra && <li className={styles.extra}>{extra}</li>}
+            {raw !== undefined && (
+              <li>
+                <button {...rawButton(raw)}>
+                  <span>Raw markup</span>
+                  <small>{raw?.active ? 'On' : 'Off'}</small>
+                </button>
+              </li>
+            )}
             {markup && (
               <li>
                 <button
@@ -274,7 +310,7 @@ export function DiscardConfirm({
 }
 
 /** One tool of the phone tool row, inline or in More. */
-export type ToolId = 'markup' | 'discard' | 'grouped' | `override:${number}`;
+export type ToolId = 'raw' | 'markup' | 'discard' | 'grouped' | `override:${number}`;
 
 /**
  * How many of `widths` (in order) fit inline in `room` px; the rest go to More, which costs `more`
@@ -312,18 +348,31 @@ type Layout = {
  * How many tools show inline, from sizes that do not depend on the answer (the header line, the
  * items before the tools, the queue, each tool's own width), so a fit never feeds back into the
  * next measurement. Without a queue, More sits on the tools' line. With one, either everything
- * fits on one line, or the queue (and More) wrap below and the tools get the whole line.
+ * fits on one line, or the queue (and More) wrap below and the tools get the whole line. `before`:
+ * the tools as they were without a draft; while those left the queue on the line it stays there,
+ * and what the draft adds goes to More.
  */
 export function phoneFit(
   widths: readonly number[],
   layout: Omit<Layout, 'widths' | 'rowWidth'>,
   alwaysMore = false,
+  before: readonly number[] = widths,
 ) {
-  const { gap, headerGap, room, more, queue } = layout;
+  const { gap, headerGap, more } = layout;
+  let { room, queue } = layout;
+  const beside = (some: readonly number[]) =>
+    some.reduce((sum, width) => sum + width, 0) +
+      gap * Math.max(0, some.length - 1) +
+      headerGap +
+      queue +
+      (alwaysMore ? headerGap + more : 0) <=
+    room;
+  if (queue && !beside(widths) && beside(before)) {
+    room -= headerGap + queue;
+    queue = 0;
+  }
   if (alwaysMore) {
-    const total =
-      widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, widths.length - 1);
-    if (queue && total + headerGap + queue + headerGap + more <= room) return widths.length;
+    if (queue && beside(widths)) return widths.length;
     const available = queue ? room : room - more - headerGap;
     let count = 0;
     let used = 0;
@@ -333,8 +382,7 @@ export function phoneFit(
     return count;
   }
   if (!queue) return fitTools(widths, gap, room, more + headerGap);
-  const all = widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, widths.length - 1);
-  if (all + headerGap + queue <= room) return widths.length;
+  if (beside(widths)) return widths.length;
   return fitTools(widths, gap, room, 0);
 }
 
@@ -346,9 +394,10 @@ export function phoneFit(
  * still asks first.
  */
 export function PhoneTools(props: MoreProps & { queue?: React.ReactNode; reserveDraft?: boolean }) {
-  const { markup, draft, saving, onDiscard, grouped, overrides, onEditOverride, renderGrouped } =
-    props;
+  const { raw, markup, draft, saving, onDiscard, grouped, overrides } = props;
+  const { onEditOverride, renderGrouped } = props;
   const all: Tool[] = [
+    ...(raw !== undefined ? [{ id: 'raw' as const, label: 'Raw' }] : []),
     ...(markup ? [{ id: 'markup' as const, label: 'Markup' }] : []),
     { id: 'discard', label: 'Discard' },
     // Grouped is never inline: it is always a row of More.
@@ -418,7 +467,14 @@ export function PhoneTools(props: MoreProps & { queue?: React.ReactNode; reserve
   // Unmeasured (no layout yet, or no ResizeObserver): every tool in More (a lone one inline).
   const widths = tools.map((tool) => layout?.widths[tool.label] ?? 0);
   const alwaysMore = Boolean(props.extra || grouped);
-  let count = layout ? phoneFit(widths, layout, alwaysMore) : tools.length <= 1 ? tools.length : 0;
+  const before = tools
+    .filter((tool) => tool.id !== 'discard')
+    .map((tool) => layout?.widths[tool.label] ?? 0);
+  let count = layout
+    ? phoneFit(widths, layout, alwaysMore, before)
+    : tools.length <= 1
+      ? tools.length
+      : 0;
   const wrap =
     !!layout &&
     !hasQueue &&
@@ -455,7 +511,7 @@ export function PhoneTools(props: MoreProps & { queue?: React.ReactNode; reserve
         )}
         {(overflow.size > 0 || alwaysMore) && (
           <EditorMore
-            {...{ markup, draft, saving, onDiscard, grouped, overrides, onEditOverride }}
+            {...{ raw, markup, draft, saving, onDiscard, grouped, overrides, onEditOverride }}
             renderGrouped={renderGrouped}
             queueBack={props.queueBack}
             rows={overflow}
@@ -468,7 +524,13 @@ export function PhoneTools(props: MoreProps & { queue?: React.ReactNode; reserve
 }
 
 function InlineTool({ tool, ...props }: { tool: Tool } & MoreProps) {
-  const { markup, saving, onDiscard, onEditOverride } = props;
+  const { raw, markup, saving, onDiscard, onEditOverride } = props;
+  if (tool.id === 'raw' && raw !== undefined)
+    return (
+      <button {...rawButton(raw)} className={styles.tool}>
+        {tool.label}
+      </button>
+    );
   if (tool.id === 'markup' && markup)
     return (
       <button
