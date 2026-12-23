@@ -2552,6 +2552,48 @@ export function registerPublisherContractTests(
     expect(f.live()[123]).toEqual(row);
   });
 
+  it.each(['moved to Inactive', 'cleared', 'removed from the game'])(
+    'alias groups: undoing a join into an entry that is %s keeps the marker only with the row',
+    async (how) => {
+      const f = await removedSetup();
+      const text = f.doc(200, 'Same text');
+      const entry = f.doc(2001, 'Same text');
+      expect((await f.publish(B, text, entry)).status).toBe('done');
+      // The mark of a removal that was published itself has no row either, and stays.
+      f.change(D, { 'config/inactive.json': { 2000: { by: 1, at: at(1) } } });
+      const inactive = data<Record<string, string>>(f, 'live/pushed.json')!;
+      f.change(D, { 'live/pushed.json': { ...inactive, 2000: await inactiveRemovalHash(2000) } });
+      joinPerks(f, 2001, 200);
+      if (how === 'cleared') await clearEntry(f, E, 2001);
+      else if (how === 'removed from the game') {
+        f.lose(2001);
+        await f.removal(E, [f.confirm(entry)]);
+      } else {
+        f.change(D, {
+          'config/inactive.json': {
+            2001: { by: 1, at: at(2) },
+            2000: { by: 1, at: at(1) },
+          },
+        });
+        await f.request(E, [2001], { 2001: await inactiveRemovalHash(2001) });
+        await f.pub.run();
+      }
+      expect(f.log(E)).toMatchObject({ status: 'done' });
+      // A removal confirmed in Archive leaves the joined perk its own row.
+      const stays = how === 'removed from the game';
+      expect(!!f.live()[200]).toBe(stays);
+      // The Worker's undo keeps the stored marker of a joined perk, and gives it the entry's text.
+      f.remove(text);
+      const config = data<AliasGroups>(f, 'config/alias-groups.json')!;
+      delete config.joined;
+      f.change(D, { 'config/alias-groups.json': config });
+      const { pushed } = f.bundle();
+      expect('200' in pushed).toBe(stays);
+      expect(pushed).toHaveProperty('2001');
+      expect(pushed).toHaveProperty('2000');
+    },
+  );
+
   /** Save the entry without text and publish that, as Review does. */
   async function clearEntry(f: Drifted, id: string, hash: number, ...others: Tooltip[]) {
     const pushed = f.pub.read<Record<string, string>>(
