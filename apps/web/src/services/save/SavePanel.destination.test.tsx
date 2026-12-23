@@ -7,7 +7,7 @@ import type { Tooltip } from '@clarity/core';
 import { createBatchFixture, type BatchFixture } from '../scheduled/fixtureWorker.testSupport';
 import { editorData, tooltip } from './fixtures.testSupport';
 
-const mocks = vi.hoisted(() => ({ save: vi.fn(), token: 'token-a' }));
+const mocks = vi.hoisted(() => ({ archived: vi.fn(), save: vi.fn(), token: 'token-a' }));
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   apiUrl: 'https://worker.example',
@@ -19,6 +19,7 @@ vi.mock('./pipeline', () => ({
   validateChanges: () => [],
   prepareChanges: async (changes: unknown) => changes,
 }));
+vi.mock('../../features/ai/archive', () => ({ postArchivedProposal: mocks.archived }));
 vi.mock('./validationWorker', () => ({ requestSaveValidation: async () => [] }));
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
 vi.mock('../../features/navigation/ShellOverlay', () => ({
@@ -167,6 +168,7 @@ beforeEach(() => {
   for (const name of ['localStorage', 'sessionStorage'])
     vi.stubGlobal(name, { getItem: () => null, setItem() {}, removeItem() {} });
   mocks.save.mockReset();
+  mocks.archived.mockReset();
   mocks.token = 'token-a';
   onSave = undefined;
   saveHook = undefined;
@@ -689,6 +691,65 @@ describe('Review save destination (scheduled changes)', () => {
     expect(host.querySelector('[data-destination]')?.getAttribute('data-destination')).toBe(
       'batch',
     );
+  });
+
+  it.each([
+    ['direct', '', [['Batch English', 'Batch English']]],
+    ['queued', '', [['Batch English', 'Batch English']]],
+    ['queued', 'Discard', [['Batch English', 'Batch English']]],
+    ['queued', 'a newer AI draft', [['Batch English', 'Batch English']]],
+    // The queue and the runs are gone with the page: no record, never a wrong one.
+    ['queued', 'a reload', []],
+  ])('archives the AI draft a %s batch save sent, after %s', async (kind, between, records) => {
+    let view = await setup('editor');
+    const { useAuthStore } = await import('../../stores/auth');
+    const ai = await import('../../features/ai/hunkStore');
+    const keep = (id: number, text: string) => {
+      const changes = [{ id, old: 'x', new: text }];
+      ai.startProposal(123, { model: 'm', guideSha: 'a'.repeat(40), proposed: text, changes });
+      ai.recordDecisions([id], 'kept', text);
+    };
+    ai.useAiHunks.setState({ counts: {}, sessions: {} });
+    keep(1, 'Batch English');
+    await act(async () =>
+      useAuthStore.setState({
+        user: { ...useAuthStore.getState().user!, schedulePreparation: kind === 'queued' },
+      }),
+    );
+    await view.settle(() => Boolean(view.button('New batch…')));
+    await view.click('New batch…');
+    await type(
+      host.querySelector<HTMLInputElement>('input[aria-label="New batch name"]')!,
+      'January',
+    );
+    await view.click('Save to batch');
+    await view.settle(() => view.useSaveState.getState().review === null);
+    if (kind === 'queued') {
+      expect(mocks.archived).not.toHaveBeenCalled();
+      if (between === 'Discard') await act(async () => view.useDraftStore.getState().discard(123));
+      if (between === 'a newer AI draft') {
+        keep(2, 'Second');
+        view.useDraftStore.getState().edit(tooltip, 'en', 'Second', 'alice');
+      }
+      if (between === 'a reload') {
+        await act(async () => root.unmount());
+        host.remove();
+        vi.resetModules();
+        view = await setup('editor');
+      }
+      fixture.completeRequest([...fixture.requests.keys()][0]!);
+      const { refreshBatches } = await import('../../features/review/batches/store');
+      const { settleQueued } = await import('../../features/review/batches/saveDestination');
+      await act(async () => {
+        await refreshBatches();
+        await settleQueued();
+      });
+      await view.settle();
+    }
+    expect(mocks.archived.mock.calls.map(([row]) => [row.proposed, row.saved])).toEqual(records);
+    const left = between === 'a newer AI draft' ? ['Second'] : [];
+    const { useAiHunks } = await import('../../features/ai/hunkStore');
+    expect((useAiHunks.getState().sessions[123] ?? []).map((run) => run.proposed)).toEqual(left);
   });
 
   it('offers no destination to translators, nor with the switch OFF', async () => {

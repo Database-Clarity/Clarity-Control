@@ -181,6 +181,10 @@ describe('runDraft', () => {
     ],
     [errorResponse(404, { error: 'no key' }, { upstream: false }), 'No AI key saved.'],
     [errorResponse(403, { error: 'forbidden' }, { upstream: false }), 'AI access was removed.'],
+    [
+      errorResponse(403, { error: { message: 'This account may not use model x.' } }),
+      'Anthropic refused the request: This account may not use model x.',
+    ],
     [errorResponse(429, { error: 'limit' }, { upstream: false }), 'AI limit reached.'],
     [errorResponse(413, {}, { upstream: false }), 'The request is too long for this model.'],
   ])('maps relay and provider errors to the spec 10 words (%#)', async (response, message) => {

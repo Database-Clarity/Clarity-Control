@@ -357,6 +357,18 @@ it('never turns a link edited while its copy was missing into a change to a newe
   expect(save(11)).toMatchObject({ ok: true, merged: saved('Newer')[11] });
 });
 
+it('leaves a restored link out when the tooltip was unlinked while its copy was missing', async () => {
+  const gone = { ...link('Gone'), snapshot: app.pendingCell('0'.repeat(32)) };
+  const store = draftStore({
+    12: { base: tooltip(12, 'Twelve', gone), next: tooltip(12, 'Restored', link('Restored')) },
+  });
+  await state().load();
+  await until(() => state().copies === 'ready');
+  app.fillDraftCopies(store)();
+  const { base, next } = store.getState().drafts[12]!;
+  expect(merge3(base, saved()[12], next)).toEqual({ ok: true, merged: tooltip(12, 'Restored') });
+});
+
 it('adopts a signed-out draft that was stored before the copies loaded', async () => {
   served.copies = undefined;
   await state().load();

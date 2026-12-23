@@ -14,7 +14,8 @@ interface PendingStore {
  * and stores them whole. The copy may no longer be in the data, because somebody saved a newer one.
  * A link nobody edited here (both sides name the same copy) then becomes the saved one. An edited
  * one (Restore from History, Unlink) must not pass for a change made to that newer link: its base
- * link is left out, and the save keeps the stored link or reports a conflict.
+ * link is left out, and the save keeps the stored link or reports a conflict. When the saved
+ * tooltip has no link any more, a restored one is left out too: it would undo that Unlink.
  */
 export function fillDraftCopies(store: PendingStore): () => void {
   // Most drafts share their link with the loaded data, which is filled first, so a draft that was
@@ -35,8 +36,11 @@ export function fillDraftCopies(store: PendingStore): () => void {
         isPendingLink(was) &&
         isPendingLink(now) &&
         was.snapshot.pendingCopy === now.snapshot.pendingCopy;
-      const saved = unedited ? state.data!.bundle.tooltips[base.hash]?.compendium : undefined;
-      if (isPendingLink(was)) base.compendium = saved;
+      const saved = state.data!.bundle.tooltips[base.hash];
+      if (isPendingLink(was)) {
+        base.compendium = unedited ? saved?.compendium : undefined;
+        if (saved && !saved.compendium) next.compendium = undefined;
+      }
       if (isPendingLink(now)) next.compendium = base.compendium;
     }
     store.setState({ drafts: { ...drafts } });
