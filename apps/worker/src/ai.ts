@@ -680,18 +680,26 @@ export async function purgeAiProposals(env: Env): Promise<void> {
 
 // --- draft timing diagnostics -------------------------------------------------------------
 
+/** Over a day, or 100 million tokens: a higher value is cut to this, so no run goes missing. */
+const timingLimit = 100_000_000;
+const timingValue = z
+  .number()
+  .finite()
+  .min(0)
+  .transform((value) => Math.min(value, timingLimit))
+  .nullable();
 /** One call's marks, in milliseconds, and token counts, all already computed by the browser. */
 const timingCall = z
   .object({
-    firstByteMs: z.number().finite().min(0).max(600_000).nullable(),
-    thinkingMs: z.number().finite().min(0).max(600_000).nullable(),
-    writingMs: z.number().finite().min(0).max(600_000).nullable(),
-    totalMs: z.number().finite().min(0).max(600_000).nullable(),
-    inputTokens: z.number().finite().min(0).max(600_000).nullable(),
-    outputTokens: z.number().finite().min(0).max(600_000).nullable(),
-    cacheReadTokens: z.number().finite().min(0).max(600_000).nullable(),
-    cacheWriteTokens: z.number().finite().min(0).max(600_000).nullable(),
-    reasoningTokens: z.number().finite().min(0).max(600_000).nullable(),
+    firstByteMs: timingValue,
+    thinkingMs: timingValue,
+    writingMs: timingValue,
+    totalMs: timingValue,
+    inputTokens: timingValue,
+    outputTokens: timingValue,
+    cacheReadTokens: timingValue,
+    cacheWriteTokens: timingValue,
+    reasoningTokens: timingValue,
   })
   .strict();
 const timingInput = z

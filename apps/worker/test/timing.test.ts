@@ -131,7 +131,6 @@ describe('POST /ai/timing', () => {
       { ...report(), repaired: 'yes' },
       { ...report(), hash: -1 },
       { ...report(), calls: [{ ...report().calls[0], firstByteMs: -1 }] },
-      { ...report(), calls: [{ ...report().calls[0], totalMs: 600_001 }] },
       { ...report(), calls: [{ ...report().calls[0], reasoningTokens: 'eight' }] },
       { ...report(), calls: [{ ...report().calls[0], extra: 1 }] },
     ];
@@ -146,6 +145,17 @@ describe('POST /ai/timing', () => {
       ).status,
     ).toBe(400);
     expect(log).not.toHaveBeenCalled();
+  });
+
+  it('stores a run over 10 minutes and 600,000 tokens, and caps absurd values', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const long = { ...report().calls[0], totalMs: 660_000, inputTokens: 900_000 };
+    const absurd = { ...long, totalMs: 1e15, inputTokens: 1e15 };
+    expect((await call({ ...report(), calls: [long, absurd] })).status).toBe(204);
+    expect(JSON.parse(String(log.mock.calls[0]![0])).aiTiming.calls).toEqual([
+      long,
+      { ...long, totalMs: 100_000_000, inputTokens: 100_000_000 },
+    ]);
   });
 
   it('refuses a body over 4 KB with 413 before parsing it', async () => {
