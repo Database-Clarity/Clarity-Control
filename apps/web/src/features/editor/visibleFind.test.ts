@@ -5,11 +5,11 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findWidgetExtension, findWidgetPanel } from './findWidget';
+import { FindIndex } from './globalFind/index';
 import { findTags, symbolExtensions, toggleRaw } from './symbols';
 import { numberExtension, numberHost } from './numbers/state';
 import { numberSource } from './numbers/model';
 import { tagDeletion } from './tagDelete';
-import type { SymbolReveal } from '../../stores/settings';
 
 /** Find and replace in the normal view act on what is drawn; hidden code is never found or cut. */
 const doc =
@@ -27,7 +27,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function open(text: string, mode: SymbolReveal = 'popover') {
+function open(text: string) {
   const parent = document.createElement('div');
   document.body.append(parent);
   view = new EditorView({
@@ -38,7 +38,7 @@ function open(text: string, mode: SymbolReveal = 'popover') {
         history(),
         search({ top: true, createPanel: findWidgetPanel }),
         findWidgetExtension,
-        symbolExtensions({ mode: () => mode, raw: () => false }),
+        symbolExtensions({ raw: () => false }),
         numberHost.of({ source: numberSource('Gain 25 damage', undefined, 'de'), lang: 'de' }),
         numberExtension(),
         tagDeletion,
@@ -150,18 +150,6 @@ describe('replace in the normal view', () => {
     expect(text()).toBe(expected);
   });
 
-  it('protects the code that is shown at the caret', () => {
-    open(doc, 'caret');
-    type('search', 'arc');
-    press('next');
-    vi.advanceTimersByTime(80);
-    expect(count()).toBe('1 of 2');
-    type('replace', 'Solar');
-    press('replaceAll');
-    expect(text()).toContain('<arc Solar damage />');
-    expect(findTags(text())).toHaveLength(3);
-  });
-
   it('a selection opens the search on its visible text', () => {
     open('<arc Arc damage /> grants');
     closeSearchPanel(view);
@@ -244,6 +232,33 @@ const codes = () =>
     (tag) => text().slice(tag.from, tag.openTo) + text().slice(tag.closeFrom, tag.to),
   );
 
+/** Where the search over all entries finds `find` in `doc`, and where the open search does. */
+function everywhere(doc: string, find: string) {
+  const index = new FindIndex();
+  index.update([
+    { hash: 1, name: '', categoryId: '', category: '', lang: 'de', text: doc },
+  ]);
+  return index
+    .query({ search: find, caseSensitive: false, wholeWord: false, raw: false })
+    .results.map(({ from, to }) => [from, to]);
+}
+function here() {
+  const cursor = getSearchQuery(view.state).getCursor(view.state);
+  const found: number[][] = [];
+  for (let next = cursor.next(); !next.done; next = cursor.next())
+    found.push([next.value.from, next.value.to]);
+  return found;
+}
+
+it('This entry and All find the same places in a translation with numbers', () => {
+  const text = 'Gain #{=1} arc, <arc Arc damage /> #{=2}, <title Arc [Arc title] />, and <broken arc>.';
+  open(text);
+  for (const find of ['arc', '1', '#', 'title', '/>', 'gain', 'damage']) {
+    type('search', find);
+    expect(everywhere(text, find), find).toEqual(here());
+  }
+});
+
 describe('Replace all on random tooltips', () => {
   const words = [
     'arc',
@@ -278,7 +293,7 @@ describe('Replace all on random tooltips', () => {
     () => '\n',
   ];
 
-  it.each(['popover', 'caret'] as const)('changes only what is drawn (%s)', (mode) => {
+  it('changes only what is drawn', () => {
     for (let round = 0; round < 40; round++) {
       const parts = Array.from({ length: 12 }, () => pick(shapes)());
       const before = parts.join(pick([' ', ' ', '']));
@@ -288,11 +303,12 @@ describe('Replace all on random tooltips', () => {
       const tags = codes();
       view.dom.parentElement!.remove();
       view.destroy();
-      open(before, mode);
+      open(before);
       type('search', find);
       type('replace', 'Qz');
       const shown = seen.toLowerCase().split(find.toLowerCase()).length - 1;
       expect(count(), before).toBe(shown ? `? of ${shown}` : 'No results');
+      expect(everywhere(before, find), before).toEqual(here());
       press('replaceAll');
       const after = text();
       view.dom.parentElement!.remove();

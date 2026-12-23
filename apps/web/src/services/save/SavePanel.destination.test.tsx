@@ -194,6 +194,38 @@ afterEach(async () => {
 });
 
 describe('Review save destination (scheduled changes)', () => {
+  it('sends no draft that another tab discarded, before the save or while it runs', async () => {
+    for (const running of [false, true]) {
+      const view = await setup('editor');
+      await view.settle(() => Boolean(view.button('New batch…')));
+      await view.click('New batch…');
+      await type(
+        host.querySelector<HTMLInputElement>('input[aria-label="New batch name"]')!,
+        'January',
+      );
+      const discard = () => view.useDraftStore.setState({ drafts: {} });
+      const forward = fixture.fetch;
+      if (running)
+        vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          if (request.method === 'POST') {
+            if (new URL(request.url).pathname.endsWith('/save')) saves++;
+            discard();
+          }
+          return forward(request);
+        });
+      else discard();
+      await view.click('Save to batch');
+      await view.settle(() => Boolean(host.textContent?.includes('open it again')));
+      expect(host.textContent).toContain('changed or discarded in another tab');
+      expect(saves).toBe(0);
+      // Only the save that was already running had made its batch.
+      expect(fixture.batches.size).toBe(running ? 1 : 0);
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
   it('saves into a new batch, leaves current saved alone, and moves the draft into the batch', async () => {
     const view = await setup('editor');
     await view.settle(() => Boolean(view.button('New batch…')));

@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
+import styles from './AssociationsPanel.module.scss';
 import { AssociationsPanel } from './AssociationsPanel';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
@@ -121,6 +122,16 @@ it('is a compact row: count, the names, and Add; the list opens in place', async
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
   expect(host.querySelectorAll('ol li')).toHaveLength(2);
   expect(host.querySelector('[aria-label="Remove Beta"]')).not.toBeNull();
+});
+
+it('keeps the names on one line beside the whole title for a translator too', async () => {
+  act(() =>
+    useAuthStore.setState({ user: { id: 1, login: 'ann', role: 'translator', languages: ['de'] } }),
+  );
+  await render();
+  expect(host.querySelector('[aria-label="Add associated tooltip"]')).toBeNull();
+  // The names are the part that gives up its room (.names), never the title.
+  expect(host.querySelector('.' + styles.names)?.textContent).toBe('Beta · Gamma');
 });
 
 it('edits associations when visiting a tooltip from an open or failed save review', async () => {

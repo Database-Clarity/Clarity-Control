@@ -5,6 +5,7 @@ import { Popover } from '../../../ui/Popover';
 import { focusOnOpen, isCoarsePointer } from '../../../ui/focus';
 import { fuzzyScore } from '../suggest/source';
 import type { UsageCorpus } from '../suggest/usage';
+import { switchedOnTag } from '../symbols';
 import { stickyChromeBottom } from './dock';
 import { EntryGlyph } from './EntryGlyph';
 import {
@@ -13,8 +14,10 @@ import {
   entryGroups,
   entryMessage,
   markupEntries,
+  pressEntry,
   rowEntries,
   rowSeparator,
+  tagEntryId,
   type MarkupEntry,
 } from './entries';
 import { emptyCatalogue, snippetLang, useSnippetCatalogue } from '../suggest/custom';
@@ -98,12 +101,15 @@ function AllList({
     window.addEventListener('keydown', escape, true);
     return () => window.removeEventListener('keydown', escape, true);
   }, [docked, close, view]);
+  // The text cannot change while the popover is open.
+  const tag = view.current ? switchedOnTag(view.current.state) : null;
+  const on = (entry: MarkupEntry) => tag !== null && tagEntryId(tag.name) === entry.id;
   const used = current?.usage && usage ? usage.count(current.usage) : undefined;
 
   function insert(entry: MarkupEntry) {
     const editor = view.current;
     if (!editor) return;
-    const result = entry.run(editor, globals);
+    const result = pressEntry(entry, editor, globals);
     onResult(entryMessage(result));
     // The text gets the caret back; the popover has done its job.
     close(false);
@@ -151,6 +157,8 @@ function AllList({
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
+            // The text takes the focus now: the same key must not type a line break into it.
+            event.preventDefault();
             const first = groups[0]?.entries[0];
             if (first) insert(first);
           }
@@ -167,8 +175,9 @@ function AllList({
                   type="button"
                   className={styles.chip}
                   data-all-button
-                  title={`${entry.label}: ${entry.markup}`}
+                  title={`${entry.label}: ${on(entry) ? 'remove the tag, keep the text' : entry.markup}`}
                   aria-label={entry.label}
+                  aria-pressed={on(entry) || undefined}
                   onFocus={() => setCurrent(entry)}
                   onMouseEnter={() => setCurrent(entry)}
                   onClick={() => insert(entry)}

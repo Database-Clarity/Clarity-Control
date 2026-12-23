@@ -1,5 +1,4 @@
-import type { SyncedSettings } from '@clarity/core';
-import type { SettingsState, SyncedKey } from '../../stores/settings';
+import type { SettingsState, SyncedKey, SyncedSettings } from '../../stores/settings';
 import { browserTimeZone } from '../../services/format/date';
 import type { ThemePreference } from '../../ui/theme';
 
@@ -12,7 +11,6 @@ export const themeLabels: Record<ThemePreference, string> = {
 export const settingLabels: Record<SyncedKey, string> = {
   editorFont: 'Editor font',
   suggestAccept: 'Key for the suggestion beside your text',
-  symbolReveal: 'How to see a symbol’s code',
   finderWheel: 'Scroll between tooltips',
   worklistStepping: 'Worklist navigation',
   dateFormat: 'Date format',
@@ -30,10 +28,6 @@ const valueLabels: { [K in SyncedKey]: Record<string, string> } = {
     system: 'Device fixed-width font',
   },
   suggestAccept: { enter: 'Enter', tab: 'Tab' },
-  symbolReveal: {
-    popover: 'Point at the symbol',
-    caret: 'Move the text cursor to it',
-  },
   finderWheel: {
     entries: 'Shift scrolls by tooltip',
     groups: 'Shift scrolls by group if available',

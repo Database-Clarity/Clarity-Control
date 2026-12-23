@@ -142,7 +142,7 @@ async function flows() {
   await page.getByText('Associated tooltips (1)').waitFor();
   await page.screenshot({ path: `${shots}/flow-association.png` });
   await changes(page).click();
-  await page.getByRole('button', { name: 'Undo all changes' }).click();
+  await page.getByRole('button', { name: 'Reject all changes' }).click();
   await page.waitForTimeout(300);
   await page.getByText('Associated tooltips (0)').waitFor();
   assert.equal(await page.getByRole('button', { name: 'Discard this draft' }).count(), 0);

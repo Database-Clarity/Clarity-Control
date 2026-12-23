@@ -62,6 +62,7 @@ import {
   type PendingTooltip,
 } from './model';
 import { loadPublished, publishedFor, publishedRows, usePublished } from './published';
+import { followRefusals, newerSavesText, showChanged, useNewerSaves } from './newerSave';
 import { PublishActivity } from './PublishActivity';
 import {
   planReviewedPublish,
@@ -71,6 +72,7 @@ import {
   unreadyComparison,
   withNeededGlobals,
 } from './publishAction';
+import { usePublishState } from './publishDriver';
 import { publishDriver } from './publisher';
 import { completePairSelection, reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
 import { PushConfirm } from './PushConfirm';
@@ -246,6 +248,14 @@ export function ReviewPage() {
     // Pick up operations another tab started and anything now due, whenever this page opens.
     if (publisher) void publishDriver.refresh();
   }, [publisher]);
+  // A publish refused because a saved text changed: the page shows the new text.
+  const operations = usePublishState((state) => state.ops);
+  const loaded = !!data;
+  useEffect(() => {
+    if (publisher && loaded) followRefusals(operations);
+  }, [publisher, loaded, operations]);
+  const newerSaves = useNewerSaves((state) => state.names);
+  useEffect(() => () => useNewerSaves.getState().clear(), [account]);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -782,6 +792,7 @@ export function ReviewPage() {
     lanes: confirmedLanes,
   }: NonNullable<typeof confirming>) {
     setConfirming(undefined);
+    useNewerSaves.getState().clear();
     const { account, versions } = useReviewQueue.getState();
     if (
       reviewingAccount !== account ||
@@ -800,7 +811,11 @@ export function ReviewPage() {
       const approval = projection?.partial?.kept === 0 ? undefined : projection?.approval;
       await queuePublish(inputs, picked, reviewed, isMounted, approval);
     } else {
-      await publishReviewed(picked, reviewed, isMounted);
+      const live = await publishReviewed(picked, reviewed, isMounted);
+      if (!live)
+        await showChanged(picked.map(({ tooltip, name }) => ({ hash: tooltip.hash, name }))).catch(
+          () => {}, // The refusal is on the page already.
+        );
     }
   }
 
@@ -827,6 +842,7 @@ export function ReviewPage() {
     void loadPublished(publishedRows(rows.map((row) => ({ ...row, markerOnly: false }))), true);
   }, [current, list]);
   const refreshing = reloading || comparing;
+  const unread = [...newerSaves].filter(([hash]) => !selected.has(hash)).map(([, name]) => name);
   const globalsAhead = useMemo(
     () => !!data?.bundle.globalsPending && savedGlobalsAhead(data).size > 0,
     [data],
@@ -928,6 +944,7 @@ export function ReviewPage() {
       {error && <p role="alert">{error}</p>}
       {pushError && <p role="alert">{pushError}</p>}
       {notice && <p role="status">{notice}</p>}
+      {unread.length > 0 && <p role="status">{newerSavesText(unread)}</p>}
       {globalsAhead && (
         <p role="status">A global you saved is not in this list yet. Refresh to check again.</p>
       )}
@@ -961,6 +978,7 @@ export function ReviewPage() {
           <p>No change matches.</p>
           <button
             type="button"
+            className={styles.textButton}
             data-perf-navigation="true"
             onClick={() =>
               setSearchParams(

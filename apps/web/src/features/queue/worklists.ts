@@ -11,7 +11,9 @@ import {
 } from '../../../../../packages/core/src/worklists';
 import { apiRequest } from '../../services/apiAuth';
 import { useAuthStore } from '../../stores/auth';
+import { errorMessage } from '../../services/httpError';
 import { sessionToken } from '../../services/session';
+import { syncRejectedDrafts } from '../ai/rejectedDrafts';
 
 const replySchema = z.object({
   worklist: storedWorklistSchema.extend({ id: z.string().uuid() }).nullable(),
@@ -145,7 +147,7 @@ export function syncWorklists(): Promise<void> {
   return serial(readIndex).catch((error: unknown) => {
     if (started === generation && accountReady())
       useSavedWorklists.setState({
-        notice: error instanceof Error ? error.message : 'Refresh failed.',
+        notice: errorMessage(error),
       });
   });
 }
@@ -255,11 +257,14 @@ export function connectWorklists(): () => void {
       // An absent or unreadable display cache does not affect server state.
     }
     void syncWorklists();
+    void syncRejectedDrafts();
   };
   const unsubscribe = useAuthStore.subscribe(account);
   account();
   const refresh = () => {
-    if (document.visibilityState === 'visible') void syncWorklists();
+    if (document.visibilityState !== 'visible') return;
+    void syncWorklists();
+    void syncRejectedDrafts();
   };
   window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', refresh);

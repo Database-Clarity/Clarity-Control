@@ -1,12 +1,7 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Link,
+  Navigate,
   useLocation,
   useNavigate,
   useNavigationType,
@@ -45,7 +40,7 @@ import { newGlobalBase, newGlobalId } from '../../services/draftKeys';
 import { globalKindLabel, listedGlobals, savedGlobals } from '../../services/globalDrafts';
 import { useSaveState } from '../../services/save/state';
 import styles from './GlobalEntryWorkspace.module.scss';
-import { GlobalActions } from './GlobalActions';
+import { emptyGlobal, GlobalActions } from './GlobalActions';
 import { GlobalHistory, type GlobalHistoryReader } from './GlobalHistory';
 import { useAuthStore } from '../../stores/auth';
 import { usePausedForOtherTab } from '../../stores/conflicts';
@@ -64,7 +59,7 @@ import { globalUsageIndex, type GlobalUsages } from './usages';
 /**
  * `/globals/:id` (stable ID): a global opens in the tooltip editor's own slots. Header finder,
  * left column preview, the definition in the main editor, and Usages / Translations / History in
- * the right pane. An empty entry ID opens the first entry.
+ * the right pane. An empty entry ID goes to the first entry's own address, which the header reads.
  *
  * Every change here is a draft like a tooltip's, saved with them by the one Save.
  */
@@ -176,6 +171,7 @@ function Workspace({
     if (base) useDraftStore.getState().editAt(openId, base, lang, text, author);
   }
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [created, setCreated] = useState(emptyGlobal);
   const query = params.get('q') ?? '';
   const tab = params.get('tab') ?? (actor?.role === 'translator' ? 'translations' : 'usages');
   const shownTab =
@@ -192,7 +188,8 @@ function Workspace({
   );
   const paneBody = useRef<HTMLDivElement>(null);
   const [paneVisible, setPaneVisible] = useState(false);
-  const hasEntry = global !== undefined;
+  // Without an ID the page only redirects: there is no pane to watch yet.
+  const hasEntry = Boolean(entryId) && global !== undefined;
   useEffect(() => {
     const pane = paneBody.current;
     if (!pane) {
@@ -295,6 +292,8 @@ function Workspace({
       open={actionsOpen}
       disabled={saving || paused}
       onOpenChange={setActionsOpen}
+      created={created}
+      onCreatedChange={setCreated}
       allowed={{
         create: actor.role !== 'translator',
         // An unsaved global is this person's own: it can take any name, or go away again.
@@ -309,7 +308,8 @@ function Workspace({
       lang={lang}
       nameTaken={(kind, name, renaming) =>
         listedGlobals(data.bundle, useDraftStore.getState().drafts).some(
-          (other) => !(renaming && other.id === openId) && other.kind === kind && other.name === name,
+          (other) =>
+            !(renaming && other.id === openId) && other.kind === kind && other.name === name,
         )
       }
       onCreate={(kind, name, text) => {
@@ -349,6 +349,8 @@ function Workspace({
     // A global nobody saved is gone with its draft.
     if (!saved) update({ entry: '' });
   }
+  if (!entryId && openId)
+    return <Navigate to={{ pathname: `/globals/${openId}`, search: location.search }} replace />;
   if (!global || !base)
     return (
       <article className={`${page.page} ${styles.workspace}`}>
@@ -406,10 +408,7 @@ function Workspace({
     </>
   );
   const editor = (
-    <section
-      aria-label={`${name} editor (${languageLabel(lang)})`}
-      className={page.editorSection}
-    >
+    <section aria-label={`${name} editor (${languageLabel(lang)})`} className={page.editorSection}>
       {notices}
       <div className={page.editorSlot}>
         <ClarityEditor
@@ -533,9 +532,7 @@ function Workspace({
             </div>
             {!uses ? (
               <p role="status">
-                {entry
-                  ? usageError || 'Finding usages…'
-                  : 'Usages show once this global is saved.'}
+                {entry ? usageError || 'Finding usages…' : 'Usages show once this global is saved.'}
               </p>
             ) : (
               !shownRows.length && (
@@ -586,9 +583,10 @@ function Workspace({
   );
 
   return (
-    <article className={page.page}>
+    <article className={`${page.page} ${styles.entry}`}>
       <h1 className={page.srOnly}>{name}</h1>
       <VariantWorkspace
+        tooltip={openId}
         header={header}
         editor={editor}
         preview={column ? null : <div className={page.inlinePreview}>{left}</div>}

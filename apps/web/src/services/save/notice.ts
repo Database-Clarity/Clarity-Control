@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { BeginResult } from '../../stores/conflicts';
 
 /**
- * The last save outcome ("Saved 3 tooltip(s)…", "…you switched accounts"). It lives here, not in
+ * The last save outcome ("Saved 3 tooltips…", "…you switched accounts"). It lives here, not in
  * a popover's local state, so closing the drafts popover never loses it.
  */
 export const useSaveNotice = create<{
@@ -35,11 +35,13 @@ export function conflictNotice(outcome: BeginResult, saved = 0): string {
   const merged = outcome.merged
     ? ` ${outcome.merged} text${outcome.merged === 1 ? '' : 's'} merged automatically.`
     : '';
+  const { otherTab = 0 } = outcome;
+  const kept = otherTab ? ` Your drafts of ${otherTab} of them stay as they are now.` : '';
   const prefix = saved
-    ? `Saved ${saved} tooltip(s). The remaining drafts were kept.`
+    ? `Saved ${counted(saved, 'tooltip')}. The remaining drafts were kept.`
     : 'Nothing was saved:';
   const changed = `${prefix} ${countRows(outcome.tooltips, outcome.globals ?? 0)} changed on the server meanwhile.`;
   return open > 0
-    ? `${changed} Resolve ${open === 1 ? '1 conflict' : `${open} conflicts`} in the editor, then review and save again.${merged}`
-    : `${changed}${merged || ' Your edits were merged.'} Review and save again.`;
+    ? `${changed} Resolve ${open === 1 ? '1 conflict' : `${open} conflicts`} in the editor, then review and save again.${merged}${kept}`
+    : `${changed}${merged || (otherTab === outcome.tooltips ? '' : ' Your edits were merged.')}${kept} Review and save again.`;
 }

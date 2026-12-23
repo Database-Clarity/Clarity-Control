@@ -135,8 +135,8 @@ function LayoutContent() {
   }, [location.pathname, location.search]);
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      const { pending, error } = useDraftStore.getState();
-      if (pending || error) {
+      const { pending, error, previousAccountError } = useDraftStore.getState();
+      if (pending || error || previousAccountError) {
         event.preventDefault();
         event.returnValue = '';
       }

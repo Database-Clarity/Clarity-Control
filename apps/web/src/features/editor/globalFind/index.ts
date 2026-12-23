@@ -1,5 +1,6 @@
 import { EditorState } from '@codemirror/state';
 import { SearchQuery } from '@codemirror/search';
+import { drawnSpans, symbolCharacter, visibleText, type VisibleText } from '../visibleText';
 
 export interface FindEntry {
   hash: number;
@@ -44,8 +45,8 @@ export function snippetFor(text: string, from: number, to: number) {
     const boundary = context.search(/\s+\S*$/);
     end = boundary < 0 ? to : to + boundary;
   }
-  // Tags are masked only for matching. Collapse them and whitespace in displayed context.
-  const clean = (part: string) => part.replace(/\0/g, '').replace(/\s+/g, ' ');
+  // Symbols keep their place only for matching. Leave them out of the displayed context.
+  const clean = (part: string) => part.replaceAll(symbolCharacter, '').replace(/\s+/g, ' ');
   const before = (start > lineStart ? '…' : '') + clean(text.slice(start, from));
   const match = clean(text.slice(from, to));
   const after = clean(text.slice(to, end)) + (end < lineEnd ? '…' : '');
@@ -56,20 +57,14 @@ export function snippetFor(text: string, from: number, to: number) {
   };
 }
 
-/** Mask tags without changing UTF-16 offsets, so selections address the authored document. */
-export function searchableText(text: string, raw: boolean): string {
-  return raw ? text : text.replace(/<[^>]*>/g, (tag) => tag.replace(/[^\n]/g, '\0'));
-}
-
 export class FindIndex {
   private entries = new Map<
     number,
     {
       entry: FindEntry;
       raw: EditorState;
-      visible: EditorState;
-      visibleText: string;
-      tags: { from: number; to: number }[];
+      /** The text as the editor draws it, the same reading as "This entry" (visibleFind.ts). */
+      visible: VisibleText & { state: EditorState };
     }
   >();
 
@@ -80,16 +75,14 @@ export class FindIndex {
       // including when an external source still contains CRLF or lone CR characters.
       const raw = EditorState.create({ doc: entry.text });
       const text = raw.doc.toString();
-      const visibleText = searchableText(text, false);
+      const visible = visibleText(text, drawnSpans(text, entry.lang !== 'en'));
       this.entries.set(entry.hash, {
         entry: { ...entry, text },
         raw,
-        visible: visibleText === text ? raw : EditorState.create({ doc: visibleText }),
-        visibleText,
-        tags: [...text.matchAll(/<[^>]*>/g)].map((tag) => ({
-          from: tag.index,
-          to: tag.index + tag[0].length,
-        })),
+        visible: {
+          ...visible,
+          state: visible.text === text ? raw : EditorState.create({ doc: visible.text }),
+        },
       });
     }
   }
@@ -104,15 +97,13 @@ export class FindIndex {
       caseSensitive: options.caseSensitive,
       wholeWord: options.wholeWord,
     });
-    for (const { entry, raw, visible, visibleText, tags } of this.entries.values()) {
+    for (const { entry, raw, visible } of this.entries.values()) {
       if (options.categoryId !== undefined && entry.categoryId !== options.categoryId) continue;
-      const text = options.raw ? entry.text : visibleText;
-      const cursor = query.getCursor(options.raw ? raw : visible);
+      const text = options.raw ? entry.text : visible.text;
+      const cursor = query.getCursor(options.raw ? raw : visible.state);
       for (let next = cursor.next(); !next.done; next = cursor.next()) {
-        const { from, to } = next.value;
-        // Even a query for a newline or NUL must not find hidden tag characters.
-        if (!options.raw && tags.some((tag) => from < tag.to && to > tag.from)) continue;
         if (results.length === resultLimit) return { results, capped: true };
+        const { from, to } = options.raw ? next.value : visible.toDoc(next.value);
         const { text: _text, ...metadata } = entry;
         void _text;
         results.push({
@@ -120,7 +111,7 @@ export class FindIndex {
           from,
           to,
           line: raw.doc.lineAt(from).number,
-          ...snippetFor(text, from, to),
+          ...snippetFor(text, next.value.from, next.value.to),
           matched: entry.text.slice(from, to),
           raw: options.raw,
         });

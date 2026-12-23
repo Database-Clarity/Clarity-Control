@@ -67,9 +67,11 @@ export function saveableDraftCount(drafts: Drafts, data: EditorData | null): num
 function saveBlocked(): string | undefined {
   if (!useAuthStore.getState().user?.role) return 'This account cannot save.';
   const { drafts, external } = useDraftStore.getState();
+  if (external)
+    return 'You changed the same tooltip here and in another tab. Choose Reload or Keep mine, then save again.';
   const { data } = useDataStore.getState();
   const open = openConflicts(drafts, rowCounts(useConflictStore.getState().sessions));
-  if (open.some(({ hash }) => external || combinedDraftBase(hash, data) === undefined))
+  if (open.some(({ hash }) => combinedDraftBase(hash, data) === undefined))
     return 'Resolve the open conflicts, then save again.';
 }
 

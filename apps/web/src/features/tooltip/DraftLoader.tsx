@@ -429,7 +429,7 @@ function DraftSummary({
         )}
         <p className={styles.note}>
           {update
-            ? 'Loads as changes in the text: keep or undo each one, then save.'
+            ? 'Loads as changes in the text: keep or reject each one, then save.'
             : 'Loads as an unsaved edit: undo or Discard removes it.'}
         </p>
       </div>

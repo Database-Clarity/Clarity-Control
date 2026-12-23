@@ -625,6 +625,58 @@ describe('role x route matrix on stored members', () => {
     },
   );
 
+  describe('somebody else saved a tooltip with a Compendium link', () => {
+    const linked = (value: Tooltip, cells: string, day: number): Tooltip => ({
+      ...value,
+      compendium: {
+        gid: '1',
+        rowKey: 'Demo',
+        snapshot: { plain: cells, runs: [{ text: cells }] },
+        snapshotAt: `2026-11-0${day}T00:00:00Z`,
+      },
+    });
+    const base = linked(tooltip(), 'cells', 1);
+    it.each([
+      ['theirs', 'cells'],
+      ['cells', 'mine'],
+      ['cells', 'cells'],
+    ])('a copy that differs only in its time is no conflict (%s, %s)', async (theirs, mine) => {
+      const head = linked(withText(base, 'de', 'Deutsch'), theirs, 2);
+      const next = linked(withText(base, 'en', 'mine'), mine, 3);
+      f.moveData({ 'tooltips/123.json': base, [memberPath()]: member(head, base) });
+      const { status, body } = await call(`/batches/${ID}/save`, saveBody(next, base));
+      expect(status, JSON.stringify(body)).toBe(200);
+      expect((stored(memberPath()) as BatchMember).proposed).toMatchObject({
+        text: { en: { text: 'mine' }, de: { text: 'Deutsch' } },
+        compendium: { snapshot: { plain: mine === 'mine' ? mine : theirs } },
+      });
+    });
+    it('names the text only, or also cells that really differ', async () => {
+      const fields = async (theirs: string, mine: string) => {
+        const head = linked(withText(base, 'en', 'theirs'), theirs, 2);
+        f.moveData({ 'tooltips/123.json': base, [memberPath()]: member(head, base) });
+        const next = linked(withText(base, 'en', 'mine'), mine, 3);
+        const { status, body } = await call(`/batches/${ID}/save`, saveBody(next, base));
+        expect(status).toBe(409);
+        return [...(body.conflicts[0].fields as string[])].sort();
+      };
+      expect(await fields('theirs', 'cells')).toEqual(['text.en']);
+      expect(await fields('theirs', 'mine')).toEqual(['compendium', 'text.en']);
+    });
+    it('adds a tooltip whose stored copy is only newer', async () => {
+      const own = { ...base, hash: 456 };
+      f.moveData({ 'tooltips/456.json': linked(own, 'cells', 2) });
+      const { status, body } = await call(
+        `/batches/${ID}/save`,
+        saveBody(withText(own, 'en', 'mine'), own),
+      );
+      expect(status, JSON.stringify(body)).toBe(200);
+      expect((stored(memberPath(456)) as BatchMember).proposed.compendium).toEqual(
+        linked(own, 'cells', 2).compendium,
+      );
+    });
+  });
+
   it('archive rules apply to batch members exactly as to /save (R5)', async () => {
     const current = (stored(memberPath()) as BatchMember).proposed;
     const archived = {

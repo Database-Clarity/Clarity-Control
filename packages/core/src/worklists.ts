@@ -52,6 +52,32 @@ export type SavedWorklist = z.infer<typeof worklistSchema>;
 export type WorklistEntry = z.infer<typeof worklistItemSchema>;
 export const worklistsBodyLimit = 20_000;
 
+/** The Worker's `/worklists/<id>` of the draft updates an account turned down. Not a worklist. */
+export const rejectedDraftsId = 'rejected-drafts';
+/** Tooltip hash -> the `createdAt` of the draft update that was turned down. */
+export const rejectedDraftsSchema = z.record(
+  z.string().regex(/^\d{1,10}$/),
+  z.string().max(40).datetime({ offset: true }),
+);
+export type RejectedDrafts = z.infer<typeof rejectedDraftsSchema>;
+/** Single additions and removals, never the whole list: two devices keep each other's entries. */
+export const rejectedDraftsChangeSchema = z
+  .object({ add: rejectedDraftsSchema, remove: rejectedDraftsSchema })
+  .strict();
+export type RejectedDraftsChange = z.infer<typeof rejectedDraftsChangeSchema>;
+/** Idempotent. A device that knew only an older draft never replaces or removes a newer one. */
+export function applyRejectedDrafts(
+  stored: RejectedDrafts,
+  { add, remove }: RejectedDraftsChange,
+): RejectedDrafts {
+  const next = { ...stored };
+  for (const [hash, createdAt] of Object.entries(remove))
+    if (next[hash] === createdAt) delete next[hash];
+  for (const [hash, createdAt] of Object.entries(add))
+    if (!next[hash] || Date.parse(createdAt) > Date.parse(next[hash])) next[hash] = createdAt;
+  return next;
+}
+
 export const worklistOperationSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('create'), ...storedWorklistSchema.shape }).strict(),
   z.object({ type: z.literal('rename'), name: worklistNameSchema }).strict(),

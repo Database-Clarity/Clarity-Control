@@ -141,7 +141,7 @@ export function PhoneHeader({
         </h1>
       )}
       <div className={styles.end}>
-        <WorklistsMenu />
+        <WorklistsMenu iconOnly />
         <DraftButton iconOnly />
       </div>
       <ShellOverlay

@@ -1,4 +1,4 @@
-import { langSchema, merge3, tooltipSchema, type Tooltip } from '@clarity/core';
+import { ignoreCopyTimes, langSchema, merge3, tooltipSchema, type Tooltip } from '@clarity/core';
 import type { Change, SaveConflict } from '../../services/api';
 
 export type Resolution = { choice: 'mine' | 'theirs' } | { choice: 'edit'; text: string };
@@ -80,7 +80,8 @@ export function resolveConflicts(
       }
     }
     if (!base || !conflict.head) return [{ hash: change.hash, base: conflict.head, next }];
-    const merged = merge3(base, conflict.head, next);
+    const sides = ignoreCopyTimes(base, conflict.head, next);
+    const merged = merge3(sides.base, conflict.head, sides.next);
     if (!merged.ok) throw new Error(`Unresolved conflicts for ${change.hash}.`);
     return [{ hash: change.hash, base: conflict.head, next: merged.merged }];
   });

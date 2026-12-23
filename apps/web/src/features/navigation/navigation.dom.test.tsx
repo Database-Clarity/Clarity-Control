@@ -8,7 +8,7 @@ import { checkDataVersion } from '../../services/dataVersion';
 import { DraftList, draftRows } from './DraftList';
 import { FinderIcon } from './FinderIcon';
 import { type EditorData, useDataStore } from '../../stores/data';
-import { useDraftStore } from '../../stores/drafts';
+import { clashError, useDraftStore } from '../../stores/drafts';
 import { upcomingStore } from '../tooltip/UpcomingSwitch.store';
 import { contrastRatio } from '../compendium/sheetSurface';
 import { readFileSync } from 'node:fs';
@@ -892,7 +892,7 @@ describe('PreviewLeaveGuard', () => {
     setUnsavedWork({
       what: '2 AI changes',
       keeps: (to) => to === '/t/12',
-      refusal: { title: 'Decide the AI changes first', body: 'Keep or Undo each one.' },
+      refusal: { title: 'Decide the AI changes first', body: 'Keep or Reject each one.' },
     });
     try {
       click('Review');
@@ -2143,7 +2143,7 @@ const render = () =>
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   renders = 0;
-  useDraftStore.setState({ drafts: {}, hydrated: true, external: false, error: null, pending: 0 });
+  useDraftStore.setState({ drafts: {}, hydrated: true, external: false, clashes: [], canRetry: true, error: null, pending: 0 });
   useConflictStore.setState({ scope: '1', sessions: {} });
   host = document.createElement('div');
   document.body.append(host);
@@ -2237,18 +2237,35 @@ describe('conflict notices', () => {
     expect(host.textContent).toContain('1 conflict needs your choice before saving');
   });
 
-  it('asks Reload or Keep mine when another tab wrote and conflicts are open', () => {
+  it('asks Reload or Keep mine when two tabs changed the same tooltip', () => {
     useDraftStore.setState({
       external: true,
-      drafts: { 10: { base: tooltip('a'), next: tooltip(marked) } },
+      clashes: ['10'],
+      error: clashError,
+      drafts: { 10: { base: tooltip('a'), next: tooltip('b') } },
     });
     render();
+    expect(host.textContent).toContain('You changed the same tooltip here and in another tab: 10.');
+    // The question says it: no second notice, and no retry that cannot help.
     expect(ids()).toEqual(['drafts-other-tab']);
     const labels = [...host.querySelectorAll('button')].map((button) => button.textContent);
     expect(labels).toEqual(['Reload', 'Keep mine']);
-    // Without an open conflict another tab's write asks nothing.
-    act(() => useDraftStore.setState({ drafts: {} }));
+    // A failed answer is said too, and the question stays.
+    act(() => useDraftStore.setState({ error: 'Cannot reload.' }));
+    expect(ids()).toEqual(['drafts-other-tab', 'draft-storage']);
+    expect(host.querySelectorAll('button')).toHaveLength(2);
+    act(() => useDraftStore.setState({ external: false, clashes: [], error: null }));
     expect(ids()).toEqual([]);
+  });
+
+  it('offers Retry only when it can help', () => {
+    const labels = () => [...host.querySelectorAll('button')].map((button) => button.textContent);
+    useDraftStore.setState({ error: 'Drafts are NOT safely stored: the disk is full.' });
+    render();
+    expect(labels()).toEqual(['Retry draft storage']);
+    act(() => useDraftStore.setState({ canRetry: false }));
+    expect(ids()).toEqual(['draft-storage']);
+    expect(labels()).toEqual([]);
   });
 
   it('Reload and Keep mine call the draft store', () => {

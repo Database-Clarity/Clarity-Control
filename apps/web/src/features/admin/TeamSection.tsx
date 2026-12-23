@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { useNavigate } from 'react-router-dom';
 import { languages, type Lang, type Permissions } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
@@ -11,6 +19,7 @@ import { VirtualList } from '../../ui/VirtualList';
 import { useElementWidth } from '../../ui/useElementWidth';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/RightPane';
+import { focusOnOpen } from '../../ui/focus';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { startQueue } from '../queue/start';
 import type { TrialGroup } from '../queue/trialChanges';
@@ -52,13 +61,12 @@ export function languageWords(access: Access): string {
   return ['English', ...extraLanguages(access).map(languageLabel)].join(', ');
 }
 
-type Filter = 'all' | `role:${Role}` | 'english' | `lang:${Lang}`;
-function matches(access: Access, filter: Filter): boolean {
+type LanguageFilter = 'all' | 'english' | Lang;
+function matchesLanguage(access: Access, filter: LanguageFilter): boolean {
   if (filter === 'all') return true;
-  if (filter.startsWith('role:')) return access.role === filter.slice(5);
   if (filter === 'english')
     return access.role !== 'maintainer' && worksInEnglish(access) && !extraLanguages(access).length;
-  return extraLanguages(access).includes(filter.slice(5) as Lang);
+  return extraLanguages(access).includes(filter);
 }
 
 interface Row {
@@ -81,7 +89,13 @@ export function TeamSection({
   const phone = useMedia(phoneQuery);
   // Below 1000px the filter list becomes two selects, so the people keep the width.
   const compact = useMedia('(max-width: 999px)');
-  const [filter, setFilter] = useState<Filter>('all');
+  // Role and language narrow the list together.
+  const [role, setRole] = useState<Role | 'all'>('all');
+  const [lang, setLang] = useState<LanguageFilter>('all');
+  const everyone = () => {
+    setRole('all');
+    setLang('all');
+  };
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const update = (id: string, access: Access | undefined) => {
@@ -153,7 +167,7 @@ export function TeamSection({
       rows: roles.map((role) => {
         const count = people.filter((access) => access.role === role).length;
         return {
-          id: `role:${role}`,
+          id: role,
           label: roleGroups[role],
           counts: [count],
           title: `${roleGroups[role]}: ${peopleCount(count)}`,
@@ -169,14 +183,14 @@ export function TeamSection({
           'english',
           'English only',
           undefined,
-          people.filter((access) => matches(access, 'english')).length,
+          people.filter((access) => matchesLanguage(access, 'english')).length,
         ),
         ...others.map((lang) =>
           languageRow(
-            `lang:${lang}`,
+            lang,
             languageLabel(lang),
             people.filter((access) => access.manages?.includes(lang)).length,
-            people.filter((access) => matches(access, `lang:${lang}`)).length,
+            people.filter((access) => matchesLanguage(access, lang)).length,
           ),
         ),
       ],
@@ -186,10 +200,11 @@ export function TeamSection({
   const query = search.trim().toLowerCase();
   const shown = rows.filter(
     (row) =>
-      matches(row.access, filter) &&
+      (role === 'all' || row.access.role === role) &&
+      matchesLanguage(row.access, lang) &&
       (!query || row.access.login.toLowerCase().includes(query) || row.id.includes(query)),
   );
-  const language = filter.startsWith('lang:') ? (filter.slice(5) as Lang) : undefined;
+  const language = lang === 'all' || lang === 'english' ? undefined : lang;
 
   const add = (
     <AddPerson
@@ -198,7 +213,7 @@ export function TeamSection({
       disabled={draft.busy}
       onAdd={(id, access) => {
         update(id, access);
-        setFilter('all');
+        everyone();
         setSearch('');
         setOpen(id);
       }}
@@ -222,8 +237,8 @@ export function TeamSection({
           <select
             className={styles.field}
             aria-label="Role"
-            value={filter.startsWith('role:') || filter === 'all' ? filter : 'all'}
-            onChange={(event) => setFilter(event.target.value as Filter)}
+            value={role}
+            onChange={(event) => setRole(event.target.value as Role | 'all')}
           >
             <option value="all">All roles ({people.length})</option>
             {sections[1]!.rows.map((row) => (
@@ -235,8 +250,8 @@ export function TeamSection({
           <select
             className={styles.field}
             aria-label="Language"
-            value={filter === 'english' || filter.startsWith('lang:') ? filter : 'all'}
-            onChange={(event) => setFilter(event.target.value as Filter)}
+            value={lang}
+            onChange={(event) => setLang(event.target.value as LanguageFilter)}
           >
             <option value="all">All languages</option>
             {sections[2]!.rows.map((row) => (
@@ -247,14 +262,26 @@ export function TeamSection({
           </select>
         </div>
       ) : (
-        <CountList
-          className={styles.rail}
-          label="Filter the team"
-          sections={sections}
-          columns={2}
-          value={filter}
-          onChange={(id) => setFilter(id as Filter)}
-        />
+        // Two lists, so a role and a language can be chosen together; the chosen row again clears it.
+        <div className={styles.rail} role="group" aria-label="Filter the team">
+          <CountList
+            label="Role"
+            sections={sections.slice(0, 2)}
+            columns={2}
+            value={role === 'all' && lang !== 'all' ? null : role}
+            onChange={(id) => {
+              if (id === 'all') everyone();
+              else setRole(id === role ? 'all' : (id as Role));
+            }}
+          />
+          <CountList
+            label="Language"
+            sections={sections.slice(2)}
+            columns={2}
+            value={lang}
+            onChange={(id) => setLang(id === lang ? 'all' : (id as LanguageFilter))}
+          />
+        </div>
       )}
       <div ref={main} className={styles.main}>
         <div className={styles.tools}>
@@ -271,7 +298,7 @@ export function TeamSection({
               type="button"
               className={styles.link}
               onClick={() => {
-                setFilter('all');
+                everyone();
                 setSearch('');
               }}
             >
@@ -433,11 +460,12 @@ function PersonRow({
               aria-label={`Edit ${access.login}`}
               aria-haspopup="dialog"
               aria-expanded={open}
+              disabled={busy}
               onClick={() => onOpen(!open)}
             >
               <PhoneSummary access={access} manages={manages} state={stateText} />
             </button>
-            {anchor && (
+            {anchor && !busy && (
               <Popover
                 label={`Edit ${access.login}`}
                 anchorElement={anchor}
@@ -452,7 +480,7 @@ function PersonRow({
                     access={access}
                     last={last}
                     ai={ai}
-                    focusOnOpen
+                    takeFocus
                     onChange={(next) => update(id, next)}
                     onRemove={() => {
                       update(id, undefined);
@@ -484,19 +512,30 @@ function PersonRow({
       <span role="cell">{manages}</span>
       <span role="cell" className={styles.rowEnd}>
         {stateText && <span className={styles.rowState}>{stateText}</span>}
-        {undo ?? (
-          <Popover
-            label={`Edit ${access.login}`}
-            triggerLabel={`Edit ${access.login}`}
-            trigger="Edit"
-            className={styles.edit}
-            width={400}
-            open={open}
-            onOpenChange={onOpen}
-          >
-            {editor}
-          </Popover>
-        )}
+        {undo ??
+          (busy ? (
+            // A save on its way replaces the draft with what was stored: no edits until it ends.
+            <button
+              type="button"
+              className={styles.edit}
+              aria-label={`Edit ${access.login}`}
+              disabled
+            >
+              Edit
+            </button>
+          ) : (
+            <Popover
+              label={`Edit ${access.login}`}
+              triggerLabel={`Edit ${access.login}`}
+              trigger="Edit"
+              className={styles.edit}
+              width={400}
+              open={open}
+              onOpenChange={onOpen}
+            >
+              {editor}
+            </Popover>
+          ))}
       </span>
     </div>
   );
@@ -540,7 +579,7 @@ function PersonEditor({
   access,
   last,
   ai,
-  focusOnOpen = false,
+  takeFocus = false,
   onChange,
   onRemove,
   close,
@@ -550,19 +589,28 @@ function PersonEditor({
   last: boolean;
   ai?: AiTick;
   /** An anchored (phone) editor takes focus itself: its trigger is the row, not a popover button. */
-  focusOnOpen?: boolean;
+  takeFocus?: boolean;
   onChange(next: Access): void;
   onRemove(): void;
   close(restoreFocus?: boolean): void;
 }) {
+  // Each role's languages while this editor is open: trying another role and back loses none.
+  const byRole = useRef<Partial<Record<Role, Access>>>({});
   const setRole = (role: Role) => {
     if (role === access.role) return;
-    onChange({ login: access.login, role, ...(role === 'translator' ? { languages: [] } : {}) });
+    byRole.current[access.role] = access;
+    onChange(
+      byRole.current[role] ?? {
+        login: access.login,
+        role,
+        ...(role === 'translator' ? { languages: [] } : {}),
+      },
+    );
   };
   const assigned = access.languages ?? [];
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (focusOnOpen) root.current?.querySelector<HTMLElement>('[aria-pressed=true]')?.focus();
+    if (takeFocus) root.current?.querySelector<HTMLElement>('[aria-pressed=true]')?.focus();
     // Once, as the editor opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -795,6 +843,10 @@ function AddPersonForm({
   const [role, setRole] = useState<Role | null>(language ? 'translator' : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    focusOnOpen(field.current, field.current?.form?.querySelector('button'));
+  }, []);
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!role) return;
@@ -818,7 +870,7 @@ function AddPersonForm({
   return (
     <form className={styles.addForm} onSubmit={(event) => void submit(event)}>
       <input
-        autoFocus
+        ref={field}
         required
         className={styles.field}
         autoComplete="off"

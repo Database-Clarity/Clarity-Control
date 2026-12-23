@@ -496,6 +496,7 @@ export default function UpcomingTranslations({
                 {filtered && (
                   <button
                     type="button"
+                    className={styles.clearFilters}
                     onClick={() => {
                       setText('');
                       update({ state: null, cat: null, q: null });

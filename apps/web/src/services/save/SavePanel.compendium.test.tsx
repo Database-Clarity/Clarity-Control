@@ -72,15 +72,16 @@ const button = (label: string) => {
 };
 const checkbox = () => host.querySelector<HTMLInputElement>('input[type="checkbox"]');
 async function open(next: Tooltip) {
-  await act(async () =>
+  await act(async () => {
+    useDraftStore.setState({ drafts: { 123: { base: linked, next } } });
     useSaveState.setState({
       locked: true,
       review: {
         changes: [{ hash: 123, base: linked, next }],
         submitted: { 123: { base: linked, next } },
       },
-    }),
-  );
+    });
+  });
 }
 const englishEdit = (): Tooltip => ({
   ...linked,

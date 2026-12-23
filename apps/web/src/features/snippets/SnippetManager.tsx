@@ -1,24 +1,27 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { CustomSnippet } from '../../../../../packages/core/src/customSnippets';
 import { SnippetConflictError } from '../../services/snippets';
 import { enhancedSnippetNote, snippetScope } from '../editor/suggest/custom';
 import {
+  blankSnippet as blank,
+  draftOf,
   SnippetFields,
   saveError,
   snippetErrors,
+  unsavedSnippet,
   type SnippetDraft,
   type SnippetErrors,
 } from './SnippetFields';
 import styles from './Snippets.module.scss';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
+import { useUnsavedForm } from '../admin/useUnsavedForm';
 
-const blank: SnippetDraft = { label: '', keywords: '', template: '' };
-const draftOf = (snippet: CustomSnippet): SnippetDraft => ({
-  label: snippet.label,
-  keywords: snippet.keywords ?? '',
-  template: snippet.template,
-});
+/** An open form: what it edits, and its text so far. */
+export interface OpenSnippet {
+  editing: CustomSnippet | 'new';
+  draft: SnippetDraft;
+}
 
 export const conflictMessage =
   'This snippet changed somewhere else since this list loaded. Reload to see the current version, then make your change again.';
@@ -44,6 +47,8 @@ export function SnippetManager({
   newId,
   actions,
   rowActions,
+  unfinished = null,
+  onUnfinished,
 }: {
   /** "snippet" wording in buttons stays the same; this names the list for screen readers. */
   name: string;
@@ -58,9 +63,17 @@ export function SnippetManager({
   actions?: ReactNode;
   /** Extra per-row actions. */
   rowActions?(snippet: CustomSnippet, busy: boolean): ReactNode;
+  /** The form to open with, left unfinished the last time the list was shown. */
+  unfinished?: OpenSnippet | null;
+  /** Hears of the open form as it changes (null: none, or saved); must be stable. */
+  onUnfinished?(form: OpenSnippet | null): void;
 }) {
-  const [editing, setEditing] = useState<CustomSnippet | 'new' | null>(null);
-  const [draft, setDraft] = useState<SnippetDraft>(blank);
+  const [editing, setEditing] = useState<CustomSnippet | 'new' | null>(unfinished?.editing ?? null);
+  const [draft, setDraft] = useState<SnippetDraft>(unfinished?.draft ?? blank);
+  // A form that was left open does not take focus when the list shows again.
+  const [restored, setRestored] = useState(!!unfinished);
+  useEffect(() => onUnfinished?.(editing && { editing, draft }), [editing, draft, onUnfinished]);
+  const { ask, dialog } = useUnsavedForm(unsavedSnippet(editing, draft));
   const [errors, setErrors] = useState<SnippetErrors>({});
   const [checked, setChecked] = useState(false);
   const [deleting, setDeleting] = useState<CustomSnippet | null>(null);
@@ -71,6 +84,9 @@ export function SnippetManager({
   } | null>(null);
   const list = snippets ?? [];
   const full = list.length >= limit;
+  /** The snippet being edited was deleted somewhere else: its form has no row to show in. */
+  const missing =
+    !!snippets && !!editing && editing !== 'new' && !list.some((item) => item.id === editing.id);
   // Where keyboard focus goes after an action (Edit/New focus Label through SnippetFields).
   const root = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<string | null>(null);
@@ -89,6 +105,7 @@ export function SnippetManager({
     list.filter((snippet) => except === 'new' || snippet.id !== except?.id).map((s) => s.label);
 
   function start(target: CustomSnippet | 'new') {
+    setRestored(false);
     setEditing(target);
     setDraft(target === 'new' ? blank : draftOf(target));
     setErrors({});
@@ -134,6 +151,8 @@ export function SnippetManager({
       editing === 'new' ? `Saved “${next.label}”.` : `Updated “${next.label}”.`,
     );
     if (ok) {
+      // Said here too: the list may have closed while saving.
+      onUnfinished?.(null);
       setEditing(null);
       setFocus(`[data-edit="${next.id}"]`);
     } else setFocus('[data-save]'); // A refused save keeps the form: focus back on Save.
@@ -148,12 +167,12 @@ export function SnippetManager({
   }
 
   const form = editing && (
-    <form className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
+    <form className={styles.form} tabIndex={-1} onSubmit={(event) => void submit(event)} noValidate>
       <SnippetFields
         draft={draft}
         errors={errors}
         disabled={busy}
-        autoFocus
+        autoFocus={!restored}
         onChange={(next) => {
           setDraft(next);
           // Once a save was refused, the messages follow the edits.
@@ -180,6 +199,7 @@ export function SnippetManager({
 
   return (
     <div ref={root} className={styles.manager}>
+      {dialog}
       <div className={styles.toolbar}>
         <span className={styles.count}>
           {snippets ? `${list.length} of ${limit}${full ? ' · limit reached' : ''}` : ''}
@@ -189,7 +209,7 @@ export function SnippetManager({
           data-new
           disabled={busy || full || !snippets || editing === 'new'}
           title={full ? `The limit is ${limit} snippets` : undefined}
-          onClick={() => start('new')}
+          onClick={() => ask(() => start('new'))}
         >
           New snippet
         </button>
@@ -216,7 +236,7 @@ export function SnippetManager({
             {plainError(notice.text)}
           </InlineAlert>
         ))}
-      {editing === 'new' && form}
+      {(editing === 'new' || missing) && form}
       {status.loading && !snippets ? (
         <p className={styles.muted} role="status">
           Loading snippets…
@@ -224,9 +244,7 @@ export function SnippetManager({
       ) : status.error ? (
         <InlineAlert onRetry={onReload}>{plainError(status.error)}</InlineAlert>
       ) : !list.length ? (
-        editing !== 'new' && (
-          <p className={styles.muted}>No snippets yet. Add one with New snippet.</p>
-        )
+        !editing && <p className={styles.muted}>No snippets yet. Add one with New snippet.</p>
       ) : (
         <ul className={styles.list} aria-label={name}>
           {list.map((snippet) => (
@@ -269,7 +287,7 @@ export function SnippetManager({
                         data-edit={snippet.id}
                         aria-label={`Edit ${snippet.label}`}
                         disabled={busy}
-                        onClick={() => start(snippet)}
+                        onClick={() => ask(() => start(snippet))}
                       >
                         Edit
                       </button>

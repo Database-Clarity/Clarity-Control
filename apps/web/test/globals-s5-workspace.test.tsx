@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   MemoryRouter,
@@ -7,10 +7,12 @@ import {
   Routes,
   useLocation,
   useNavigate,
+  useParams,
   type NavigateFunction,
 } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createHash, webcrypto } from 'node:crypto';
+import { emptyGlobal, GlobalActions } from '../src/features/globals/GlobalActions';
 import { GlobalEntryWorkspace } from '../src/features/globals/GlobalEntryWorkspace';
 import type { GlobalHistoryReader } from '../src/features/globals/GlobalHistory';
 import { globalUsagesUrl } from '../src/features/globals/usageArtifact';
@@ -59,6 +61,7 @@ afterEach(async () => {
   useAuthStore.setState({ user: null, token: null });
   useDataStore.setState({ data: null, status: 'idle', load: reloadData });
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   await act(async () => root?.unmount());
   root = undefined;
   host?.remove();
@@ -193,6 +196,31 @@ it('opens an export body at hash 1 and preserves its draft through typing and di
   expect(host.querySelector('textarea')!.value).toBe(entry.definitions.en!.body);
 });
 
+it('starts another global at the top of an open phone tab', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(max-width: 700px)',
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  let at = 0;
+  vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => at);
+  vi.stubGlobal('scrollTo', (_x: number, y: number) => (at = y));
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    () => ({ width: 390, left: 0, top: -at }) as DOMRect,
+  );
+  load();
+  await mount('/globals/g_title00001');
+  const tab = [...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (node) => node.textContent === 'Details',
+  )!;
+  await act(async () => tab.click());
+  at = 400;
+  await act(async () => navigate('/globals/g_damage0001'));
+  expect(tab.getAttribute('aria-selected')).toBe('true');
+  expect(at).toBe(0);
+});
+
 it('says why the globals are missing and offers a reload', async () => {
   load();
   const data = useDataStore.getState().data!;
@@ -260,7 +288,9 @@ const type = async (label: string, value: string) => {
   await act(async () => {
     const prototype = Object.getPrototypeOf(field);
     Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(field, value);
-    field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    field.dispatchEvent(
+      new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }),
+    );
   });
 };
 const runAction = async (name: string) => {
@@ -297,7 +327,7 @@ it('creates, renames, and removes as drafts', async () => {
   await runAction('Remove');
   await submit();
   expect(drafts()).toEqual({});
-  expect(path).toBe('/globals');
+  expect(path).toBe(`/globals/${catalogue()[0]!.id}`);
 
   await act(async () => navigate('/globals/g_damage0001'));
   await runAction('Rename');
@@ -312,6 +342,123 @@ it('creates, renames, and removes as drafts', async () => {
   await act(async () => button('Keep it').click());
   expect(drafts()).toEqual({});
   expect(host.querySelector('h1')!.textContent).toBe('Damage');
+});
+
+it('goes to the first global by its own address, so the header names it', async () => {
+  load();
+  await mount('/globals?lang=de');
+  expect(path).toBe(`/globals/${catalogue()[0]!.id}?lang=de`);
+});
+
+it('loads the usages after going on from /globals, also without idle callbacks', async () => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private seen: (entries: unknown[]) => void) {}
+      observe() {
+        this.seen([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
+  load();
+  // One component for both addresses, as in the app: it stays mounted through the redirect.
+  function Page() {
+    return (
+      <GlobalEntryWorkspace
+        actor={{ role: 'maintainer', languages: [] }}
+        entryId={useParams().id ?? ''}
+      />
+    );
+  }
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () =>
+    root!.render(
+      <MemoryRouter initialEntries={['/globals']}>
+        <Routes>
+          <Route path="/globals" element={<Page />} />
+          <Route path="/globals/:id" element={<Page />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  expect(host.querySelector('h1')).not.toBeNull();
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(host.textContent).not.toContain('Finding usages…');
+  });
+});
+
+it('keeps what was typed for a new global until Cancel', async () => {
+  load();
+  await mount('/globals/g_damage0001');
+  const fields = () =>
+    [...document.querySelectorAll<HTMLInputElement>('form input, form textarea')].map(
+      (field) => field.value,
+    );
+  await runAction('Create global');
+  await type('Name', 'Burst');
+  await type('Definition body', '30%');
+  await act(async () => {
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  });
+  expect(document.querySelector('form')).toBeNull();
+  await runAction('Rename');
+  expect(fields()).toEqual(['Damage']);
+  await act(async () => button('Cancel').click());
+  await runAction('Create global');
+  expect(fields()).toEqual(['Burst', '30%']);
+  await act(async () => button('Cancel').click());
+  await runAction('Create global');
+  expect(fields()).toEqual(['', '']);
+});
+
+it('keeps it, and is closed again, when the phone closes the tools around it', async () => {
+  let setShown: (value: boolean) => void;
+  function Tools() {
+    const [shown, set] = useState(true);
+    const [open, setOpen] = useState(false);
+    const [created, setCreated] = useState(emptyGlobal);
+    setShown = set;
+    return (
+      <>
+        <output>{open ? 'open' : 'closed'}</output>
+        {shown && (
+          <GlobalActions
+            open={open}
+            onOpenChange={setOpen}
+            created={created}
+            onCreatedChange={setCreated}
+            disabled={false}
+            allowed={{ create: true, rename: false, remove: false, 'remove-language': false }}
+            unsaved={false}
+            lang="en"
+            nameTaken={() => false}
+            onCreate={() => {}}
+            onRename={() => {}}
+            onRemove={() => {}}
+            onRemoveLanguage={() => {}}
+          />
+        )}
+      </>
+    );
+  }
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(<Tools />));
+  await runAction('Create global');
+  await type('Name', 'Burst');
+  expect(host.querySelector('output')!.textContent).toBe('open');
+  await act(async () => setShown(false));
+  expect(host.querySelector('output')!.textContent).toBe('closed');
+  await act(async () => setShown(true));
+  await runAction('Create global');
+  expect(document.querySelector<HTMLInputElement>('form input')!.value).toBe('Burst');
 });
 
 it.each([
@@ -560,9 +707,7 @@ it.each([true, false])(
     changed.head = fixtureHead(4);
     changed.entries[1].revision = 'r2';
     changed.entries[1].definitions.en!.body = 'Reloads with #Damage';
-    await act(async () =>
-      acceptSaved({}, [], changed.head, [], undefined, [changed.entries[1]]),
-    );
+    await act(async () => acceptSaved({}, [], changed.head, [], undefined, [changed.entries[1]]));
     await act(async () => navigate(`/globals/${damage.id}`));
     await vi.waitFor(async () => {
       await act(async () => {});

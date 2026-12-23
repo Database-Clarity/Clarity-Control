@@ -155,6 +155,45 @@ function reconcileRemovedReview(ancestor: Drafts[string] | undefined, remaining:
   return draft;
 }
 
+/** `next`, an edit of `base`, as the same edit of `head`. Nothing when they clash. */
+function carryOver(base: Tooltip, head: Tooltip, next: Tooltip): Tooltip | undefined {
+  const merge = merge3(base, head, next);
+  if (merge.ok) return merge.merged;
+  // The same text on both sides, but maybe not the same lines.
+  const fields = merge.conflicts.map(({ field }) => field);
+  const lines = rebaseConflict({ hash: next.hash, base, head, next, fields });
+  if (lines && !lines.markers && !lines.rows.length) return lines.next;
+}
+
+/**
+ * What two versions of a draft are compared with. Both changed the last common draft. Without
+ * one, each started from the saved text it had, and those can differ: then one side's edits are
+ * first carried over to the other's saved text, so that a part nobody edited never counts as an
+ * edit. If neither can be, everything that differs on both sides is asked about.
+ */
+export function commonStart(
+  ancestor: Drafts[string] | undefined,
+  mine: Drafts[string],
+  theirs: Drafts[string],
+): { base: Tooltip; origin: Tooltip; mine: Tooltip; theirs: Tooltip } {
+  const same = (a: Tooltip, b: Tooltip) => stableStringify(a) === stableStringify(b);
+  const sides = { mine: mine.next, theirs: theirs.next };
+  // Keep the newer base: the other tab's when it moved, otherwise mine.
+  if (ancestor)
+    return {
+      base: same(theirs.base, ancestor.base) ? mine.base : theirs.base,
+      origin: ancestor.next,
+      ...sides,
+    };
+  if (!same(mine.base, theirs.base)) {
+    const here = carryOver(mine.base, theirs.base, mine.next);
+    if (here) return { ...sides, base: theirs.base, origin: theirs.base, mine: here };
+    const there = carryOver(theirs.base, mine.base, theirs.next);
+    if (there) return { ...sides, base: mine.base, origin: mine.base, theirs: there };
+  }
+  return { base: theirs.base, origin: mine.base, ...sides };
+}
+
 function reconcileOne(
   ancestor: Drafts[string] | undefined,
   mine: Drafts[string],
@@ -180,16 +219,12 @@ function reconcileOne(
       next: { ...merged.next, compendium: next.compendium },
     };
   }
-  // Keep the newer base: the other tab's when it moved, otherwise mine.
-  const base =
-    ancestor && stableStringify(theirs.base) === stableStringify(ancestor.base)
-      ? mine.base
-      : theirs.base;
-  const origin = ancestor?.next ?? theirs.base;
+  const start = commonStart(ancestor, mine, theirs);
+  const { base, origin } = start;
   const changedAt =
     (theirs.changedAt ?? '') > (mine.changedAt ?? '') ? theirs.changedAt : mine.changedAt;
   const draft = changedAt ? { base, changedAt } : { base };
-  const merge = merge3(origin, theirs.next, mine.next);
+  const merge = merge3(origin, start.theirs, start.mine);
   const revisions: TranslationRevisions = {};
   const next = merge.ok
     ? merge.merged
@@ -197,12 +232,12 @@ function reconcileOne(
         {
           hash: mine.next.hash,
           base: origin,
-          head: theirs.next,
-          next: mine.next,
+          head: start.theirs,
+          next: start.mine,
           fields: merge.conflicts.map(({ field }) => field),
         },
         () => '(other tab)',
-      )?.next ?? mine.next);
+      )?.next ?? start.mine);
   if (ancestor?.translationRevisions || mine.translationRevisions || theirs.translationRevisions) {
     for (const lang of languages) {
       if (lang === 'en') continue;

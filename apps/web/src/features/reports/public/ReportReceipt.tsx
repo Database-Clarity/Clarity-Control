@@ -1,5 +1,5 @@
 import { SkeletonBoundary } from '../../../ui/Skeleton';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { languageLabel } from '../../../languageLabels';
 import {
@@ -67,6 +67,13 @@ export function ReportReceipt() {
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+
+  // After sending, the button that had the focus is gone with the form: the receipt takes it.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const justSent = Boolean(sent);
+  useEffect(() => {
+    if (justSent) heading.current?.focus();
+  }, [justSent]);
 
   // The secret moves from the location into this tab's storage before anything renders it.
   useEffect(() => {
@@ -155,13 +162,15 @@ export function ReportReceipt() {
 
   const link = secret ? receiptLink(id, secret) : null;
   const lang = detail?.seen_lang ?? detail?.lang ?? sent?.lang;
-  const notes = detail?.notes.length ?? sent?.notes;
+  const notes = detail?.notes.length ?? sent?.notes ?? 0;
+  const overall = detail ? Boolean(detail.note) : sent?.overall;
   const owner = detail?.owner_hash ?? sent?.owner;
   const meta = [
     name,
     version,
     lang && languageLabel(lang),
-    notes !== undefined && `${notes} ${notes === 1 ? 'note' : 'notes'}`,
+    notes > 0 && `${notes} ${notes === 1 ? 'note' : 'notes'}`,
+    overall && 'Overall note',
   ].filter(Boolean);
   const closedNote = detail?.closed_note ?? receipt?.closed_note;
   const verdict =
@@ -173,7 +182,7 @@ export function ReportReceipt() {
 
   return (
     <div className={`${styles.page} ${styles.receipt}`}>
-      <h1 className={styles.receiptTitle}>
+      <h1 className={styles.receiptTitle} ref={heading} tabIndex={-1}>
         Feedback {id}
         {sent && status !== 'withdrawn' ? ' sent' : ''}
       </h1>

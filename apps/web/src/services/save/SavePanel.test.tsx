@@ -130,8 +130,8 @@ describe('SavePanel drafts summary', () => {
   });
 
   it('keeps the last save result in the shell store, not in the popover', () => {
-    useSaveNotice.setState({ notice: 'Saved 1 tooltip(s) in abc12345.' });
-    expect(render()).toContain('Saved 1 tooltip(s) in abc12345.');
+    useSaveNotice.setState({ notice: 'Saved 1 tooltip in abc12345.' });
+    expect(render()).toContain('Saved 1 tooltip in abc12345.');
   });
 
   it('disables the review button while a review is open; the controller owns the dialog', () => {
@@ -228,10 +228,10 @@ describe('SavePanel drafts summary', () => {
     expect(render()).toContain('Resolve 1 conflict<');
   });
 
-  it('another tab writing stops nothing until a conflict is open', () => {
-    useDraftStore.setState({ external: true });
-    // No open conflict: another tab writing does not stop an ordinary review.
+  it('waits for the answer when two tabs changed the same tooltip', () => {
     expect(buttonDisabled(render())).toBe(false);
+    useDraftStore.setState({ external: true });
+    expect(buttonDisabled(render())).toBe(true);
     const marked = '<<<<<<< mine\nm\n=======\nt\n>>>>>>> theirs';
     useDraftStore.setState({ drafts: { 1: { base: tooltip(1, 'a'), next: tooltip(1, marked) } } });
     expect(render()).toContain('Resolve 1 conflict');

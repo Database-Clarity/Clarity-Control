@@ -20,6 +20,7 @@ import {
   type CompendiumData,
 } from '@clarity/core';
 import { apiUrl, signInAgainMessage, UnauthorizedError, type User } from '../api';
+import { tryAgain } from '../apiAuth';
 import { changeKey, draftKey, isGlobalKey, type DraftKey } from '../draftKeys';
 import { loadCompendium } from '../compendium';
 import { exactDate } from '../format/date';
@@ -41,7 +42,7 @@ import { ShellOverlay } from '../../features/navigation/ShellOverlay';
 import { focusOnOpen } from '../../ui/focus';
 import styles from './SavePanel.module.scss';
 import { startGlobalDraftCarryOver } from './carryGlobalDrafts';
-import { saveCurrent, saveRemainder, withDependents } from './currentSave';
+import { outdatedReview, saveCurrent, saveRemainder, withDependents } from './currentSave';
 import { conflictNotice, countRows, useSaveNotice } from './notice';
 import { startSaveRecovery } from './recovery';
 import { permissionError, prepareChanges } from './pipeline';
@@ -342,7 +343,10 @@ function SaveSession({
   const active = settings.key === key ? settings : restore();
   if (active !== settings) setSettings(active);
   const { typed, destination, open, initialScroll } = active;
-  const commitMessage = typed.trim() || auto || `Update ${changes.length} tooltip(s)`;
+  const commitMessage =
+    typed.trim() ||
+    auto ||
+    `Update ${countRows(changes.length, changes.filter((change) => change.global).length)}`;
   const toggleRows = useCallback((keys: readonly string[], value: boolean) => {
     setSettings((current) => {
       const next = new Set(current.open);
@@ -415,6 +419,15 @@ function SaveSession({
   );
   const [reloadRequired, setReloadRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The pressed control is disabled while saving, which drops its focus. After a failed save it
+  // comes back into the dialog, so Escape and Tab work there again.
+  useEffect(() => {
+    if (pending || !error) return;
+    const dialog = list.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!dialog || dialog.contains(document.activeElement)) return;
+    const save = dialog.querySelector<HTMLElement>('[data-save-primary]:not(:disabled)');
+    (save ?? dialog).focus({ preventScroll: true });
+  }, [pending, error]);
   /** The rows a failed save can go on without, and what the offer says. */
   const [leaveOut, setLeaveOut] = useState<{ keys: Set<DraftKey>; label: string } | null>(null);
   /** Which rows stayed behind with them, and why. */
@@ -578,10 +591,15 @@ function SaveSession({
     try {
       await drafts.flush();
       if (accountChanged(generation)) return;
-      if (useDraftStore.getState().error)
+      const { error: notStored, external } = useDraftStore.getState();
+      if (notStored)
         throw new Error(
-          'Local drafts are not safely stored. Close this review and retry draft storage.',
+          external
+            ? 'You changed the same tooltip here and in another tab. Close this review, choose Reload or Keep mine, then save again.'
+            : 'Local drafts are not safely stored. Close this review and retry draft storage.',
         );
+      const outdated = outdatedReview(review, changes);
+      if (outdated) throw new Error(`${outdated}.`);
       // Saving English text on a linked tooltip records the Compendium cell as reviewed. Fetch
       // the current source now; if it differs from what the editor was shown, show the new diff
       // and wait for an explicit tick. What was fetched and ticked is exactly what gets recorded.
@@ -684,6 +702,13 @@ function SaveSession({
             const current = useDataStore.getState().data;
             if (hasRecoveryOnlyDraft(changes, review.submitted, current))
               throw new Error(recoveryOnlySaveMessage);
+            // What the batch confirmed so far has left the drafts because it was saved.
+            const outdated = outdatedReview(
+              review,
+              changes.filter(({ hash }) => !batchConfirmed.has(hash)),
+              true,
+            );
+            if (outdated) throw new Error(`${outdated}.`);
             if (current !== data || useSaveState.getState().review !== review)
               throw new Error(
                 'The save snapshot changed. Review the current validation before saving.',
@@ -729,7 +754,7 @@ function SaveSession({
         rememberRemainder(result.accepted, result.accepted.size ? currentDestination : destination);
         const outcome = useConflictStore
           .getState()
-          .begin(result.result.conflicts, result.kept, result.result.serverAt);
+          .begin(result.result.conflicts, result.kept, result.result.serverAt, review.submitted);
         onSaved(conflictNotice(outcome, saved));
         close();
       } else if (result.kind === 'failed') {
@@ -746,7 +771,7 @@ function SaveSession({
         setReloadRequired(!!result.reload);
         const status = saved
           ? `Saved ${saved} of ${saved + changes.length - result.accepted.size} ${changes.some((change) => change.global) ? 'changes' : 'tooltips'}. Remaining drafts were kept.`
-          : 'Nothing was confirmed saved.';
+          : 'Nothing was confirmed as saved.';
         const name =
           result.refused === undefined
             ? ''
@@ -755,15 +780,18 @@ function SaveSession({
                 data,
                 changes.find((change) => changeKey(change) === result.refused),
               )}: `;
-        setError(`${name}${result.error}. ${status}${result.reload ? '' : ' Retry when ready.'}`);
+        // "The server had a problem. Nothing was confirmed as saved. Try again in a minute."
+        const [problem, wait] = `${result.error}.`.split(` ${tryAgain}`);
+        const next = wait === undefined ? 'Retry when ready.' : tryAgain;
+        setError(`${name}${problem} ${status}${result.reload ? '' : ` ${next}`}`);
       } else {
         if (source) useCompendiumStore.setState({ data: source });
         kept.current = null;
         const skipped = result.skippedConfirmations;
         onSaved(
-          `Saved ${globals ? countRows(saved, globals) : `${saved} tooltip(s)`}. Latest commit ${result.commit.slice(0, 8)}.${
+          `Saved ${countRows(saved, globals)}. Latest commit ${result.commit.slice(0, 8)}.${
             skipped
-              ? ` Skipped ${skipped} translation confirmation(s). Check whether the tooltip was archived or needs a number updated.`
+              ? ` Skipped ${skipped} translation confirmation${skipped === 1 ? '' : 's'}. Check whether the tooltip was archived or needs a number updated.`
               : ''
           }`,
           savedTranslation(changes, user),

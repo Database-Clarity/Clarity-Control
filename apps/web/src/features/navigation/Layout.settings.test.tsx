@@ -155,3 +155,20 @@ it('keeps read-only browsing when draft storage (IndexedDB) cannot be opened', a
   expect(host.textContent).toContain('Cannot recover local drafts');
   expect(host.textContent).toContain('Archive content');
 });
+
+it('asks before leaving only while an edit of the previous account is not stored', async () => {
+  useDraftStore.setState({ pending: 0, error: null, previousAccountError: null });
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={['/archive']}>
+        <Layout />
+      </MemoryRouter>,
+    ),
+  );
+  const asksToStay = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  expect(asksToStay()).toBe(false);
+  await act(async () => useDraftStore.setState({ previousAccountError: 'NOT stored' }));
+  expect(asksToStay()).toBe(true);
+  await act(async () => useDraftStore.getState().dismissPreviousAccountError());
+  expect(asksToStay()).toBe(false);
+});

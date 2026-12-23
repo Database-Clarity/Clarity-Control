@@ -30,7 +30,6 @@ import { drawnMarkup, findTags, symbolExtensions, toggleRaw } from './symbols';
 import { insertItem } from './suggest/state';
 import { leaveStop, setStops, stopsExtension, visibleStops } from './suggest/stops';
 import { tagDeletion } from './tagDelete';
-import type { SymbolReveal } from '../../stores/settings';
 
 const globals: MarkupGlobals = {
   variables: 'var Guide = https://guide.test/a\nvar damage = 25',
@@ -50,14 +49,14 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function editor(text = doc, mode: SymbolReveal = 'popover') {
+function editor(text = doc) {
   const view = new EditorView({
     parent: document.body,
     state: EditorState.create({
       doc: text,
       extensions: [
         history(),
-        symbolExtensions({ mode: () => mode, raw: () => false }),
+        symbolExtensions({ raw: () => false }),
         tagDeletion,
         linkFieldsExtension(() => undefined),
         stopsExtension(),
@@ -137,13 +136,6 @@ describe('drawing', () => {
     view.dispatch({ effects: toggleRaw.of(false) });
     expect(shown(view)).toBe('Read wiki and more now');
     expect(text(view)).toBe(doc);
-  });
-
-  it('shows the code at the caret with that setting, and opens nothing', () => {
-    const view = editor(doc, 'caret');
-    caret(view, link.openTo + 1);
-    expect(shown(view)).toContain('<link wiki [https://wiki.test/a] />');
-    expect(openLinkAtCaret(view)).toBe(false);
   });
 
   it('shows the code while a match inside an address is selected', () => {

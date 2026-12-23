@@ -604,6 +604,24 @@ describe('one Save', () => {
     });
   });
 
+  it('stops before the save lands when another tab discarded one of its drafts meanwhile', async () => {
+    draft({
+      123: { base: tooltip(123, 'Before'), next: tooltip(123, 'Given up') },
+      [damage.id]: { base: document, next: named('Harm') },
+    });
+    stage({ status: 'saved', commit, savedAt: Date.now() }, {});
+    const saving = save();
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    useDraftStore.setState(({ drafts: { [damage.id]: kept } }) => ({
+      drafts: { [damage.id]: kept! },
+    }));
+    expect(await saving).toMatchObject({
+      kind: 'failed',
+      error: expect.stringContaining('changed or discarded in another tab'),
+    });
+    expect(calls.some(({ body }) => body && 'digest' in body)).toBe(false);
+  });
+
   it('opens the conflicts the publisher recorded', async () => {
     draft({ [damage.id]: { base: document, next: named('Harm') } });
     const theirs = named('Pain');

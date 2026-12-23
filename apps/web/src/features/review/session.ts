@@ -154,7 +154,7 @@ export async function publishReviewed(
       },
       ...(current()
         ? {
-            notice: `Pushed ${entries.length} tooltip(s) to ${result.branch}.`,
+            notice: `Pushed ${entries.length} tooltip${entries.length === 1 ? '' : 's'} to ${result.branch}.`,
           }
         : {}),
     }));

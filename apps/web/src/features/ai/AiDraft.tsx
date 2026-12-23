@@ -106,7 +106,7 @@ type Phase =
 
 /**
  * "Draft with AI" (spec 9.1) or, while the editor holds AI changes, their count, which opens
- * Next change, the note, Keep all, and Undo all (9.4). The Draft popover picks the key and model,
+ * Next change, the note, Keep all, and Reject all (9.4). The Draft popover picks the key and model,
  * takes an optional one-line instruction, and runs; the editor stays editable meanwhile and the
  * proposal is diffed against the text as it is when the reply arrives. Nothing is saved: the
  * changes are an ordinary unsaved draft.
@@ -133,8 +133,8 @@ export function AiDraft(props: AiDraftProps) {
         title: 'Decide the AI changes first',
         body:
           count === 1
-            ? 'Keep or undo the AI change before leaving (F8 goes to it).'
-            : `Keep or undo each of the ${count} AI changes before leaving (F8 goes to the next).`,
+            ? 'Keep or reject the AI change before leaving (F8 goes to it).'
+            : `Keep or reject each of the ${count} AI changes before leaving (F8 goes to the next).`,
       },
     });
     return () => setUnsavedWork(null);
@@ -161,7 +161,7 @@ export function AiDraft(props: AiDraftProps) {
         label="AI changes"
         className={pageStyles.ghost}
         trigger={changes}
-        triggerTitle="Keep or undo the AI changes"
+        triggerTitle="Keep or reject the AI changes"
         width={360}
       >
         {(close) => {
@@ -196,8 +196,8 @@ export function AiDraft(props: AiDraftProps) {
                 <button
                   type="button"
                   className={styles.icon}
-                  aria-label="Undo all changes"
-                  title="Undo all changes"
+                  aria-label="Reject all changes"
+                  title="Reject all changes"
                   onClick={then(undoHunks)}
                 >
                   <AiIcon name="undo" />
@@ -228,7 +228,7 @@ export function AiDraft(props: AiDraftProps) {
       label="Draft with AI"
       className={pageStyles.ghost}
       trigger={phase.kind === 'running' ? 'Drafting…' : 'Draft with AI'}
-      triggerTitle="Draft or rewrite this tooltip with your AI key; changes arrive as an unsaved draft to keep or undo"
+      triggerTitle="Draft or rewrite this tooltip with your AI key; changes arrive as an unsaved draft to keep or reject"
       width={360}
       open={open}
       onOpenChange={setOpen}

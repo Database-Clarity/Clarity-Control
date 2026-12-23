@@ -5,7 +5,10 @@ import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router-d
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Permissions } from '@clarity/core';
 import * as permissionsApi from '../../services/permissions';
+import * as snippetsApi from '../../services/snippets';
 import { useAuthStore } from '../../stores/auth';
+import { useUnsavedWork } from '../../stores/leaveGuard';
+import { useMarksStore } from '../marks/store';
 import type { User } from '../../services/api';
 import { PreviewLeaveGuard } from '../navigation/PreviewLeaveGuard';
 import { AdminPage } from './AdminPage';
@@ -19,6 +22,19 @@ vi.mock('../../services/permissions', async (original) => ({
   getPermissions: vi.fn(),
   putPermissions: vi.fn(),
   resolveGitHubLogin: vi.fn(),
+}));
+vi.mock('../../services/snippets', async (original) => ({
+  ...(await original<typeof snippetsApi>()),
+  getTeamSnippets: vi.fn(),
+  getPersonalSnippets: vi.fn(),
+  getSnippetTranslations: vi.fn(),
+  getLocalizedSnippets: vi.fn(),
+  saveSnippetTranslation: vi.fn(),
+  saveTeamSnippet: vi.fn(),
+}));
+vi.mock('../editor/suggest/custom', async (original) => ({
+  ...(await original<typeof import('../editor/suggest/custom')>()),
+  invalidateSnippetCatalogue: vi.fn(),
 }));
 vi.mock('../queue/WorklistsMenu', () => ({ WorklistsManager: () => <p>My lists</p> }));
 
@@ -70,6 +86,33 @@ const click = (name: string) =>
     if (!element) throw new Error(`No control named ${name}`);
     element.click();
   });
+const field = (label: string) =>
+  [...document.querySelectorAll('label')].find((item) => item.textContent!.startsWith(label))!
+    .control as HTMLInputElement;
+async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+async function choose(label: string, value: string) {
+  const select = document.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+  await act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+const dialog = () => document.querySelector('dialog');
+const path = () => router.state.location.pathname;
+/** The prompt a tab close or reload gets. */
+const unloadAsks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+const media = (matching: (query: string) => boolean) =>
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: matching(query),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+const people = () => [...host.querySelectorAll('[role=row] a')].map((link) => link.textContent);
 const status = () => host.querySelector('[role=status]')?.textContent;
 
 beforeEach(() => {
@@ -84,6 +127,24 @@ beforeEach(() => {
     permissions: team,
     revision: 'a'.repeat(40),
   });
+  vi.mocked(snippetsApi.getTeamSnippets).mockResolvedValue({
+    team: {
+      v: 1,
+      snippets: [
+        { id: 'team:note', label: 'Editor note', template: '// note' },
+        { id: 'team:refill', label: 'Refills', template: 'Refills ammo' },
+      ],
+    },
+  } as Awaited<ReturnType<typeof snippetsApi.getTeamSnippets>>);
+  vi.mocked(snippetsApi.getPersonalSnippets).mockResolvedValue({
+    snippets: [],
+  } as unknown as Awaited<ReturnType<typeof snippetsApi.getPersonalSnippets>>);
+  vi.mocked(snippetsApi.getSnippetTranslations).mockResolvedValue({ translations: {} });
+  vi.mocked(snippetsApi.getLocalizedSnippets).mockResolvedValue({
+    snippets: [],
+    outdated: [],
+    canManage: true,
+  });
   useAuthStore.setState({
     user: { id: 1, login: 'boss', role: 'maintainer' } as User,
     loading: false,
@@ -97,6 +158,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('Management', () => {
@@ -234,5 +296,337 @@ describe('Management', () => {
     expect(
       document.querySelector<HTMLInputElement>('input[aria-label="Neu: German"]')?.checked,
     ).toBe(true);
+  });
+});
+
+describe('Unsaved work in Management', () => {
+  const at = '2026-11-15T00:00:00Z';
+  const marks = () =>
+    act(async () =>
+      useMarksStore.getState().accept({
+        types: [
+          { id: 'x', label: 'Xray', colour: 'amber', by: 1, at },
+          { id: 'y', label: 'Yankee', colour: 'amber', by: 1, at },
+        ],
+        entries: {},
+      }),
+    );
+
+  it('Marks asks before another section, another page, another type, or closing drops a form', async () => {
+    await mount('/management/marks');
+    await marks();
+    await click('Edit Xray');
+    // An untouched form asks nothing.
+    expect(unloadAsks()).toBe(false);
+    await click('Edit Yankee');
+    expect(dialog()).toBeNull();
+    await click('Edit Xray');
+    await type(field('Name'), 'Xray two');
+    expect(unloadAsks()).toBe(true);
+
+    for (const leave of ['Snippets', 'Translations']) {
+      await click(leave);
+      expect(dialog()?.textContent).toContain('unsaved changes to the mark type “Xray”');
+      await click('Stay');
+      expect(path()).toBe('/management/marks');
+    }
+    for (const leave of ['Edit Yankee', 'Edit Xray', 'New mark type']) {
+      await click(leave);
+      expect(dialog()?.textContent).toContain('unsaved changes to the mark type “Xray”');
+      await click('Keep editing');
+      expect(dialog()).toBeNull();
+      expect(field('Name').value).toBe('Xray two');
+    }
+    await click('Edit Yankee');
+    await click('Discard changes');
+    expect(field('Name').value).toBe('Yankee');
+    expect(document.activeElement).toBe(field('Name'));
+    expect(unloadAsks()).toBe(false);
+    await click('Snippets');
+    expect(path()).toBe('/management/snippets');
+  });
+
+  it('keeps the permission changes guarded when a form in another section is left', async () => {
+    await mount('/management/team');
+    await click('Edit ed');
+    await click('Trial editor');
+    await click('Done');
+    await click('Marks');
+    await marks();
+    await click('New mark type');
+    await type(field('Name'), 'Zulu');
+    // Another section keeps the permission changes, so only the form is named.
+    await click('Snippets');
+    expect(dialog()?.textContent).toContain('You have unsaved changes to a new mark type.');
+    await click('Stay');
+    await click('Translations');
+    expect(dialog()?.textContent).toContain(
+      '1 unsaved permission change and unsaved changes to a new mark type',
+    );
+    await click('Stay');
+    await click('Snippets');
+    await click('Leave and discard');
+    expect(path()).toBe('/management/snippets');
+    await click('Translations');
+    expect(dialog()?.textContent).toContain('You have 1 unsaved permission change.');
+    await click('Stay');
+    await click('Team');
+    expect(status()).toBe('1 unsaved change');
+  });
+
+  it('Snippets asks before another section, other words, or a new snippet drops a form', async () => {
+    await mount('/management/snippets');
+    await click('Edit Editor note');
+    await type(field('Text'), '// changed');
+    expect(unloadAsks()).toBe(true);
+    await click('Marks');
+    expect(dialog()?.textContent).toContain('unsaved changes to the snippet “Editor note”');
+    await click('Stay');
+    await choose('Words', 'de');
+    expect(dialog()).not.toBeNull();
+    await click('Keep editing');
+    await click('New snippet');
+    expect(dialog()).not.toBeNull();
+    await click('Keep editing');
+    expect(field('Text').value).toBe('// changed');
+
+    await choose('Words', 'de');
+    await click('Discard changes');
+    expect(host.textContent).toContain('While translating into German');
+    await click('Translate Editor note');
+    await type(field('Label'), 'Notiz');
+    expect(unloadAsks()).toBe(true);
+    for (const leave of [() => choose('Words', 'en'), () => click('Translate Refills')]) {
+      await leave();
+      expect(dialog()?.textContent).toContain('the German words for “Editor note”');
+      await click('Keep editing');
+      expect(field('Label').value).toBe('Notiz');
+    }
+    await click('Translations');
+    await click('Leave and discard');
+    expect(path()).toBe('/translations');
+    expect(useUnsavedWork.getState().work).toBeNull();
+    expect(unloadAsks()).toBe(false);
+  });
+
+  it('removing the words of another snippet keeps the translation being typed', async () => {
+    vi.mocked(snippetsApi.getSnippetTranslations).mockResolvedValue({
+      translations: {
+        'team:refill': { label: 'Nachladen', keywords: '', template: 'x', enHash: '0'.repeat(64) },
+      },
+    });
+    vi.mocked(snippetsApi.saveSnippetTranslation).mockResolvedValue({
+      translations: {
+        'team:note': { label: 'Theirs', keywords: '', template: '// x', enHash: '0'.repeat(64) },
+      },
+    });
+    await mount('/management/snippets');
+    await choose('Words', 'de');
+    await click('Translate Editor note');
+    await type(field('Label'), 'Notiz');
+    await click('Remove the German words for Refills');
+    await click('Remove translation');
+    expect(field('Label').value).toBe('Notiz');
+    // The removal also brought words somebody else saved here: the save still names what the form
+    // was opened on, so the server refuses it instead of losing theirs.
+    await click('Save translation');
+    await vi.waitFor(() => expect(snippetsApi.saveSnippetTranslation).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(snippetsApi.saveSnippetTranslation).mock.lastCall![1]).toMatchObject({
+      id: 'team:note',
+      base: null,
+    });
+  });
+
+  it('searching snippets keeps the form in edit, says why Edit is grey, and counts one snippet', async () => {
+    await mount('/management/snippets');
+    await type(named('Search snippets') as HTMLInputElement, 'refills');
+    expect(host.textContent).toContain('Label · 1 snippet');
+    expect(host.textContent).not.toContain('1 snippets');
+    await type(named('Search snippets') as HTMLInputElement, '');
+    await click('Edit Editor note');
+    await type(field('Text'), '// changed');
+    await type(named('Search snippets') as HTMLInputElement, 'refills');
+    expect(field('Text').value).toBe('// changed');
+    const other = named('Edit Refills') as HTMLButtonElement;
+    expect(other.disabled).toBe(true);
+    expect(other.title).toBe('Save or cancel the open snippet first');
+    await click('Cancel');
+    await choose('Words', 'de');
+    await type(named('Search snippets') as HTMLInputElement, '');
+    await click('Translate Editor note');
+    await type(field('Label'), 'Notiz');
+    await type(named('Search snippets') as HTMLInputElement, 'refills');
+    expect(field('Label').value).toBe('Notiz');
+  });
+
+  it('refreshing the sign-in keeps an open form', async () => {
+    await mount('/management/snippets');
+    await click('Edit Editor note');
+    await type(field('Text'), '// changed');
+    await act(async () => useAuthStore.setState({ loading: true }));
+    await act(async () => useAuthStore.setState({ loading: false }));
+    expect(field('Text').value).toBe('// changed');
+  });
+
+  it('takes no permission edits while a save is on its way', async () => {
+    let refuse!: () => void;
+    vi.mocked(permissionsApi.putPermissions).mockReturnValue(
+      new Promise((_, reject) => (refuse = () => reject(new Error('Offline')))),
+    );
+    await mount('/management/team');
+    await click('Edit ed');
+    await click('Trial editor');
+    // Saved from the keyboard with the editor still open.
+    await click('Save permissions');
+    expect(named('Trial editor')).toBeUndefined();
+    expect((named('Edit gerda') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => refuse());
+    expect((named('Edit gerda') as HTMLButtonElement).disabled).toBe(false);
+    expect(status()).toBe('1 unsaved change');
+  });
+
+  it('closes the question when the form is saved meanwhile', async () => {
+    let done!: () => void;
+    vi.mocked(snippetsApi.saveTeamSnippet).mockReturnValue(
+      new Promise((resolve) => {
+        done = () =>
+          resolve({ team: { v: 1, snippets: [] } } as unknown as Awaited<
+            ReturnType<typeof snippetsApi.saveTeamSnippet>
+          >);
+      }),
+    );
+    await mount('/management/snippets');
+    await click('Edit Editor note');
+    await type(field('Text'), '// changed');
+    await click('Save changes');
+    await choose('Words', 'de');
+    expect(dialog()).not.toBeNull();
+    await act(async () => done());
+    expect(dialog()).toBeNull();
+    expect(document.querySelector('textarea')).toBeNull();
+  });
+
+  it('Discard asks in place, and Cancel keeps every permission change', async () => {
+    await mount('/management/team');
+    await click('Edit ed');
+    await click('Trial editor');
+    await click('Done');
+    await click('Discard');
+    expect(status()).toBe('1 unsaved change');
+    expect(document.body.textContent).toContain('Discard 1 permission change?');
+    await click('Cancel');
+    expect(status()).toBe('1 unsaved change');
+    await click('Discard');
+    await click('Discard changes');
+    expect(status()).toBe('Unsaved permission changes discarded.');
+  });
+
+  it('Translator to Editor and back returns the languages until Done', async () => {
+    await mount('/management/team');
+    await click('Edit gerda');
+    await click('Editor');
+    expect((named('gerda: German') as HTMLInputElement).checked).toBe(false);
+    await click('gerda: French');
+    await click('Translator');
+    expect((named('gerda: German') as HTMLInputElement).checked).toBe(true);
+    expect((named('gerda manages German') as HTMLInputElement).checked).toBe(true);
+    expect(status()).toBe('No unsaved changes');
+    await click('Editor');
+    expect((named('gerda: French') as HTMLInputElement).checked).toBe(true);
+    await click('Done');
+    await click('Edit gerda');
+    await click('Translator');
+    expect((named('gerda: German') as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('filters by role and language together, in the list and in the selects', async () => {
+    await mount('/management/team');
+    const row = (label: string) =>
+      [...host.querySelectorAll('button')].find(
+        (button) => button.querySelector('span')?.textContent === label,
+      )!;
+    await act(async () => row('German').click());
+    expect(people()).toEqual(['ed', 'gerda']);
+    await act(async () => row('Translators').click());
+    expect(people()).toEqual(['gerda']);
+    expect(row('German').getAttribute('aria-pressed')).toBe('true');
+    // The chosen row again clears that filter alone.
+    await act(async () => row('Translators').click());
+    expect(people()).toEqual(['ed', 'gerda']);
+    await act(async () => row('Everyone').click());
+    expect(people()).toEqual(['boss', 'ed', 'gerda']);
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    media((query) => query.includes('999px'));
+    await mount('/management/team');
+    await choose('Role', 'translator');
+    await choose('Language', 'de');
+    expect(document.querySelector<HTMLSelectElement>('select[aria-label=Role]')!.value).toBe(
+      'translator',
+    );
+    expect(people()).toEqual(['gerda']);
+  });
+
+  it('opens Add person, New mark type, and New snippet without the keyboard on touch', async () => {
+    media((query) => query === '(pointer: coarse)');
+    const typing = () => document.activeElement?.matches('input:not([type=radio]), textarea');
+    await mount('/management/team');
+    await click('Add person');
+    expect(typing()).toBe(false);
+    expect(document.activeElement).not.toBe(document.body);
+    await click('Marks');
+    await marks();
+    await click('New mark type');
+    expect(typing()).toBe(false);
+    expect(document.activeElement).not.toBe(document.body);
+    await click('Snippets');
+    await click('New snippet');
+    expect(typing()).toBe(false);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('reloading after a save conflict keeps my edits to people nobody else changed', async () => {
+    vi.mocked(permissionsApi.putPermissions).mockRejectedValue(
+      new Error(permissionsApi.permissionsChangedMessage),
+    );
+    await mount('/management/team');
+    await click('Edit ed');
+    await click('Trial editor');
+    await click('Done');
+    await click('Edit gerda');
+    await click('Editor');
+    await click('Done');
+    await click('Save permissions');
+    vi.mocked(permissionsApi.getPermissions).mockResolvedValue({
+      permissions: {
+        users: {
+          ...team.users,
+          3: { login: 'gerda', role: 'translator', languages: ['fr'] },
+          4: { login: 'newbie', role: 'trial' },
+        },
+      },
+      revision: 'b'.repeat(40),
+    });
+    await click('Reload permissions');
+    await vi.waitFor(() => expect(host.textContent).toContain('newbie'));
+    expect(status()).toBe('1 unsaved change');
+    expect(host.querySelector('[role=alert]')?.textContent).toBe(
+      'Someone else also changed gerda. Your changes there were dropped.',
+    );
+    vi.mocked(permissionsApi.putPermissions).mockClear();
+    await click('Save permissions');
+    expect(permissionsApi.putPermissions).toHaveBeenCalledWith(
+      {
+        users: {
+          1: team.users[1],
+          2: { login: 'ed', role: 'trial' },
+          3: { login: 'gerda', role: 'translator', languages: ['fr'] },
+          4: { login: 'newbie', role: 'trial' },
+        },
+      },
+      'b'.repeat(40),
+      undefined,
+    );
   });
 });
