@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   MemoryRouter,
@@ -11,6 +11,7 @@ import {
 } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createHash, webcrypto } from 'node:crypto';
+import { emptyGlobal, GlobalActions } from '../src/features/globals/GlobalActions';
 import { GlobalEntryWorkspace } from '../src/features/globals/GlobalEntryWorkspace';
 import type { GlobalHistoryReader } from '../src/features/globals/GlobalHistory';
 import { globalUsagesUrl } from '../src/features/globals/usageArtifact';
@@ -370,6 +371,50 @@ it('keeps what was typed for a new global until Cancel', async () => {
   await act(async () => button('Cancel').click());
   await runAction('Create global');
   expect(fields()).toEqual(['', '']);
+});
+
+it('keeps it, and is closed again, when the phone closes the tools around it', async () => {
+  let setShown: (value: boolean) => void;
+  function Tools() {
+    const [shown, set] = useState(true);
+    const [open, setOpen] = useState(false);
+    const [created, setCreated] = useState(emptyGlobal);
+    setShown = set;
+    return (
+      <>
+        <output>{open ? 'open' : 'closed'}</output>
+        {shown && (
+          <GlobalActions
+            open={open}
+            onOpenChange={setOpen}
+            created={created}
+            onCreatedChange={setCreated}
+            disabled={false}
+            allowed={{ create: true, rename: false, remove: false, 'remove-language': false }}
+            unsaved={false}
+            lang="en"
+            nameTaken={() => false}
+            onCreate={() => {}}
+            onRename={() => {}}
+            onRemove={() => {}}
+            onRemoveLanguage={() => {}}
+          />
+        )}
+      </>
+    );
+  }
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(<Tools />));
+  await runAction('Create global');
+  await type('Name', 'Burst');
+  expect(host.querySelector('output')!.textContent).toBe('open');
+  await act(async () => setShown(false));
+  expect(host.querySelector('output')!.textContent).toBe('closed');
+  await act(async () => setShown(true));
+  await runAction('Create global');
+  expect(document.querySelector<HTMLInputElement>('form input')!.value).toBe('Burst');
 });
 
 it.each([

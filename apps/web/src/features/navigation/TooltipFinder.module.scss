@@ -370,6 +370,12 @@
   font-size: 0.8125rem;
   color: var(--text2);
 
+  // The buttons are tall here: they start their own line.
+  > span {
+    @include theme.mobile-or-coarse {
+      display: block;
+    }
+  }
   button {
     @include controls.button;
     min-height: 1.5rem;

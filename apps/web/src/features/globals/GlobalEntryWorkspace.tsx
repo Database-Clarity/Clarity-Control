@@ -40,7 +40,7 @@ import { newGlobalBase, newGlobalId } from '../../services/draftKeys';
 import { globalKindLabel, listedGlobals, savedGlobals } from '../../services/globalDrafts';
 import { useSaveState } from '../../services/save/state';
 import styles from './GlobalEntryWorkspace.module.scss';
-import { GlobalActions } from './GlobalActions';
+import { emptyGlobal, GlobalActions } from './GlobalActions';
 import { GlobalHistory, type GlobalHistoryReader } from './GlobalHistory';
 import { useAuthStore } from '../../stores/auth';
 import { usePausedForOtherTab } from '../../stores/conflicts';
@@ -171,6 +171,7 @@ function Workspace({
     if (base) useDraftStore.getState().editAt(openId, base, lang, text, author);
   }
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [created, setCreated] = useState(emptyGlobal);
   const query = params.get('q') ?? '';
   const tab = params.get('tab') ?? (actor?.role === 'translator' ? 'translations' : 'usages');
   const shownTab =
@@ -290,6 +291,8 @@ function Workspace({
       open={actionsOpen}
       disabled={saving || paused}
       onOpenChange={setActionsOpen}
+      created={created}
+      onCreatedChange={setCreated}
       allowed={{
         create: actor.role !== 'translator',
         // An unsaved global is this person's own: it can take any name, or go away again.

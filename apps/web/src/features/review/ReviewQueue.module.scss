@@ -521,7 +521,10 @@
 
 @media (max-width: 700px) {
   .filters input,
-  .filters select,
+  .filters select {
+    height: var(--tap);
+  }
+
   // The phone sheet has no padding of its own: inset the filters, rows, and lines like the mock.
   // The sheet sets its own height: the list fills what is left under its controls, so the
   // lines after the last row (leftovers, drafts) always stay in view.

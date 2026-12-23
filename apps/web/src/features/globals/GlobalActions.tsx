@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { globalNameIssue, type GlobalKind, type Lang } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import { Popover } from '../../ui/Popover';
@@ -12,7 +12,7 @@ const titles = {
 };
 export type GlobalAction = keyof typeof titles;
 
-const emptyGlobal = { name: '', kind: 'variables' as GlobalKind, body: '' };
+export const emptyGlobal = { name: '', kind: 'variables' as GlobalKind, body: '' };
 
 /** Create, rename, and remove: each one changes a draft, saved with everything else. */
 export function GlobalActions({
@@ -26,6 +26,8 @@ export function GlobalActions({
   kind: currentKind,
   lang,
   nameTaken,
+  created,
+  onCreatedChange,
   onCreate,
   onRename,
   onRemove,
@@ -43,6 +45,9 @@ export function GlobalActions({
   lang: Lang;
   /** `renaming` leaves the open global out: it may keep its name. */
   nameTaken(kind: GlobalKind, name: string, renaming: boolean): boolean;
+  /** What is typed for a new global: it stays when the menu closes; Cancel and Create clear it. */
+  created: typeof emptyGlobal;
+  onCreatedChange(value: typeof emptyGlobal): void;
   onCreate(kind: GlobalKind, name: string, body: string): void;
   onRename(name: string): void;
   onRemove(): void;
@@ -53,8 +58,8 @@ export function GlobalActions({
   useLayoutEffect(() => {
     if (action) cancel.current?.focus();
   }, [action]);
-  // What is typed for a new global stays when the menu closes; Cancel and Create clear it.
-  const [created, setCreated] = useState(emptyGlobal);
+  // On a phone this stands in Editor tools: when those close, it is gone and no longer open.
+  useEffect(() => () => onOpenChange(false), [onOpenChange]);
   const [renamed, setRenamed] = useState('');
   const [issue, setIssue] = useState('');
   const available = (Object.keys(titles) as GlobalAction[]).filter((value) => allowed[value]);
@@ -77,7 +82,7 @@ export function GlobalActions({
   const submit = () => {
     if (!naming) return action === 'remove' ? onRemove() : onRemoveLanguage();
     if (action === 'create') {
-      setCreated(emptyGlobal);
+      onCreatedChange(emptyGlobal);
       onCreate(kind, name, body);
     } else onRename(name);
   };
@@ -121,7 +126,8 @@ export function GlobalActions({
               const problem =
                 naming && target
                   ? (globalNameIssue(target, name) ??
-                    (nameTaken(target, name, action === 'rename') && `Another global is already named ${name}`))
+                    (nameTaken(target, name, action === 'rename') &&
+                      `Another global is already named ${name}`))
                   : undefined;
               if (problem) {
                 setIssue(`${problem}.`);
@@ -140,7 +146,7 @@ export function GlobalActions({
                   value={name}
                   onChange={(e) => {
                     const next = e.target.value;
-                    if (action === 'create') setCreated((old) => ({ ...old, name: next }));
+                    if (action === 'create') onCreatedChange({ ...created, name: next });
                     else setRenamed(next);
                     setIssue('');
                   }}
@@ -153,7 +159,9 @@ export function GlobalActions({
                   Kind{' '}
                   <select
                     value={kind}
-                    onChange={(e) => setCreated({ ...created, kind: e.target.value as GlobalKind })}
+                    onChange={(e) =>
+                      onCreatedChange({ ...created, kind: e.target.value as GlobalKind })
+                    }
                   >
                     <option value="variables">Variable</option>
                     <option value="titles">Title</option>
@@ -164,7 +172,7 @@ export function GlobalActions({
                   Definition body{' '}
                   <textarea
                     value={body}
-                    onChange={(e) => setCreated({ ...created, body: e.target.value })}
+                    onChange={(e) => onCreatedChange({ ...created, body: e.target.value })}
                   />
                 </label>
               </>
@@ -177,7 +185,7 @@ export function GlobalActions({
                 ref={cancel}
                 data-autofocus
                 onClick={() => {
-                  if (action === 'create') setCreated(emptyGlobal);
+                  if (action === 'create') onCreatedChange(emptyGlobal);
                   close();
                 }}
               >
