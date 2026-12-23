@@ -531,9 +531,17 @@ describe('Review → Batches', () => {
     await view.settle(() => Boolean(view.button('Cancel batch…')));
     await view.click('Cancel batch…');
     expect(view.button('Keep batch')).toBeTruthy();
-    await act(async () =>
-      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
-    );
+    const escape = () =>
+      act(async () => {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+    // A dialog opened over the question takes Escape first.
+    const { registerWorkspaceShortcutOwner } = await import('../../../ui/interaction');
+    const release = registerWorkspaceShortcutOwner(document.createElement('div'));
+    await escape();
+    expect(view.button('Keep batch')).toBeTruthy();
+    release();
+    await escape();
     expect(view.button('Keep batch')).toBeUndefined();
     expect(view.button('Cancel batch…')).toBeTruthy();
     expect(fixture.batches.get(batch.id)).toMatchObject({ status: 'draft', revision: 2 });
@@ -599,6 +607,11 @@ describe('Review → Batches', () => {
     );
     expect(settled([failed, event('remove', [10])], [{ hash: 10, reason }])).toBe(false);
     expect(settled([failed, event('remove', [12])], [{ hash: 12, reason: 'Any' }])).toBe(true);
+    // A save that failed later does not bring the settled schedule back.
+    const events = [{ ...failed, at: '1' }, event('rebase', [10, 11]), { ...failed, at: '2' }];
+    expect(
+      failureSettled({ events, lastPreparationFailure: { at: '1' } } as never, [10, 11], both),
+    ).toBe(true);
   });
 
   it('confirms Publish now for the revision shown, and drops the confirmation when it moves (code review round 2)', async () => {
@@ -950,6 +963,37 @@ describe('Review → Batches: prepared requests (scheduling off the Worker)', ()
     await view.settle(() => view.detail()?.dataset.status === 'draft');
     expect(fixture.requests.get(requestId)?.record.status).toBe('cancelled');
     expect(view.button('Schedule…')).toBeDefined();
+    await view.unmount();
+  });
+
+  it('keeps the line of a refused schedule in the draft until the tooltip is rebased', async () => {
+    const batch = await seed();
+    await requestSchedule(batch.id, 2);
+    const reason = 'Current changed under this batch; rebase the listed tooltips';
+    fixture.failRequest(requestId, [{ reason, hash: 10 }]);
+    const failed = fixture.batches.get(batch.id)!;
+    fixture.batches.set(batch.id, {
+      ...failed,
+      status: 'draft',
+      preparation: null,
+      opId: null,
+      notBefore: null,
+      zone: null,
+      lastPreparationFailure: { requestId, at: failed.events.at(-1)!.at, reason },
+    });
+    fixture.setCurrent(10, tooltip(10, 'Ten, edited in current'));
+    const view = await mount('maintainer');
+    await setCurrent(10, tooltip(10, 'Ten, edited in current'));
+    const line = () => view.host.querySelector('[data-failed-save]');
+    await view.settle(() => Boolean(line()) && Boolean(view.button('Rebase')));
+    expect(line()?.textContent).toContain(reason);
+    const keep = [...view.host.querySelectorAll('[data-stale-block] label')].find((node) =>
+      node.textContent?.includes('Keep batch'),
+    )!;
+    await act(async () => keep.querySelector('input')!.click());
+    await view.click('Rebase');
+    await view.settle(() => view.button('Schedule…')?.disabled === false && !line());
+    expect(view.detail()?.textContent).toContain('preparation failed');
     await view.unmount();
   });
 

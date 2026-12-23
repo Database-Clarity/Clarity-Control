@@ -28,6 +28,7 @@ import {
   type BatchEvent,
   type BatchRequest,
 } from '../../../services/scheduled/api';
+import { workspaceShortcutsBlocked } from '../../../ui/interaction';
 import { canPushLive } from '../../auth/permissions';
 import { stampEnglish } from '../../../services/save/enrichers/metadata';
 import { itemFor } from '../../navigation/catalog';
@@ -135,7 +136,8 @@ export function BatchDetail({ entry }: { entry: IndexEntry }) {
   useEffect(() => {
     if (!asking) return;
     const keydown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // An open dialog takes Escape first.
+      if (event.key !== 'Escape' || workspaceShortcutsBlocked(event)) return;
       event.preventDefault();
       setConfirm(null);
     };

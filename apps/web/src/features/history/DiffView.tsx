@@ -213,13 +213,15 @@ export const RawBody = memo(function RawBody({
   const oneSided = !compact && (!before || !after);
   const changed = (line?: RawLine) =>
     !!line && (!!line.breakKind || line.parts.some((part) => part.kind));
+  const lineText = (line: RawLine) => line.parts.map(({ text }) => text).join('');
   // Only a break was added after it: the line itself did not change, and the new line below shows.
   const onlySplit = (old?: RawLine, line?: RawLine) =>
     line?.breakKind === 'insert' &&
     line.parts.some(({ text }) => text.trim()) &&
     !line.parts.some(({ kind }) => kind) &&
     !!old &&
-    !changed(old);
+    !changed(old) &&
+    lineText(old) === lineText(line);
   const cell = (line: RawLine | undefined, side: 'old' | 'new', split = false) =>
     line ? (
       <div

@@ -68,11 +68,16 @@ function CompendiumValues({ mine, theirs }: { mine: Tooltip | null; theirs: Tool
   return (
     <>
       <Sides mine={<LinkValue link={a} />} theirs={<LinkValue link={b} />} />
-      {a && b && a.rowKey === b.rowKey && a.snapshot.plain === b.snapshot.plain && (
-        <p className={styles.line}>
-          The words are the same. Only their formatting or the chosen cells differ.
-        </p>
-      )}
+      {a &&
+        b &&
+        a.gid === b.gid &&
+        a.section === b.section &&
+        a.rowKey === b.rowKey &&
+        a.snapshot.plain === b.snapshot.plain && (
+          <p className={styles.line}>
+            The words are the same. Only their formatting or the chosen cells differ.
+          </p>
+        )}
     </>
   );
 }

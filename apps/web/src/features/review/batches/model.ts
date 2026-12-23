@@ -180,9 +180,13 @@ export const fieldList = (fields: readonly string[]) => fields.map(fieldLabel).j
 
 const staleReason = 'Current changed under this batch; rebase the listed tooltips';
 
-/** Every tooltip rebased or removed since the stored failure (its event is the newest failure). */
+/** Every tooltip rebased or removed since the stored failure (a later save can have failed too). */
 export function fixedSinceFailure(batch: Batch): { rebased: Set<number>; removed: Set<number> } {
-  const failed = batch.events.map(({ action }) => action).lastIndexOf('preparation_failed');
+  const at = batch.lastPreparationFailure?.at;
+  const failures = batch.events.filter(({ action }) => action === 'preparation_failed');
+  const failed = batch.events.lastIndexOf(
+    failures.find((event) => event.at === at) ?? failures.at(-1)!,
+  );
   const since = failed < 0 ? [] : batch.events.slice(failed + 1);
   const of = (action: string) =>
     new Set(since.filter((event) => event.action === action).flatMap(({ hashes }) => hashes ?? []));

@@ -31,6 +31,10 @@ it('leaves a Raw line alone when only a break was added after it', async () => {
     // A real split is a change to the line.
     await act(async () => root.render(<RawBody before="One Two" after={'One\nTwo'} />));
     expect(rows()[0]).toBe(false);
+    for (const split of ['One \nTwo', 'One\n Two']) {
+      await act(async () => root.render(<RawBody before="One Two" after={split} />));
+      expect(rows()[0]).toBe(false);
+    }
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
