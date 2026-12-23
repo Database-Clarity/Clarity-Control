@@ -30929,6 +30929,29 @@ init_numberSlots();
 init_numberFormat();
 init_identity();
 init_map();
+
+// packages/core/src/numbers/input.ts
+init_map();
+function numberInputOf(english, lang) {
+  const input2 = { english: english.text, lang };
+  try {
+    return { ...input2, values: numberValues(english, lang) };
+  } catch {
+    const issue2 = "Save English before translating its changed numbers.";
+    return { ...input2, values: /* @__PURE__ */ new Map(), issue: issue2 };
+  }
+}
+function importedNumberText(tooltip, lang, text, values = () => numberInputOf(tooltip.text.en, lang).values) {
+  if (lang === "en" || !text.includes("#{=")) return text;
+  if (usesEnglishFallback(tooltip, lang)) return tooltip.text.en?.text ?? "?";
+  try {
+    return resolveNumberTokens(text, tooltip.text.en ? values() : /* @__PURE__ */ new Map());
+  } catch {
+    return "?";
+  }
+}
+
+// packages/core/src/index.ts
 init_freeze();
 init_carry();
 init_numbers();
@@ -31896,14 +31919,7 @@ function previewNumberGlobals(tooltip, lang, globals2) {
   let input2 = numberInputs.get(key);
   if (!input2) {
     if (numberInputs.size >= 64) numberInputs.delete(numberInputs.keys().next().value);
-    let values, issue2;
-    try {
-      values = numberValues(english, lang);
-    } catch {
-      values = /* @__PURE__ */ new Map();
-      issue2 = "Save English before translating its changed numbers.";
-    }
-    input2 = { values, english: english.text, lang, ...issue2 && { issue: issue2 } };
+    input2 = numberInputOf(english, lang);
     numberInputs.set(key, input2);
   }
   let byTooltip = numberGlobals.get(globals2);
@@ -31928,16 +31944,7 @@ function previewNumberGlobals(tooltip, lang, globals2) {
 }
 function resolvedImport(tooltip, lang, text, live = false) {
   if (live && usesEnglishFallback(tooltip, lang)) text = tooltip.text.en.text;
-  if (lang === "en" || !text.includes("#{=")) return text;
-  if (!live && usesEnglishFallback(tooltip, lang)) return tooltip.text.en?.text ?? "?";
-  try {
-    return resolveNumberTokens(
-      text,
-      tooltip.text.en ? numberValuesCached(tooltip, lang) : /* @__PURE__ */ new Map()
-    );
-  } catch {
-    return "?";
-  }
+  return importedNumberText(tooltip, lang, text, () => numberValuesCached(tooltip, lang));
 }
 function numberValuesCached(tooltip, lang) {
   return previewNumberGlobals(tooltip, lang, emptyNumberGlobals).numberInput.values;
