@@ -276,6 +276,12 @@ async function history(seed: number) {
       if (!attempt.shared.has(name)) continue;
       const held = [...state.tooltips.values(), ...state.shared.values()].some((source) => holds(name, source)) ||
         state.lines.some(({ kept }) => Object.values(kept).some(({ uses }) => uses.some((use) => 'shared' in use && use.shared === name)));
+      // Nor when the old text of its last reader, which goes with this publish, also changes for
+      // another reason: the new name goes out with the next publish.
+      if (held && said.includes("in a way that can't be published")) {
+        cover('taken name waits');
+        all.refusals.push({ name: "in a way that can't be published", by: [], lang: 'de' });
+      }
       // A shared text of this publish that uses the name waits with it.
       const behind = [name, ...[...attempt.shared].flatMap(([other, source]) => (source && holds(name, source, languages) ? [other] : []))];
       for (const one of behind)
