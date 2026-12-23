@@ -16,7 +16,7 @@
  *    acceptBatchSaved (only the confirmed ones).
  */
 import { changedFields, withField, type Batch, type BatchMember } from '@clarity/core/schedule';
-import { compendiumContent, stableStringify } from '@clarity/core';
+import { compendiumContent, stableStringify, type Tooltip } from '@clarity/core';
 import { UnauthorizedError, type Change } from '../../../services/api';
 import type { Drafts } from '../../../services/draftStorage';
 import { zonedNotBefore } from '../../../services/format/date';
@@ -80,6 +80,28 @@ export function savedLine(batch: Pick<Batch, 'name' | 'notBefore'>, count: numbe
   return `Saved ${plural(count, 'tooltip')} to ${batch.name}; ${when}.`;
 }
 
+/**
+ * Every association `next` added, changed, removed, or moved is in `stored` that way. Somebody
+ * else's may stand beside them.
+ */
+function holdsAssociations(base: Tooltip | null, next: Tooltip, stored: Tooltip): boolean {
+  const kinds = (tooltip: Tooltip | null) =>
+    new Map(tooltip?.associated.map(({ hash, kind }) => [hash, kind]));
+  const [from, to, now] = [kinds(base), kinds(next), kinds(stored)];
+  if (
+    [...from.keys(), ...to.keys()].some(
+      (h) => from.get(h) !== to.get(h) && now.get(h) !== to.get(h),
+    )
+  )
+    return false;
+  const order = [...to.keys()];
+  // The batch keeps somebody else's order where this person did not change theirs.
+  return (
+    order.join() === [...from.keys()].join() ||
+    order.filter((h) => now.has(h)).join() === [...now.keys()].filter((h) => to.has(h)).join()
+  );
+}
+
 /** The batch's stored proposal holds every field `sent` changed, as `sent` has it. */
 export function confirms(member: BatchMember | null | undefined, sent: Change): boolean {
   if (!member || member.hash !== sent.hash) return false;
@@ -98,8 +120,10 @@ export function confirms(member: BatchMember | null | undefined, sent: Change): 
     // English number IDs are allocated by the publisher, and can be absent in the request.
     field === 'text.en'
       ? member.proposed.text.en?.text === next.text.en?.text
-      : (field === 'compendium' && sameCells) ||
-        !changedFields(member.proposed, withField(member.proposed, next, field)).length,
+      : field === 'associated'
+        ? holdsAssociations(sent.base, sent.next, member.proposed)
+        : (field === 'compendium' && sameCells) ||
+          !changedFields(member.proposed, withField(member.proposed, next, field)).length,
   );
 }
 
