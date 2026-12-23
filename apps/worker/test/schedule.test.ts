@@ -1840,3 +1840,85 @@ it.each([false, true])(
     expect(result.status).toBe(200);
   },
 );
+
+describe('the age of a translation saved into a batch', () => {
+  const at = (day: number) => `2026-11-0${day}T00:00:00.000Z`;
+  const german = (value: Tooltip, text: string, source: number, day = source): Tooltip => ({
+    ...value,
+    text: {
+      ...value.text,
+      de: { text, updatedAt: at(day), updatedBy: 'dan', sourceUpdatedAt: at(source) },
+    },
+  });
+  /** Saves `next` over the stored `proposal`; returns what Upcoming then shows. */
+  const upcoming = async (base: Tooltip, current: Tooltip, proposal: Tooltip, next: Tooltip) => {
+    f.moveData({ [memberPath()]: member(proposal, base), 'tooltips/123.json': current });
+    const response = await call(`/batches/${ID}/save`, saveBody(next, proposal));
+    expect(response.status).toBe(200);
+    const { proposed } = stored(memberPath()) as BatchMember;
+    const result = activate({ base, current, proposed });
+    if (!result.ok) throw new Error('Expected clean activation');
+    return result.tooltip;
+  };
+
+  it('markup alone leaves the outdated German of Current outdated', async () => {
+    const base = tooltip('Scorch', at(3));
+    const proposal = { ...base, custom: { name: 'Perk', categoryId: 'c' } };
+    // German arrived in Current after the tooltip joined the batch.
+    const current = german(base, '<solar/>Glut', 1);
+    const retagged = await upcoming(
+      base,
+      current,
+      proposal,
+      german(proposal, '<solar Glut />', 3, 4),
+    );
+    expect(retagged.text.de).toEqual({ ...current.text.de, text: '<solar Glut />' });
+    const reworded = await upcoming(base, current, proposal, german(proposal, 'Neue Glut', 3, 4));
+    expect(reworded.text.de).toMatchObject({ text: 'Neue Glut', sourceUpdatedAt: at(3) });
+  });
+
+  it('English set back to the words of Current takes a new translation along', async () => {
+    const base = tooltip('Scorch', at(1));
+    const proposal = tooltip('Reworded', at(3));
+    const shown = await upcoming(base, base, proposal, german(tooltip('Scorch', at(4)), 'Glut', 4));
+    expect(shown.text.en).toEqual(base.text.en);
+    expect(shown.text.de).toMatchObject({ text: 'Glut', sourceUpdatedAt: at(1) });
+  });
+
+  it('a translation of the English before that is saved, and is outdated', async () => {
+    const base = tooltip('<solar/>Scorch', at(1));
+    const proposal = tooltip('<solar Scorch />', at(4));
+    const shown = await upcoming(base, base, proposal, german(proposal, 'Umformuliert', 3, 5));
+    expect(translationStateOf(shown, 'de').state).toBe('outdated');
+  });
+
+  it('a translation of a newer English in Current is saved beside older batch English, and is outdated', async () => {
+    const base = german(tooltip('Scorch', at(1)), 'Glut', 1);
+    const proposal = { ...base, text: { ...base.text, en: tooltip('Batch words', at(2)).text.en } };
+    const current = {
+      ...base,
+      text: { ...base.text, en: tooltip('Current words', at(3)).text.en },
+    };
+    // Opened from Current, before this editor saw that the batch holds the tooltip.
+    f.moveData({ [memberPath()]: member(proposal, base), 'tooltips/123.json': current });
+    const next = german(current, 'Neue Glut', 3, 4);
+    expect((await call(`/batches/${ID}/save`, saveBody(next, current))).status).toBe(200);
+    const { proposed } = stored(memberPath()) as BatchMember;
+    expect(proposed.text.en!.text).toBe('Batch words');
+    expect(proposed.text.de!.text).toBe('Neue Glut');
+    expect(translationStateOf(proposed, 'de').state).toBe('outdated');
+  });
+
+  it('asks about a translation whose number the batch English lost in the meantime', async () => {
+    const base = german(tooltip('Damage 5', at(1)), 'Schaden 5', 1);
+    const proposal = { ...base, text: { ...base.text, en: tooltip('No damage', at(2)).text.en } };
+    f.moveData({ [memberPath()]: member(proposal, base), 'tooltips/123.json': base });
+    const response = await call(
+      `/batches/${ID}/save`,
+      saveBody(german(base, 'Schaden #{=1}', 1, 3), base),
+    );
+    expect(response.status).toBe(409);
+    const [conflict] = response.body.conflicts;
+    expect(conflict).toMatchObject({ head: proposal, fields: ['text.de'] });
+  });
+});

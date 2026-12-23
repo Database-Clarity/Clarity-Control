@@ -59,13 +59,16 @@ function changeNames(op: PublishOp): string {
 }
 
 /**
- * Still queued after the Worker's automatic retries (autoRetry.ts), and not kicked by this
- * browser in the last few minutes (a Retry's run may be starting).
+ * Whether a part is still queued after the Worker's automatic retries (autoRetry.ts), and this
+ * browser kicked none in the last few minutes: one run serves every part, and may be starting.
  */
-const stalledNow = (op: PublishOp, now: number) =>
-  op.status === 'pending' &&
-  !!op.stalled &&
-  !(op.kickedAt !== undefined && now - op.kickedAt < publishTiming.waitingMs);
+const stalledNow = (parts: readonly PublishOp[], now: number) => {
+  const pending = parts.filter((op) => op.status === 'pending');
+  return (
+    pending.some((op) => op.stalled) &&
+    !pending.some(({ kickedAt }) => kickedAt && now - kickedAt < publishTiming.waitingMs)
+  );
+};
 
 /** A request still queued after the Worker's automatic retries. */
 const stalledDetail =
@@ -120,7 +123,7 @@ export function describeOp(
     case 'pending': {
       if (combining)
         return { ...base, tone: 'busy', chip: 'Checking…', detail: note ?? 'Checking results.' };
-      if (stalledNow(op, now))
+      if (stalledNow([op], now))
         return {
           ...base,
           waiting: true,
@@ -225,7 +228,7 @@ function describeWhole(
         detail: note ?? 'Sending publish request…',
       };
     case 'pending': {
-      if (stalledNow(op, now))
+      if (stalledNow([op], now))
         return {
           ...base,
           waiting: true,
@@ -317,7 +320,7 @@ function groupTranslations(
       groupCreatedAt: Math.min(...members.map((op) => op.groupCreatedAt ?? op.createdAt)),
       updatedAt: Math.max(...members.map((op) => op.updatedAt)),
       acceptedAt: unfinished ? (unfinished.acceptedAt ?? unfinished.createdAt) : first.acceptedAt,
-      stalled: members.some((op) => stalledNow(op, now)) || undefined,
+      stalled: stalledNow(members, now) || undefined,
       kickedAt: undefined,
       translations,
       refusedRows: refusedRows.length && !failed ? refusedRows : undefined,
@@ -402,7 +405,7 @@ export function groupPublishes(
         // Waiting (and Retry) is timed from the queued part, e.g. a resent combination.
         acceptedAt: unfinished ? (unfinished.acceptedAt ?? unfinished.createdAt) : first.acceptedAt,
         // Any queued part the Worker stopped retrying shows the group as failed.
-        stalled: members.some((op) => stalledNow(op, now)) || undefined,
+        stalled: stalledNow(members, now) || undefined,
         kickedAt: undefined,
         hashes: members.flatMap((op) => op.hashes),
         ...(globals.length ? { globals } : {}),

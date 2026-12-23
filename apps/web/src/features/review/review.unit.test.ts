@@ -958,6 +958,37 @@ it('shows a request the Worker stopped retrying as failed, with the reason and R
 });
 
 
+it.each(['tooltips', 'translations'])(
+  'shows a stuck publish of %s in parts like a single one',
+  (kind) => {
+    const now = base.createdAt + publishTiming.waitingMs * 2;
+    const row = (hash: number) => ({
+      row: { hash, lang: 'de' as const, digest: 'd'.repeat(64) },
+    });
+    const parts = [1, 2].map((hash) => ({
+      ...base,
+      opId: String(hash),
+      groupId: 'G',
+      groupSize: 2,
+      hashes: [hash],
+      ...(kind === 'translations' && {
+        translations: [row(hash)] as unknown as PublishOp['translations'],
+      }),
+      status: 'pending' as const,
+      acceptedAt: base.createdAt,
+      stalled: true as const,
+    }));
+    const chip = (members: PublishOp[]) => {
+      const { op, checking, liveCount } = groupPublishes(members, now)[0]!;
+      return describeOp(op, undefined, now, String, checking, liveCount).chip;
+    };
+    expect(chip(parts)).toBe('Failed');
+    // The automatic kick marks the first part only, and its run takes the others along.
+    expect(chip([{ ...parts[0]!, kickedAt: now - 1000 }, parts[1]!])).toBe('Waiting');
+    expect(chip([{ ...parts[0]!, kickedAt: base.createdAt }, parts[1]!])).toBe('Failed');
+  },
+);
+
 it("counts only other people's old, valid queue entries", () => {
   const now = Date.parse('2026-11-03T12:30:00Z');
   const old = '2026-11-03T12:00:00Z';

@@ -1,4 +1,5 @@
 import { ignoreCopyTimes } from '../compendium/copyTime.js';
+import { isMarkupOnly } from '../markup/braces.js';
 import { merge3 } from '../merge3.js';
 import { readNumberMap, reconcileNumberMap } from '../numbers/map.js';
 import { stableStringify } from '../contentHash.js';
@@ -105,6 +106,15 @@ function mergeChanged(
   }
   const result = merge3(from, current, to);
   if (!result.ok) return result;
+  // Other markup on current's words is no new English: it keeps current's revision, so that no
+  // translation changes its age.
+  const [saved, english] = [current.text.en, result.merged.text.en];
+  if (saved && english && (saved.text === english.text || isMarkupOnly(saved.text, english.text)))
+    result.merged.text.en = {
+      ...english,
+      updatedAt: saved.updatedAt,
+      updatedBy: saved.updatedBy,
+    };
   const transfer = reconcileScheduledNumbers(identityBase, current, proposed, result.merged);
   if (!transfer.ok)
     return {

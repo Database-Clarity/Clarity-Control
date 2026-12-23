@@ -64,7 +64,7 @@ export function stampRevisions(
     if (!before?.text.en || !next.text.en) return false;
     const english =
       before.text.en.text === next.text.en.text
-        ? next.text.en
+        ? before.text.en
         : {
             ...next.text.en,
             numbers: reconcileNumberMap(before.text.en, next.text.en, next),

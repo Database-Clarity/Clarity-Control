@@ -29,7 +29,13 @@ import {
 } from '@clarity/core';
 import { translationRevisionsSchema } from '../../../packages/core/src/translationRevision.js';
 import { loadAliases } from './catalog.js';
-import { exporter, needsLowering, publisherPinPath, refuseUnlowerable } from './elementTags.js';
+import {
+  exporter,
+  needsLowering,
+  publisherPinPath,
+  refuseUnlowerable,
+  replacedNumberFields,
+} from './elementTags.js';
 import { RefRace, SaveTiming, type GitHub } from './github.js';
 import { consumerAliasScope, withSandboxPointers } from './sandboxPointers.js';
 import { body, HttpError, json } from './http.js';
@@ -39,6 +45,7 @@ import {
   checkEdit,
   checkEnglishRevision,
   checkTranslationStamps,
+  keepsTranslationRevision,
   requireAccess,
   type Access,
 } from './permissions.js';
@@ -210,7 +217,8 @@ export async function saveChanges(
   const globalPaths = globalEntryPaths(globals);
   const publisher = exporter.publisherEnabled();
   // Carry the active exporter's PIN with the current copies whenever submitted markup needs it.
-  const needsPin = (tooltip: Tooltip) => tooltip.hash === showcaseTooltipHash || needsLowering(tooltip);
+  const needsPin = (tooltip: Tooltip) =>
+    tooltip.hash === showcaseTooltipHash || needsLowering(tooltip);
   const readsPin =
     (publisher && input.changes.some(({ next }) => needsPin(next))) || globals.length > 0;
   const paths = [
@@ -630,6 +638,34 @@ export async function planSaveChanges(
       for (const lang of languages)
         if (lang !== 'en' && merged.text[lang]?.text !== head?.text[lang]?.text)
           refreshNumberFallbacks(merged, lang);
+      if (rebased && head && sides) {
+        const fields = replacedNumberFields(merged, head);
+        if (fields.length) {
+          conflicts.push({
+            ...change,
+            base: sides.base,
+            next,
+            head,
+            fields,
+            ...(revisionHistory && { headCommit: revisionHistory.headCommit }),
+          });
+          continue;
+        }
+        // Next to the newer English, my edit can be only markup: the translation stays as old as it
+        // was.
+        for (const lang of languages) {
+          const entry = merged.text[lang];
+          const before = head.text[lang];
+          if (
+            lang !== 'en' &&
+            entry &&
+            before &&
+            !change.translationRevisions?.[lang] &&
+            keepsTranslationRevision(head, lang, entry.text, merged.text.en)
+          )
+            merged.text[lang] = { ...before, text: entry.text };
+        }
+      }
       const revisions = await verifyTranslationRevisions(
         change,
         head,

@@ -1,7 +1,9 @@
 import { stableStringify } from './contentHash.js';
-import { languages } from './languages.js';
+import { languages, type Lang } from './languages.js';
 import { tooltipSchema, type LangText, type Tooltip, type TooltipInput } from './schemas.js';
+import { isMarkupOnly } from './markup/braces.js';
 import { canCarryNumbers } from './numbers/carry.js';
+import { numberValues } from './numbers/map.js';
 
 export interface MergeConflict {
   field: string;
@@ -69,33 +71,58 @@ export function merge3(
     if (value !== undefined) merged[key] = value;
   }
   const text: Tooltip['text'] = {};
+  /**
+   * My new translation names the English I saved with it. When the same words were saved before, the
+   * merge keeps that revision, so the translation must name it too.
+   */
+  const onMergedEnglish = (entry: LangText, language: Lang): LangText => {
+    const [english, mine] = [text.en, next.text.en];
+    return english &&
+      english.text === mine?.text &&
+      english.updatedAt !== mine.updatedAt &&
+      entry === next.text[language] &&
+      entry.sourceUpdatedAt === mine.updatedAt &&
+      entry.text !== head.text[language]?.text &&
+      entry.updatedAt !== base.text[language]?.updatedAt
+      ? { ...entry, sourceUpdatedAt: english.updatedAt }
+      : entry;
+  };
   for (const language of languages) {
     const original = base.text[language],
       theirs = head.text[language],
       mine = next.text[language];
     const oldEnglish = base.text.en;
-    // A real number carry changes only revision metadata, never translated words or authors.
-    const carried = (entry: LangText, english: LangText | undefined) =>
+    // A real number carry changes only revision metadata, never translated words or authors. It is
+    // told by the translation alone: once a conflict is answered, `base` holds the head's English.
+    const carried = (entry: LangText) =>
       Boolean(
-        original &&
-        oldEnglish &&
-        english &&
-        original.sourceUpdatedAt === oldEnglish.updatedAt &&
+        original?.sourceUpdatedAt &&
         original.text === entry.text &&
         original.updatedBy === entry.updatedBy &&
         entry.updatedAt === entry.sourceUpdatedAt &&
-        Date.parse(entry.sourceUpdatedAt ?? '') > Date.parse(oldEnglish.updatedAt) &&
-        Date.parse(entry.updatedAt) <= Date.parse(english.updatedAt),
+        Date.parse(entry.updatedAt) > Date.parse(original.sourceUpdatedAt),
       );
+    // A markup-only edit is no new translation: it keeps the revision the carry gave this one.
+    const keepsCarry = (theirs: LangText, mine: LangText, original: LangText | undefined) => {
+      if (mine.updatedAt !== original?.updatedAt || !head.text.en) return false;
+      try {
+        return isMarkupOnly(theirs.text, mine.text, numberValues(head.text.en, language));
+      } catch {
+        return false; // A draft's English may no longer fit its number map.
+      }
+    };
     let edited: LangText | undefined;
     if (language !== 'en' && original && theirs && mine) {
-      if (carried(theirs, head.text.en) && mine.text !== original.text) edited = mine;
-      else if (carried(mine, next.text.en) && theirs.text !== original.text) edited = theirs;
+      if (carried(theirs) && mine.text !== original.text) edited = mine;
+      else if (carried(mine) && theirs.text !== original.text) edited = theirs;
     }
-    if (edited && oldEnglish && text.en) {
-      text[language] = canCarryNumbers(oldEnglish, text.en, edited)
-        ? { ...edited, sourceUpdatedAt: text.en.updatedAt }
-        : edited;
+    if (edited) {
+      text[language] =
+        theirs && edited === mine && keepsCarry(theirs, edited, original)
+          ? { ...theirs, text: edited.text }
+          : oldEnglish && text.en && canCarryNumbers(oldEnglish, text.en, edited)
+            ? { ...edited, sourceUpdatedAt: text.en.updatedAt }
+            : onMergedEnglish(edited, language);
       continue;
     }
     const value = stamped(
@@ -106,7 +133,8 @@ export function merge3(
       // Retries keep the complete saved entry, including its authoritative number map.
       (entry) => entry.text,
     );
-    if (value !== undefined) text[language] = value;
+    if (value !== undefined)
+      text[language] = language === 'en' ? value : onMergedEnglish(value, language);
   }
   const original = new Map(base.associated.map(({ hash, kind }) => [hash, kind]));
   const theirs = new Map(head.associated.map(({ hash, kind }) => [hash, kind]));

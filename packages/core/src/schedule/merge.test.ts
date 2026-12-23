@@ -912,3 +912,22 @@ describe('resolution (R4, R12)', () => {
     });
   });
 });
+
+it.each([
+  ['other markup', '<solar Scorch />', undefined],
+  ['another number map', '<solar/>Scorch', { ids: [], next: 2, retired: {} }],
+])('%s on the English of current keeps its revision', (_, text, numbers) => {
+  // Current was reworded and set back: German is outdated, and the batch started before that.
+  const de = entry('Glut', T0, { sourceUpdatedAt: T0 });
+  const base: Tooltip = { ...live, text: { en: entry('<solar/>Scorch'), de } };
+  const saved: Tooltip = { ...base, text: { en: entry('<solar/>Scorch', T2), de } };
+  const retagged: Tooltip = { ...base, text: { en: entry(text, T0, { numbers }), de } };
+  for (const result of [
+    activate({ base, current: saved, proposed: retagged }),
+    resolveActivation({ base, current: saved, proposed: retagged, choices: {} }),
+  ]) {
+    if (!result.ok || !result.tooltip) throw new Error('Expected a clean merge');
+    expect(result.tooltip.text.en).toMatchObject({ text, updatedAt: T2 });
+    expect(result.tooltip.text.de).toEqual(de);
+  }
+});
