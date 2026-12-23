@@ -350,6 +350,20 @@
   button {
     font-size: inherit;
   }
+
+  // An issue's own fix.
+  li button {
+    @include controls.button;
+    margin-left: 0.25rem;
+    padding: 0 0.625rem;
+    font-size: inherit;
+
+    @include theme.mobile-or-coarse {
+      min-height: var(--tap);
+      margin: 0.25rem 0;
+      font-size: var(--ctl-text);
+    }
+  }
 }
 
 .overlayBody {

@@ -14,6 +14,7 @@ import {
   type Lang,
   type Tooltip,
 } from '@clarity/core';
+import { blockEndIssues } from '../../features/editor/blockEnd';
 import { languageLabel } from '../../languageLabels';
 import { publishedEnglish } from '../publishedEnglish';
 import type { EditorData } from '../../stores/data';
@@ -144,6 +145,13 @@ export function validateChanges(
           ]
         : []),
       ...conflictMarkerIssues([{ hash: unmasked.hash, base, next: unmasked }]),
+      ...languages.flatMap((lang) =>
+        blockEndIssues(raw.text[lang]?.text ?? '').map((issue) => ({
+          ...issue,
+          hash: next.hash,
+          lang,
+        })),
+      ),
       ...validateGlobalAdditions({ base: live, next }, tooltips),
       // An error blocks if the tooltip's text there is edited, or if the text uses something this
       // same save changes (an imported document, a global it mentions): then the save may have
