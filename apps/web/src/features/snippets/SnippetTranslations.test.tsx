@@ -145,7 +145,10 @@ it('keeps a conflicting draft, reloads the latest base, and restores keyboard fo
   vi.mocked(api.getSnippetTranslations).mockResolvedValue({
     translations: { [source.id]: latest },
   });
+  // The typed words go only after a question.
   await click('Reload');
+  expect(host.querySelector('textarea')?.value).toBe('// {{1:Kommentar}}');
+  await click('Discard changes');
   expect(host.querySelector('[role=alert]')).toBeNull();
   expect(document.activeElement).toBe(host.querySelector('[data-edit]'));
   await click('Edit');

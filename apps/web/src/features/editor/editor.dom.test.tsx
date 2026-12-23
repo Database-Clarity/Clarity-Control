@@ -2637,7 +2637,7 @@ describe('in the editor', () => {
     expect(label()?.getAttribute('title')).toBe(tagRefusals.tag);
     act(() => button('icon:solar').click());
     expect(view.state.doc.toString()).toBe('Gain <yellow Scorch /> now<solar/>');
-    expect(row().querySelector('[role="status"]')?.textContent).toBe(
+    expect(row().querySelector('[data-row-note]')?.textContent).toBe(
       `Symbol inserted at the caret. ${tagRefusals.tag}`,
     );
   });
@@ -2653,7 +2653,7 @@ describe('in the editor', () => {
     expect(view.state.doc.toString()).toBe(
       coolingBaubles.replace('Elemental Pickup', '<solar Elemental Pickup />'),
     );
-    expect(row().querySelector('[role="status"]')).toBeNull();
+    expect(row().querySelector('[data-row-note]')).toBeNull();
   });
 
   it('names the formula when a selection inside it is refused', () => {
@@ -2662,7 +2662,7 @@ describe('in the editor', () => {
     act(() => view.dispatch({ selection: { anchor: from, head: from + 2 } }));
     expect(label()?.getAttribute('title')).toBe(tagRefusals.formula);
     act(() => button('icon:solar').click());
-    expect(row().querySelector('[role="status"]')?.textContent).toBe(tagRefusals.formula);
+    expect(row().querySelector('[data-row-note]')?.textContent).toBe(tagRefusals.formula);
     expect(view.state.doc.toString()).toBe(coolingBaubles);
   });
 

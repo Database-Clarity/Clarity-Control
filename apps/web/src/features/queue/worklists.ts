@@ -101,10 +101,19 @@ function accept(id: string, reply: z.infer<typeof replySchema>) {
   useSavedWorklists.setState({ lists, index, loaded: [...new Set([...state.loaded, id])] });
   keepCache();
 }
+/** An answer that is not the expected data (a public network's sign-in page) is no server answer. */
+async function answer<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
+  try {
+    return schema.parse(await response.json());
+  } catch (cause) {
+    if (!(cause instanceof SyntaxError || cause instanceof z.ZodError)) throw cause;
+    throw new Error(`The server had a problem. Try again in a minute.`, { cause });
+  }
+}
 async function readRow(id: string, started: number, apply = true) {
   const response = await request(entryPath(id), started);
   if (!response.ok) throw new Error('Could not load this worklist. Retry when connected.');
-  const reply = replySchema.parse(await response.json());
+  const reply = await answer(response, replySchema);
   assertCurrent(started);
   if (apply) accept(id, reply);
   return reply;
@@ -112,7 +121,7 @@ async function readRow(id: string, started: number, apply = true) {
 async function readIndex(started: number) {
   const response = await request('/worklists', started);
   if (!response.ok) throw new Error('Could not read the worklist index.');
-  const remote = indexSchema.parse(await response.json());
+  const remote = await answer(response, indexSchema);
   assertCurrent(started);
   const state = useSavedWorklists.getState();
   const index = Object.fromEntries(remote.lists.map((meta) => [meta.id, meta]));
@@ -168,7 +177,7 @@ function save(item: Save): Promise<boolean> {
         continue;
       }
       if (!response.ok) throw new Error('Could not save this worklist.');
-      const reply = replySchema.parse(await response.json());
+      const reply = await answer(response, replySchema);
       assertCurrent(started);
       if (!reply.worklist && item.op.type !== 'delete')
         throw new Error('This worklist was deleted.');

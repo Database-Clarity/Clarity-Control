@@ -13,7 +13,7 @@ import {
   setSearchQuery,
   closeSearchPanel,
 } from '@codemirror/search';
-import { replaceMatch, replaceMatches, visibleFind } from './visibleFind';
+import { leftAlone, replaceMatch, replaceMatches, visibleFind } from './visibleFind';
 
 /**
  * The find and replace widget: one compact row at the top right of the text (find field with its
@@ -150,6 +150,8 @@ class FindWidget implements Panel {
   private readonly field: HTMLElement;
   private readonly replace: HTMLInputElement;
   private readonly count: HTMLElement;
+  /** What Replace all left as it is, until the text or the search changes. */
+  private readonly note = element('p', { class: 'fw-note', hidden: '' });
   private readonly flags: Record<'case' | 'word' | 're', HTMLButtonElement>;
   private readonly expand: HTMLButtonElement | null;
   private query: SearchQuery;
@@ -250,6 +252,7 @@ class FindWidget implements Panel {
             ['All'],
           ),
         ]),
+        this.note,
       );
     }
     this.dom = element(
@@ -426,13 +429,19 @@ class FindWidget implements Panel {
   update(update: ViewUpdate) {
     this.global?.update();
     let queryChanged = false;
+    let note = '';
     for (const tr of update.transactions)
       for (const effect of tr.effects) {
+        if (effect.is(leftAlone)) note = effect.value;
         if (effect.is(setSearchQuery)) {
           if (!effect.value.eq(this.query)) this.sync(effect.value);
           queryChanged = true;
         } else if (effect.is(setReplaceOpen)) this.setReplaceShown(effect.value);
       }
+    if (note || queryChanged || update.docChanged) {
+      this.note.textContent = note;
+      this.note.hidden = !note;
+    }
     if (
       update.transactions.some(
         (tr) => tr.isUserEvent('select.search') || tr.isUserEvent('input.replace'),

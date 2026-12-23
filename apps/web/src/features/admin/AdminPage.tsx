@@ -22,7 +22,14 @@ import { MarkTypes } from '../marks/MarkTypes';
 import { WorklistsManager } from '../queue/WorklistsMenu';
 import { SnippetsSection } from '../snippets/SnippetsSection';
 import { ManagementHeader, sectionOf } from './ManagementHeader';
-import { aiGrants, changeCount, keepEdits, type Edited } from './permissions';
+import {
+  aiGrants,
+  changeAccess,
+  changeCount,
+  keepEdits,
+  type Access,
+  type Edited,
+} from './permissions';
 import { TeamSection } from './TeamSection';
 import { WorklistsSection } from './WorklistsSection';
 import styles from './Admin.module.scss';
@@ -32,6 +39,8 @@ export interface PermissionsDraft {
   config: Permissions;
   original: Permissions;
   set(next: Permissions): void;
+  /** Adds a person looked up on GitHub; during a save or a reload it waits for the end of it. */
+  add(id: string, access: Access): void;
   /** AI grants as loaded and as edited; undefined when the Worker does not send them yet. */
   grants?: AiGrants;
   originalGrants?: AiGrants;
@@ -57,6 +66,8 @@ export function AdminPage() {
   const [formWork, setFormWork] = useState<string | null>(null);
   /** The edits a reload after a save conflict puts back where nobody else changed the same. */
   const kept = useRef<{ base: Edited; mine: Edited } | null>(null);
+  /** People whose GitHub lookup has ended, not in `config` yet. */
+  const [added, setAdded] = useState<{ id: string; access: Access }[]>([]);
   const permitted = user?.role === 'maintainer';
   useEffect(() => {
     if (!permitted || !apiUrl) return;
@@ -90,6 +101,18 @@ export function AdminPage() {
       });
     return () => controller.abort();
   }, [permitted, user?.id, reload]);
+
+  // Always onto the newest draft: a save or another edit may have come during the lookup.
+  useEffect(() => {
+    if (!added.length || !config || busy || loading) return;
+    setAdded([]);
+    let next = config;
+    for (const { id, access } of added)
+      if (next.users[id])
+        setError(`${access.login} is already on the team. Edit their row instead.`);
+      else next = changeAccess(next, id, access);
+    setConfig(next);
+  }, [added, config, busy, loading]);
 
   const changes =
     config && original
@@ -257,6 +280,7 @@ export function AdminPage() {
             setError(null);
             setNotice(null);
           },
+          add: (id, access) => setAdded((people) => [...people, { id, access }]),
           grants,
           originalGrants: loadedGrants?.users,
           setGrant: (id, granted) => {

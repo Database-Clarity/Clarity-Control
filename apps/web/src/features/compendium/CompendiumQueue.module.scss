@@ -1,3 +1,5 @@
+@use '../../data/variables' as theme;
+
 .queue {
   display: flex;
   flex-direction: column;
@@ -255,6 +257,9 @@
   background: none;
   border: 0;
   text-decoration: underline;
+  @include theme.mobile-or-coarse {
+    min-height: var(--tap);
+  }
 }
 
 .note {

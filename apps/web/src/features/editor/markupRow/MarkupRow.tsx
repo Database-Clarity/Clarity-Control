@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
-import type { EditorView } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import { markupSnippetExamples, type Lang, type MarkupGlobals } from '@clarity/core';
 import { EntryGlyph } from './EntryGlyph';
 import { AllPopover } from './AllPopover';
@@ -123,6 +123,11 @@ export const MarkupRow = memo(function MarkupRow({
   const scroller = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const [message, setMessage] = useState('');
+  /** Shows a message and reads it out in the editor's own live region, which is always there. */
+  function say(text: string) {
+    setMessage(text);
+    if (text) view.current?.dispatch({ effects: EditorView.announce.of(text) });
+  }
   const bar = useRef<HTMLDivElement>(null);
   useKeyboardInset(docked);
   // The keyboard opening keeps the caret's paragraph (or a focused field, the All filter) in view.
@@ -141,7 +146,7 @@ export const MarkupRow = memo(function MarkupRow({
     const refusal = tagMode.kind === 'refused' && isElementIcon(entry) ? tagMode.reason : '';
     const result = pressEntry(entry, editor, globals);
     // A selection that cannot be tagged: the icon went in at the caret as before; say why.
-    setMessage(
+    say(
       refusal && (result === 'inserted' || result === 'context' || result === 'expansion')
         ? `${result === 'inserted' ? 'Symbol inserted at the caret. ' : ''}${refusal}`
         : entryMessage(result),
@@ -288,7 +293,6 @@ export const MarkupRow = memo(function MarkupRow({
   const note = message && (
     <div
       className={styles.note}
-      role="status"
       data-row-note
       title="Click to close"
       // Pressing it never moves focus out of the text.
@@ -413,13 +417,7 @@ export const MarkupRow = memo(function MarkupRow({
           Suggest
         </button>
       )}
-      <AllPopover
-        view={view}
-        globals={globals}
-        usage={usage}
-        onResult={setMessage}
-        docked={docked}
-      />
+      <AllPopover view={view} globals={globals} usage={usage} onResult={say} docked={docked} />
       {docked && note}
     </div>
   );

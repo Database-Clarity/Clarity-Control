@@ -385,3 +385,16 @@ it('preserves consecutive rename intents even when the last action restores the 
   expect(rows.get(id)!.name).toBe('A');
   expect(api.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(2);
 });
+
+it('says that the server had a problem when an answer is not the expected data', async () => {
+  const signInPage = () =>
+    new Response('<!doctype html><title>Sign in to this network</title>', { status: 200 });
+  const words = 'The server had a problem. Try again in a minute.';
+  api.mockImplementation(async () => signInPage());
+  await syncWorklists();
+  expect(useSavedWorklists.getState().notice).toBe(words);
+  await expect(loadWorklist(id, true)).rejects.toThrow(words);
+  api.mockImplementation(async () => Response.json({ hello: 1 }));
+  await syncWorklists();
+  expect(useSavedWorklists.getState().notice).toBe(words);
+});

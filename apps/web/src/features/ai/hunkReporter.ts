@@ -10,7 +10,7 @@ function hashOf(view: EditorView): number | undefined {
 
 /**
  * Reports this editor's undecided AI change count to Save and the route blocker, reopens the fate
- * of hunks a Ctrl+Z brought back (a Keep or Undo undone like any edit), and restores that fate when
+ * of hunks a Ctrl+Z brought back (a Keep or Reject undone like any edit), and restores that fate when
  * a redo drops them again.
  */
 export const hunkReporter = ViewPlugin.fromClass(
@@ -29,10 +29,10 @@ export const hunkReporter = ViewPlugin.fromClass(
         if (added.length) reopenChanges(added);
         this.hash = hashOf(this.view);
       } else if (after.length < before.length) {
-        // A redo of a Keep/Undo drops the hunk again: put its reopened fate back before Save.
+        // A redo of a Keep/Reject drops the hunk again: put its reopened fate back before Save.
         const shown = new Set(after.map((hunk) => hunk.id));
         const removed = before.filter((hunk) => !shown.has(hunk.id)).map((hunk) => hunk.id);
-        // A Keep or Undo records its own fate right after this (hunks.ts).
+        // A Keep or Reject records its own fate right after this (hunks.ts).
         const by = (event: string) => update.transactions.some((tr) => tr.isUserEvent(event));
         if (removed.length && !by('input.ai')) recoverDecisions(removed, by('redo'));
       }

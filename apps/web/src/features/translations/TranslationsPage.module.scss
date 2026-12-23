@@ -532,6 +532,7 @@
   }
   // "Clear filters" is a link on every page.
   .clearFilters {
+    margin: 0;
     padding: 0;
     font: inherit;
     color: var(--link);
@@ -954,8 +955,9 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
     --segmented-h: var(--tap);
     flex: 1 1 100%;
 
+    // By their words, not equal thirds: the longest count needs more room than "All".
     > button {
-      flex: 1 1 0;
+      flex: 1 1 auto;
     }
   }
 }

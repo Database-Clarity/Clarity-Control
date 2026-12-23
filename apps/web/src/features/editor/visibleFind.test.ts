@@ -203,6 +203,43 @@ describe('replacing with a regular expression', () => {
   });
 });
 
+describe('what Replace all leaves alone', () => {
+  const note = () => {
+    const line = element<HTMLElement>('.fw-note');
+    return line.hidden ? '' : line.textContent;
+  };
+  const start = (doc: string, find: string, by: string) => {
+    open(doc);
+    press('re');
+    type('search', find);
+    type('replace', by);
+    press('replaceAll');
+  };
+  it('says how many and that Raw can change them, until the text or the search changes', () => {
+    start('Gain <arc/> damage\nplain\n<bold 15% /> more', '^(.*)$', '• $1');
+    const words = '2 matches not replaced: they touch symbols or hidden code. Change them in Raw.';
+    expect(note()).toBe(words);
+    expect(element('.cm-announced').textContent).toContain(words);
+    type('search', 'x');
+    expect(note()).toBe('');
+    view.dom.parentElement!.remove();
+    // Nothing at all could be replaced: said too.
+    start('Gain <arc/> damage', '^(.*)$', '• $1');
+    expect(note()).toBe(
+      '1 match not replaced: it touches a symbol or hidden code. Change it in Raw.',
+    );
+    view.dispatch({ changes: { from: 0, insert: 'x' } });
+    expect(note()).toBe('');
+    view.dom.parentElement!.remove();
+    start('plain', '^(.*)$', '• $1');
+    expect(note()).toBe('');
+  });
+  it('never writes the character of a symbol that a look-ahead reached', () => {
+    start('Gain <arc/> damage\nGain more', 'Gain (?=(.*))', '$1 ');
+    expect(text()).toBe('Gain <arc/> damage\nmore more');
+  });
+});
+
 it('Replace without a match keeps the selection', () => {
   open(doc);
   type('search', 'nothing like it');
@@ -235,9 +272,7 @@ const codes = () =>
 /** Where the search over all entries finds `find` in `doc`, and where the open search does. */
 function everywhere(doc: string, find: string) {
   const index = new FindIndex();
-  index.update([
-    { hash: 1, name: '', categoryId: '', category: '', lang: 'de', text: doc },
-  ]);
+  index.update([{ hash: 1, name: '', categoryId: '', category: '', lang: 'de', text: doc }]);
   return index
     .query({ search: find, caseSensitive: false, wholeWord: false, raw: false })
     .results.map(({ from, to }) => [from, to]);
@@ -251,7 +286,8 @@ function here() {
 }
 
 it('This entry and All find the same places in a translation with numbers', () => {
-  const text = 'Gain #{=1} arc, <arc Arc damage /> #{=2}, <title Arc [Arc title] />, and <broken arc>.';
+  const text =
+    'Gain #{=1} arc, <arc Arc damage /> #{=2}, <title Arc [Arc title] />, and <broken arc>.';
   open(text);
   for (const find of ['arc', '1', '#', 'title', '/>', 'gain', 'damage']) {
     type('search', find);

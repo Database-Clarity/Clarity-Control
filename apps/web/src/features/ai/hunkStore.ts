@@ -104,7 +104,7 @@ let nextRun = 1;
 /** Runs stored already, so a queued save that lands later stores none of them again. */
 const archived = new Set<number>();
 
-/** A new reply became hunks: its run waits here until Save (or a full Undo) archives it. */
+/** A new reply became hunks: its run waits here until Save (or a full Reject) archives it. */
 export function startProposal(hash: number, started: ProposalStarted): void {
   const changes: Record<number, ProposalChange> = {};
   for (const change of started.changes)
@@ -127,7 +127,7 @@ export function startProposal(hash: number, started: ProposalStarted): void {
 
 const clampNote = (note: string) => note.slice(0, aiNoteLimit);
 
-/** The note field of the change whose Keep/Undo row is open. */
+/** The note field of the change whose Keep/Reject row is open. */
 export function setChangeNote(hunkId: number, note: string): void {
   const text = clampNote(note);
   const { sessions } = useAiHunks.getState();
@@ -162,7 +162,7 @@ export function setDraftNote(hash: number, note: string): void {
   });
 }
 
-/** A Keep/Undo brought its hunks back (Ctrl+Z): their fate is reopened, and a redo restores it. */
+/** A Keep/Reject brought its hunks back (Ctrl+Z): their fate is reopened, and a redo restores it. */
 export function reopenChanges(ids: readonly number[]): void {
   const { sessions } = useAiHunks.getState();
   const reopened = new Set(ids);
@@ -193,7 +193,7 @@ export function reopenChanges(ids: readonly number[]): void {
 }
 
 /**
- * A hunk the editor no longer shows (a redo of its Keep/Undo, or a deleted line): a fate a Ctrl+Z
+ * A hunk the editor no longer shows (a redo of its Keep/Reject, or a deleted line): a fate a Ctrl+Z
  * reopened is what actually happened again. Keeps Save's record whole instead of dropping it.
  * Only a redo (`redone`) rejects a stored draft again: undoing its load or a discard does not.
  */
@@ -265,7 +265,7 @@ export function rejectsStoredDraft(ids: readonly number[]): boolean {
   );
 }
 
-/** Keep/Undo (and Undo all) record each change's fate; the current English travels with it. */
+/** Keep/Reject (and Reject all) record each change's fate; the current English travels with it. */
 export function recordDecisions(
   ids: readonly number[],
   decision: ProposalDecision,

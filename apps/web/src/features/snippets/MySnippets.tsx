@@ -7,7 +7,7 @@ import {
 } from '../../services/snippets';
 import { useAuthStore } from '../../stores/auth';
 import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
-import { draftOf, sameDraft, saveError } from './SnippetFields';
+import { draftOf, sameDraft, saveError, unsavedSnippet } from './SnippetFields';
 import { SnippetManager, type OpenSnippet } from './SnippetManager';
 
 export interface PersonalEntry {
@@ -43,6 +43,11 @@ export function usePersonalSnippets(enabled: boolean) {
 
 /** The form Settings was closed on, kept for this visit and for the account that typed it. */
 let left: { by: string | number | undefined; form: OpenSnippet } | null = null;
+/** A tab close or reload would lose it, also while Settings is closed: the browser asks first. */
+const keepPage = (event: BeforeUnloadEvent) => {
+  event.preventDefault();
+  event.returnValue = '';
+};
 
 /**
  * Settings → Snippets: your own snippets (every editor role; account-scoped, never shared).
@@ -54,6 +59,9 @@ export function MySnippets() {
   const keep = useCallback(
     (form: OpenSnippet | null) => {
       left = form && { by, form };
+      if (form && unsavedSnippet(form.editing, form.draft))
+        window.addEventListener('beforeunload', keepPage);
+      else window.removeEventListener('beforeunload', keepPage);
     },
     [by],
   );

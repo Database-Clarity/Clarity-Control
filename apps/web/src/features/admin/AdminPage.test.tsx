@@ -506,6 +506,62 @@ describe('Unsaved work in Management', () => {
     expect(document.querySelector('textarea')).toBeNull();
   });
 
+  const conflict = () => new snippetsApi.SnippetConflictError(null as never);
+  it('Reload after a snippet conflict asks before it drops the typed text', async () => {
+    vi.mocked(snippetsApi.saveTeamSnippet).mockRejectedValue(conflict());
+    vi.mocked(snippetsApi.saveSnippetTranslation).mockRejectedValue(conflict());
+    await mount('/management/snippets');
+    await click('Edit Editor note');
+    await type(field('Text'), '// changed');
+    await click('Save changes');
+    await click('Reload');
+    expect(dialog()?.textContent).toContain('unsaved changes to the snippet “Editor note”');
+    await click('Keep editing');
+    expect(field('Text').value).toBe('// changed');
+    await click('Reload');
+    await click('Discard changes');
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(snippetsApi.getTeamSnippets).toHaveBeenCalledTimes(2);
+
+    await choose('Words', 'de');
+    await click('Translate Editor note');
+    await type(field('Label'), 'Notiz');
+    await click('Save translation');
+    await vi.waitFor(() => expect(named('Reload')).toBeDefined());
+    await click('Reload');
+    expect(dialog()).not.toBeNull();
+    await click('Keep editing');
+    expect(field('Label').value).toBe('Notiz');
+  });
+
+  it('keeps a person whose lookup ends while a save is on its way, and edits made during it', async () => {
+    let found!: (account: { id: number; login: string }) => void;
+    vi.mocked(permissionsApi.resolveGitHubLogin).mockReturnValue(
+      new Promise((resolve) => (found = resolve)),
+    );
+    let saved!: () => void;
+    vi.mocked(permissionsApi.putPermissions).mockImplementation(
+      (permissions) =>
+        new Promise((resolve) => {
+          saved = () => resolve({ permissions, revision: 'b'.repeat(40) });
+        }),
+    );
+    await mount('/management/team');
+    await click('Add person');
+    const login = document.querySelector<HTMLInputElement>('input[aria-label="GitHub login"]')!;
+    await type(login, 'Neu');
+    await click('Trial editor');
+    await act(async () => login.form!.requestSubmit());
+    // Another person is edited and saved while GitHub has not answered yet.
+    await click('Edit ed');
+    await click('Remove from team');
+    await click('Save permissions');
+    await act(async () => found({ id: 9, login: 'Neu' }));
+    await act(async () => saved());
+    expect(people()).toEqual(['boss', 'gerda', 'Neu']);
+    expect(status()).toBe('1 unsaved change');
+  });
+
   it('Discard asks in place, and Cancel keeps every permission change', async () => {
     await mount('/management/team');
     await click('Edit ed');
