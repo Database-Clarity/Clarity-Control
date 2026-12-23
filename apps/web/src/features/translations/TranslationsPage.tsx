@@ -909,6 +909,7 @@ export function TranslationsPage() {
               {filtered && (
                 <button
                   type="button"
+                  className={styles.clearFilters}
                   onClick={() => {
                     setText('');
                     update({ state: null, q: null });

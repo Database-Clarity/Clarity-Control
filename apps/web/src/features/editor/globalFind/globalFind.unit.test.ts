@@ -158,13 +158,13 @@ describe('global text index', () => {
         }
       }
   });
-  it('bounds snippets at words, indicates omitted context, and collapses masked tags', () => {
+  it('bounds snippets at words, indicates omitted context, and leaves symbols out', () => {
     const text = 'beginning '.repeat(15) + 'before cat after ' + 'continuation '.repeat(20);
     const from = text.indexOf('cat');
     const snippet = snippetFor(text, from, from + 3);
     expect(snippet.snippet).toMatch(/^…beginning .*continuation…$/);
     expect(snippet.snippet.slice(snippet.markFrom, snippet.markTo)).toBe('cat');
-    expect(snippetFor('• \0\0\0 cat \0\0 end', 6, 9).snippet).toBe('• cat end');
+    expect(snippetFor('• \uFFFC cat \uFFFC end', 4, 7).snippet).toBe('• cat end');
     expect(snippetFor('x'.repeat(10000) + 'cat' + 'y'.repeat(10000), 10000, 10003).snippet).toBe(
       '…cat…',
     );
@@ -182,16 +182,21 @@ describe('global text index', () => {
         .results.map((match) => match.from),
     ).toEqual([4, 23]);
   });
-  it('excludes tags, including multiline tags, unless raw, preserving line and selection offsets', () => {
+  it('finds words inside tags, never the code of a tag, with exact authored offsets', () => {
     const index = new FindIndex();
-    const text = '<color\ncat>cat</color>';
+    const text = 'One\n<arc cat /> and <link the cat [https://cat.example] />';
     index.update([entry(1, text)]);
     const result = index.query(options).results;
-    expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ from: 11, to: 14, line: 2, matched: 'cat' });
-    expect(index.query({ ...options, raw: true }).results).toHaveLength(2);
-    expect(index.query({ ...options, search: 'color' }).results).toHaveLength(0);
-    expect(index.query({ ...options, search: String.raw`\n` }).results).toHaveLength(0);
+    expect(result.map(({ from, line, matched }) => [from, line, matched])).toEqual([
+      [text.indexOf('cat'), 2, 'cat'],
+      [text.indexOf('the cat') + 4, 2, 'cat'],
+    ]);
+    expect(result[1]!.snippet).toBe('cat and the cat');
+    expect(index.query({ ...options, raw: true }).results).toHaveLength(3);
+    for (const search of ['arc', 'link', 'https', 'example', '/>'])
+      expect(index.query({ ...options, search }).results).toEqual([]);
+    // A phrase may run over hidden code: the result selects all of it, as "This entry" does.
+    expect(index.query({ ...options, search: 'cat and' }).results[0]!.matched).toBe('cat /> and');
   });
   it('filters category, overlays changed and empty drafts, and removes discarded entries', () => {
     const index = new FindIndex();

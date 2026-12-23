@@ -38,7 +38,7 @@ const panels: { id: Panel; label: string; toggle: boolean }[] = [
 
 interface VariantWorkspaceProps {
   /** The tooltip shown: a phone keeps each tab's scroll position until it changes. */
-  tooltip?: number;
+  tooltip?: number | string;
   /** The 28px pane header above the editor (language, draft, read-only, override actions). */
   header?: ReactNode;
   /** Present only when editing a non-English language: the English text the translation follows. */
