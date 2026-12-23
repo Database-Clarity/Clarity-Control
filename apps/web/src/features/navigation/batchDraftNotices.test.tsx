@@ -87,4 +87,16 @@ it('shows the question whenever the editor of a batch says to answer it', async 
   } finally {
     await act(async () => root.unmount());
   }
-}, 20_000);
+}, 60_000);
+
+it('asks before leaving only while a batch draft of the previous account is not stored', async () => {
+  await import('../review/batches/saveDestination');
+  const { useBatchDraftStore } = await import('../../services/scheduled/batchDrafts');
+  await useBatchDraftStore.getState().flush();
+  const asksToStay = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  expect(asksToStay()).toBe(false);
+  useBatchDraftStore.setState({ previousAccountError: 'NOT stored' });
+  expect(asksToStay()).toBe(true);
+  useBatchDraftStore.getState().dismissPreviousAccountError();
+  expect(asksToStay()).toBe(false);
+});

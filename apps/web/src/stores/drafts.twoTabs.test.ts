@@ -5,6 +5,7 @@ import { markersIn } from '../features/conflicts/summary';
 import { UnreadableDrafts, type Drafts, type DraftStorage } from '../services/draftStorage';
 import { pendingCell } from '../services/pendingCopy';
 import { reconcileSaved } from '../services/save/drafts';
+import { conflictNotice } from '../services/save/notice';
 import { createConflictStore } from './conflicts';
 import { memoryStorage } from './drafts.storageFlow.testSupport';
 import { createDraftStore } from './drafts';
@@ -101,7 +102,8 @@ const conflictsOf = (drafts: Store, local: Storage) =>
   createConflictStore({ drafts, storage: () => local, applyHead() {}, applyGlobal() {} });
 const quiet = { error: null, external: false, clashes: [], pending: 0 };
 
-beforeEach(() => sessionStorage.clear());
+// Not every Node version has one.
+beforeEach(() => vi.stubGlobal('sessionStorage', memoryStorage()));
 
 describe('the drafts in two open tabs', () => {
   it.each([true, false])(
@@ -344,6 +346,9 @@ describe('the drafts in two open tabs', () => {
         );
       await settle();
       expect(outcome).toMatchObject({ tooltips: 1, otherTab: 1, markers: 0 });
+      expect(conflictNotice(outcome)).toBe(
+        'Nothing was saved: 1 tooltip changed on the server meanwhile. 1 of them also changed in another tab, and the newest version there was kept. Review and save again.',
+      );
       expect(Object.values(stored()).map(textOf)).toEqual(other === 'edited' ? ['newer'] : []);
       expect(a.getState()).toMatchObject(quiet);
       stop();
@@ -824,6 +829,10 @@ async function runOrder(seed: number) {
       const kept = marksIn(textOf(state.drafts[key]));
       for (const mark of marksIn(textOf(shared.disk.get(state.owner!)?.[key])))
         if (!kept.includes(mark)) dropped.add(mark);
+      // Or what the question was about, when a save has just stored that.
+      const seen = marksIn(tab.saved[Number(key)]!.text.en!.text);
+      for (const mark of marksIn(server.get(Number(key))!.text.en!.text))
+        if (!kept.includes(mark) && !seen.includes(mark)) dropped.add(mark);
     }
     void state.keepMine();
   };
@@ -993,7 +1002,9 @@ async function runOrder(seed: number) {
     expect(stored, failure(`${key} undoes what was saved`)).toEqual(
       expect.arrayContaining(base.filter((mark) => !dropped.has(mark) && !discarded.has(mark))),
     );
-    const alive = stored.some((mark) => !ended.has(mark));
+    // So does a draft that takes out what a person gave up while another tab was saving it.
+    const alive =
+      stored.some((mark) => !ended.has(mark)) || base.some((mark) => !stored.includes(mark));
     for (const mark of set) {
       const gone = ended.has(mark) || dropped.has(mark);
       if (!gone) expect(stored, failure(`${mark} was lost`)).toContain(mark);
