@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import type { Drafts } from '../../services/draftStorage';
+import { useDraftStore } from '../../stores/drafts';
 import { postArchivedProposal, type ArchivedProposal } from './archive';
 import { rejectDraftUpdate, restoreDraftUpdate } from './rejectedDrafts';
 
@@ -365,6 +367,27 @@ export function archiveSavedProposals(saved: ReadonlyMap<number, string>): void 
     }
   }
 }
+
+/**
+ * Discarding a draft drops its runs, so the archive never pairs a kept change with a text written
+ * afterwards. Two kinds stay: a run undone completely (its record is still true), and any run
+ * when the discard left the English as it was (Ctrl+Z still reaches it in the editor).
+ */
+let beforeChange: Drafts = {};
+useDraftStore.subscribe((state, previous) => {
+  if (state.drafts !== previous.drafts) beforeChange = previous.drafts;
+});
+useDraftStore.getState().onDiscard((key) => {
+  const draft = beforeChange[key];
+  const hash = Number(key);
+  const { sessions } = useAiHunks.getState();
+  if (!sessions[hash] || !draft || draft.base.text.en?.text === draft.next.text.en?.text) return;
+  const next = { ...sessions };
+  const kept = sessions[hash].filter(undoneCompletely);
+  if (kept.length) next[hash] = kept;
+  else delete next[hash];
+  useAiHunks.setState({ sessions: next });
+});
 
 /** A batch confirmation names the hashes that landed; archive only those with prepared English. */
 export function archiveConfirmedProposals(

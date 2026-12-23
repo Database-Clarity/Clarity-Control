@@ -12,6 +12,7 @@ import {
   useAiHunks,
 } from './hunkStore';
 import { rejectedDrafts } from './rejectedDrafts';
+import { useDraftStore } from '../../stores/drafts';
 
 const post = vi.hoisted(() => vi.fn());
 vi.mock('./archive', () => ({ postArchivedProposal: post }));
@@ -164,6 +165,64 @@ describe('AI draft archive store', () => {
       throw new Error('offline');
     });
     expect(() => archiveSavedProposals(new Map([[123, 'B']]))).not.toThrow();
+  });
+});
+
+describe('discarding the draft', () => {
+  const tooltip = (text: string) => ({
+    hash: 123,
+    text: { en: { text, updatedAt: '2026-12-22T10:00:00Z', updatedBy: 'alice' } },
+    associated: [],
+  });
+  const draft = (text: string, associated: { hash: number; kind: 'related' }[] = []) =>
+    useDraftStore.setState({
+      hydrated: true,
+      drafts: { 123: { base: tooltip('A'), next: { ...tooltip(text), associated } } },
+    });
+  const discard = () => useDraftStore.getState().discard(123);
+  afterEach(() => useDraftStore.setState({ hydrated: false, drafts: {} }));
+
+  it('drops a kept run with its text, and stores only the later one', () => {
+    startProposal(123, started([{ id: 1, old: 'A', new: 'B' }]));
+    recordDecisions([1], 'kept', 'B');
+    draft('B');
+    discard();
+    startProposal(123, started([{ id: 2, old: 'A', new: 'C' }]));
+    recordDecisions([2], 'kept', 'C');
+    archiveSavedProposals(new Map([[123, 'C']]));
+    expect(post.mock.calls.map(([row]) => row.changes[0].new)).toEqual(['C']);
+  });
+
+  it('keeps the record of a run that was undone completely', () => {
+    startProposal(123, started([{ id: 1, old: 'A', new: 'B' }]));
+    recordDecisions([1], 'undone', 'A');
+    draft('Typed.');
+    discard();
+    archiveSavedProposals(new Map([[123, 'By hand.']]));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a run whose text the discard did not change: Ctrl+Z still reaches it', () => {
+    startProposal(123, started([{ id: 1, old: 'A', new: 'B' }]));
+    recordDecisions([1], 'kept', 'B');
+    draft('A', [{ hash: 12, kind: 'related' }]);
+    discard();
+    archiveSavedProposals(new Map([[123, 'B']]));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the runs of other tooltips, and those whose draft went with a save', () => {
+    startProposal(111, started([{ id: 1, old: 'A', new: 'B' }]));
+    recordDecisions([1], 'kept', 'B');
+    startProposal(123, started([{ id: 2, old: 'A', new: 'B' }]));
+    recordDecisions([2], 'kept', 'B');
+    draft('B');
+    useDraftStore.setState({ drafts: {} });
+    archiveSavedProposals(new Map([[123, 'B']]));
+    draft('B');
+    discard();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(useAiHunks.getState().sessions[111]).toHaveLength(1);
   });
 });
 

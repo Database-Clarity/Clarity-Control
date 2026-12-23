@@ -13,7 +13,7 @@ import { useDraftStore } from '../../stores/drafts';
 import { useCompendiumStore } from '../compendium/store';
 import { resetSandboxPerkText } from '../manifest/manifestText';
 import { setEditorDraftFetch, type EditorDraft } from '../../services/editorDrafts';
-import { hunksOf, undoHunks } from '../ai/hunks';
+import { hunksOf, keepHunks, undoHunks } from '../ai/hunks';
 import { useAiHunks } from '../ai/hunkStore';
 import { rejectedDrafts } from '../ai/rejectedDrafts';
 import type { User } from '../../services/api';
@@ -631,6 +631,21 @@ describe('a draft for a tooltip that has text', () => {
     expect(rejectedDrafts()).toEqual({});
     // Its text is in the editor already: nothing to load.
     expect(page.trigger()).toBeUndefined();
+    await page.unmount();
+  });
+
+  it('leaves no run for the archive when the kept draft is discarded', async () => {
+    const page = await mount('/t/10');
+    await load(page);
+    await act(async () => void keepHunks(editorOf(page)));
+    expect(local()?.text.en?.text).toBe(english);
+    expect(useAiHunks.getState().sessions[10]).toHaveLength(1);
+    await act(async () => useDraftStore.getState().discard(10));
+    expect(editorOf(page).state.doc.toString()).toBe(saved);
+    // Discard has no Undo, so nothing can bring the run back.
+    await act(async () => void undo(editorOf(page)));
+    expect(editorOf(page).state.doc.toString()).toBe(saved);
+    expect(useAiHunks.getState().sessions[10]).toBeUndefined();
     await page.unmount();
   });
 
