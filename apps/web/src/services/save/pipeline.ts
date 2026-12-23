@@ -118,7 +118,7 @@ export async function prepareChanges(
       ),
     ];
     throw new Error(
-      `Validation errors must be fixed before saving.${dependents.length ? ` This save would break dependent tooltip(s): ${dependents.join(', ')}.` : ''}`,
+      `Validation errors must be fixed before saving.${dependents.length ? ` This save would break dependent tooltip${dependents.length === 1 ? '' : 's'}: ${dependents.join(', ')}.` : ''}`,
     );
   }
   return Promise.all(

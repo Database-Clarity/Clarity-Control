@@ -187,19 +187,24 @@ describe('expired pass on save (EXPIRED-PASS-1220)', () => {
       [
         '403',
         async () => new Response('Forbidden', { status: 403 }),
-        /API HTTP 403: Forbidden.*Nothing was confirmed saved\. Retry when ready\./,
+        /API HTTP 403: Forbidden.*Nothing was confirmed as saved\. Retry when ready\./,
       ],
       [
         '500',
-        async () => new Response('Server error', { status: 500 }),
-        /API HTTP 500: Server error.*Nothing was confirmed saved\. Retry when ready\./,
+        async () => new Response('<!doctype html><title>Error</title>', { status: 500 }),
+        /The server had a problem\. Nothing was confirmed as saved\. Try again in a minute\.(?! Retry)/,
+      ],
+      [
+        '502 in the server’s own words',
+        async () => Response.json({ error: 'GitHub is busy' }, { status: 502 }),
+        /GitHub is busy.*Nothing was confirmed as saved\. Retry when ready\./,
       ],
       [
         'network',
         async () => {
           throw new TypeError('Failed to fetch');
         },
-        /Could not reach the server.*Nothing was confirmed saved\. Retry when ready\./,
+        /Could not reach the server.*Nothing was confirmed as saved\. Retry when ready\./,
       ],
     ] as const) {
       requests.length = 0;

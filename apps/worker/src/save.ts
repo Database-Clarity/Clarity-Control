@@ -5,10 +5,12 @@ import {
   languages,
   carryNumberTranslations,
   clearsEnglish,
+  compendiumContent,
   hashSchema,
   globalChangeSchema,
   globalsInPlacePath,
   globalsUnavailableMessage,
+  ignoreCopyTimes,
   isTranslatable,
   merge3,
   permissionsSchema,
@@ -162,9 +164,6 @@ const parsedPermissions = new WeakMap<
   GitHub['env'],
   { sha: string; value: z.infer<typeof permissionsSchema> }
 >();
-
-const compendiumContent = (link: Tooltip['compendium']) =>
-  link ? { ...link, snapshotAt: undefined } : undefined;
 
 function createdContent(tooltip: Tooltip): string {
   const { text, bungieSnapshot, compendium, ...fields } = tooltip;
@@ -570,32 +569,27 @@ export async function planSaveChanges(
         throw new HttpError(502, 'Stored tooltip hash mismatch');
       // Maps are server-owned. Preserve the submitted base's map for the merge, so a stale
       // client map cannot turn an otherwise untouched English entry into a competing edit.
-      const next = structuredClone(change.next);
+      const sides = head && change.base && ignoreCopyTimes(change.base, head, change.next);
+      const next = structuredClone((sides || change).next);
       if (next.text.en) {
         delete next.text.en.numbers;
         if (change.base?.text.en?.numbers) next.text.en.numbers = change.base.text.en.numbers;
       }
       let merged = next;
       let rebased = false;
-      if (head && change.base) {
+      if (head && sides) {
         // Both inputs were already validated. Byte equality also avoids hashing and
         // reparsing the same tooltip twice solely to decide whether a merge is needed.
         rebased = stableStringify(head) !== stableStringify(change.base);
-        if (
-          rebased &&
-          next.compendium &&
-          head.compendium &&
-          head.compendium.snapshotAt !== change.base.compendium?.snapshotAt &&
-          stableStringify(compendiumContent(head.compendium)) ===
-            stableStringify(compendiumContent(next.compendium))
-        )
-          next.compendium = head.compendium;
         const result = rebased
-          ? merge3(change.base, head, next)
+          ? merge3(sides.base, head, next)
           : { ok: true as const, merged: next };
         if (!result.ok) {
+          // The merged sides, so that the browser finds exactly these conflicts.
           conflicts.push({
             ...change,
+            base: sides.base,
+            next,
             head,
             fields: result.conflicts.map(({ field }) => field),
             ...(revisionHistory && { headCommit: revisionHistory.headCommit }),

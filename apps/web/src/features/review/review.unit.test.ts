@@ -558,7 +558,10 @@ it('counts a publish by kind, with the Oxford comma', () => {
   );
   expect(kindCounts(['Text changed', 'Text changed'])).toBe('2 tooltips with changed text');
   expect(kindCounts(['New'])).toBe('1 new tooltip');
-  expect(kindCounts([undefined, undefined])).toBe('2 tooltips not checked yet');
+  // A row still being checked is a tooltip like the others.
+  expect(kindCounts([undefined])).toBe('1 tooltip');
+  expect(kindCounts([undefined, undefined])).toBe('2 tooltips');
+  expect(kindCounts([undefined, 'New', undefined])).toBe('1 new tooltip and 2 more');
 });
 });
 

@@ -20,6 +20,7 @@ import {
   type CompendiumData,
 } from '@clarity/core';
 import { apiUrl, signInAgainMessage, UnauthorizedError, type User } from '../api';
+import { tryAgain } from '../apiAuth';
 import { changeKey, draftKey, isGlobalKey, type DraftKey } from '../draftKeys';
 import { loadCompendium } from '../compendium';
 import { exactDate } from '../format/date';
@@ -342,7 +343,10 @@ function SaveSession({
   const active = settings.key === key ? settings : restore();
   if (active !== settings) setSettings(active);
   const { typed, destination, open, initialScroll } = active;
-  const commitMessage = typed.trim() || auto || `Update ${changes.length} tooltip(s)`;
+  const commitMessage =
+    typed.trim() ||
+    auto ||
+    `Update ${countRows(changes.length, changes.filter((change) => change.global).length)}`;
   const toggleRows = useCallback((keys: readonly string[], value: boolean) => {
     setSettings((current) => {
       const next = new Set(current.open);
@@ -415,6 +419,15 @@ function SaveSession({
   );
   const [reloadRequired, setReloadRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The pressed control is disabled while saving, which drops its focus. After a failed save it
+  // comes back into the dialog, so Escape and Tab work there again.
+  useEffect(() => {
+    if (pending || !error) return;
+    const dialog = list.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!dialog || dialog.contains(document.activeElement)) return;
+    const save = dialog.querySelector<HTMLElement>('[data-save-primary]:not(:disabled)');
+    (save ?? dialog).focus({ preventScroll: true });
+  }, [pending, error]);
   /** The rows a failed save can go on without, and what the offer says. */
   const [leaveOut, setLeaveOut] = useState<{ keys: Set<DraftKey>; label: string } | null>(null);
   /** Which rows stayed behind with them, and why. */
@@ -758,7 +771,7 @@ function SaveSession({
         setReloadRequired(!!result.reload);
         const status = saved
           ? `Saved ${saved} of ${saved + changes.length - result.accepted.size} ${changes.some((change) => change.global) ? 'changes' : 'tooltips'}. Remaining drafts were kept.`
-          : 'Nothing was confirmed saved.';
+          : 'Nothing was confirmed as saved.';
         const name =
           result.refused === undefined
             ? ''
@@ -767,15 +780,18 @@ function SaveSession({
                 data,
                 changes.find((change) => changeKey(change) === result.refused),
               )}: `;
-        setError(`${name}${result.error}. ${status}${result.reload ? '' : ' Retry when ready.'}`);
+        // "The server had a problem. Nothing was confirmed as saved. Try again in a minute."
+        const [problem, wait] = `${result.error}.`.split(` ${tryAgain}`);
+        const next = wait === undefined ? 'Retry when ready.' : tryAgain;
+        setError(`${name}${problem} ${status}${result.reload ? '' : ` ${next}`}`);
       } else {
         if (source) useCompendiumStore.setState({ data: source });
         kept.current = null;
         const skipped = result.skippedConfirmations;
         onSaved(
-          `Saved ${globals ? countRows(saved, globals) : `${saved} tooltip(s)`}. Latest commit ${result.commit.slice(0, 8)}.${
+          `Saved ${countRows(saved, globals)}. Latest commit ${result.commit.slice(0, 8)}.${
             skipped
-              ? ` Skipped ${skipped} translation confirmation(s). Check whether the tooltip was archived or needs a number updated.`
+              ? ` Skipped ${skipped} translation confirmation${skipped === 1 ? '' : 's'}. Check whether the tooltip was archived or needs a number updated.`
               : ''
           }`,
           savedTranslation(changes, user),
