@@ -2319,6 +2319,29 @@ describe('wrap rules', () => {
     );
   });
 
+  it.each([
+    ['a line comment', '// was ${2\nGain Scorch.'],
+    ['a comment after text', 'Gain Scorch. // was ${2'],
+    ['a closed block comment', '/* was ${2\nand ${3 */\nGain Scorch.'],
+  ])('ignores an unclosed maths block in %s, here and in an import', (_, doc) => {
+    expect(wrapped(doc, 'Scorch')).toBe(doc.replace('Scorch', '<solar Scorch />'));
+    const importing = 'import main from 42\nGain Jolt.';
+    const g = { ...globals, imports: { '42': doc } };
+    expect(wrapTransaction(select(importing, 'Jolt'), 'arc', g)?.state.doc.toString()).toBe(
+      importing.replace('Jolt', '<arc Jolt />'),
+    );
+  });
+
+  it.each([
+    ['in an unclosed comment', 'Gain Scorch.\n/* was ${2'],
+    ['before a comment that holds another', 'Gain Scorch.\nDeals ${2 // was ${3'],
+    ['in the comment of a variable, which goes where the variable does', 'var x = 5 // ${2\nGain Scorch.'],
+  ])('still refuses an unclosed maths block %s', (_, doc) => {
+    expect(tryWrapTransaction(select(doc, 'Scorch'), 'solar', globals)).toEqual({
+      rejection: 'tag-unclosed',
+    });
+  });
+
   it('does not take a braced reference for the closing brace of a maths block', () => {
     const open = 'var damage = 20\nApplies Scorch.\nDeals ${#{damage}% damage.';
     expect(tryWrapTransaction(select(open, 'Scorch'), 'solar', globals)).toEqual({
