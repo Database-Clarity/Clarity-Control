@@ -542,12 +542,14 @@ it('lists the tooltips an unedited global is used by, once per alias group, and 
     },
   );
   await mount('/globals/g_damage0001');
-  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  const tab = host.querySelector('[aria-label="Global pane"] [aria-selected="true"]')!;
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(tab.textContent).toBe('Usages 3');
+  });
   // One Usages place: the pane tab carries the count; the left column has no Usages row.
   expect(host.querySelector('[aria-label="Show usages"]')).toBeNull();
   expect(host.textContent).not.toContain('Usages:');
-  const tab = host.querySelector('[aria-label="Global pane"] [aria-selected="true"]')!;
-  expect(tab.textContent).toBe('Usages 3');
   const rows = [...host.querySelectorAll('[data-global-usage]')];
   expect(rows.map((row) => row.textContent)).toEqual([
     'Kill ClipOther: perk · English · Through import main from Rampage copy',
@@ -564,8 +566,10 @@ it('lists the tooltips an unedited global is used by, once per alias group, and 
 it('says when a global is not used by any tooltip', async () => {
   load(catalogue(), {}, { 2: { hash: 2, text: { en: { text: '' } }, associated: [] } });
   await mount('/globals/g_title00001');
-  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-  expect(host.textContent).toContain('Not used by any tooltip.');
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(host.textContent).toContain('Not used by any tooltip.');
+  });
 });
 it.each([true, false])(
   'keeps viewed usages current across saves and refresh (artifact %s)',
