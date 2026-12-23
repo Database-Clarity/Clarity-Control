@@ -7,7 +7,8 @@ import styles from './NoticeStrip.module.scss';
  * them moves when one appears or goes, and none spans the window. Each is as wide as its message,
  * with its actions and a close button right beside the text; Esc on a focused notice dismisses it
  * and returns focus to where it came from. An open editor panel (the Working diff, a status bar
- * panel) or the editor's status bar under them lifts them above its top edge (useClearPanels).
+ * panel), the editor's status bar, or Review's decision bar under them lifts them above its top
+ * edge (useClearPanels).
  * Alerts above warnings above statuses. A status fades after six seconds, paused
  * while the pointer or keyboard focus is on it; alerts and warnings stay until dismissed or until
  * the condition resolves. Dismissing hides that occurrence only: it comes back if the condition
@@ -107,8 +108,8 @@ function Notice({ notice, onDismiss }: { notice: ShellNotice; onDismiss(): void 
   );
 }
 
-/** Editor panels that open upward over the text, and the status bar that opens them. */
-const PANELS = '[data-editor-overlay], [data-editor-status]';
+/** Editor panels that open upward over the text, the status bar that opens them, and Review's bar. */
+const PANELS = '[data-editor-overlay], [data-editor-status], [data-decision-bar]';
 const GAP = 4;
 /** The narrowest column (rem) the notices squeeze into beside a panel instead of rising. */
 const NARROWEST = 15;

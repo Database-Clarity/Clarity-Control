@@ -281,6 +281,46 @@ it.each([[[12]], [[12, 13]]])(
   },
 );
 
+it('waits for the affected batches, or their error, before it can join', async () => {
+  vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+  await render();
+  for (const failed of [false, true]) {
+    let finish!: () => void;
+    vi.mocked(listBatches).mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        finish = () =>
+          failed
+            ? reject(new Error('offline'))
+            : resolve({ head: 'a'.repeat(40), index: { batches: [] } } as never);
+      }),
+    );
+    await act(async () => button('Join Pulse Monitor')!.click());
+    await act(async () => {});
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Alter Text');
+    expect(button('Join')!.disabled).toBe(true);
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
+      'Checking the batches…',
+    );
+    await act(async () => finish());
+    expect(button('Join')!.disabled).toBe(false);
+    await act(async () => button('Cancel')!.click());
+  }
+  vi.unstubAllEnvs();
+});
+
+it('says nothing about a perk’s own text once the entry’s removal took it out of the apps', async () => {
+  await render();
+  await act(async () => button('Join Pulse Monitor')!.click());
+  await act(async () => button('Join')!.click());
+  const { data } = useDataStore.getState();
+  // Cleared, published, and rewritten: the perk's old marker is still in the bundle.
+  const pushed = { 10: 'b', 20: await inactiveRemovalHash(20) };
+  const rewritten = { ...data!, bundle: { ...data!.bundle, pushed } };
+  const [row] = await pendingTooltips(rewritten);
+  expect(row).toMatchObject({ inactiveChange: 'restore', joined: [10] });
+  expect(joinedNote(row!, rewritten)).toBe('Apps then show this text for Pulse Monitor (10) too.');
+});
+
 it('names the open batch that has the perk, and says when batches cannot be read', async () => {
   vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
   const batch = { id: 'b', revision: 1, notBefore: null, opId: null, at };
