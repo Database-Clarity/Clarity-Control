@@ -31,7 +31,7 @@ import { lineEdits, oldLines, type LineEdit } from './lineDiff';
  * is drawn inside its line instead: added words marked green, removed words shown read-only in
  * place; only a rewrite shows the replaced lines as a red block above (the one place where text
  * moves for something other than new text: it comes and goes with the change). Keep drops the
- * block, Undo puts the old lines back with one undoable edit; both are undone by Ctrl+Z like any
+ * block, Reject puts the old lines back with one undoable edit; both are undone by Ctrl+Z like any
  * edit.
  * Hunks are session state only: the text itself is an ordinary unsaved draft, so a reload keeps
  * the text and the Working diff shows every change against the saved version (owner Q3).
@@ -43,7 +43,7 @@ export interface Hunk extends Omit<LineEdit, 'insert'> {
 }
 
 export interface HunkHost {
-  /** A Keep/Undo was applied to these hunks: the draft run records their fate. */
+  /** A Keep/Reject was applied to these hunks: the draft run records their fate. */
   onDecided?(ids: readonly number[], decision: 'kept' | 'undone', english: string): void;
   /** What else goes when these hunks are undone, in the same undo step. */
   undoEffects?(state: EditorState, ids: readonly number[]): readonly StateEffect<unknown>[];
@@ -65,7 +65,7 @@ const mapHunk = (hunk: Hunk, changes: ChangeDesc): Hunk => {
 const addHunks = StateEffect.define<readonly Hunk[]>({
   map: (hunks, changes) => hunks.map((hunk) => mapHunk(hunk, changes)),
 });
-/** Drops hunks by id (Keep, or the Undo that also restores their text). */
+/** Drops hunks by id (Keep, or the Reject that also restores their text). */
 const dropHunks = StateEffect.define<readonly number[]>();
 /** Drops every hunk without touching the text: another document was loaded. */
 export const clearHunks = StateEffect.define<null>();
@@ -201,7 +201,7 @@ export function keepHunks(view: EditorView, ids?: readonly number[]): boolean {
   return true;
 }
 
-/** Undo: the old lines come back in place of the new ones, as one undoable edit. */
+/** Reject: the old lines come back in place of the new ones, as one undoable edit. */
 export function undoHunks(view: EditorView, ids?: readonly number[]): boolean {
   const { hunks } = hunksOf(view.state);
   const chosen = ids ? hunks.filter((hunk) => ids.includes(hunk.id)) : hunks;

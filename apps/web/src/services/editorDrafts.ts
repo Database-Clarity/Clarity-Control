@@ -63,7 +63,7 @@ const editorDraftFields = z.object({
   styleGuideSha: blobShaSchema.optional(),
 });
 export type EditorDraft = z.infer<typeof editorDraftFields>;
-/** A draft for a tooltip that has text: it loads as changes to keep or undo. */
+/** A draft for a tooltip that has text: it loads as changes to keep or reject. */
 export type EditorDraftUpdate = EditorDraft &
   Required<Pick<EditorDraft, 'basedOn' | 'mismatchNote' | 'styleGuideSha'>>;
 export const isDraftUpdate = (draft: EditorDraft): draft is EditorDraftUpdate =>

@@ -7,7 +7,7 @@ import styles from './HunkNote.module.scss';
 
 /**
  * A note on one proposed AI change, opened from the note icon in its action row (a popover, so the
- * editor text never moves for it). The note stays with the change after Keep or Undo; the icon
+ * editor text never moves for it). The note stays with the change after Keep or Reject; the icon
  * shows a quiet dot while one is attached. The owner only: the archive is the owner's (S6).
  */
 export function HunkNote({ hunkId, view }: { hunkId: number; view?: EditorView }) {
