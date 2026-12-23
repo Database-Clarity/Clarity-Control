@@ -242,6 +242,43 @@ describe('validation sees the whole save', () => {
     ]);
   });
 
+  it('lets a translation follow a removal in English while another one still uses the line', () => {
+    const line = 'export hidden Info (\nText\n)';
+    const german = (hash: number, en: string, de: string): Tooltip => ({
+      hash,
+      associated: [],
+      text: { en: cell(en), de: { ...cell(de), sourceUpdatedAt: stamp } },
+    });
+    const change = (next: Tooltip): Change => ({
+      hash: next.hash,
+      base: data.bundle.tooltips[next.hash]!,
+      next,
+    });
+    const reader = 'Leser\nimport Info from 124';
+    // English of 124 dropped the line. The removal need not be published yet.
+    data.bundle.tooltips[124] = german(124, 'Source', `Quelle\n${line}`);
+    data.bundle.tooltips[123] = german(123, 'Reader', reader);
+    data.bundle.tooltips[125] = german(125, 'Other', 'Anderer');
+    data.bundle.translationAge = { removedLines: [], english: {}, expired: {} };
+    const follows = change(german(124, 'Source', 'Quelle'));
+    expect(errors([follows])[0]!.message).toContain('Unresolved import "Info" from 124.');
+    setTranslationAge(true);
+    expect(errors([follows])).toEqual([]);
+    // Afterwards the reader can be edited, but nobody else can start to use the line.
+    data.bundle.tooltips[124] = follows.next;
+    data.bundle.globalsReviewImports = { 124: german(124, `Source\n${line}`, `Quelle\n${line}`) };
+    expect(errors([change(german(123, 'Reader', `Neuer ${reader}`))])).toEqual([]);
+    const removed = 'This text uses Info, which was removed in English. Remove it from the text.';
+    const messages = (next: Tooltip) => errors([change(next)]).map(({ message }) => message);
+    expect(messages(german(125, 'Other', 'Anderer\nimport Info from 124'))).toEqual([removed]);
+    expect(messages(german(123, 'Reader\nimport Info from 124', reader))).toContain(removed);
+    // A line that never existed is an error as before.
+    data.bundle.tooltips[123] = german(123, 'Reader', 'Leser\nimport Nothing from 124');
+    expect(messages(german(123, 'Reader', 'Neu\nimport Nothing from 124'))).toEqual([
+      'Unresolved import "Nothing" from 124.',
+    ]);
+  });
+
   it('follows a rename through the texts of this save and the saved ones', () => {
     const rename = globalChange(damage.id, document, named('Harm'));
     expect(errors([rename])).toEqual([]);

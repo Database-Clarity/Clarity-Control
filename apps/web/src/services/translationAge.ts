@@ -32,6 +32,9 @@ export const asIfSavedNow = (current: Tooltip | null | undefined, next: Tooltip)
 
 export const usesEnglishFallback = (tooltip: Tooltip, lang: Lang): boolean =>
   fallsBack(tooltip, lang, at());
+/** Whether the publish digest holds the English text for `lang`: it always asks the older rule. */
+export const digestShowsEnglish = (tooltip: Tooltip, lang: Lang): boolean =>
+  fallsBack(tooltip, lang);
 export const translationStateOf = (tooltip: Tooltip, lang: Lang) => stateOf(tooltip, lang, at());
 export const translationQueue = (
   tooltips: readonly Tooltip[],

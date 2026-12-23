@@ -10,6 +10,8 @@ import {
   hashSchema,
   languages,
   aliasGroupsPath,
+  globalsInPlacePath,
+  removedLinesPath,
   sandboxPointersPath,
   stableStringify,
   tooltipSchema,
@@ -45,6 +47,7 @@ import {
   type Access,
 } from '../permissions.js';
 import { consumerAliasScope, withSandboxPointers } from '../sandboxPointers.js';
+import { ageRule, refuseNewUses, savedTooltip } from '../translationAge.js';
 import type { Identity } from '../types.js';
 import {
   appendEvent,
@@ -419,7 +422,7 @@ export async function saveBatch(
 async function draftState(github: GitHub, user: Identity, batchId: string, revision: number) {
   const state = await readState(github, user, scheduleRoles, {
     batchId,
-    extra: [sandboxPointersPath, aliasGroupsPath],
+    extra: [sandboxPointersPath, aliasGroupsPath, globalsInPlacePath, removedLinesPath],
     trees: [{ path: batchDir(batchId), depth: 2 }],
   });
   const batch = requireBatch(state, batchId);
@@ -477,7 +480,10 @@ export async function rebaseBatch(
       if (
         !canEditLanguage(state.access, lang) &&
         !sameTranslation(current?.text[lang], next) &&
-        !(proposedFields.includes(`text.${lang}`) && sameTranslation(stored.proposed.text[lang], next))
+        !(
+          proposedFields.includes(`text.${lang}`) &&
+          sameTranslation(stored.proposed.text[lang], next)
+        )
       )
         throw new HttpError(403, `You do not have permission to edit ${lang} text`);
     }
@@ -498,6 +504,18 @@ export async function rebaseBatch(
     checkEnglishRevision(state.access, current, proposed, false);
     checkTranslationStamps(current, proposed);
     refuseUnlowerable(proposed, exporterPin(state), 'saved', current);
+    const age = ageRule(
+      state.extra[2]?.value,
+      state.extra[3]?.value,
+      github.env.LIVE_BRANCH,
+      async (hash: number) => {
+        if (!own.includes(hash)) return savedTooltip(github, state.head)(hash);
+        const [file] = await github.files([schedulePaths.member(batchId, hash)], state.head);
+        return file && parseMember(file.value, batchId, hash).proposed;
+      },
+    );
+    if (age?.lines.length)
+      await refuseNewUses(age, current, proposed, await loadAliases(github.env, github));
     const member = batchMemberSchema.parse({
       hash: input.hash,
       base: current,

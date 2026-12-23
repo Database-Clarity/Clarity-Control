@@ -19,7 +19,7 @@ export function inPlaceAdmission(
   if (!fence.success || fence.data.state !== 'active' || fence.data.destination !== destination)
     throw new HttpError(409, 'Publication is paused for the shared text migration.');
   if (pinVersion(pin) < fencePublisherVersion(fence.data))
-    throw new HttpError(409, 'Update the installed publisher before publishing shared text.');
+    throw new HttpError(409, 'Update the installed publisher before publishing.');
   if ([...hashes].some((hash) => globalsInPlaceLibraryText(hash) !== undefined))
     throw new HttpError(422, 'Publish shared definitions in Review → Globals.');
   return fence.data;

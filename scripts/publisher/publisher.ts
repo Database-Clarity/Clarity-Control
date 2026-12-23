@@ -4206,7 +4206,7 @@ export class Publisher {
     tooltip = boundTranslationSources(tooltip);
     return {
       ...result,
-      tooltip: live === undefined ? tooltip : withReplacedEnglish(current, tooltip, live),
+      tooltip: withReplacedEnglish(current, tooltip, live),
     };
   }
   /** S' for a batch this opId already claimed: the oldest commit of the head's claimed run. */
@@ -4495,9 +4495,7 @@ export class Publisher {
       const activation = activate({ base: m.base, current, proposed: m.proposed });
       if (activation.ok) {
         const age = receipt.inPlace?.age;
-        const activated = age
-          ? withReplacedEnglish(current, activation.tooltip, age.at)
-          : activation.tooltip;
+        const activated = withReplacedEnglish(current, activation.tooltip, age?.at);
         if (!current || stableStringify(current) !== stableStringify(activated))
           tree[currentPath] = this.git.writeBlob(json(activated));
         outcomes.push({ hash: m.hash, status: activation.created ? 'created' : 'activated' });

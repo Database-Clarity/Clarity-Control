@@ -122,6 +122,18 @@ describe('when English changed', () => {
     expect(stored().text.en!.replaced).toBeUndefined();
   });
 
+  it('is no conflict for a tab with older code, which drops the record', async () => {
+    const base = doc('Damage.', 'Schaden.');
+    start(true, {
+      ...base,
+      text: { ...base.text, en: { ...base.text.en!, replaced: { [iso(0)]: old } } },
+    });
+    expect((await save(base, edited(base, 'en', 'More damage.'))).status).toBe(200);
+    expect(stored().text.en!.replaced).toMatchObject({ [old]: iso(now) });
+    // English that somebody else changed still conflicts.
+    expect((await save(base, edited(base, 'en', 'Other damage.'))).status).toBe(409);
+  });
+
   it('ends for a translation that is still correct', async () => {
     const base = doc('More damage.', 'Schaden.');
     base.text.en!.updatedAt = iso(now - 1000);
@@ -321,7 +333,7 @@ describe('the publisher that knows the rule', () => {
     expect(response.status, await response.clone().text()).toBe(status);
     if (status === 409)
       expect((await response.json()).error).toBe(
-        'Update the installed publisher before publishing shared text.',
+        'Update the installed publisher before publishing.',
       );
     const files = [
       { sha: sha(1), value: { publisherVersion } },

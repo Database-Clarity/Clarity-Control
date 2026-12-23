@@ -17,6 +17,7 @@ import { languageLabel } from '../../languageLabels';
 import type { Change } from '../api';
 import { tooltipImports } from '../tooltipImports';
 import { usesEnglishFallback } from '../translationAge';
+import { removedImport } from './removedImport';
 import type { LiveFallback } from './fallback';
 import { refersTo, type ChangedGlobal } from './globalChanges';
 
@@ -275,7 +276,11 @@ export function saveDependencies(
       for (const issue of next.issues) {
         // Diagnostic messages merge equal failures from distinct paths. When a read changed,
         // retaining an old message cannot prove the save did not introduce another failure (P7).
-        const error = issue.severity === 'error' && uses !== undefined;
+        // A translation keeps the published line that English removed (removedImport.ts).
+        const error =
+          issue.severity === 'error' &&
+          uses !== undefined &&
+          !(lang !== 'en' && removedImport(issue.message, before, after, data));
         issues.push({
           ...issue,
           hash,

@@ -56,7 +56,7 @@ import { limits as globalLimits } from './globals/model.js';
 import { globalEntryPaths, planDirectGlobals } from './globals/save.js';
 import { globalsTrailer, type GlobalSaveConflict } from './globals/plan.js';
 import { clearedStates } from './inactiveMoves.js';
-import { ageRule, savedTooltip, withAgeRule, type AgeRule } from './translationAge.js';
+import { ageRule, savedTooltip, withAgeRule, withStoredRecord, type AgeRule } from './translationAge.js';
 
 export const currentSaveRoles: Access['role'][] = ['maintainer', 'editor', 'trial', 'translator'];
 
@@ -600,7 +600,7 @@ export async function planSaveChanges(
         // reparsing the same tooltip twice solely to decide whether a merge is needed.
         rebased = stableStringify(head) !== stableStringify(change.base);
         const result = rebased
-          ? merge3(sides.base, head, next)
+          ? merge3(withStoredRecord(head, sides.base), head, next)
           : { ok: true as const, merged: next };
         if (!result.ok) {
           // The merged sides, so that the browser finds exactly these conflicts.

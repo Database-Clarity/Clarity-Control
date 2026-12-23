@@ -15,14 +15,14 @@ import {
 } from '@clarity/core';
 import { blockEndIssues } from '../../features/editor/blockEnd';
 import { languageLabel } from '../../languageLabels';
-import { savedGlobals } from '../globalDrafts';
 import { publishedEnglish } from '../publishedEnglish';
-import { translationAgeOn, usesEnglishFallback } from '../translationAge';
+import { usesEnglishFallback } from '../translationAge';
 import type { EditorData } from '../../stores/data';
 import type { Change } from '../api';
 import { saveDependencies } from './dependencies';
 import { globalIssues, splitGlobals, type SaveIssue } from './globalChanges';
 import type { LiveFallback } from './fallback';
+import { removedImport, removedImportMessage } from './removedImport';
 
 /** The tooltip with conflict blocks reduced to "mine", so validation sees real text only. */
 function withoutMarkers(tooltip: Tooltip): Tooltip {
@@ -86,28 +86,27 @@ const liveBase = (base: Tooltip) =>
 export const fallbackNote = (lang: Lang) =>
   `After this save, live ${languageLabel(lang)} output uses the English text: the translation is more than 90 days of English revisions behind.`;
 
-const unresolvedImport = /^Unresolved import "(.+)" from (global|\d+)\.$/;
-/** An import of a line that English has removed says so, in the server's words. */
-function removedImport(issue: SaveIssue, data: EditorData): SaveIssue {
-  const [, name, from] = (translationAgeOn() && unresolvedImport.exec(issue.message)) || [];
-  if (!name) return issue;
-  const source = from === 'global' ? undefined : resolveAlias(Number(from), data.aliases);
-  const removed =
-    data.bundle.translationAge?.removedLines.some(
-      (line) =>
-        line.name === name &&
-        (line.kind === 'tooltip' ? line.hash === source : line.kind === 'exports' && !source),
-    ) ||
-    (!source &&
-      savedGlobals(data.bundle).some(
-        (entry) => entry.kind === 'exports' && entry.name === name && entry.tombstone,
-      ));
-  return removed
-    ? {
-        ...issue,
-        message: `This text uses ${name}, which was removed in English. Remove it from the text.`,
-      }
-    : issue;
+/**
+ * An import of a line that English has removed says so, in the server's words. It is an error for
+ * English and for a new use. A translation that used it before keeps the published line for now.
+ */
+function explainRemoved(
+  issue: SaveIssue,
+  before: Readonly<Record<number, Tooltip>>,
+  after: Readonly<Record<number, Tooltip>>,
+  data: EditorData,
+): SaveIssue {
+  const { hash, lang, message } = issue;
+  const removed = removedImport(message, before, after, data);
+  if (!removed) return issue;
+  const isNew =
+    removed.usedBy(after[hash]?.text[lang]?.text) &&
+    !removed.usedBy(before[hash]?.text[lang]?.text);
+  return {
+    ...issue,
+    message: removedImportMessage(removed.name),
+    ...(lang !== 'en' && !isNew && { severity: 'warning' as const }),
+  };
 }
 
 export function validateChanges(
@@ -228,7 +227,7 @@ export function validateChanges(
     ];
   });
   return [
-    ...issues.map((issue) => removedImport(issue, data)),
+    ...issues.map((issue) => explainRemoved(issue, before, tooltips, data)),
     ...dependencies.outsideIssues(),
     ...markers,
     ...(globals ? globalIssues(globals, tooltips, data, dependencies.globalsFor) : []),

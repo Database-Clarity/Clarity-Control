@@ -7,6 +7,7 @@ import {
   showcaseMaintainerMessage,
   showcaseTooltipHash,
   type DerivedRemoval,
+  type Lang,
   type Tooltip,
 } from '@clarity/core';
 import { fingerprintDigests, prepareFingerprintWorker } from './fingerprints';
@@ -26,6 +27,7 @@ export { canPushLive as canPush } from '../auth/permissions';
 
 import { categoryDisplay } from '../../services/categoryLabels';
 import { globalAggregates } from '../../services/globalsFlag';
+import { digestShowsEnglish } from '../../services/translationAge';
 import { savedGlobalsAhead } from '../../stores/savedOverlay';
 
 export interface PendingTooltip {
@@ -270,6 +272,7 @@ async function computePending(
   const only = folds() ? data.bundle.translationPublish?.only : undefined;
   const onlyTooltips = new Set(only?.tooltips);
   const translated = only ? readyLanes(data) : undefined;
+  const unseen = unseenTranslations(data);
   const built = (data.tooltipSnapshot ?? data.bundle).tooltips;
   const entries = tooltips.map((tooltip, index) => {
     const pushedMarker = pushed[tooltip.hash];
@@ -287,7 +290,11 @@ async function computePending(
     // Once this entry's removal is published, its perks' rows are gone, and nothing waits.
     const waiting =
       !removing && pushedMarker === data.bundle.pushed[tooltip.hash] && joined.some(ownRow);
-    if ((removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker && !waiting)
+    if (
+      (removing ? removals.get(tooltip.hash) : saved.hash) === pushedMarker &&
+      !waiting &&
+      !unseen.has(tooltip.hash)
+    )
       return null;
     const item = data.items[tooltip.hash];
     const { lastSeen } = tooltip.archive ?? {};
@@ -377,6 +384,30 @@ function readyLanes({ bundle }: EditorData): ReadonlySet<number> {
     if (row?.kind === 'tooltip') (row.status === 'ready' ? ready : blocked).add(row.hash);
   for (const hash of blocked) ready.delete(hash);
   return ready;
+}
+
+/**
+ * Tooltips with a saved translation that players do not see yet and the publish digest cannot
+ * tell: it hashes the English text for a language that is published in English, and for one that
+ * the older rule would publish in English. The publisher compares the texts themselves.
+ */
+function unseenTranslations({ bundle }: EditorData): ReadonlySet<number> {
+  const unseen = new Set<number>();
+  if (!bundle.translationAge) return unseen;
+  for (const [key, rows] of Object.entries(bundle.translationPublish?.lanes ?? {})) {
+    const lang = key as Lang;
+    for (const row of rows ?? []) {
+      const tooltip = row.kind === 'tooltip' && bundle.tooltips[row.hash];
+      if (
+        tooltip &&
+        row.status === 'ready' &&
+        (bundle.translationAge.english[tooltip.hash]?.includes(lang) ||
+          digestShowsEnglish(tooltip, lang))
+      )
+        unseen.add(tooltip.hash);
+    }
+  }
+  return unseen;
 }
 
 export function toggleSelection(selected: ReadonlySet<number>, hash: number): Set<number> {

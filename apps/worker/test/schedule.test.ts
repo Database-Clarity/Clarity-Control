@@ -1447,6 +1447,55 @@ describe('resolve', () => {
     expect(written.text.fr).toEqual(withFrench.text.fr);
     expect(translationStateOf(written, 'fr').state).toBe('outdated');
   });
+  const removedInfo = {
+    'config/globals-in-place.json': {
+      state: 'active',
+      destination: 'live',
+      legacyData: 'a'.repeat(40),
+      legacyLive: 'b'.repeat(40),
+      migratedLive: 'b'.repeat(40),
+      translationAge: true,
+    },
+    'live/removed-lines.json': {
+      version: 1,
+      destination: 'live',
+      lines: [
+        { kind: 'tooltip', hash: 200, name: 'Info', removedAt: '2026-11-01T00:00:00Z', kept: { de: 'x' } },
+      ],
+    },
+    'tooltips/200.json': { ...tooltip(), hash: 200 },
+  };
+  const refusal = {
+    error: expect.stringContaining('uses Info, which was removed in English. Remove it from the text.'),
+  };
+  it('refuses a new use of a removed line in a rebase, but not one that Current has', async () => {
+    f.env.LIVE_BRANCH = 'live';
+    f.moveData({ ...removedInfo, 'tooltips/123.json': tooltip() });
+    const rebase = (base: Tooltip, next: Tooltip) =>
+      call(`/batches/${ID}/rebase`, { revision: storedBatch().revision, hash: 123, base, next });
+    const using = withText(tooltip(), 'de', 'Text\nimport Info from 200');
+    expect(await rebase(tooltip(), using)).toMatchObject({ status: 422, body: refusal });
+    f.moveData({ 'tooltips/123.json': using });
+    expect((await rebase(using, withText(using, 'en', 'other words'))).status).toBe(200);
+  });
+  it.each([200, 789])('refuses a resolution that starts to use a removed line of %s', async (from) => {
+    const { current } = published();
+    f.env.LIVE_BRANCH = 'live';
+    f.aliases = { ...f.aliases, 789: { to: 200, kind: 'sandbox' } };
+    const path = 'schedule/activation-conflicts/123.json';
+    const file = stored(path) as { proposed: Tooltip };
+    f.moveData({
+      ...removedInfo,
+      [path]: { ...file, proposed: withText(file.proposed, 'de', `Text\nimport Info from ${from}`) },
+    });
+    const resolved = await call(`/batches/${ID}/resolve`, {
+      hash: 123,
+      expectedCurrent: await contentHash(current),
+      choices: { 'text.en': 'upcoming' },
+    });
+    expect(resolved).toMatchObject({ status: 422, body: refusal });
+  });
+
   it('with the translation age rule, the record names the new time of the English', async () => {
     const { current } = published();
     const translated = (updatedAt: string) => ({

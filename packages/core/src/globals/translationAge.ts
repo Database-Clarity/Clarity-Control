@@ -87,12 +87,19 @@ export function withTranslationAge(
   rule: (judge: boolean) => { at: number; options: GlobalsInPlaceOptions };
 } {
   const cells = new Map<string, { text?: string } | 'open'>();
+  // Tooltips can import each other. What is found while one of them is still open is not final.
+  let depth = 0;
+  let metOpen = false;
   /** What a publish leaves of a tooltip in one language; `judge` for a selected reader. */
   const cell = (hash: number, lang: Lang, judge: boolean): string | undefined | 'open' => {
     const key = `${hash}/${lang}/${judge}`;
     const cached = cells.get(key);
+    if (cached === 'open') metOpen = true;
     if (cached) return cached === 'open' ? 'open' : cached.text;
     cells.set(key, 'open');
+    const outer = metOpen;
+    metOpen = false;
+    depth++;
     const input = source(hash);
     const translation = input?.document.text[lang];
     let text: string | undefined;
@@ -116,7 +123,10 @@ export function withTranslationAge(
       const entry = row && !isLegacyAliasStub(row) ? row.editor[lang] : undefined;
       if (entry && !entry.englishFallback) text = entry.main;
     }
-    cells.set(key, { text });
+    depth--;
+    if (metOpen && depth) cells.delete(key);
+    else cells.set(key, { text });
+    metOpen = depth > 0 && (metOpen || outer);
     return text;
   };
   const keeps = (input: ReturnType<typeof source>, lang: Lang) => !!input?.published?.(lang);

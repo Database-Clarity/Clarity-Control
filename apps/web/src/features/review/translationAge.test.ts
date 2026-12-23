@@ -19,6 +19,7 @@ import {
   type TranslationPublishRow,
 } from '@clarity/core';
 import { globalKey, publishedCell, publishedGlobals } from './globalsPending';
+import { pendingTooltips } from './model';
 import { bundleSchema } from '../../services/bundleSchema';
 import type { EditorData } from '../../stores/data';
 import { buildLegacy, type LegacyInput } from '../../../../../packages/export/src/legacy.js';
@@ -139,7 +140,16 @@ async function world({ on = true } = {}) {
     return {
       bundle: { ...bundle, globals: { ...bundle.globals, entries } },
       aliases: f.options.aliases,
+      items: {},
+      categories: [],
     } as unknown as EditorData;
+  };
+  /** Whether Review lists the tooltip as not published yet. */
+  const waiting = async (hash: number) => {
+    await f.pub.publishBundle();
+    const data = editorData();
+    expect(data.bundle.translationPublish).toBeDefined();
+    return (await pendingTooltips(data)).some((entry) => entry.tooltip.hash === hash);
   };
   /** What Review shows of a tooltip: the marker words of its text and of what it imports. */
   const review = (
@@ -221,7 +231,7 @@ async function world({ on = true } = {}) {
     f.change({ [f.entryPath]: entry });
   };
   return {
-    ...f, save, stored, live, pending, publish, translate, done, refused, page, kept, alias, shared,
+    ...f, save, stored, waiting, live, pending, publish, translate, done, refused, page, kept, alias, shared,
     pass: (time: number) => (at += time),
     time: () => at,
   };
@@ -339,6 +349,57 @@ describe('translation age', () => {
     await w.done([140]);
     expect(w.page(142, 'de')).toMatch(/^de\w+ de\w+$/);
     expect(w.page(141, 'de')).toMatch(/^de\w+ de\w+ de\w+$/);
+  });
+
+  it('lists a confirmed translation that players still see in English', async () => {
+    const w = await world();
+    w.save(140, { en: 'enSource', de: 'deSource', fr: 'frSource' });
+    await w.done([140]);
+    w.pass(10 * day);
+    w.save(140, { en: 'enSource2' });
+    await w.done([140]);
+    w.pass(translationMaxAge + 1);
+    expect(await w.waiting(140)).toBe(false);
+    w.save(140, { fr: 'frSource2' });
+    await w.done([140]);
+    expect(w.page(140, 'de')).toBe('enSource2');
+    expect(await w.waiting(140)).toBe(false);
+    // Still correct: only the dates of the German change.
+    w.save(140, { de: 'deSource' });
+    expect(await w.waiting(140)).toBe(true);
+    await w.done([140]);
+    expect(w.page(140, 'de')).toBe('deSource');
+    expect(await w.waiting(140)).toBe(false);
+  });
+
+  it('lists other markup in a translation that the older rule would not publish', async () => {
+    const w = await world();
+    const source = iso(w.time());
+    w.save(140, { en: 'enSource', de: 'deSource' });
+    await w.done([140]);
+    w.pass(100 * day);
+    w.save(140, { en: 'enSource2' });
+    await w.done([140]);
+    expect(w.page(140, 'de')).toBe('deSource');
+    expect(await w.waiting(140)).toBe(false);
+    w.save(140, { de: 'deSource deBold' }, { source });
+    expect(await w.waiting(140)).toBe(true);
+    await w.done([140]);
+    expect(w.page(140, 'de')).toBe('deBold deSource');
+    expect(await w.waiting(140)).toBe(false);
+  });
+
+  it('is never mixed where two tooltips import each other', async () => {
+    const w = await world();
+    const first = (lang: string) =>
+      `${lang}First\n${line('Foo', `${lang}Foo`)}\nimport Bar from 141`;
+    const second = (lang: string) => `${lang}Second\n${line('Bar', `${lang}Bar`)}\nimport Foo from 140\nimport main from 144`;
+    w.save(144, { en: 'enAlone' });
+    w.save(140, { en: first('en'), de: first('de') });
+    w.save(141, { en: second('en'), de: second('de') });
+    w.save(143, { en: 'enReader\nimport main from 140', de: 'deReader\nimport main from 140' });
+    await w.done([140, 141, 143, 144]);
+    for (const hash of [140, 141, 143]) expect(w.page(hash, 'de')).toMatch(/^en\w+( en\w+)*$/);
   });
 
   it('judges a shared text by the same clock', async () => {

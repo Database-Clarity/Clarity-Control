@@ -171,7 +171,7 @@ export async function resolveBatch(
         current,
         boundTranslationSources(alignEnglishRevision(current, result.tooltip, user.login, at)),
         Date.parse(at),
-        {},
+        age?.lines.length ? await loadAliases(github.env, github) : {},
       ));
     if (tooltip) {
       const [, , groups, picks] = state.extra;

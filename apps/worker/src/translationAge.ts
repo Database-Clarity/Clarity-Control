@@ -91,18 +91,37 @@ export async function withAgeRule(
   after: Tooltip,
   now: number,
   aliases: Aliases,
-  { changes = [], globals }: { changes?: Changes; globals?: readonly GlobalChange[] } = {},
+  { changes, globals }: { changes?: Changes; globals?: readonly GlobalChange[] } = {},
 ): Promise<Tooltip> {
+  await refuseNewUses(rule, before, after, aliases, { changes, globals });
+  return withReplacedEnglish(before, after, rule && now);
+}
+
+/** Refuses a new use of a line that English has removed. */
+export async function refuseNewUses(
+  rule: AgeRule | undefined,
+  before: Tooltip | null,
+  after: Tooltip,
+  aliases: Aliases,
+  { changes = [], globals }: { changes?: Changes; globals?: readonly GlobalChange[] } = {},
+): Promise<void> {
   const uses = rule ? newUses(rule, before, after, aliases) : [];
   const sources = new Map<number, Tooltip | null>();
   for (const { line } of uses) {
     const hash = lineSource(line);
-    if (!sources.has(hash))
-      sources.set(hash, changed(changes, hash) ?? (await rule!.saved(hash)));
+    if (!sources.has(hash)) sources.set(hash, changed(changes, hash) ?? (await rule!.saved(hash)));
   }
   refuseUses(after, uses, (hash) => sources.get(hash), globals);
-  return withReplacedEnglish(before, after, rule && now);
 }
+
+/**
+ * What a tab started from, with the stored record of its English: a tab with older code drops it,
+ * and that is no change.
+ */
+export const withStoredRecord = (stored: Tooltip, sent: Tooltip): Tooltip =>
+  sent.text.en?.updatedAt === stored.text.en?.updatedAt
+    ? withReplacedEnglish(stored, sent, undefined)
+    : sent;
 
 /** The same refusal for a batch save. Its record of English starts when the batch goes live. */
 export function refuseBatchUses(
