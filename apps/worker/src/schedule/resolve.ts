@@ -3,8 +3,10 @@ import {
   aliasGroupsPath,
   sandboxPointersPath,
   contentHash,
+  globalsInPlacePath,
   hashSchema,
   languages,
+  removedLinesPath,
   tooltipSchema,
   type Tooltip,
 } from '@clarity/core';
@@ -22,6 +24,7 @@ import { body, HttpError, json } from '../http.js';
 import { alignEnglishRevision, checkEdit } from '../permissions.js';
 import { loadAliases } from '../catalog.js';
 import { consumerAliasScope, withSandboxPointers } from '../sandboxPointers.js';
+import { ageRule, savedTooltip, withAgeRule } from '../translationAge.js';
 import type { Identity } from '../types.js';
 import {
   appendEvent,
@@ -86,6 +89,8 @@ export async function resolveBatch(
         `tooltips/${input.hash}.json`,
         aliasGroupsPath,
         sandboxPointersPath,
+        globalsInPlacePath,
+        removedLinesPath,
       ],
       trees: [
         { path: `schedule/batches/${batchId}/events`, depth: 1 },
@@ -151,11 +156,23 @@ export async function resolveBatch(
     const at = new Date().toISOString();
     if (result.tooltip)
       checkEdit(state.access, current, result.tooltip, conflict.proposed.text);
+    const age = ageRule(
+      state.extra[4]?.value,
+      state.extra[5]?.value,
+      github.env.LIVE_BRANCH,
+      savedTooltip(github, state.head),
+    );
     // Choosing upcoming English over a newer current one (per-field choices) would commit an
     // older English revision, so current's translations would show current against other text.
     const tooltip =
       result.tooltip &&
-      boundTranslationSources(alignEnglishRevision(current, result.tooltip, user.login, at));
+      (await withAgeRule(
+        age,
+        current,
+        boundTranslationSources(alignEnglishRevision(current, result.tooltip, user.login, at)),
+        Date.parse(at),
+        {},
+      ));
     if (tooltip) {
       const [, , groups, picks] = state.extra;
       if (groups || picks) {

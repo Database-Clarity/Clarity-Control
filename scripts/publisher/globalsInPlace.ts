@@ -51,6 +51,7 @@ import {
   type Lang,
   tooltipSchema,
   type Tooltip,
+  exportsOf,
 } from '../../packages/core/src/index.js';
 import { provesInPlace, type LegacyInput } from '../../packages/export/src/index.js';
 import { variableReferences } from '../../packages/core/src/markup/braces.js';
@@ -65,6 +66,7 @@ import { GlobalsPublisher } from './globals.js';
 import { unloweredEntry } from './consumerOutput.js';
 import { pinProjectsDormantAssociations } from '../../packages/core/src/associationPublication.js';
 import { ConsumerOutputRejected, type Publisher, type Receipt } from './publisher.js';
+import { ageOptions, planLines, removedLinesAt, type AgeScope, type LinePlan } from './removedLines.js';
 
 export function globalsFence(pub: Publisher, tree: Tree): GlobalsInPlaceFence | undefined {
   if (!tree[globalsInPlacePath]) return undefined;
@@ -473,10 +475,22 @@ export function authoredInPlaceOptions(
   pub: Publisher,
   tree: Tree,
   live: LegacyInput,
-  plan: Pick<ReturnType<typeof planInPlaceRelease>, 'options' | 'rewritten'>,
+  plan: Pick<ReturnType<typeof planInPlaceRelease>, 'options' | 'rewritten' | 'age'>,
   documents: readonly Tooltip[],
   aliases: Aliases,
-) {
+  testNativeBaseEnhanced = false,
+): GlobalsInPlaceOptions {
+  const { age } = plan;
+  if (age)
+    return ageOptions(
+      plan.options,
+      live,
+      (hash) => plan.rewritten.get(hash) ?? pub.read<Tooltip>(tree, `live/tooltips/${hash}.json`),
+      age.lines,
+      { ...age.scope, documents, aliases },
+      undefined,
+      testNativeBaseEnhanced,
+    );
   const drafts = new Map(documents.map((doc) => [doc.hash, doc]));
   return withImportedGlobalsFallback(plan.options, (hash) => {
     const canonical = resolveAlias(hash, aliases);
@@ -562,7 +576,7 @@ function pendingEntries(published: GlobalStore, saved: GlobalStore) {
   });
 }
 
-function publishedDocuments(
+export function publishedDocuments(
   pub: Publisher,
   tree: Tree,
   live: LegacyInput,
@@ -604,7 +618,7 @@ export function historicalSecondaries(pub: Publisher, tree: Tree, live: LegacyIn
     const row = live.perks[hash];
     const active = row && 'editor' in row ? row.editor[lang] : undefined;
     if (!active?.secondary || !independentSecondary(active)) return [];
-    return [{ lang, kind, name, row: row.name || hash }];
+    return [{ hash, lang, kind, name, row: row.name || hash }];
   });
 }
 
@@ -635,6 +649,22 @@ export function refillLanguage(
   return { ...approved, secondary: current.secondary };
 }
 
+/** A cell of a refill. With the age rule, English replaces older secondary text as well. */
+function refillCell(
+  editor: LegacyEntry['editor'],
+  lang: Lang,
+  approved: LegacyEntry['editor'][Lang],
+  age: boolean,
+) {
+  const current = editor[lang];
+  if (!age || !current || !approved || !!current.englishFallback === !!approved.englishFallback)
+    return refillLanguage(current, approved);
+  const { en } = editor;
+  return approved.englishFallback && en && en.secondary !== en.main
+    ? { ...approved, secondary: en.secondary }
+    : approved;
+}
+
 export function withdrawalIssue(
   selected: GlobalRecord,
   previous: GlobalRecord | undefined,
@@ -642,6 +672,8 @@ export function withdrawalIssue(
   published: GlobalStore,
   documents: readonly Tooltip[],
   live: LegacyInput,
+  /** With the age rule only English holds a removal back here (removedLines.ts has the rest). */
+  language?: Lang,
 ) {
   if (!previous || previous.tombstone) return;
   const names = new Set([selected.name, previous.name]);
@@ -676,13 +708,15 @@ export function withdrawalIssue(
       text.includes('#') &&
       effectiveSharedNotes(lowerConsumerMarkup(text), { variables: '', titles: '' }, names).length >
         0);
-  const reader = documents.find((doc) => Object.values(doc.text).some((cell) => reads(cell.text)));
+  const cells = <T>(values: Partial<Record<Lang, T>>) =>
+    language ? (values[language] ? [values[language]] : []) : Object.values(values);
+  const reader = documents.find((doc) => cells(doc.text).some((cell) => reads(cell.text)));
   if (reader) return `Tooltip ${reader.custom?.name || reader.hash} still uses ${selected.name}.`;
   const dependency = [...saved.entries, ...published.entries].find(
     (entry) =>
       entry.id !== selected.id &&
       !entry.tombstone &&
-      Object.values(entry.definitions).some((cell) => reads(cell.body)),
+      cells(entry.definitions).some((cell) => reads(cell.body)),
   );
   if (dependency) return `${dependency.name} still uses ${selected.name}.`;
 }
@@ -866,15 +900,40 @@ function selectedRelease(
   maintainer: boolean,
   testNativeBaseEnhanced = false,
   review?: ReviewRun,
-) {
+  scope?: AgeScope,
+): {
+  options: GlobalsInPlaceOptions;
+  published: ReturnType<typeof inPlaceStores>['published'];
+  refills: Receipt['exported'];
+  rewritten: Map<number, Tooltip>;
+  age?: { scope: AgeScope; lines: LinePlan['lines']; issues: LinePlan['tooltipIssues'] };
+} {
   const { published, saved } = review?.stores ?? inPlaceStores(pub, tree);
-  if (!selection.length)
-    return {
-      options: releaseOptions(published.store, saved),
-      published,
-      refills: {},
-      rewritten: new Map<number, Tooltip>(),
-    };
+  if (!selection.length) {
+    const options = releaseOptions(published.store, saved);
+    const rewritten = new Map<number, Tooltip>();
+    if (!scope) return { options, published, refills: {}, rewritten };
+    const { age, refill } = releaseLines(pub, tree, live, scope, {
+      before: options,
+      after: options,
+      selected: [],
+      previous: new Map(published.store.entries.map((entry) => [entry.id, entry])),
+      current: published.store.entries,
+      documents: () => publishedDocuments(pub, tree, live),
+      testNativeBaseEnhanced,
+    });
+    const refills = refill.length
+      ? refillPublishedDocuments(
+          live,
+          live,
+          refill.map((hash) => pub.read<Tooltip>(tree, `live/tooltips/${hash}.json`)!),
+          ...age.options(options, options),
+          scope.language,
+          testNativeBaseEnhanced,
+        )
+      : {};
+    return { options, published, refills, rewritten, age };
+  }
   const previous = new Map(published.store.entries.map((entry) => [entry.id, entry]));
   const selected = selection.map(({ id, expected }) => {
     const entry = saved.entries.find((candidate) => candidate.id === id);
@@ -884,16 +943,27 @@ function selectedRelease(
       throw new Error(`Only a maintainer can publish the removal of ${entry.name}.`);
     return entry;
   });
-  assertHistoricalSecondaries(pub, tree, live, selected, undefined, review?.secondaries);
+  assertHistoricalSecondaries(
+    pub,
+    tree,
+    live,
+    scope ? selected.filter((entry) => !withdrawsEnglish(entry, previous.get(entry.id))) : selected,
+    undefined,
+    review?.secondaries,
+  );
   const allDocs = review?.docs ?? publishedDocuments(pub, tree, live);
   // A review plan reads only the tooltips the selection can reach (see reviewScope).
-  const scope = review && reviewScope(review, published.store, selected);
-  const liveDocs = scope ? allDocs.filter(({ hash }) => scope.has(hash)) : allDocs;
+  const reach = review && reviewScope(review, published.store, selected);
+  const liveDocs = reach ? allDocs.filter(({ hash }) => reach.has(hash)) : allDocs;
   const globals = new GlobalsPublisher(pub);
   const withdrawals = selected.filter((entry) => withdrawsEnglish(entry, previous.get(entry.id)));
+  const chosen = new Set([
+    ...(scope?.documents.map(({ hash }) => hash) ?? []),
+    ...(scope?.removed ?? []),
+  ]);
   const removalDocs = withdrawals.length
     ? [
-        ...allDocs,
+        ...allDocs.filter(({ hash }) => !chosen.has(hash)),
         ...Object.values(globals.documents(tree, 'tooltips')),
         ...globals.upcoming(tree).flatMap(Object.values),
       ]
@@ -903,9 +973,18 @@ function selectedRelease(
       entry,
       previous.get(entry.id),
       saved,
-      published.store,
+      // What this publish replaces no longer counts.
+      scope
+        ? {
+            ...published.store,
+            entries: published.store.entries.map(
+              (old) => selected.find(({ id }) => id === old.id) ?? old,
+            ),
+          }
+        : published.store,
       removalDocs,
       live,
+      scope && 'en',
     );
     if (issue) throw new Error(issue);
   }
@@ -986,7 +1065,7 @@ function selectedRelease(
       if (doc) return rewriteTooltip(doc, priorRename);
     };
     for (const row of Object.values(live.perks)) {
-      if (!('editor' in row) || (scope && !scope.has(row.hash))) continue;
+      if (!('editor' in row) || (reach && !reach.has(row.hash))) continue;
       for (const lang of languages) {
         const cell = row.editor[lang];
         if (!cell || (!conflicts(cell.main) && !conflicts(cell.secondary))) continue;
@@ -1069,7 +1148,7 @@ function selectedRelease(
   });
   if (selected.some(({ kind }) => kind === 'variables')) {
     for (const tooltip of updatedDocs)
-      for (const [lang, cell] of scope && !scope.has(tooltip.hash)
+      for (const [lang, cell] of reach && !reach.has(tooltip.hash)
         ? []
         : Object.entries(tooltip.text))
         assertLinkVariableValues(
@@ -1106,29 +1185,110 @@ function selectedRelease(
     }
   }
   const publishedDocs = new Map(updatedDocs.map((doc) => [doc.hash, doc]));
+  const lines =
+    scope &&
+    releaseLines(pub, tree, live, scope, {
+      before: { definitions: globalsInPlaceDefinitions(before.entries) },
+      after: options,
+      selected,
+      previous,
+      current: next.entries,
+      documents: () => updatedDocs,
+      secondaries: review?.secondaries,
+      testNativeBaseEnhanced,
+    });
+  if (lines?.issue) throw new Error(lines.issue);
   const source = (hash: number) => {
     const row = live.perks[hash];
     const document = publishedDocs.get(row && 'aliasOf' in row ? row.aliasOf : hash);
     if (document) return { document };
   };
-  const oldOptions = withImportedGlobalsFallback(
-    { definitions: globalsInPlaceDefinitions(before.entries) },
-    source,
-  );
-  const publishedOptions = withImportedGlobalsFallback(
-    { definitions: options.definitions },
-    source,
-  );
+  const [oldOptions, publishedOptions] = lines
+    ? lines.age.options(
+        { definitions: globalsInPlaceDefinitions(before.entries) },
+        { definitions: options.definitions },
+        (hash) => publishedDocs.get(hash),
+        selected,
+      )
+    : [
+        withImportedGlobalsFallback(
+          { definitions: globalsInPlaceDefinitions(before.entries) },
+          source,
+        ),
+        withImportedGlobalsFallback({ definitions: options.definitions }, source),
+      ];
   const refills = refillPublishedDocuments(
     live,
     live,
-    scope ? updatedDocs.filter(({ hash }) => scope.has(hash)) : updatedDocs,
+    reach ? updatedDocs.filter(({ hash }) => reach.has(hash)) : updatedDocs,
     oldOptions,
     publishedOptions,
     undefined,
     testNativeBaseEnhanced,
   );
-  return { options, published: { ...published, store: next }, refills, rewritten };
+  return {
+    options,
+    published: { ...published, store: next },
+    refills,
+    rewritten,
+    ...(lines && { age: lines.age }),
+  };
+}
+
+/** The removed lines of one release, and the rule for the tooltips it does not select. */
+export function releaseLines(
+  pub: Publisher,
+  tree: Tree,
+  live: LegacyInput,
+  scope: AgeScope,
+  input: Pick<
+    Parameters<typeof planLines>[0],
+    'before' | 'after' | 'selected' | 'previous' | 'current' | 'documents' | 'testNativeBaseEnhanced'
+  > & {
+    secondaries?: ReturnType<typeof historicalSecondaries>;
+    lines?: LinePlan['lines'];
+  },
+) {
+  const stored = input.lines ?? removedLinesAt(pub, tree);
+  const read = (hash: number) => pub.read<Tooltip>(tree, `live/tooltips/${hash}.json`);
+  const plan = planLines({
+    ...input,
+    live,
+    scope,
+    lines: stored,
+    source: (hash) => (live.perks[hash] ? read(hash) : undefined),
+    historical: () => input.secondaries ?? historicalSecondaries(pub, tree, live),
+  });
+  return {
+    issue: plan.sharedIssue,
+    refill: plan.refill,
+    age: {
+      scope,
+      lines: plan.lines,
+      issues: plan.tooltipIssues,
+      options: (
+        before: GlobalsInPlaceOptions,
+        after: GlobalsInPlaceOptions,
+        source: (hash: number) => Tooltip | undefined = read,
+        selected: readonly GlobalRecord[] = [],
+      ): [GlobalsInPlaceOptions, GlobalsInPlaceOptions] => {
+        const unselected = { ...scope, documents: [], removed: [], aliases: {} };
+        const rule = (options: GlobalsInPlaceOptions, lines: LinePlan['lines'], replace: boolean) =>
+          ageOptions(
+            options,
+            live,
+            source,
+            lines,
+            unselected,
+            replace
+              ? (kind, name) => selected.some((entry) => entry.kind === kind && entry.name === name)
+              : undefined,
+            input.testNativeBaseEnhanced,
+          );
+        return [rule(before, stored, false), rule(after, plan.lines, true)];
+      },
+    },
+  };
 }
 
 export function refillPublishedDocuments(
@@ -1140,6 +1300,7 @@ export function refillPublishedDocuments(
   language?: Lang,
   testNativeBaseEnhanced = false,
 ) {
+  const age = !!publishedOptions.translationAge;
   const affected: Tooltip[] = [];
   const changedLanguages = new Map<number, Lang[]>();
   const refills: Receipt['exported'] = {};
@@ -1182,7 +1343,7 @@ export function refillPublishedDocuments(
     const editor = { ...perk.editor };
     const beforeEditor = { ...perk.editor };
     for (const lang of changed) {
-      editor[lang] = refillLanguage(perk.editor[lang], filled.editor[lang]);
+      editor[lang] = refillCell(perk.editor, lang, filled.editor[lang], age);
       beforeEditor[lang] = refillLanguage(perk.editor[lang], old.editor[lang]);
     }
     expectedBefore.perks[doc.hash] = {
@@ -1217,7 +1378,7 @@ export function refillPublishedDocuments(
       const changed = changedLanguages.get(hash)!;
       const editor = { ...existing.editor };
       for (const lang of changed)
-        editor[lang] = refillLanguage(existing.editor[lang], source.editor[lang]);
+        editor[lang] = refillCell(existing.editor, lang, source.editor[lang], age);
       rawPerks[hash] = { ...existing, editor };
     }
     proveInPlaceInputs(
@@ -1233,6 +1394,8 @@ export function refillPublishedDocuments(
   }
   return refills;
 }
+
+export const exportNames = (text: string | undefined) => Object.keys(exportsOf(text)).sort().join('/');
 
 /** A selected author's fallback can change the language read by its published importers. */
 export function refillImportedTooltips(
@@ -1254,7 +1417,12 @@ export function refillImportedTooltips(
       next &&
       !isLegacyAliasStub(next) &&
       languages.some(
-        (lang) => previous.editor[lang]?.englishFallback !== next.editor[lang]?.englishFallback,
+        (lang) =>
+          previous.editor[lang]?.englishFallback !== next.editor[lang]?.englishFallback ||
+          (plan.age &&
+            lang !== 'en' &&
+            (!previous.editor[lang] !== !next.editor[lang] ||
+              exportNames(previous.editor[lang]?.main) !== exportNames(next.editor[lang]?.main))),
       )
       ? [hash]
       : [];
@@ -1289,7 +1457,15 @@ export function refillImportedTooltips(
   });
   if (!snapshots.length) return;
   const options = { definitions: plan.options.definitions };
-  const before = authoredInPlaceOptions(pub, tree, plan.live, { ...plan, options }, [], {});
+  const before = authoredInPlaceOptions(
+    pub,
+    tree,
+    plan.live,
+    { ...plan, options, ...(plan.age && { age: { ...plan.age, scope: { ...plan.age.scope, removed: [] } } }) },
+    [],
+    {},
+    plan.testNativeBaseEnhanced,
+  );
   const after = authoredInPlaceOptions(
     pub,
     tree,
@@ -1297,6 +1473,7 @@ export function refillImportedTooltips(
     { ...plan, options },
     documents,
     aliases,
+    plan.testNativeBaseEnhanced,
   );
   const refills = refillPublishedDocuments(
     plan.live,
@@ -1304,7 +1481,7 @@ export function refillImportedTooltips(
     snapshots,
     before,
     after,
-    undefined,
+    plan.age?.scope.language,
     plan.testNativeBaseEnhanced,
   );
   Object.assign(plan.refills, refills);
@@ -1321,9 +1498,10 @@ export function planInPlaceRelease(
   inspectRefusals = false,
   testNativeBaseEnhanced = false,
   review?: ReviewRun,
+  scope?: AgeScope,
 ) {
   const plan = (items: Selection) =>
-    selectedRelease(pub, tree, live, items, maintainer, testNativeBaseEnhanced, review);
+    selectedRelease(pub, tree, live, items, maintainer, testNativeBaseEnhanced, review, scope);
   const refusals: { id: string; error: string }[] = [];
   try {
     return { ...plan(selection), globals: selection.map(({ id }) => id), refusals };

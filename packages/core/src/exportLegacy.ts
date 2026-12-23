@@ -15,6 +15,7 @@ import type { AliasGroups } from './aliasGroups.js';
 import { validateTextWithReads } from './validation/index.js';
 import { numberTokens, numberValues, resolveNumberTokens } from './numbers/map.js';
 import { validateNumberTooltip } from './validation/numbers.js';
+import { translationMaxAge, translationTooOld } from './translationAge.js';
 import {
   bindInPlaceLocalVariables,
   globalsInPlaceLibraryText,
@@ -35,9 +36,17 @@ function exportFacts(facts: LegacyFacts | undefined): Partial<LegacyFacts> {
   };
 }
 
-export const translationMaxAge = 90 * 24 * 60 * 60 * 1000;
-/** Whether a translation is exported as the English text instead of its own (stale-translation fallback). */
-export function usesEnglishFallback(tooltip: Tooltip, language: keyof Tooltip['text']): boolean {
+export { translationMaxAge };
+/**
+ * Whether a translation is exported as the English text instead of its own (stale-translation
+ * fallback). `at` is the moment the translation age rule judges; without it, the older rule: the
+ * gap between the two English revisions.
+ */
+export function usesEnglishFallback(
+  tooltip: Tooltip,
+  language: keyof Tooltip['text'],
+  at?: number,
+): boolean {
   const english = tooltip.text.en;
   const translation = tooltip.text[language];
   return Boolean(
@@ -45,9 +54,10 @@ export function usesEnglishFallback(tooltip: Tooltip, language: keyof Tooltip['t
     english &&
     english.text.trim() !== '' &&
     translation &&
-    ((translation.sourceUpdatedAt !== undefined &&
-      Date.parse(english.updatedAt) - Date.parse(translation.sourceUpdatedAt) >
-        translationMaxAge) ||
+    ((at === undefined
+      ? translation.sourceUpdatedAt !== undefined &&
+        Date.parse(english.updatedAt) - Date.parse(translation.sourceUpdatedAt) > translationMaxAge
+      : translationTooOld(english, translation.sourceUpdatedAt, at)) ||
       (translation.text.includes('#{=') &&
         numberTokens(translation.text).some((token) => {
           const retired = token.id === undefined ? undefined : english.numbers?.retired[token.id];
@@ -358,15 +368,17 @@ export function exportLegacy(
     if (canonical[tooltip.hash]) throw new Error(`Duplicate tooltip hash: ${tooltip.hash}`);
     const english = tooltip.text.en;
     const editor: LegacyEntry['editor'] = {};
-    const globals = options?.globalsInPlace;
-    const libraryText = globals ? globalsInPlaceLibraryText(tooltip.hash) : undefined;
+    const shared = options?.globalsInPlace;
+    const libraryText = shared ? globalsInPlaceLibraryText(tooltip.hash) : undefined;
     const descriptions: NonNullable<LegacyEntry['updateTracker']>['descriptions'] = {
       ...tooltip.legacy?.updateTracker?.descriptions,
     };
     for (const language of languages) {
       const translation = tooltip.text[language];
       if (!translation) continue;
-      let englishFallback = usesEnglishFallback(tooltip, language);
+      const rule = language === 'en' ? undefined : shared?.translationAge?.(tooltip.hash, language);
+      const globals = rule?.options ?? shared;
+      let englishFallback = usesEnglishFallback(tooltip, language, rule?.at);
       let exported = englishFallback && english ? english : translation;
       // Lower element-tagged text and delimited variables for the converter. Keep the
       // enhanced arrow marker through variant selection so it renders independently of globals.

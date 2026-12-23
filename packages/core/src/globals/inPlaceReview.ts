@@ -16,9 +16,17 @@ export const globalsInPlaceFenceSchema = z
     legacyData: oid,
     legacyLive: oid,
     migratedLive: oid,
+    /**
+     * Translations age by calendar time, and removed lines wait for them (translationAge.ts,
+     * removedLines.ts). Absent = off. Needs publisher version 4.
+     */
+    translationAge: z.literal(true).optional(),
   })
   .strict();
 export type GlobalsInPlaceFence = z.infer<typeof globalsInPlaceFenceSchema>;
+/** The oldest publisher that may publish: an older one does not know the translation age rule. */
+export const fencePublisherVersion = ({ translationAge }: GlobalsInPlaceFence) =>
+  translationAge ? 4 : 1;
 
 /** Presence of this array, even empty, identifies the switched Review model. */
 export const globalsPendingSchema = z.array(

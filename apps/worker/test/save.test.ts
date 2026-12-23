@@ -315,7 +315,7 @@ describe('save permission matrix', () => {
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).endsWith('/graphql') && init?.body) {
         const { variables } = JSON.parse(String(init.body));
-        if (variables.branch && variables.p2) {
+        if (variables.branch && variables.p3) {
           rejected = true;
           return Promise.resolve(new Response('{}', { headers: { 'Content-Length': '524289' } }));
         }

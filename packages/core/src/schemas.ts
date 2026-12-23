@@ -45,6 +45,8 @@ export const langTextSchema = z
     updatedBy: z.string(),
     sourceUpdatedAt: timestampSchema.optional(),
     numbers: numberMapSchema.optional(),
+    /** English only, server-owned: when each earlier revision was replaced (translationAge.ts). */
+    replaced: z.record(timestampSchema, timestampSchema).optional(),
   })
   .strict();
 export const tooltipSchema = z

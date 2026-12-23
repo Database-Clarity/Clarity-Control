@@ -86,6 +86,8 @@ export interface HoldInputs {
   waiting?: ReadonlyMap<number, number>;
   /** Whether a live row shows another entry's text. */
   isPointer?(hash: number): boolean;
+  /** The translation age rule is on. */
+  translationAge?: boolean;
   testNativeBaseEnhanced?: boolean;
   setBonusesReleased?: boolean;
   /** The reviewed digest of a saved document, as the ordinary path compares it. */
@@ -502,6 +504,7 @@ function retainedReaders(
     orphans,
     waiting,
     isPointer,
+    translationAge,
   }: HoldInputs,
   document: (prefix: string, hash: number) => Tooltip | undefined,
   kept: readonly number[],
@@ -522,6 +525,8 @@ function retainedReaders(
     if (!before || !after) continue;
     const names = new Set<string>();
     for (const [lang, cell] of Object.entries(before.text)) {
+      // Translated readers of a removed line are the removed-line rule's own (removedLines.ts).
+      if (translationAge && lang !== 'en') continue;
       const now = extractBlocks(after.text[lang as keyof Tooltip['text']]?.text ?? '', 'export');
       for (const name of Object.keys(extractBlocks(cell?.text ?? '', 'export')))
         if (!Object.hasOwn(now, name)) names.add(name);
@@ -574,7 +579,7 @@ function retainedReaders(
       (!onlyRemoved || moves[target]?.derived === 'removed');
     for (const hash of associated)
       if (leaves(read(hash))) refuse(read(hash), reader, hash, 'associates');
-    for (const cell of Object.values(text))
+    for (const [lang, cell] of Object.entries(text))
       for (const line of markupImports(cell?.text ?? '')) {
         const parts = /^import ([A-z0-9 ]+?) from (\d+) *$/.exec(line);
         if (!parts) continue;
@@ -582,6 +587,7 @@ function retainedReaders(
         if (leaves(target)) refuse(target, reader, Number(parts[2]), 'imports');
         if (onlyRemoved || target === reader || refused.has(target) || removals.has(target))
           continue;
+        if (translationAge && lang !== 'en') continue;
         const from = Number(parts[2]);
         const names = dropped.get(waiting?.has(from) ? from : target);
         const name = parts[1]!.split(' ').find((word) => names?.has(word));

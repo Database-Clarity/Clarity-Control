@@ -1,5 +1,6 @@
 import {
   globalRecordSchema,
+  fencePublisherVersion,
   globalsInPlaceFenceSchema,
   globalsInPlacePath,
   globalsReleasePaths,
@@ -50,10 +51,10 @@ export function translationRoots(
   [pin, fence, index]: readonly (RepoFile | null)[],
   destination: string,
 ) {
-  if (pinVersion(pin?.value) < 1) return undefined;
   const parsed = globalsInPlaceFenceSchema.safeParse(fence?.value);
   if (!parsed.success || parsed.data.state !== 'active' || parsed.data.destination !== destination)
     return undefined;
+  if (pinVersion(pin?.value) < fencePublisherVersion(parsed.data)) return undefined;
   const record = object(index?.value);
   if (
     record?.destination !== destination ||

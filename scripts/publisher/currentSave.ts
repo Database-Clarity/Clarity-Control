@@ -11,8 +11,10 @@ import {
   currentSaveStageRecord,
   currentSaveStagingCapability,
   currentSaveUploadUsage,
+  globalsInPlacePath,
   permissionsSchema,
   publishOpIdSchema,
+  removedLinesPath,
   stableStringify,
   tooltipSchema,
   type CurrentSaveStageRecord,
@@ -31,6 +33,7 @@ import { globalAggregatePath } from '../../apps/worker/src/github.js';
 import { clearedSaveMessage, requireAccess } from '../../apps/worker/src/permissions.js';
 import { globalsTrailer, type GlobalPlan } from '../../apps/worker/src/globals/plan.js';
 import { HttpError } from '../../apps/worker/src/http.js';
+import { ageRule } from '../../apps/worker/src/translationAge.js';
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 export const pinSchema = z.object({
@@ -175,6 +178,16 @@ export async function drainCurrentSaves(pub: Publisher) {
                 return value === undefined ? null : tooltipSchema.parse(value);
               },
             },
+            undefined,
+            ageRule(
+              pub.read(tree, globalsInPlacePath),
+              pub.read(tree, removedLinesPath),
+              pub.options.liveBranch,
+              (hash) => {
+                const value = pub.read(tree, `tooltips/${hash}.json`);
+                return value === undefined ? null : tooltipSchema.parse(value);
+              },
+            ),
           );
           if (
             !('conflicts' in validated) &&

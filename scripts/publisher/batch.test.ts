@@ -38,6 +38,7 @@ import {
   currentSaveStagePaths,
   currentSaveStagingCapability,
   stableStringify,
+  withReplacedEnglish,
   type PublishPayload,
   type Tooltip,
 } from '../../packages/core/src/index.js';
@@ -2095,4 +2096,73 @@ it('S5: publication keeps a translation of the convergent projected English curr
   expect(live.text.en).toEqual(current.text.en);
   expect(live.text.de?.sourceUpdatedAt).toBe(source);
   expect(f.read<Tooltip>('tooltips/123.json')!.text.de).toEqual(live.text.de);
+});
+
+describe('translation age in a scheduled publish', () => {
+  const day = 24 * 60 * 60_000;
+  const iso = (at: number) => new Date(at).toISOString();
+  const armed = async () => {
+    const f = await setup();
+    const path = 'config/globals-in-place.json';
+    f.change(D, { [path]: { ...f.read<object>(path), translationAge: true } });
+    return f;
+  };
+  const german = (f: Fixture, hash = 123) => {
+    const row = f.live().perks[hash] as { editor: { de: { main: string } } };
+    return row.editor.de.main;
+  };
+
+  it.each([
+    ['at 90 days', 90 * day, 'Deutsch'],
+    ['one moment after', 90 * day + 1, 'batch text again'],
+  ])('counts from the moment the batch goes live: %s', async (_label, wait, shown) => {
+    const f = await armed();
+    const en = entry('reviewed');
+    const base = tip({ text: { en, de: { ...entry('Deutsch'), sourceUpdatedAt: en.updatedAt } } });
+    f.change(D, { 'tooltips/123.json': base });
+    await f.push(PUSH1);
+    await f.pub.run();
+    // Written long before it goes live.
+    const proposed = tip({
+      text: { ...base.text, en: entry('batch text', '2030-01-02T00:00:00.000Z') },
+    });
+    f.clock.now += 40 * day;
+    await f.schedule([{ hash: 123, base, proposed }]);
+    await f.pub.run();
+    assertPublished(f);
+    const live = f.clock.now;
+    expect(german(f)).toBe('Deutsch');
+    const saved = f.read<Tooltip>('tooltips/123.json')!;
+    expect(saved.text.en!.replaced).toEqual({ [en.updatedAt]: iso(live) });
+    expect(f.read<Tooltip>('live/tooltips/123.json')).toEqual(saved);
+    f.clock.now = live + wait;
+    const again = entry('batch text again', iso(f.clock.now));
+    f.change(D, { 'tooltips/123.json': withReplacedEnglish(saved, { ...saved, text: { ...saved.text, en: again } }, f.clock.now) });
+    await f.push(PUSH2, [123], iso(f.clock.now));
+    await f.pub.run();
+    expect(german(f)).toBe(shown);
+  });
+
+  it('dates a removed line from the moment the batch goes live', async () => {
+    const f = await armed();
+    const en = entry('reviewed\nexport Info (\nLine\n)');
+    const source = tip({
+      text: { en, de: { ...entry('Quelle\nexport Info (\nZeile\n)'), sourceUpdatedAt: en.updatedAt } },
+    });
+    const reader = tip({
+      text: { en: entry('other'), de: { ...entry('Leser\nimport Info from 123'), sourceUpdatedAt: en.updatedAt } },
+    }, 124);
+    f.change(D, { 'tooltips/123.json': source, 'tooltips/124.json': reader });
+    await f.push(PUSH1, [123, 124]);
+    await f.pub.run();
+    const proposed = { ...source, text: { ...source.text, en: entry('no line', '2030-01-02T00:00:00.000Z') } };
+    f.clock.now += 5 * day;
+    await f.schedule([{ hash: 123, base: source, proposed }]);
+    await f.pub.run();
+    assertPublished(f);
+    expect(f.read<{ lines: unknown[] }>('live/removed-lines.json')!.lines).toEqual([
+      { kind: 'tooltip', hash: 123, name: 'Info', removedAt: iso(f.clock.now), kept: { de: 'Zeile' } },
+    ]);
+    expect(german(f, 124)).toBe('Leser\nimport Info from 123');
+  });
 });

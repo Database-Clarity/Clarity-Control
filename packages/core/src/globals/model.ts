@@ -58,6 +58,8 @@ export const globalDefinitionSchema = z
     updatedBy: z.string(),
     sourceUpdatedAt: timestampSchema.optional(),
     sourceRevision: globalRevisionSchema.optional(),
+    /** English only, server-owned: when each earlier revision was replaced (translationAge.ts). */
+    replaced: z.record(timestampSchema, timestampSchema).optional(),
     /** Present if and only if migrated. */
     provenance: sourceSchema.optional(),
   })

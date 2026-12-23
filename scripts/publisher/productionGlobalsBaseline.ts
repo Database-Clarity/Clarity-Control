@@ -7,6 +7,7 @@ import {
   hasTooltipText,
   inventoryGlobals,
   publishableHashInput,
+  removedLinesPath,
   stableStringify,
 } from '../../packages/core/src/index.js';
 import { createHash } from 'node:crypto';
@@ -100,6 +101,8 @@ export function productionGlobalsBaseline(
   });
   const tree = { ...original, [publishedPath]: pub.git.writeBlob(json(published)) };
   delete tree[globalsInPlacePath];
+  // The removed lines of the TEST publications.
+  delete tree[removedLinesPath];
 
   const markers: Record<string, string> = {};
   for (const document of Object.values(tooltips)) {

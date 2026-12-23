@@ -1,5 +1,6 @@
 import type { Aliases } from '../../../../packages/core/src/aliases.js';
 import type { GlobalChange } from '../../../../packages/core/src/globals/document.js';
+import type { RemovedLine } from '../../../../packages/core/src/removedLines.js';
 import { blobContent, blobSha } from '../github.js';
 import { HttpError } from '../http.js';
 import type { Access } from '../permissions.js';
@@ -26,6 +27,7 @@ export async function planDirectGlobals(
   login: string,
   head: string,
   aliases: Aliases,
+  age?: { lines: readonly RemovedLine[] },
 ): Promise<
   { conflicts: GlobalSaveConflict[] } | { plans: GlobalPlan[]; files: Record<string, unknown> }
 > {
@@ -43,6 +45,7 @@ export async function planDirectGlobals(
         at,
         crypto.randomUUID(),
         aliases,
+        age,
       );
       if ('conflict' in plan) conflicts.push(plan.conflict);
       else plans.push(plan);

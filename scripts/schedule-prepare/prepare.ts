@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import {
+  globalsInPlacePath,
   hashSchema,
   permissionsSchema,
   pushedSchema,
+  removedLinesPath,
   resolveAlias,
   stableStringify,
+  tooltipSchema,
 } from '@clarity/core';
 import {
   batchSchema,
@@ -32,6 +35,7 @@ import {
   validateScheduleMembers,
 } from '../../apps/worker/src/schedule/validation.js';
 import { HttpError } from '../../apps/worker/src/http.js';
+import { ageRule, refuseBatchUses } from '../../apps/worker/src/translationAge.js';
 import type { RepoFile } from '../../apps/worker/src/github.js';
 import { scheduledSaveChangeCap } from '../../apps/worker/src/schedule/store.js';
 import { appCredits, RefRace, type Tree } from '../publisher/git.js';
@@ -201,6 +205,24 @@ export class SchedulePreparer {
         user: intent.requester,
         head: intent.sourceCommit,
       });
+      const stored = new Map(members.map(({ hash, proposed }) => [hash, proposed]));
+      refuseBatchUses(
+        ageRule(
+          this.pub.read(tree, globalsInPlacePath),
+          this.pub.read(tree, removedLinesPath),
+          this.pub.options.liveBranch,
+          (hash) => {
+            const value = this.pub.read(tree, `tooltips/${hash}.json`);
+            return stored.get(hash) ?? (value === undefined ? null : tooltipSchema.parse(value));
+          },
+        ),
+        result.written.map(({ hash, base, proposed }) => ({
+          hash,
+          before: stored.get(hash) ?? base,
+          next: proposed,
+        })),
+        aliases,
+      );
     } catch (error) {
       if (error instanceof HttpError && error.status < 500)
         throw new ProposalRejected(error.message, error.details);

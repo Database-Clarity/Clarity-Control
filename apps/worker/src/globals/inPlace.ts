@@ -1,6 +1,7 @@
 import {
   globalsInPlaceFenceSchema,
   globalsInPlaceLibraryText,
+  fencePublisherVersion,
   globalsInPlaceSaveIssue,
   pinVersion,
   type Tooltip,
@@ -17,7 +18,7 @@ export function inPlaceAdmission(
   const fence = globalsInPlaceFenceSchema.safeParse(raw);
   if (!fence.success || fence.data.state !== 'active' || fence.data.destination !== destination)
     throw new HttpError(409, 'Publication is paused for the shared text migration.');
-  if (pinVersion(pin) < 1)
+  if (pinVersion(pin) < fencePublisherVersion(fence.data))
     throw new HttpError(409, 'Update the installed publisher before publishing shared text.');
   if ([...hashes].some((hash) => globalsInPlaceLibraryText(hash) !== undefined))
     throw new HttpError(422, 'Publish shared definitions in Review → Globals.');

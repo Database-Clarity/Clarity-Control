@@ -32,6 +32,7 @@ import {
   markupFingerprintText,
 } from '../../packages/core/src/markup/braces.js';
 import { languages } from '../../packages/core/src/languages.js';
+import { definesLine } from '../../packages/core/src/removedLines.js';
 import { tooltipSchema, type Tooltip } from '../../packages/core/src/schemas.js';
 import { stableStringify } from '../../packages/core/src/contentHash.js';
 import { exportLegacy } from '../../packages/core/src/exportLegacy.js';
@@ -56,12 +57,14 @@ import {
   publicGlobalSync,
 } from '../../apps/worker/src/globals/model.js';
 import {
+  newLines,
   planGlobalChange,
   type GlobalPlan,
   type GlobalSaveConflict,
 } from '../../apps/worker/src/globals/plan.js';
 import { HttpError } from '../../apps/worker/src/http.js';
 import type { Access } from '../../apps/worker/src/permissions.js';
+import { removedLinesAt } from './removedLines.js';
 import { appCredits, RefRace, type Tree } from './git.js';
 import type { Publisher } from './publisher.js';
 
@@ -451,6 +454,12 @@ export class GlobalsPublisher {
     return localNames;
   }
 
+  /** The translation age rule, where it is on, with the lines English has removed. */
+  private age(tree: Tree) {
+    return globalsFence(this.publisher, tree)?.translationAge
+      ? { lines: removedLinesAt(this.publisher, tree) }
+      : undefined;
+  }
   /** Merges the globals of one staged save into their saved entries; writes nothing. */
   planSave(
     tree: Tree,
@@ -462,6 +471,7 @@ export class GlobalsPublisher {
     const at = new Date(this.options.now()).toISOString();
     const plans: GlobalPlan[] = [];
     const conflicts: GlobalSaveConflict[] = [];
+    const age = this.age(tree);
     for (const change of globals) {
       const stored = this.read(tree, entryPaths.entry(change.id));
       try {
@@ -473,6 +483,7 @@ export class GlobalsPublisher {
           at,
           randomUUID(),
           aliases,
+          age,
         );
         if ('conflict' in plan) conflicts.push(plan.conflict);
         else plans.push(plan);
@@ -571,6 +582,24 @@ export class GlobalsPublisher {
     });
     assertGlobalTransition(before, after, documents);
 
+    const age = this.age(tree);
+    for (const plan of changed)
+      for (const { line, lang } of newLines(plan, age?.lines ?? [], captured.authored.aliases)) {
+        const restored =
+          line.kind === 'tooltip'
+            ? definesLine(documents[line.hash], line)
+            : after.entries.some(
+                ({ id, kind, name, tombstone, definitions }) =>
+                  !tombstone &&
+                  !!definitions.en &&
+                  (id === line.id || (kind === line.kind && name === line.name)),
+              );
+        if (!restored)
+          throw refuse(
+            plan.entry.id,
+            `${plan.entry.name}${lang === 'en' ? '' : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`,
+          );
+      }
     const withdrawn = changed.filter(
       ({ before, entry }) =>
         entry.tombstone || (before?.definitions.en && !entry.definitions.en),
@@ -591,6 +620,8 @@ export class GlobalsPublisher {
             captured.published,
             texts,
             liveInput,
+            // Other languages may keep the removed text for a while (removedLines.ts).
+            age && 'en',
           );
         const used = issue(saved);
         if (used) throw refuse(entry.id, used);
@@ -598,7 +629,7 @@ export class GlobalsPublisher {
         if (published)
           throw refuse(entry.id, `${published} This is its published or scheduled version.`);
         try {
-          assertHistoricalSecondaries(this.publisher, tree, liveInput, [entry]);
+          assertHistoricalSecondaries(this.publisher, tree, liveInput, [entry], age && 'en');
         } catch (error) {
           throw refuse(entry.id, error instanceof Error ? error.message : String(error));
         }

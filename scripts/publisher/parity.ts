@@ -37,6 +37,7 @@ import {
   proveInPlaceInputs,
   refillImportedTooltips,
 } from './globalsInPlace.js';
+import { ageScope, releasedDocuments } from './removedLines.js';
 import type { Repository, Tree } from './git.js';
 import type { LegacyInput } from '../../packages/export/src/index.js';
 const [repo, commit, receiptPath, configPath, adapterPath, outArg, recordCommit] =
@@ -236,14 +237,24 @@ async function ordinaryParity() {
         hashes.length > 0,
         false,
         testNativeBaseEnhanced,
+        undefined,
+        receipt.inPlace!.age &&
+          ageScope({ documents: tooltips, aliases, moves }, receipt.inPlace!.age.at),
       );
+      if (
+        stableStringify(release.age?.lines) !== stableStringify(receipt.inPlace!.age?.removedLines)
+      )
+        throw new Error('Receipt removed lines differ from the request');
       if (
         stableStringify(release.globals) !== stableStringify(receipt.inPlace!.globals) ||
         stableStringify(release.refusals) !== stableStringify(receipt.inPlace!.refusals ?? [])
       )
         throw new Error('Receipt shared definitions differ from the request');
       const neutral = neutralRenameHashes(publisher, tree, receipt.entries, release.rewritten);
-      const documents = tooltips.filter(({ hash }) => !neutral.has(hash));
+      const documents = releasedDocuments(
+        release,
+        tooltips.filter(({ hash }) => !neutral.has(hash)),
+      );
       const selectedMoves = selectedInactiveMoves(
         moves,
         documents.map(({ hash }) => hash),
@@ -258,6 +269,7 @@ async function ordinaryParity() {
         release,
         active,
         activeAliases(aliases, selectedMoves),
+        testNativeBaseEnhanced,
       );
       const live = {
         ...base,

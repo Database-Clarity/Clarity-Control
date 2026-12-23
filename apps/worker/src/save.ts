@@ -17,6 +17,7 @@ import {
   pinVersion,
   reconcileNumberMap,
   refreshNumberFallbacks,
+  removedLinesPath,
   resolveAlias,
   sandboxPointersPath,
   stableStringify,
@@ -48,6 +49,7 @@ import { limits as globalLimits } from './globals/model.js';
 import { globalEntryPaths, planDirectGlobals } from './globals/save.js';
 import { globalsTrailer, type GlobalSaveConflict } from './globals/plan.js';
 import { clearedStates } from './inactiveMoves.js';
+import { ageRule, savedTooltip, withAgeRule, type AgeRule } from './translationAge.js';
 
 export const currentSaveRoles: Access['role'][] = ['maintainer', 'editor', 'trial', 'translator'];
 
@@ -159,7 +161,7 @@ type SaveConflicts = Extract<SaveResult, { conflicts: unknown }>;
 type SavePlan =
   SaveConflicts | { writes: Record<string, Tooltip>; tooltips: Tooltip[]; message: string };
 
-const saveMetadata = ['config/permissions.json', globalsInPlacePath];
+const saveMetadata = ['config/permissions.json', globalsInPlacePath, removedLinesPath];
 const parsedPermissions = new WeakMap<
   GitHub['env'],
   { sha: string; value: z.infer<typeof permissionsSchema> }
@@ -332,6 +334,12 @@ export async function saveChanges(
       }
       return proofFiles.get(key) ?? null;
     };
+    const age = ageRule(
+      snapshot.files[1]?.value,
+      snapshot.files[2]?.value,
+      github.env.LIVE_BRANCH,
+      savedTooltip(github, headCommit),
+    );
     const trailers = preparePart && {
       kept: [],
       changed: [],
@@ -353,6 +361,7 @@ export async function saveChanges(
           read: readRevision,
         },
         trailers,
+        age,
       );
       if ('conflicts' in plan) return plan;
       const cleared = await clearedStates(
@@ -388,6 +397,7 @@ export async function saveChanges(
           user.login,
           headCommit,
           saveAliases,
+          age,
         )
       : undefined;
     const globalConflicts = planned && 'conflicts' in planned ? planned.conflicts : undefined;
@@ -542,6 +552,7 @@ export async function planSaveChanges(
   now = Date.now(),
   revisionHistory?: RevisionHistory,
   partTrailers?: SaveTrailers,
+  age?: AgeRule,
 ): Promise<SavePlan> {
   const conflicts: SaveConflicts['conflicts'] = [];
   const tooltips: Tooltip[] = [];
@@ -626,6 +637,7 @@ export async function planSaveChanges(
         delete english.numbers;
         if (numbers) english.numbers = numbers;
       }
+      merged = await withAgeRule(age, head, merged, now, saveAliases, input);
       // Authorization above covers the submitted edits, before server-owned map changes.
       for (const lang of languages)
         if (lang !== 'en' && merged.text[lang]?.text !== head?.text[lang]?.text)

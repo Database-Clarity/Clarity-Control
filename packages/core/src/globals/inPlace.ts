@@ -30,6 +30,13 @@ export interface GlobalsInPlaceOptions {
   definitions: GlobalsInPlaceDefinitions;
   unavailable?: Partial<Record<Kind, ReadonlySet<string>>>;
   importFallback?: (source: string, language: Lang) => MissingGlobalTranslation | undefined;
+  /** Observes each shared text the resolver reads. */
+  onRead?: (kind: Kind, name: string) => void;
+  /**
+   * The translation age rule, where it is on: the moment that judges this tooltip's own
+   * translation, and the shared texts and imports it may use.
+   */
+  translationAge?: (hash: number, language: Lang) => { at: number; options: GlobalsInPlaceOptions };
 }
 
 export class MissingGlobalTranslation extends Error {
@@ -322,7 +329,7 @@ export function protectCommentedGlobalImports(source: string): string {
 export function resolveGlobalsInPlace(
   source: string,
   language: Lang,
-  { definitions, unavailable }: GlobalsInPlaceOptions,
+  { definitions, unavailable, onRead }: GlobalsInPlaceOptions,
 ): string {
   source = bindInPlaceLocalVariables(source, { definitions, unavailable });
   const requirePublished = (kind: Kind, name: string) => {
@@ -333,6 +340,7 @@ export function resolveGlobalsInPlace(
     const entries = definitions[kind];
     if (!entries || !Object.hasOwn(entries, name)) return;
     const entry = entries[name];
+    if (needed) onRead?.(kind, name);
     const selected = globalsInPlaceDefinition(entry, language);
     if (!selected && needed)
       throw new MissingGlobalTranslation(

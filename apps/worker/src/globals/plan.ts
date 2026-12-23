@@ -13,7 +13,11 @@ import {
   type GlobalRecord,
 } from '../../../../packages/core/src/globals/model.js';
 import { globalTextIssue } from '../../../../packages/core/src/globals/inPlace.js';
-import type { Aliases } from '../../../../packages/core/src/aliases.js';
+import { newLineUses } from '../../../../packages/core/src/lineReaders.js';
+import { isMarkupOnly } from '../../../../packages/core/src/markup/braces.js';
+import type { RemovedLine } from '../../../../packages/core/src/removedLines.js';
+import { replacedEnglish } from '../../../../packages/core/src/translationAge.js';
+import { resolveAlias, type Aliases } from '../../../../packages/core/src/aliases.js';
 import { languages, type Lang } from '../../../../packages/core/src/languages.js';
 import type { Tooltip } from '../../../../packages/core/src/schemas.js';
 import { HttpError } from '../http.js';
@@ -75,6 +79,8 @@ export function planGlobalChange(
   at: string,
   revision: string,
   aliases?: Aliases,
+  /** The translation age rule, where it is on. */
+  age?: { lines: readonly RemovedLine[] },
 ): GlobalPlan | { conflict: GlobalSaveConflict } {
   const { id, base, next } = change;
   if (stored && (stored.id !== id || globalAggregateHash(stored.kind) !== next.hash))
@@ -150,11 +156,22 @@ export function planGlobalChange(
     // Another save changed the English this translator had open: the translation is behind it.
     const behind = !!english && !!seen && !langs.includes('en') && Date.parse(seen) < Date.parse(english.updatedAt);
     const provenance = entry.definitions[lang]?.provenance;
+    const old = entry.definitions[lang];
+    // Other markup on the same words is no English change: no translation starts to age by it.
+    const kept = age && lang === 'en' && old && isMarkupOnly(old.body, body) ? old : undefined;
+    const updatedAt = kept?.updatedAt ?? at;
+    const replaced =
+      lang !== 'en'
+        ? undefined
+        : age
+          ? replacedEnglish(old, { updatedAt }, Date.parse(at))
+          : old?.replaced;
     entry.definitions[lang] = {
       body,
       revision,
-      updatedAt: at,
-      updatedBy: login,
+      updatedAt,
+      updatedBy: kept?.updatedBy ?? login,
+      ...(replaced && { replaced }),
       ...(lang !== 'en' &&
         english &&
         (behind
@@ -176,9 +193,31 @@ export function planGlobalChange(
     entry: checked.data,
     langs,
     changed,
-    structural: !stored || renamed || (langs.includes('en') && !entry.definitions.en),
+    structural:
+      !stored ||
+      renamed ||
+      (langs.includes('en') && !entry.definitions.en) ||
+      // Only the Action can tell whether English has the line again.
+      !!newLines({ before: stored, entry: checked.data }, age?.lines ?? [], aliases ?? {}).length,
   };
 }
+
+/** The removed lines that a planned save newly uses in a shared text. */
+export const newLines = (
+  { before, entry }: Pick<GlobalPlan, 'before' | 'entry'>,
+  lines: readonly RemovedLine[],
+  aliases: Aliases,
+) => {
+  const texts = (record: GlobalRecord | null) =>
+    Object.fromEntries(
+      Object.entries(record?.definitions ?? {}).map(([lang, { body }]) => [lang, { text: body }]),
+    );
+  return lines.length && !entry.tombstone
+    ? newLineUses({ before: texts(before), after: texts(entry) }, lines, (hash) =>
+        resolveAlias(hash, aliases),
+      )
+    : [];
+};
 
 /** `Clarity-Globals: <id>=en,de`, beside the tooltip trailers of the same commit. */
 export const globalsTrailer = (plans: readonly GlobalPlan[]) =>

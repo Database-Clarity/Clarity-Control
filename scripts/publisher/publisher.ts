@@ -109,6 +109,8 @@ import {
   type SandboxConflicts,
   type LegacyCatalog,
   type Tooltip,
+  withReplacedEnglish,
+  type RemovedLine,
 } from '../../packages/core/src/index.js';
 import {
   activate,
@@ -211,6 +213,7 @@ import {
   requireGlobalsMode,
   rewritePushed,
 } from './globalsInPlace.js';
+import { ageScope, recordRemovedLines, releasedDocuments } from './removedLines.js';
 import {
   assertTranslationTree,
   bundleTranslations,
@@ -271,7 +274,13 @@ export interface Receipt {
   batchId?: string;
   contentRevision?: number;
   globals?: GlobalReleaseReceipt;
-  inPlace?: { globals: string[]; refills: number[]; refusals?: { id: string; error: string }[] };
+  inPlace?: {
+    globals: string[];
+    refills: number[];
+    refusals?: { id: string; error: string }[];
+    /** With the translation age rule: the moment that judged it, and the removed lines it leaves. */
+    age?: { at: number; removedLines: RemovedLine[] };
+  };
   /** Whole-selection requests only: the rows held back, derived again at RECORD. */
   held?: HeldRow[];
   translations?: {
@@ -2227,6 +2236,7 @@ export class Publisher {
         departedMains: publisher.departedMains(tree, liveInput.perks, moves),
         waiting: waitingRows(aliases, liveInput.perks),
         isPointer: (hash) => 'aliasOf' in (liveInput.perks[hash] ?? {}),
+        translationAge: !!activeGlobalsFence(this, tree)?.translationAge,
         testNativeBaseEnhanced: !!holds,
         setBonusesReleased: holds === 'production',
         ...(associationParent && {
@@ -2259,7 +2269,9 @@ export class Publisher {
               },
               live,
               checkInstalledPin,
+              { documents, aliases, moves, now: this.options.now() },
             );
+            for (const [hash, issue] of inPlace.age?.issues ?? []) refused.set(hash, issue);
             const selected = selectedInactiveMoves(moves, kept, aliases);
             options = authoredInPlaceOptions(
               publisher,
@@ -2417,6 +2429,7 @@ export class Publisher {
           document('live/tooltips'),
           document('tooltips'),
           pushed[hash] !== undefined,
+          receipt.inPlace.age?.at,
         );
         if (
           composed.status === 'stale' ||
@@ -2453,10 +2466,17 @@ export class Publisher {
             throw new Error(`Tooltip ${entry.hash} does not match the frozen source snapshot`);
         }
       }
-      const inPlace = verifier.inPlaceOptions(frozen, signed, receipt.liveParent, false);
+      const inPlace = verifier.inPlaceOptions(frozen, signed, receipt.liveParent, false, {
+        documents,
+        aliases,
+        moves,
+        now: receipt.now,
+      });
+      if (inPlace.age?.issues.size) throw new Error([...inPlace.age.issues.values()][0]);
       const neutral = neutralRenameHashes(this, frozen, receipt.entries, inPlace.rewritten);
-      const publishable = documents.filter(
-        ({ hash }) => hash !== showcaseTooltipHash && !neutral?.has(hash),
+      const publishable = releasedDocuments(
+        inPlace,
+        documents.filter(({ hash }) => hash !== showcaseTooltipHash && !neutral?.has(hash)),
       );
       const selected = selectedInactiveMoves(
         moves,
@@ -2476,6 +2496,7 @@ export class Publisher {
         inPlace,
         active,
         activeAliases(aliases, selected),
+        inPlace.testNativeBaseEnhanced,
       );
       assertInPlaceDocuments(active, globalsInPlace);
       if (signed.kind === 'batch') assertScheduledGlobalNames(active, inPlace);
@@ -2943,6 +2964,7 @@ export class Publisher {
           pushed[e.hash] = e.digest;
           tree[`live/tooltips/${e.hash}.json`] = e.tooltipBlob;
         }
+        if (receipt.inPlace?.age) recordRemovedLines(this, tree, receipt.inPlace.age.removedLines);
         // As the editor reads them (ownMarkers), so the stored ones stop misleading the Worker
         // and the schedule. The rows apps get after this publish decide, not an older candidate's.
         const perks = this.livePerks(atomicLive?.candidate);
@@ -3531,24 +3553,25 @@ export class Publisher {
             rewrites,
           );
           if (composedPairError) throw new EnhancedPairRefusal(composedPairError);
-          const inPlace = this.inPlaceOptions(tree, push, live);
-          const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
-          const publishable = neutral?.size
-            ? tooltips.filter(({ hash }) => !neutral.has(hash))
-            : tooltips;
           const preview = await this.impactPreview(tree, push);
           const checkpoint =
             push.impact === 'inspect'
               ? this.read<{ now: number }>(tree, publishImpactProgressPath(opId))
               : undefined;
-          const checked = this.checkAndExport(
-            tree,
-            publishable,
+          const now =
+            preview?.now ??
+            (Number.isSafeInteger(checkpoint?.now) ? checkpoint!.now : this.options.now());
+          const inPlace = this.inPlaceOptions(tree, push, live, true, {
+            documents: tooltips,
             aliases,
-            inPlace,
             moves,
-            preview?.now ?? (Number.isSafeInteger(checkpoint?.now) ? checkpoint?.now : undefined),
-          );
+            now,
+          });
+          const neutral = neutralRenameHashes(this, tree, entries, inPlace.rewritten);
+          const publishable = neutral?.size
+            ? tooltips.filter(({ hash }) => !neutral.has(hash))
+            : tooltips;
+          const checked = this.checkAndExport(tree, publishable, aliases, inPlace, moves, now);
           if ('error' in checked) {
             await this.record(
               opId,
@@ -3784,6 +3807,9 @@ export class Publisher {
       active.some((t) => isHeldSetBonus(t, this.options.facts[t.hash]))
     )
       return { error: setBonusHoldMessage, proposalRejected: true };
+    const [issue] = inPlace.age?.issues.values() ?? [];
+    if (issue) return { error: issue, proposalRejected: true };
+    tooltips = releasedDocuments(inPlace, tooltips);
     let exported: ReturnType<typeof exportLegacy>;
     try {
       const globalsInPlace = authoredInPlaceOptions(
@@ -3793,6 +3819,7 @@ export class Publisher {
         inPlace,
         active,
         activeAliases(aliases, moves),
+        inPlace.testNativeBaseEnhanced,
       );
       assertInPlaceDocuments(active, globalsInPlace);
       exported = exportWithInactiveMoves(tooltips, now, this.options.facts, aliases, moves, {
@@ -3870,6 +3897,8 @@ export class Publisher {
     payload: PublishRequestPayload,
     live: string,
     checkInstalledPin = true,
+    /** What the publish does to the selected tooltips, for the translation age rule. */
+    after?: { documents: readonly Tooltip[]; aliases: Aliases; moves: InactiveMoves; now: number },
   ) {
     try {
       const selection = payload.kind === 'push' ? (payload.globals ?? []) : [];
@@ -3897,6 +3926,10 @@ export class Publisher {
         payload.hashes.length > 0,
         payload.kind === 'push' && !!payload.impact,
         testNativeBaseEnhanced,
+        undefined,
+        fence.translationAge && after
+          ? ageScope(after, payload.kind === 'push' ? Date.parse(payload.createdAt) : after.now)
+          : undefined,
       );
       return {
         ...plan,
@@ -3921,6 +3954,7 @@ export class Publisher {
           .filter((hash) => !exported[hash])
           .map(Number),
         ...(plan.refusals.length ? { refusals: plan.refusals } : {}),
+        ...(plan.age ? { age: { at: plan.age.scope.at, removedLines: plan.age.lines } } : {}),
       },
     };
   }
@@ -3992,6 +4026,8 @@ export class Publisher {
     }
     const outcomes: BatchOutcome[] = [];
     const tooltips: Tooltip[] = [];
+    const now = this.options.now();
+    const wentLive = activeGlobalsFence(this, tree)?.translationAge ? now : undefined;
     const savedChanges = createHash('sha256').update(
       `schedule-saved-changes-v1:${payload.batchId}\n`,
     );
@@ -4031,7 +4067,13 @@ export class Publisher {
         });
         continue;
       }
-      const composed = this.composeMember(m, snapshot, current, pushed[m.hash] !== undefined);
+      const composed = this.composeMember(
+        m,
+        snapshot,
+        current,
+        pushed[m.hash] !== undefined,
+        wentLive,
+      );
       if (composed.status === 'stale') {
         outcomes.push({ hash: m.hash, status: 'stale', reason: composed.reason });
         continue;
@@ -4089,7 +4131,12 @@ export class Publisher {
       return { failure: { status: 'rejected', error: proposedPairError.message } };
     let inPlace;
     try {
-      inPlace = this.inPlaceOptions(tree, payload, live);
+      inPlace = this.inPlaceOptions(tree, payload, live, true, {
+        documents: tooltips,
+        aliases,
+        moves,
+        now,
+      });
     } catch (error) {
       return { failure: { status: 'rejected', error: String(error), retryable: true } };
     }
@@ -4101,7 +4148,7 @@ export class Publisher {
     } catch (error) {
       return { failure: { status: 'rejected', error: String(error) } };
     }
-    const checked = this.checkAndExport(tree, tooltips, aliases, inPlace);
+    const checked = this.checkAndExport(tree, tooltips, aliases, inPlace, moves, now);
     if ('error' in checked) return { failure: { status: 'rejected', ...checked } };
     const entries: Entry[] = [];
     for (const tooltip of tooltips)
@@ -4140,6 +4187,8 @@ export class Publisher {
     snapshot: Tooltip | null,
     current: Tooltip | null,
     pushed: boolean,
+    /** When the batch goes live, with the translation age rule on. */
+    live?: number,
   ): ReturnType<typeof compose> {
     // English stamps are selected below; bounding earlier can age a translation of the final
     // (convergent) English against the proposal's older revision.
@@ -4154,7 +4203,11 @@ export class Publisher {
       for (const field of result.changed)
         if (field === 'text.en' || field === 'bungieSnapshot')
           tooltip = withField(tooltip, activation.tooltip, field);
-    return { ...result, tooltip: boundTranslationSources(tooltip) };
+    tooltip = boundTranslationSources(tooltip);
+    return {
+      ...result,
+      tooltip: live === undefined ? tooltip : withReplacedEnglish(current, tooltip, live),
+    };
   }
   /** S' for a batch this opId already claimed: the oldest commit of the head's claimed run. */
   claimCommit(batchId: string, opId: string, head = this.head(this.options.dataBranch)): string {
@@ -4441,8 +4494,12 @@ export class Publisher {
       const current = raw === undefined ? null : tooltipSchema.parse(raw);
       const activation = activate({ base: m.base, current, proposed: m.proposed });
       if (activation.ok) {
-        if (!current || stableStringify(current) !== stableStringify(activation.tooltip))
-          tree[currentPath] = this.git.writeBlob(json(activation.tooltip));
+        const age = receipt.inPlace?.age;
+        const activated = age
+          ? withReplacedEnglish(current, activation.tooltip, age.at)
+          : activation.tooltip;
+        if (!current || stableStringify(current) !== stableStringify(activated))
+          tree[currentPath] = this.git.writeBlob(json(activated));
         outcomes.push({ hash: m.hash, status: activation.created ? 'created' : 'activated' });
         continue;
       }
