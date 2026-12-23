@@ -89,8 +89,6 @@ export interface PreviewColumnProps {
   /** Which enhanced version is shown, when there are several. */
   variant: number | undefined;
   onVariant(hash: number): void;
-  /** Effects that acknowledge the current text, after its deferred render commits. */
-  acknowledgement?: ReactNode;
   /** Keep document parsing behind the urgent editor/header render during stepping. */
   stepping?: boolean;
   /** The current document committed and had an opportunity to paint. */
@@ -113,7 +111,7 @@ const labels: Record<PreviewMode, string> = {
 /**
  * The preview column: ONE perk header, then Base | Enhanced | Compare (the last two dimmed when the
  * item has no enhanced version), then one body. Base and Enhanced are the renders a consumer sees; Compare is
- * a working view of the two, so only Base and Enhanced ever count as "previewed".
+ * a working view of the two.
  */
 export function PreviewColumn(props: PreviewColumnProps) {
   const [settled, setSettled] = useState(props);
@@ -168,7 +166,6 @@ export function PreviewColumn(props: PreviewColumnProps) {
         onVariant={props.onVariant}
         pendingDocument={pendingDocument}
       />
-      {content === props && props.acknowledgement}
     </>
   );
 }

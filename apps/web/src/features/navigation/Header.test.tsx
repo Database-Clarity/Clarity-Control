@@ -13,7 +13,7 @@ import type { User } from '../../services/api';
 import type { CompendiumCount } from '../compendium/CompendiumBadge';
 import { CompendiumBadge } from '../compendium/CompendiumBadge';
 import { Header } from './Header';
-import { PreviewLeaveGuard } from './PreviewLeaveGuard';
+import { LeaveGuard } from './LeaveGuard';
 
 const mocks = vi.hoisted(() => ({ count: { state: 'ready', count: 0 } as CompendiumCount }));
 vi.mock('../compendium/CompendiumBadge', async (original) => ({
@@ -70,7 +70,7 @@ function Shell({ user }: { user: User | null }) {
   return (
     <>
       <Header user={user} pathname={useLocation().pathname} routeFor={(to) => to} finder={null} />
-      <PreviewLeaveGuard />
+      <LeaveGuard />
       <SaveController />
       <Echo />
     </>

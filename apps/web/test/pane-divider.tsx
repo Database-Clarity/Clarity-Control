@@ -2,10 +2,8 @@ import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router-dom';
 import { PaneDivider } from '../src/ui/PaneDivider';
 import { usePaneDivider } from '../src/ui/usePaneDivider';
-import { PreviewLeaveGuard } from '../src/features/navigation/PreviewLeaveGuard';
-import { reviewKey, usePreviewReviewStore } from '../src/stores/previewReview';
-import { useDataStore, type EditorData } from '../src/stores/data';
-import { useDraftStore } from '../src/stores/drafts';
+import { LeaveGuard } from '../src/features/navigation/LeaveGuard';
+import { setUnsavedWork } from '../src/stores/leaveGuard';
 import { watchSystemTheme } from '../src/ui/theme';
 import { useSettingsStore } from '../src/stores/settings';
 import '../src/ui/global.scss';
@@ -110,20 +108,11 @@ function Bench() {
   );
 }
 
-// The leave guard over a real data router, with one unreviewed change.
-const data = {
-  items: {
-    10: { hash: 10, name: 'Demolitionist', categoryId: 'a', icon: '', inGameDescription: '' },
-  },
-  aliases: {},
-  categories: [],
-  bundle: { tooltips: {}, sourceCommit: 'fixture' },
-} as unknown as EditorData;
-
+// The leave guard over a real data router, with unsaved work.
 function GuardScene() {
   return (
     <>
-      <PreviewLeaveGuard />
+      <LeaveGuard />
       <nav style={{ padding: 16, font: '13px system-ui' }}>
         <Link to="/review">Review changes</Link>
       </nav>
@@ -135,13 +124,7 @@ function GuardScene() {
 const root = document.getElementById('root')!;
 const scene = new URLSearchParams(location.search).get('scene');
 if (scene === 'guard') {
-  localStorage.setItem(
-    reviewKey('anonymous'),
-    JSON.stringify({ 10: { canonical: 10, dirty: 1, reviewed: 0 } }),
-  );
-  useDataStore.setState({ data, status: 'ready' });
-  useDraftStore.setState({ hydrated: true, drafts: {}, owner: null });
-  usePreviewReviewStore.getState().registerHost({ show() {} });
+  setUnsavedWork({ what: '3 unsaved permission changes', keeps: (to) => to === '/t/10' });
   const router = createMemoryRouter(
     [
       {

@@ -2,7 +2,6 @@ import { connectWorklists } from '../queue/worklists';
 import { useLeftQueue } from '../queue/useQueue';
 import { SkeletonBoundary } from '../../ui/Skeleton';
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -15,7 +14,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useAuthStore } from '../../stores/auth';
-import { usePreviewReviewStore } from '../../stores/previewReview';
 import { SaveController } from '../../services/save/SavePanel';
 import { workspaceShortcutsBlocked } from '../../ui/interaction';
 import { PaneDivider } from '../../ui/PaneDivider';
@@ -24,15 +22,14 @@ import { compactQuery, laptopQuery, phoneQuery, useMedia } from '../../ui/useMed
 import { Header } from './Header';
 import { NoticeStrip } from './NoticeStrip';
 import { PhoneHeader } from './PhoneHeader';
-import { PreviewLeaveGuard } from './PreviewLeaveGuard';
+import { LeaveGuard } from './LeaveGuard';
 import { ShellColumnContext, type ShellColumn } from './ShellColumnContext';
 import { ShellSlotHost, ShellSlotsProvider } from './ShellSlots';
 import { TooltipNavigation } from './TooltipNavigation';
 import { WorkspaceLanguageProvider } from '../tooltip/WorkspaceLanguage';
-import { canonicalHash, editorName, exoticPiece, itemFor } from './catalog';
+import { editorName, exoticPiece, itemFor } from './catalog';
 import { documentTitle } from './documentTitle';
 import { editorStartPath, links, workspacePath } from './links';
-import { count } from './notices';
 import { useShellNotices } from './useShellNotices';
 import { ReviewSidebarNavigation } from './SidebarNavigation';
 import { CompendiumQueue } from '../compendium/CompendiumQueue';
@@ -233,19 +230,6 @@ function LayoutContent() {
         : null,
     [previewColumn, columnCollapsed, actions],
   );
-  const canonical =
-    previewColumn && itemHash !== null && data?.items ? canonicalHash(itemHash, data) : undefined;
-  const unreviewed = usePreviewReviewStore(
-    useCallback(
-      (state) =>
-        canonical === undefined || !columnCollapsed
-          ? 0
-          : Object.values(state.entries).filter(
-              (entry) => entry.canonical === canonical && entry.dirty > entry.reviewed,
-            ).length,
-      [canonical, columnCollapsed],
-    ),
-  );
 
   // A workspace tab returns to the page last open there; the current workspace keeps its page.
   const routeFor = (to: string) =>
@@ -264,9 +248,7 @@ function LayoutContent() {
     </>
   );
   const overlay = <ShellNotices />;
-  const collapseLabel = columnCollapsed
-    ? `Show preview column${unreviewed ? `, ${count(unreviewed, 'change')} not reviewed` : ''}`
-    : 'Collapse preview column';
+  const collapseLabel = columnCollapsed ? 'Show preview column' : 'Collapse preview column';
 
   return (
     <ShellColumnContext.Provider value={column}>
@@ -350,9 +332,6 @@ function LayoutContent() {
                     onClick={actions.toggle}
                   >
                     <span aria-hidden="true">{columnCollapsed ? '›' : '‹'}</span>
-                    {columnCollapsed && unreviewed > 0 && (
-                      <span className={styles.dot} aria-hidden="true" />
-                    )}
                   </button>
                 )}
               </div>
@@ -407,7 +386,7 @@ function LayoutContent() {
       </div>
       {/* Outside the inert-able shell root: native dialogs and the save session must stay usable. */}
       <SettingsPopover layout={layout} />
-      <PreviewLeaveGuard />
+      <LeaveGuard />
       <SaveController />
     </ShellColumnContext.Provider>
   );

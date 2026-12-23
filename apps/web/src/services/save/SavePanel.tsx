@@ -32,7 +32,6 @@ import { useConflictStore, useOpenConflicts, usePausedForOtherTab } from '../../
 import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
 import { useSyncedSettings } from '../../stores/settings';
 import { fillDraftCopies } from '../../stores/draftCopies';
-import { usePreviewReviewStore } from '../../stores/previewReview';
 import { publishLanguages } from '../../features/auth/permissions';
 import { CompendiumDiff } from '../../features/compendium/CompendiumDiff';
 import { SourceRef } from '../../features/compendium/SourceRef';
@@ -157,14 +156,6 @@ export function SavePanel({
   const conflicts = useOpenConflicts().filter(({ hash }) => !recoverOnly.has(hash));
   const paused = usePausedForOtherTab();
   const open = conflicts.reduce((sum, conflict) => sum + conflict.total, 0);
-  // Edits no Base/Enhanced preview has shown yet. Saving stays allowed: this only says so.
-  const unpreviewed = usePreviewReviewStore(
-    (state) =>
-      Object.entries(state.entries).filter(
-        ([hash, entry]) =>
-          entry.dirty > entry.reviewed && combinedDraftBase(Number(hash), data) === undefined,
-      ).length,
-  );
   const action = visitingTooltip ? (
     <button
       type="button"
@@ -215,12 +206,6 @@ export function SavePanel({
         </p>
         {action}
       </div>
-      {unpreviewed > 0 && (
-        <p data-unpreviewed>
-          {unpreviewed === 1 ? '1 change' : `${unpreviewed} changes`} not previewed. You can still
-          save.
-        </p>
-      )}
       {notice && <p role="status">{notice}</p>}
       {children}
     </section>

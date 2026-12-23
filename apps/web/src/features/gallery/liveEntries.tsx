@@ -99,8 +99,6 @@ function StatusDemo({ kind }: { kind: string }) {
       changes={kind === 'Unsaved'}
       panel={panel}
       onPanel={onPanel}
-      unpreviewed={kind === 'Preview waiting' ? 3 : 0}
-      reserveKey="fixture"
       preview={{ collapsed: kind === 'Preview hidden', onShow: noop }}
       conflicts={kind === 'Conflicts' ? { count: 2, onNext: noop } : undefined}
       numberStatus={
@@ -590,7 +588,6 @@ export const liveEntries: GalleryEntry[] = [
       'Parity',
       'Conflicts',
       'Numbers',
-      'Preview waiting',
       'Preview hidden',
     ].map((kind) =>
       state(kind, () => (

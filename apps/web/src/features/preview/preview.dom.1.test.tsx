@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import styles from './TooltipPreview.module.scss';
-import { act, createElement, useLayoutEffect } from 'react';
+import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -823,45 +823,21 @@ describe('PreviewColumn', () => {
       vi.useRealTimers();
     }
   });
-  it('acknowledges only the text that its deferred body actually committed', async () => {
+  it('shows only the newest text after a pause in typing', async () => {
     vi.useFakeTimers();
-    const commits: { expected: string; rendered: string }[] = [];
-    function Acknowledge({ expected }: { expected: string }) {
-      useLayoutEffect(() => {
-        commits.push({
-          expected,
-          rendered: host.querySelector('[class*="description"]')?.textContent ?? '',
-        });
-      });
-      return null;
-    }
+    const shown = () => host.querySelector('[class*="description"]')?.textContent;
     try {
-      await render({
-        baseText: 'Old text',
-        enhanced: [],
-        mode: 'base',
-        acknowledgement: <Acknowledge expected="Old text" />,
-      });
-      await render({
-        baseText: 'Skipped text',
-        enhanced: [],
-        mode: 'base',
-        acknowledgement: <Acknowledge expected="Skipped text" />,
-      });
+      await render({ baseText: 'Old text', enhanced: [], mode: 'base' });
+      await render({ baseText: 'Skipped text', enhanced: [], mode: 'base' });
       await act(async () => vi.advanceTimersByTimeAsync(20));
-      await render({
-        baseText: 'New text',
-        enhanced: [],
-        mode: 'base',
-        acknowledgement: <Acknowledge expected="New text" />,
-      });
-      expect(host.querySelector('[class*="description"]')?.textContent).toBe('Old text');
-      expect(commits.map((c) => c.expected)).toEqual(['Old text']);
-      await act(async () => vi.advanceTimersByTimeAsync(40));
-      expect(commits.map((c) => c.expected)).toEqual(['Old text', 'New text']);
-      expect(commits.every(({ expected, rendered }) => expected === rendered)).toBe(true);
+      await render({ baseText: 'New text', enhanced: [], mode: 'base' });
+      expect(shown()).toBe('Old text');
+      await act(async () => vi.advanceTimersByTimeAsync(39));
+      expect(shown()).toBe('Old text');
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(shown()).toBe('New text');
       await render({ hash: 99, baseText: 'Different document', enhanced: [], mode: 'base' });
-      expect(host.querySelector('[class*="description"]')?.textContent).toBe('Different document');
+      expect(shown()).toBe('Different document');
     } finally {
       vi.useRealTimers();
     }

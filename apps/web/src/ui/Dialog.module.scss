@@ -35,7 +35,7 @@
   }
 }
 
-// Short prompts (the preview leave guard): a narrow card, not a 60rem sheet.
+// Short prompts (the leave guard): a narrow card, not a 60rem sheet.
 .compact {
   width: min(28rem, calc(100vw - 2rem));
 }

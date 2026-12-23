@@ -6,7 +6,6 @@ import type { CompendiumData, Tooltip } from '@clarity/core';
 import type { Marks } from '@clarity/core/marks';
 import { useMarksStore } from '../src/features/marks/store';
 import { useWorkQueues } from '../src/features/queue/store';
-import { usePreviewReviewStore } from '../src/stores/previewReview';
 import { routes } from '../src/App';
 import { useCompendiumStore } from '../src/features/compendium/store';
 import { useAuthStore } from '../src/stores/auth';
@@ -144,10 +143,6 @@ Object.assign(window, {
       return {
         marks: useMarksStore.getState().marks,
         activeQueue: useWorkQueues.getState().active,
-        preview: {
-          prompt: usePreviewReviewStore.getState().prompt,
-          entries: usePreviewReviewStore.getState().entries,
-        },
       };
     },
     marks(marks: Marks) {
@@ -643,7 +638,7 @@ Object.assign(window, {
 watchSystemTheme(() => useSettingsStore.getState().device.theme);
 
 window.location.hash = `#/t/${first}`;
-// A data router, as in main.tsx: the preview leave guard needs useBlocker.
+// A data router, as in main.tsx: the leave guard needs useBlocker.
 createRoot(document.getElementById('root')!).render(
   createElement(RouterProvider, { router: createHashRouter(routes) }),
 );

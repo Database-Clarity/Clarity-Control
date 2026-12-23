@@ -259,7 +259,7 @@ try {
       await context.close();
     }
 
-    // The preview column: collapse, the unreviewed marker, the guard, expand, Alt+P.
+    // The preview column: collapse, leaving an edit it never showed, expand, Alt+P.
     {
       const { context, page } = await open(theme, { width: 1366, height: 800 });
       const toggle = page.locator('button[aria-controls="shell-left"]');
@@ -269,22 +269,12 @@ try {
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
       await page.screenshot({ path: out('collapsed') });
       await typeInEditor(page, ' more');
-      await page.locator('[data-editor-status] [data-attention]').waitFor();
-      assert.match(await page.locator('[data-editor-status]').innerText(), /1 not previewed/);
-      assert.match(await toggle.getAttribute('aria-label'), /1 change not reviewed/);
-      await page.screenshot({ path: out('collapsed-unreviewed') });
+      assert.match(await page.locator('[data-editor-status]').innerText(), /Preview hidden/);
+      assert.equal(await toggle.getAttribute('aria-label'), 'Show preview column');
 
-      // Leaving is refused; Show preview expands, focuses the column and stays.
+      // Show preview expands, focuses the column and stays.
       const hash = await page.evaluate(() => location.hash);
-      const combobox = page.getByRole('combobox', { name: 'Tooltip' });
-      await combobox.click();
-      await page.getByRole('option', { name: /Forerunner/ }).click();
-      const dialog = page.locator('dialog[open]');
-      await dialog.waitFor();
-      assert.equal(await page.evaluate(() => location.hash), hash, 'the route did not change');
-      await page.screenshot({ path: out('collapse-guard') });
-      await page.keyboard.press('Enter');
-      await dialog.waitFor({ state: 'detached' });
+      await page.locator('[data-status-preview] button').click();
       assert.equal(await columnHidden(page), false, 'Show preview expands the column');
       assert.equal(
         await page.evaluate(() => document.activeElement?.id),
@@ -292,12 +282,15 @@ try {
         'and moves focus into it',
       );
       assert.equal(await page.evaluate(() => location.hash), hash, 'and stays on the item');
-      await page.locator('[data-editor-status] [data-attention]').waitFor({ state: 'detached' });
-      // The preview has been shown with the current text: leaving works now.
+      // Collapsed again and edited: the finder still opens another item, and nothing asks.
+      await toggle.click();
+      await typeInEditor(page, ' again');
+      const combobox = page.getByRole('combobox', { name: 'Tooltip' });
       await combobox.click();
       await page.getByRole('option', { name: /Forerunner/ }).click();
       await page.waitForFunction((h) => location.hash !== h, hash);
       assert.equal(await page.locator('dialog[open]').count(), 0);
+      await toggle.click();
 
       // Alt+P toggles.
       await page.locator('body').click({ position: { x: 700, y: 400 } });

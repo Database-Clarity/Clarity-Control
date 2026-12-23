@@ -9,7 +9,6 @@ import { Layout } from './Layout';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import { reviewKey, usePreviewReviewStore } from '../../stores/previewReview';
 import { useSettingsStore } from '../../stores/settings';
 
 vi.mock('../../services/save/SavePanel', () => ({
@@ -115,17 +114,21 @@ async function press(name: string) {
 async function click(element: Element | null | undefined) {
   await act(async () => (element as HTMLElement).click());
 }
-const named = (label: string) =>
-  [...host.querySelectorAll('button')].find(
-    (button) => button.textContent?.replace(/(Enter|Esc)$/, '') === label,
-  );
+/** An edit made while the preview is collapsed, so never shown there. */
+const edited = (hash: number) => ({
+  [hash]: {
+    base: tooltip(hash),
+    next: {
+      ...tooltip(hash),
+      text: { en: { text: 'Changed', updatedAt: '2026-11-02T00:00:00Z', updatedBy: 'fixture' } },
+    },
+  },
+});
 
 beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  const values = new Map<string, string>([
-    [reviewKey('anonymous'), JSON.stringify({ 100: { canonical: 100, dirty: 1, reviewed: 0 } })],
-  ]);
+  const values = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => void values.set(key, value),
@@ -139,7 +142,7 @@ beforeEach(() => {
   };
   useDataStore.setState({ data, status: 'ready', error: null, load: async () => {} });
   useDraftStore.setState({
-    drafts: {},
+    drafts: edited(100),
     hydrated: true,
     owner: null,
     pending: 0,
@@ -148,9 +151,7 @@ beforeEach(() => {
     activate: async () => {},
   });
   useAuthStore.setState({ user: null, loading: false });
-  usePreviewReviewStore.setState({ scope: null, entries: {}, prompt: null });
-  // The preview column is collapsed: the page registers itself as the preview host, and nothing
-  // is shown until the column is expanded.
+  // The preview column is collapsed, so the preview has not shown the edit.
   useSettingsStore.getState().setPane('editor:left', { width: 336, collapsed: true });
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
@@ -180,103 +181,41 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe('stepping and the preview leave guard', () => {
-  it('consumes a blocked Shift+wheel gesture: the selection, route and history stay put', async () => {
+describe('leaving an edited tooltip whose preview was never shown', () => {
+  it('Shift+wheel steps on, and Back returns to it', async () => {
     await mount();
-    const history = router.state.historyAction;
     const event = await shiftWheel();
     expect(event.defaultPrevented).toBe(true);
+    expect(route()).toBe('/t/101');
+    expect(tooltipField().value).toBe('Sample 101');
+    // One idle second later the gesture is one history entry, whatever was edited meanwhile.
+    await act(async () => useDraftStore.setState({ drafts: { ...edited(100), ...edited(101) } }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1150);
+    });
+    expect(route()).toBe('/t/101');
+    await act(async () => router.navigate(-1));
     expect(route()).toBe('/t/100');
-    expect(tooltipField().value).toBe('Sample 100');
-    expect(dialog()?.textContent).toContain('Your changes to Sample 100');
-    expect(router.state.historyAction).toBe(history);
-    // With the prompt open, more wheel input is ignored rather than queued.
-    const again = await shiftWheel();
-    expect(again.defaultPrevented).toBe(false);
-    expect(route()).toBe('/t/100');
+    expect(dialog()).toBeNull();
   });
 
-  it('blocks arrow-key stepping before anything moves', async () => {
+  it('the arrow keys step on', async () => {
     await mount();
     await press('ArrowDown');
-    expect(route()).toBe('/t/100');
-    expect(dialog()).not.toBeNull();
-    await click(named('Stay'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(route()).toBe('/t/101');
     expect(dialog()).toBeNull();
-    await press('ArrowDown');
-    expect(route()).toBe('/t/100');
-    expect(dialog()).not.toBeNull();
   });
 
-  it('blocks choosing another tooltip from the finder', async () => {
+  it('the finder opens another tooltip', async () => {
     await mount();
     await click(tooltipField());
     const option = [...host.ownerDocument.querySelectorAll('[role="option"]')].find((element) =>
       element.textContent?.includes('Sample 102'),
     );
     await click(option);
-    expect(route()).toBe('/t/100');
-    expect(dialog()).not.toBeNull();
-    // The field shows the current item again; nothing was changed or replayed.
-    expect(tooltipField().value).toBe('Sample 100');
-  });
-
-  it('steps again once the preview has rendered the change, and a later edit re-arms it', async () => {
-    await mount();
-    await shiftWheel();
-    await click(named('Stay'));
-    await act(async () => usePreviewReviewStore.getState().acknowledge(100, 1));
-    const event = await shiftWheel();
-    expect(event.defaultPrevented).toBe(true);
-    expect(route()).toBe('/t/101');
-    expect(tooltipField().value).toBe('Sample 101');
-    expect(dialog()).toBeNull();
-    // A hidden edit on the new item blocks the next step from it.
-    await act(async () =>
-      usePreviewReviewStore.setState({
-        entries: { 101: { canonical: 101, dirty: 1, reviewed: 0 } },
-      }),
-    );
-    await shiftWheel();
-    expect(route()).toBe('/t/101');
-    expect(dialog()).not.toBeNull();
-  });
-
-  it('finishes history as origin then destination when stepping onto an unreviewed item, with no prompt', async () => {
-    usePreviewReviewStore.setState({ entries: {} });
-    const values = new Map([
-      [reviewKey('anonymous'), JSON.stringify({ 101: { canonical: 101, dirty: 1, reviewed: 0 } })],
-    ]);
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => void values.set(key, value),
-      removeItem: (key: string) => void values.delete(key),
-    });
-    await mount('/t/100');
-    await shiftWheel();
-    expect(route()).toBe('/t/101');
-    // One idle second later the restore (replace origin, push destination) must not be refused
-    // just because the item stepped onto has a change waiting.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1150);
-    });
-    expect(dialog()).toBeNull();
-    expect(route()).toBe('/t/101');
-    // Leaving the item that was stepped onto is still guarded: Back asks first, then works.
-    await act(async () => router.navigate(-1));
-    expect(route()).toBe('/t/101');
-    expect(dialog()).not.toBeNull();
-    await click(named('Stay'));
-    await act(async () => usePreviewReviewStore.getState().acknowledge(101, 1));
-    await act(async () => router.navigate(-1));
-    expect(route()).toBe('/t/100');
-    expect(dialog()).toBeNull();
-  });
-
-  it('does not touch a gesture on an item with nothing unreviewed', async () => {
-    await mount('/t/101');
-    const event = await shiftWheel();
-    expect(event.defaultPrevented).toBe(true);
     expect(route()).toBe('/t/102');
     expect(dialog()).toBeNull();
   });

@@ -2,7 +2,7 @@
 import armourIcons from './exotic-armor-icons.json';
 import { act, createContext, createElement, Profiler, useContext, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dataVersion, type CompendiumData, type Tooltip } from '@clarity/core';
 import { checkDataVersion } from '../../services/dataVersion';
 import { DraftList, draftRows } from './DraftList';
@@ -16,9 +16,8 @@ import { FinderMarkers } from './FinderMarkers';
 import { Missing, Outdated, prepareFinderMarkers, rollupFinderMarkers, savedFinderMarkers } from './finderMarkerState';
 import { FinderPicker, type PickerSection } from './FinderPicker';
 import { createMemoryRouter, Link, MemoryRouter, Outlet, Route, RouterProvider, Routes, useLocation } from 'react-router-dom';
-import { reviewKey, usePreviewReviewStore } from '../../stores/previewReview';
 import { workspaceShortcutsBlocked } from '../../ui/interaction';
-import { PreviewLeaveGuard } from './PreviewLeaveGuard';
+import { LeaveGuard } from './LeaveGuard';
 import { setUnsavedWork } from '../../stores/leaveGuard';
 import { ShellOverlay } from './ShellOverlay';
 import { ShellSlot, ShellSlotHost, ShellSlotsProvider } from './ShellSlots';
@@ -752,7 +751,7 @@ describe('FinderPicker', () => {
 });
 
 
-describe("PreviewLeaveGuard", () => {
+describe("LeaveGuard", () => {
 type Router = ReturnType<typeof createMemoryRouter>;
 
 let host: HTMLDivElement;
@@ -761,15 +760,13 @@ let root: Root;
 
 let router: Router;
 
-let show: Mock<() => void>;
-
-let stopHost: () => void;
+let values: Map<string, string>;
 
 
 function Shell() {
   return (
     <>
-      <PreviewLeaveGuard />
+      <LeaveGuard />
       <Link to="/review">Review</Link>
       <Link to="/t/12">Next item</Link>
       <Link to="/t/11">Variant</Link>
@@ -820,14 +817,26 @@ async function go(action: () => void | Promise<void>) {
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  const values = new Map<string, string>([
-    [reviewKey('anonymous'), JSON.stringify({ 10: { canonical: 10, dirty: 2, reviewed: 1 } })],
-  ]);
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => void values.set(key, value),
-    removeItem: (key: string) => void values.delete(key),
-  });
+  // As in a browser: the stored keys are the object's own, the methods are not.
+  values = new Map();
+  vi.stubGlobal(
+    'localStorage',
+    new Proxy(
+      {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => void values.set(key, value),
+        removeItem: (key: string) => void values.delete(key),
+      },
+      {
+        ownKeys: () => [...values.keys()],
+        getOwnPropertyDescriptor: (_, key) => ({
+          value: values.get(String(key)),
+          enumerable: true,
+          configurable: true,
+        }),
+      },
+    ),
+  );
   // jsdom has no modal dialogs: model the part the guard and the shortcut check rely on.
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute('open', '');
@@ -847,9 +856,6 @@ beforeEach(() => {
     } as unknown as EditorData,
   });
   useDraftStore.setState({ hydrated: true, drafts: {}, owner: null });
-  usePreviewReviewStore.setState({ scope: null, entries: {}, prompt: null, host: null });
-  show = vi.fn<() => void>();
-  stopHost = usePreviewReviewStore.getState().registerHost({ show });
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
     value: (query: string) => ({ matches: false, media: query }),
@@ -862,29 +868,39 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  stopHost();
   delete (window as { matchMedia?: unknown }).matchMedia;
   vi.unstubAllGlobals();
 });
 
 
-describe('PreviewLeaveGuard', () => {
-  it('lets an item with nothing unreviewed be left freely', async () => {
-    mount(['/t/12']);
-    await go(() => router.navigate('/review'));
+describe('LeaveGuard', () => {
+  it('lets an edited item be left by a link, Back, push, and replace', async () => {
+    useDraftStore.setState({ drafts: { 10: { base: stub(10, 'a'), next: stub(10, 'b') } } });
+    mount(['/', '/t/10']);
+    await go(() => click('Next item'));
+    expect(path()).toBe('/t/12');
+    await go(() => router.navigate(-1));
+    expect(path()).toBe('/t/10');
+    await go(() => router.navigate(-1));
+    expect(path()).toBe('/');
+    await go(() => router.navigate('/t/10'));
+    await go(() => router.navigate('/review', { replace: true }));
     expect(path()).toBe('/review');
     expect(dialog()).toBeNull();
   });
 
-  it('restores the unreviewed change after a reload and blocks a link before the page unmounts', async () => {
+  it('removes the stored records of the old preview rule, for every account, and nothing else', () => {
+    values.set('clarity-preview-review:v1:anonymous', '{"10":{"canonical":10}}');
+    values.set('clarity-preview-review:v1:7', 'not JSON');
+    values.set('clarity-settings:7', '{}');
     mount(['/t/10']);
-    expect(usePreviewReviewStore.getState().unreviewed(10)).toEqual([10]);
-    click('Review');
-    expect(path()).toBe('/t/10');
+    expect([...values.keys()]).toEqual(['clarity-settings:7']);
+  });
+
+  it('works without browser storage', () => {
+    vi.stubGlobal('localStorage', undefined);
+    mount(['/t/10']);
     expect(host.textContent).toContain('Item');
-    expect(dialog()?.hasAttribute('open')).toBe(true);
-    expect(dialog()?.textContent).toContain('Your changes to Demolitionist');
-    expect(button('Show preview')?.hasAttribute('autofocus')).toBe(true);
   });
 
   it('undecided AI changes keep the person on the item: the prompt offers only Stay', async () => {
@@ -900,6 +916,7 @@ describe('PreviewLeaveGuard', () => {
       expect(dialog()?.textContent).toContain('Decide the AI changes first');
       const names = [...dialog()!.querySelectorAll('footer button')].map((b) => b.textContent);
       expect(names).toEqual(['StayEnter']);
+      expect(workspaceShortcutsBlocked(new Event('wheel'))).toBe(true);
       click('Stay');
       expect(dialog()).toBeNull();
       expect(path()).toBe('/t/12');
@@ -910,128 +927,25 @@ describe('PreviewLeaveGuard', () => {
     expect(path()).toBe('/review');
   });
 
-  it('offers only Show preview and Stay, and Stay resets without replaying the target', async () => {
-    mount(['/t/10']);
-    click('Review');
-    const names = [...dialog()!.querySelectorAll('footer button')].map((item) => item.textContent);
-    expect(names).toEqual(['Show previewEnter', 'StayEsc']);
-    expect(dialog()?.textContent).toContain('Leaving is possible once the preview has been shown.');
-    click('Stay');
-    expect(dialog()).toBeNull();
-    expect(path()).toBe('/t/10');
-    expect(show).not.toHaveBeenCalled();
-    await go(() => new Promise((resolve) => setTimeout(resolve, 20)));
-    expect(path()).toBe('/t/10');
-  });
-
-  it('Escape means Stay, and the compact prompt has no separate close button', async () => {
-    mount(['/t/10']);
-    click('Review');
-    act(() => {
-      dialog()!.dispatchEvent(new Event('cancel', { cancelable: true }));
-    });
-    expect(dialog()).toBeNull();
-    expect(path()).toBe('/t/10');
-    click('Review');
-    expect(dialog()!.querySelector('[aria-label="Close dialog"]')).toBeNull();
-  });
-
-  it('Show preview stays on the item and then shows the column once the dialog is gone', async () => {
-    mount(['/t/10']);
-    click('Review');
-    show.mockImplementation(() => expect(dialog()).toBeNull());
-    click('Show preview');
-    expect(path()).toBe('/t/10');
-    expect(show).toHaveBeenCalledTimes(1);
-    click('Review');
-    expect(path()).toBe('/t/10');
-  });
-
-  it('allows a deliberate navigation after the preview rendered the change, and re-arms on a later edit', async () => {
-    mount(['/t/10']);
-    click('Review');
-    click('Stay');
-    act(() => usePreviewReviewStore.getState().acknowledge(10, 2));
-    click('Review');
-    expect(path()).toBe('/review');
-    expect(dialog()).toBeNull();
-    await go(() => router.navigate('/t/10'));
-    act(() => {
-      usePreviewReviewStore.setState({
-        entries: { 10: { canonical: 10, dirty: 3, reviewed: 2 } },
+  it('unsaved permissions ask on Back too: Stay keeps them, Leave discards them', async () => {
+    mount(['/', '/t/12']);
+    setUnsavedWork({ what: '3 unsaved permission changes', keeps: (to) => to === '/t/12' });
+    try {
+      await go(() => router.navigate(-1));
+      expect(path()).toBe('/t/12');
+      expect(dialog()?.textContent).toContain('You have 3 unsaved permission changes.');
+      act(() => {
+        dialog()!.dispatchEvent(new Event('cancel', { cancelable: true }));
       });
-    });
-    await go(() => router.navigate('/'));
-    expect(path()).toBe('/t/10');
-    expect(dialog()).not.toBeNull();
-  });
-
-  it('blocks Back, Forward and programmatic navigation, both push and replace', async () => {
-    mount(['/', '/t/10']);
-    for (const target of ['/review', '/']) {
-      await go(() => router.navigate(target));
-      expect(path()).toBe('/t/10');
-      click('Stay');
+      expect(dialog()).toBeNull();
+      expect(path()).toBe('/t/12');
+      await go(() => router.navigate(-1));
+      await go(() => click('Leave and discard'));
+      expect(path()).toBe('/');
+      expect(dialog()).toBeNull();
+    } finally {
+      setUnsavedWork(null);
     }
-    await go(() => router.navigate('/review', { replace: true }));
-    expect(path()).toBe('/t/10');
-    click('Stay');
-    await go(() => router.navigate(-1));
-    expect(path()).toBe('/t/10');
-    expect(dialog()).not.toBeNull();
-    click('Stay');
-    expect(dialog()).toBeNull();
-    expect(router.state.historyAction).toBe('POP');
-  });
-
-  it('does not block moving between an item and its variants, or opening Settings', async () => {
-    mount(['/t/10']);
-    await go(() => click('Variant'));
-    expect(path()).toBe('/t/11');
-    expect(dialog()).toBeNull();
-    await go(() => router.navigate('/t/10'));
-    await go(() => router.navigate('/settings'));
-    expect(path()).toBe('/settings');
-  });
-
-  it('does not guard phones', async () => {
-    Object.defineProperty(window, 'matchMedia', {
-      configurable: true,
-      value: (query: string) => ({ matches: query.includes('700px'), media: query }),
-    });
-    mount(['/t/10']);
-    click('Review');
-    expect(path()).toBe('/review');
-  });
-
-  it('is invisible without a preview host', async () => {
-    stopHost();
-    mount(['/t/10']);
-    usePreviewReviewStore.setState({ entries: { 10: { canonical: 10, dirty: 1, reviewed: 0 } } });
-    click('Review');
-    expect(path()).toBe('/review');
-  });
-
-  it('shows a prompt for a refused stepping gesture and keeps the shortcut check closed while it is open', async () => {
-    mount(['/t/10']);
-    expect(workspaceShortcutsBlocked(new Event('wheel'))).toBe(false);
-    act(() => {
-      expect(usePreviewReviewStore.getState().requestLeave('/t/10', '/t/12')).toBe(false);
-    });
-    expect(dialog()?.hasAttribute('open')).toBe(true);
-    expect(workspaceShortcutsBlocked(new Event('wheel'))).toBe(true);
-    click('Stay');
-    expect(dialog()).toBeNull();
-    expect(usePreviewReviewStore.getState().prompt).toBeNull();
-    expect(workspaceShortcutsBlocked(new Event('wheel'))).toBe(false);
-  });
-
-  it('stops watching the drafts when it unmounts', async () => {
-    mount(['/t/10']);
-    act(() => root.unmount());
-    root = createRoot(host);
-    useDraftStore.setState({ drafts: { 12: { base: stub(12, 'a'), next: stub(12, 'b') } } });
-    expect(usePreviewReviewStore.getState().entries[12]).toBeUndefined();
   });
 });
 

@@ -67,15 +67,13 @@ import { previewPieceIcon } from '../navigation/groupIcons';
 import { tooltipPath } from '../navigation/stepping';
 import { ShellSlot } from '../navigation/ShellSlots';
 import { useShellColumn } from '../navigation/ShellColumnContext';
-import { usePreviewReviewStore } from '../../stores/previewReview';
 import { useMarkupRow } from '../editor/markupRow/useMarkupRow';
 import { tooltipTextSources } from '../editor/references';
 import { corpusUsage } from '../editor/suggest/usage';
 import type { TooltipTarget } from '../editor/referenceActions';
 import { definitionPath } from '../editor/definitionPath';
 import { PreviewColumn, type EnhancedView } from '../preview';
-import { effectiveMode, previewedHashes, type PreviewMode } from '../preview/previewMode';
-import { useAcknowledgePreview } from '../navigation/useAcknowledgePreview';
+import { effectiveMode, type PreviewMode } from '../preview/previewMode';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { isCoarsePointer } from '../../ui/focus';
 import { compendiumVisit } from '../queue/compendiumVisit';
@@ -469,20 +467,6 @@ function TooltipWorkspace({
   // With a left column beside the page (desktop shell) the preview, associations and history are
   // shown there; without one (a phone, or the page on its own) they stay inline in the page.
   const column = useShellColumn();
-  const showPreview = column?.show;
-  // "Show preview" from the leave guard opens the column. A view that already shows the unseen
-  // edits (Base, Enhanced, or Compare, which shows both) is left as it is; otherwise it moves to
-  // Base, or to Enhanced for an override with unseen edits.
-  const reveal = useRef<() => void>(undefined);
-  useEffect(() => {
-    if (!showPreview) return;
-    return usePreviewReviewStore.getState().registerHost({
-      show() {
-        showPreview();
-        reveal.current?.();
-      },
-    });
-  }, [showPreview]);
   // The loading frame's pane skeletons share the page clock: once painted, the frame stays
   // until their minimum ends, even when the data arrives sooner.
   const frameHeld = useSkeletonVisible(!data, 'frame', true);
@@ -718,32 +702,11 @@ function TooltipWorkspace({
     enhancedViews.find((view) => view.hash === pickedVariant) ?? enhancedViews[0];
   const mode = effectiveMode(previewMode, phone, selectedView !== undefined);
   // What the preview shows: under Upcoming, the selection and mode come from the future views (a
-  // version the batch adds can be picked). Review and acknowledgements stay on Current's views.
+  // version the batch adds can be picked).
   const shownView = future
     ? (previewViews.find((view) => view.hash === pickedVariant) ?? previewViews[0])
     : selectedView;
   const shownMode = future ? effectiveMode(previewMode, phone, shownView !== undefined) : mode;
-  reveal.current = () => {
-    const unseen = usePreviewReviewStore.getState().unreviewed(canonical);
-    const shownNow = previewedHashes(mode, hash, selectedView);
-    if (unseen.every((variant) => shownNow.includes(variant))) return;
-    const override = enhancedViews.find((view) => !view.derived && unseen.includes(view.hash));
-    if (override && !unseen.includes(hash)) {
-      setPreviewPick({ hash, variant: override.hash });
-      setPreviewMode('enhanced');
-    } else setPreviewMode('base');
-  };
-  // A deferred preview acknowledges text only after that version actually commits. Upcoming
-  // shows the batch, not the drafts, so it acknowledges nothing.
-  const seen = column
-    ? previewedHashes(mode, hash, selectedView).map((variant) => (
-        <PreviewAck
-          key={variant}
-          variant={variant}
-          visible={!column.collapsed && !suspended && !future}
-        />
-      ))
-    : null;
   const previews = (
     <PreviewColumn
       hash={hash}
@@ -765,7 +728,6 @@ function TooltipWorkspace({
       onMode={setPreviewMode}
       variant={shownView?.hash}
       onVariant={onPreviewVariant}
-      acknowledgement={seen}
       stepping={suspended}
       onDocumentPaint={setPreviewPainted}
       loadingContent={loading || upcoming.loading}
@@ -821,22 +783,8 @@ function TooltipWorkspace({
     </div>
   );
 
-  // The editor's status bar tells how many edits the preview has not shown yet, and offers it.
-  const previewStatus = column
-    ? {
-        review: {
-          canonical,
-          scheduled: previewedHashes(mode, hash, selectedView),
-          visible: !column.collapsed && !suspended && !future,
-        },
-        collapsed: column.collapsed,
-        onShow: () => {
-          const host = usePreviewReviewStore.getState().host;
-          if (host) host.show();
-          else column.show();
-        },
-      }
-    : undefined;
+  // The editor's status bar offers the preview while its column is hidden.
+  const previewStatus = column ? { collapsed: column.collapsed, onShow: column.show } : undefined;
   const translation = translationQueue([activeBase], [lang], data.aliases)[0];
   const importLanguage = similarLanguage(lang);
   const importText = importLanguage ? activeTooltip.text[importLanguage]?.text : undefined;
@@ -1384,10 +1332,4 @@ function NoteRow({ text, actions }: { text: string; actions?: ReactNode }) {
       className={styles.noteRow}
     />
   );
-}
-
-/** Records that the preview shows this variant's current text, while the preview is visible. */
-function PreviewAck({ variant, visible }: { variant: number; visible: boolean }) {
-  useAcknowledgePreview(variant, visible);
-  return null;
 }

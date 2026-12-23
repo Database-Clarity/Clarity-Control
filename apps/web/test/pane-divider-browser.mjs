@@ -191,18 +191,17 @@ try {
     const guard = await guardContext.newPage();
     await guard.goto(`${url}?scene=guard`);
     await guard.getByRole('link', { name: 'Review changes' }).click();
-    const dialog = guard.getByRole('dialog', { name: 'Check the preview first' });
+    const dialog = guard.getByRole('dialog', { name: 'Leave without saving?' });
     await dialog.waitFor();
     assert.equal(
       await guard.evaluate(() => document.activeElement?.textContent),
-      'Show previewEnter',
-      'Enter activates Show preview',
+      'StayEnter',
+      'Enter activates Stay',
     );
-    assert.deepEqual(
-      await dialog.locator('footer button').allTextContents(),
-      ['Show previewEnter', 'StayEsc'],
-      'no bypass',
-    );
+    assert.deepEqual(await dialog.locator('footer button').allTextContents(), [
+      'StayEnter',
+      'Leave and discard',
+    ]);
     await guard.screenshot({ path: `${shots}/${theme}-guard-prompt.png` });
     await guard.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });

@@ -45,7 +45,6 @@ export function readDrafts(bucket: string, value: unknown) {
 const settingPrefixes = [
   'clarity-settings:',
   'description-editor-split',
-  'clarity-preview-review:v1:',
   'clarity-compendium-tab:',
   'clarity-compendium-advance-ms',
   'clarity-diff-raw:v1',

@@ -31,8 +31,8 @@
   border-top: 1px solid var(--editor-edge);
   container-type: inline-size;
 
-  // Narrow editors drop, by width alone: the key hints, then the position, then the preview's
-  // count text. Labels never change here: useFit (StatusBar.tsx) steps them down only as far as
+  // Narrow editors drop, by width alone: the key hints, then the position, then the
+  // preview's text. Labels never change here: useFit (StatusBar.tsx) steps them down only as far as
   // the items need (see [data-fit] below), so one label form shows at a time.
   @container (max-width: 40rem) {
     .hints {
@@ -49,9 +49,9 @@
       display: none;
     }
   }
-  // useFit drops a count that would still be cut short at the step it settles on, and with it the
+  // useFit drops a preview text that would still be cut short at the step it settles on, and with it the
   // key hints and the position where a read-only reason would be.
-  &[data-count-dropped] .previewText,
+  &[data-preview-text-dropped] .previewText,
   &[data-reason-first] .previewText,
   &[data-reason-first] .hints,
   &[data-reason-first] .position {
@@ -268,23 +268,11 @@
 }
 
 .preview {
-  &[data-inactive] {
-    visibility: hidden;
-  }
-  // Until it first shows, the idle item is fully shrinkable: a crowded bar keeps its long labels
-  // in that room instead of shortening them beside an empty gap. Reserved, it keeps its width.
-  &[data-inactive]:not([data-reserved]) {
-    overflow: hidden;
-  }
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
   gap: 0.25rem;
   min-width: 0;
-
-  &[data-attention] {
-    color: var(--warn);
-  }
 }
 
 .previewText {

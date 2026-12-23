@@ -8,7 +8,6 @@ import { compendiumDataUrl } from '../../services/compendium';
 import type { DraftStorage, Drafts } from '../../services/draftStorage';
 import { batchBucketKey, batchDraftKey } from '../../services/scheduled/batchDraftSchema';
 import { conflictsKey, conflictSessionKey } from '../../stores/conflicts';
-import { reviewKey } from '../../stores/previewReview';
 import { deviceKey, layoutKey, settingsKey } from '../../stores/settings';
 import { advanceKey } from '../compendium/advanceSetting';
 import { emptyProgress, reviewStorageKey } from '../compendium/reviewProgress';
@@ -472,7 +471,6 @@ describe('snapshot parsing', () => {
         settingsKey('anonymous'),
         deviceKey,
         layoutKey,
-        reviewKey(user),
         conflictsKey(user),
         conflictSessionKey(user, 1234567890),
         `clarity:global-draft:${user}:g-0123456789abcdef:en`,
@@ -831,7 +829,6 @@ describe('storage census', () => {
     'services/draftStorage.ts',
     'services/scheduled/batchDrafts.ts',
     'stores/conflicts.ts',
-    'stores/previewReview.ts',
     'stores/settings.ts',
   ];
   /** Caches, sign-in, what lives in one tab, view state, and requests the server already has. */

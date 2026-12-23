@@ -1,7 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMemo } from 'react';
 import type { EditorData } from '../../stores/data';
-import { usePreviewReviewStore } from '../../stores/previewReview';
 import { tooltipPath } from '../navigation/stepping';
 import type { WorkQueue } from '../queue/model';
 import { startQueue } from '../queue/start';
@@ -60,12 +59,6 @@ export function MarkedWorkThrough({
         const first = items[0];
         if (!first) return;
         first.path = tooltipPath(first.hash, search, group);
-        if (
-          !usePreviewReviewStore
-            .getState()
-            .requestLeave(location.pathname, first.path.split('?')[0])
-        )
-          return;
         const target = startQueue({
           source: 'marks',
           scope: 'shown',

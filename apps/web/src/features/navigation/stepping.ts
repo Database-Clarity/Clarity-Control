@@ -224,23 +224,9 @@ export function createWheelStepper() {
   };
 }
 
-/**
- * What the preview leave guard decides for stepping. Both are asked before any stepping state or
- * history changes.
- */
-export interface SteppingGuard {
-  /** May the current item be left for `to`? When not, the guard has shown its prompt. */
-  allow(from: string, to: string): boolean;
-  /** Changes whenever a change was made or cleared; a gesture older than that is no longer allowed. */
-  epoch(): number;
-  /** Runs the history navigations of an allowed gesture so the guard does not stop them. */
-  authorized(run: () => void): void;
-}
-
 // Keep the pre-gesture route in history, not every intermediate wheel tick.
 export function createStepping(
   navigate: NavigateTo,
-  guard?: SteppingGuard,
   frames?: {
     request(run: () => void): number;
     cancel(id: number): void;
@@ -251,7 +237,6 @@ export function createStepping(
   let origin: string | undefined;
   let destination: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let permittedAt: number | undefined;
   let frame: number | undefined;
   let frameGeneration = 0;
   let landed: string | undefined;
@@ -263,11 +248,10 @@ export function createStepping(
     origin = undefined;
     destination = undefined;
     landed = undefined;
-    permittedAt = undefined;
     frames?.end?.(committed);
   }
   function land(landNavigate: NavigateTo) {
-    if ((frames?.allow && !frames.allow()) || (guard && permittedAt !== guard.epoch())) {
+    if (frames?.allow && !frames.allow()) {
       destination = landed;
       if (!destination) cancel();
       return;
@@ -284,18 +268,12 @@ export function createStepping(
     land(landNavigate);
   }
   function commit() {
-    // The two navigations restore the history shape of one gesture that was already allowed. If an
-    // edit or a navigation happened since, that allowance is spent: leave history as it is.
-    const valid = !guard || permittedAt === guard.epoch();
-    const committed = Boolean(valid && origin && destination && origin !== destination);
+    // The two navigations restore the history shape of one gesture.
+    const committed = Boolean(origin && destination && origin !== destination);
     if (committed && origin && destination) {
-      const [from, to] = [origin, destination];
-      const run = () => {
-        navigate(from, { replace: true });
-        navigate(to, { replace: false });
-      };
-      if (guard) guard.authorized(run);
-      else run();
+      const to = destination;
+      navigate(origin, { replace: true });
+      navigate(to, { replace: false });
     }
     cancel(committed);
   }
@@ -303,17 +281,9 @@ export function createStepping(
     get target() {
       return destination;
     },
-    /** Returns false, having changed nothing, when the guard refuses or there is nothing to step to. */
-    step(from: string, to: string): boolean {
-      if (guard && !guard.allow(from, to)) {
-        // A refused gesture ends here: no selection movement. What it already stepped through was
-        // allowed, so history is finished as usual instead of losing the origin entry.
-        commit();
-        return false;
-      }
+    step(from: string, to: string) {
       origin ??= from;
       destination = to;
-      permittedAt = guard?.epoch();
       if (!frames) {
         navigate(to, { replace: true });
         landed = to;
@@ -329,7 +299,6 @@ export function createStepping(
       }
       clearTimeout(timer);
       timer = setTimeout(commit, 1000);
-      return true;
     },
     commit,
     flush,

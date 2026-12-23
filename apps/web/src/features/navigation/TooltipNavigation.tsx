@@ -39,7 +39,6 @@ import { createPortal, flushSync } from 'react-dom';
 import type { EditorData } from '../../stores/data';
 import type { Item } from '../../services/generator';
 import { useDraftStore } from '../../stores/drafts';
-import { usePreviewReviewStore } from '../../stores/previewReview';
 import {
   useWorkspaceShortcutOwner,
   workspaceShortcutOwners,
@@ -76,7 +75,6 @@ import {
   wheelStep,
   type Entry,
   type StepTarget,
-  type SteppingGuard,
 } from './stepping';
 import { swipeStep } from './swipeStep';
 import { useSettingsStore } from '../../stores/settings';
@@ -149,14 +147,7 @@ import {
   type QueueStepper,
 } from '../queue/worklistStepping';
 
-// Stepping asks the preview leave guard before it moves anything; see createStepping.
-const pathname = (route: string) => route.split('?')[0];
 const noIdentities: Record<string, GlobalIdentity> = {};
-const steppingGuard: SteppingGuard = {
-  allow: (from, to) => usePreviewReviewStore.getState().requestLeave(pathname(from), pathname(to)),
-  epoch: () => usePreviewReviewStore.getState().epoch,
-  authorized: (run) => usePreviewReviewStore.getState().authorized(run),
-};
 
 interface Row {
   global?: GlobalDefinition;
@@ -663,7 +654,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       : noMarkers;
   const urgentTarget = useSteppingActivity((state) => state.target);
   const route = finderRoute(
-    pathname(urgentTarget ?? location.pathname),
+    urgentTarget?.split('?')[0] ?? location.pathname,
     urgentTarget ? (urgentTarget.split('?')[1] ?? '') : location.search,
   );
   const hash = selection?.sourceHash ?? route.hash;
@@ -806,7 +797,6 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         // intermediate entry and pushes exactly once at gesture commit.
         if (!useSteppingActivity.getState().deferWorkspace) resumeNewest();
       },
-      steppingGuard,
       typeof requestAnimationFrame === 'function'
         ? {
             request: (run) =>
@@ -869,7 +859,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     return { where, hash: route.hash, ...placeOf(route.hash, route.search) };
   };
   /**
-   * Moves to `target` unless there is none (the scope's end) or the guard refuses. `state` is the
+   * Moves to `target` unless there is none (the scope's end). `state` is the
    * queue visit of a worklist step.
    */
   const stepTo = (target: StepTarget | undefined, state?: unknown) => {
@@ -883,8 +873,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     const here = `${current.current.pathname}${current.current.search}`;
     if (state !== undefined && target.from === here) rememberOrigin(here, current.current.state);
     rememberStep(target.to.path, state);
-    // Refused before anything moves: the selection, the pending history entry and the timer stay.
-    if (!stepping.step(target.from, target.to.path)) return false;
+    stepping.step(target.from, target.to.path);
     pulseStepping(landNewest, resumeNewest);
     return true;
   };
@@ -1303,16 +1292,13 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     };
   }, [variant, sheetOpen]);
 
-  /** True when the navigation went ahead (the guard did not refuse it). */
-  function choose(target: number, scopeParam?: string | null, global?: GlobalDefinition): boolean {
+  function choose(target: number, scopeParam?: string | null, global?: GlobalDefinition) {
     stepping.commit();
     const path = global
       ? declarationPath(global, location.search)
       : tooltipPath(target, location.search, scopeParam);
-    if (!steppingGuard.allow(location.pathname, path)) return false;
     pulseStepping();
     navigate(path);
-    return true;
   }
   function commit(row: Row | undefined) {
     if (!row) return;
@@ -1325,9 +1311,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       return;
     }
     restore();
-    // A refused (guarded) navigation leaves the route; the field shows the current item again.
-    // On the phone the chosen row opens its item and the sheet closes (a refused one stays, so
-    // the prompt that explains why is not the only thing on screen).
+    // On the phone the chosen row opens its item and the sheet closes.
     // A row of an All list keeps the All scope; a weapon's own rows keep the weapon's.
     const scopeParam =
       markedRowScope(row) ??
@@ -1335,7 +1319,8 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         ? (scopeValue({ hash: row.hash, group: row.group }, Boolean(row.all), grouped.firstGroup) ??
           null)
         : null);
-    if (choose(row.hash, scopeParam, row.global) && variant === 'sheet') closeSheet?.();
+    choose(row.hash, scopeParam, row.global);
+    if (variant === 'sheet') closeSheet?.();
   }
   const commitRef = useRef(commit);
   commitRef.current = commit;

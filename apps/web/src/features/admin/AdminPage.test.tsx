@@ -10,7 +10,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useUnsavedWork } from '../../stores/leaveGuard';
 import { useMarksStore } from '../marks/store';
 import type { User } from '../../services/api';
-import { PreviewLeaveGuard } from '../navigation/PreviewLeaveGuard';
+import { LeaveGuard } from '../navigation/LeaveGuard';
 import { AdminPage } from './AdminPage';
 
 vi.mock('../../services/api', async (original) => ({
@@ -52,7 +52,7 @@ let router: ReturnType<typeof createMemoryRouter>;
 function Shell() {
   return (
     <>
-      <PreviewLeaveGuard />
+      <LeaveGuard />
       <Link to="/translations">Translations</Link>
       <Outlet />
     </>
