@@ -234,6 +234,22 @@ describe('what Replace all leaves alone', () => {
     start('plain', '^(.*)$', '• $1');
     expect(note()).toBe('');
   });
+  it('says it for a single Replace too, and goes on to the next match', () => {
+    open('Gain <arc/> damage\nplain');
+    press('re');
+    type('search', '^(.*)$');
+    type('replace', '• $1');
+    press('replace');
+    expect(note()).toBe('');
+    press('replace');
+    const words = '1 match not replaced: it touches a symbol or hidden code. Change it in Raw.';
+    expect(note()).toBe(words);
+    expect(element('.cm-announced').textContent).toContain(words);
+    expect(selected()).toBe('plain');
+    press('replace');
+    expect(text()).toBe('Gain <arc/> damage\n• plain');
+    expect(note()).toBe('');
+  });
   it('never writes the character of a symbol that a look-ahead reached', () => {
     start('Gain <arc/> damage\nGain more', 'Gain (?=(.*))', '$1 ');
     expect(text()).toBe('Gain <arc/> damage\nmore more');

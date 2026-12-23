@@ -174,7 +174,7 @@ function finder(state: EditorState) {
   };
 }
 
-/** Replace all left matches as they are: what the widget says about it. */
+/** Replace or Replace all left matches as they are: what the widget says about it. */
 export const leftAlone = StateEffect.define<string>();
 const leftMessage = (count: number) =>
   count === 1
@@ -194,8 +194,14 @@ export function replaceMatch(view: EditorView): boolean {
     view.dispatch({ selection: { anchor: from } });
     return findNext(view);
   }
-  const insert = match.precise ? found.replacement(match) : null;
-  if (insert === null) return findNext(view);
+  if (!match.precise) return findNext(view);
+  const insert = found.replacement(match);
+  if (insert === null) {
+    findNext(view);
+    const note = leftMessage(1);
+    view.dispatch({ effects: [leftAlone.of(note), EditorView.announce.of(note)] });
+    return true;
+  }
   const changes = replaceDrawn(found.seen.drawn, [{ from, to, insert }]);
   view.dispatch({
     changes,

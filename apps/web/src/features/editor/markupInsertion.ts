@@ -373,6 +373,8 @@ interface InsertionOptions {
   link?: boolean;
   lineStyle?: string;
   elementIcon?: boolean;
+  /** The new markup: a base and enhanced pair in it cannot go into or around another pair. */
+  insert?: string;
 }
 
 type InsertionCheck = (
@@ -412,6 +414,16 @@ function createChecker(state: EditorState, globals: MarkupGlobals): InsertionChe
     const { probe, analysis } = entry;
     const to = options.typed ? range.from : range.to;
     if (options.elementIcon && tagSourceBlock(probe, range.from, to)) return 'context';
+    if (options.insert?.includes('{{')) {
+      const { from } = probe.doc.lineAt(range.from);
+      const pairs = baseEnhancedPairs(probe.sliceDoc(from, probe.doc.lineAt(to).to));
+      if (
+        pairs.some((pair) =>
+          intersects(range.from, to, { from: from + pair.from, to: from + pair.to }),
+        )
+      )
+        return 'context';
+    }
     if (!analysis) return 'expansion';
     if (options.link && analysis.preparedTables.some((table) => intersects(range.from, to, table)))
       return 'table-link';
