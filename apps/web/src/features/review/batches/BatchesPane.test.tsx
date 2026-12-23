@@ -244,10 +244,15 @@ async function mount(
   const root = createRoot(host);
   await act(async () => root.render(<RouterProvider router={router} />));
   const settle = async (done: () => boolean = () => true) => {
-    for (let i = 0; i < 400 && !done(); i++)
-      await act(async () => {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      });
+    await vi.waitFor(
+      async () => {
+        await act(async () => {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        });
+        if (!done()) throw new Error(`Never settled: ${done}\n${host.textContent}`);
+      },
+      { timeout: 10_000, interval: 1 },
+    );
     for (let i = 0; i < 6; i++)
       await act(async () => {
         await new Promise<void>((resolve) => setImmediate(resolve));
@@ -261,7 +266,8 @@ async function mount(
     await act(async () => target.click());
   };
   const detail = () => host.querySelector<HTMLElement>('main [data-batch]');
-  await settle(() => Boolean(detail()) || Boolean(host.querySelector('main p')));
+  const listed = () => media.matches && Boolean(host.querySelector('[data-batch-row]'));
+  await settle(() => Boolean(detail() || host.querySelector('main p')) || listed());
   return {
     host,
     router,
