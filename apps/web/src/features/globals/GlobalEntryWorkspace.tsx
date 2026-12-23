@@ -7,6 +7,7 @@ import {
 } from 'react';
 import {
   Link,
+  Navigate,
   useLocation,
   useNavigate,
   useNavigationType,
@@ -64,7 +65,7 @@ import { globalUsageIndex, type GlobalUsages } from './usages';
 /**
  * `/globals/:id` (stable ID): a global opens in the tooltip editor's own slots. Header finder,
  * left column preview, the definition in the main editor, and Usages / Translations / History in
- * the right pane. An empty entry ID opens the first entry.
+ * the right pane. An empty entry ID goes to the first entry's own address, which the header reads.
  *
  * Every change here is a draft like a tooltip's, saved with them by the one Save.
  */
@@ -349,6 +350,8 @@ function Workspace({
     // A global nobody saved is gone with its draft.
     if (!saved) update({ entry: '' });
   }
+  if (!entryId && openId)
+    return <Navigate to={{ pathname: `/globals/${openId}`, search: location.search }} replace />;
   if (!global || !base)
     return (
       <article className={`${page.page} ${styles.workspace}`}>
@@ -589,6 +592,7 @@ function Workspace({
     <article className={page.page}>
       <h1 className={page.srOnly}>{name}</h1>
       <VariantWorkspace
+        tooltip={openId}
         header={header}
         editor={editor}
         preview={column ? null : <div className={page.inlinePreview}>{left}</div>}

@@ -297,7 +297,7 @@ it('creates, renames, and removes as drafts', async () => {
   await runAction('Remove');
   await submit();
   expect(drafts()).toEqual({});
-  expect(path).toBe('/globals');
+  expect(path).toBe(`/globals/${catalogue()[0]!.id}`);
 
   await act(async () => navigate('/globals/g_damage0001'));
   await runAction('Rename');
@@ -312,6 +312,36 @@ it('creates, renames, and removes as drafts', async () => {
   await act(async () => button('Keep it').click());
   expect(drafts()).toEqual({});
   expect(host.querySelector('h1')!.textContent).toBe('Damage');
+});
+
+it('goes to the first global by its own address, so the header names it', async () => {
+  load();
+  await mount('/globals?lang=de');
+  expect(path).toBe(`/globals/${catalogue()[0]!.id}?lang=de`);
+});
+
+it('keeps what was typed for a new global until Cancel', async () => {
+  load();
+  await mount('/globals/g_damage0001');
+  const fields = () =>
+    [...document.querySelectorAll<HTMLInputElement>('form input, form textarea')].map(
+      (field) => field.value,
+    );
+  await runAction('Create global');
+  await type('Name', 'Burst');
+  await type('Definition body', '30%');
+  await act(async () => {
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  });
+  expect(document.querySelector('form')).toBeNull();
+  await runAction('Rename');
+  expect(fields()).toEqual(['Damage']);
+  await act(async () => button('Cancel').click());
+  await runAction('Create global');
+  expect(fields()).toEqual(['Burst', '30%']);
+  await act(async () => button('Cancel').click());
+  await runAction('Create global');
+  expect(fields()).toEqual(['', '']);
 });
 
 it.each([
