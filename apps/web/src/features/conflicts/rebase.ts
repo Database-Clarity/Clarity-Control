@@ -3,6 +3,7 @@ import {
   languages,
   mergeTextWithMarkers,
   merge3,
+  resolveConflictMarkers,
   stableStringify,
   tooltipSchema,
   writeConflictMarkers,
@@ -86,10 +87,11 @@ export function rebaseConflict(
     const theirs = head.text[lang]?.text ?? '';
     const stamp = label(head.text[lang]);
     let result = mergeTextWithMarkers(base.text[lang]?.text ?? '', mine, theirs, stamp);
-    // The merge would bring a removed line back: ask about the whole text instead.
+    // The merge would bring a removed line back: ask about the whole text instead. Mine keeps
+    // their other changes.
     if (conflict.returning?.includes(field)) {
       const lines = (text: string) => text.split(/\r?\n/);
-      const kept = lines(result.conflicts ? mine : result.text);
+      const kept = lines(resolveConflictMarkers(result.text, 'mine'));
       const eol = `${mine}${theirs}`.includes('\r\n') ? '\r\n' : '\n';
       result = { text: writeConflictMarkers(kept, lines(theirs), stamp, eol), conflicts: 1 };
     }

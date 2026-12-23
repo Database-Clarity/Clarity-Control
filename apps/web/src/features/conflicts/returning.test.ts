@@ -56,16 +56,20 @@ it('asks when a replaced line was put back, and beside another clash', async () 
   expect((await merge(base, make('one\ntwo\nthree', 2), mine)).markers).toBe(1);
 
   const both = make('one\ntwo\nmy three\nmy line', 1);
-  const head = make('one\ntwo\ntheir three', 2);
+  const head = make('one changed\ntwo\ntheir three', 2);
   history(base, make('one\ntwo\nthree\nmy line', 1), head);
   const { markers, text } = await merge(base, head, both);
   expect(markers).toBe(1);
-  expect(text).toContain('one\ntwo\nmy three\nmy line\n=======\none\ntwo\ntheir three\n');
+  // Mine still has their other change.
+  expect(resolveConflictMarkers(text, 'mine')).toBe('one changed\ntwo\nmy three\nmy line');
+  expect(resolveConflictMarkers(text, 'theirs')).toBe('one changed\ntwo\ntheir three');
 });
 
 it.each([
   ['emptied the text', 'one', 'one\nmy line', ''],
   ['left a blank line', 'one', 'one\n\nmy line', 'one\n'],
+  ['left a blank line after two paragraphs', 'p1\n\np2', 'p1\n\np2\n\nmy', 'p1\n\np2\n'],
+  ['kept CRLF line ends', 'one\r\ntwo', 'one\r\ntwo\r\nmy', 'one\r\ntwo\r\n'],
   ['left a blank line, and mine replaced one', 'one\n\ntwo', 'one\n\nmine', 'one\n'],
 ])('asks one question when they %s', async (_, start, mineText, theirs) => {
   const [base, mine, head] = [make(start, 0), make(mineText, 1), make(theirs, 2)];
