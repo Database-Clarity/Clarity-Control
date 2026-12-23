@@ -61,11 +61,12 @@ const shownList = (account: string) =>
   };
 
 let last: { raw: string; value: RejectedDrafts } = { raw: '', value: {} };
-/** The current account's rejections; the same object until they change. */
+/** The current account's rejections; the same object until a stored text changes. */
 export function rejectedDrafts(): RejectedDrafts {
   const account = scope();
-  const kept = readRaw(rejectedKey(account));
-  const raw = `${account} ${kept ?? `${readRaw(syncedKey(account))} ${readRaw(sentKey(account))}`}`;
+  // All three texts: a damaged list can look the same twice while what stands in for it changed.
+  const texts = [rejectedKey, syncedKey, sentKey].map((key) => readRaw(key(account)));
+  const raw = JSON.stringify([account, ...texts]);
   if (raw !== last.raw) last = { raw, value: shownList(account) };
   return last.value;
 }
