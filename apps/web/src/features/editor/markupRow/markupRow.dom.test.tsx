@@ -1475,6 +1475,15 @@ describe('the markup row', () => {
     expect(at('inline:bold', 8, 10)).toBe('Deals {{<bold 15 />}{17}} damage');
     expect(at('inline:bold', 12, 14)).toBe('Deals {{15}{<bold 17 />}} damage');
     expect(at('inline:bold', 6, 16)).toBe('Deals <bold {{15}{17}} /> damage');
+    for (const id of ['inline:bold', 'pve', 'pvp'])
+      for (const [from, to] of [
+        [6, 16],
+        [0, doc.length],
+      ] as const) {
+        const text = at(id, from, to);
+        expect(text, `${id} around ${from}-${to}`).toMatch(/<\w+ .*\{\{15\}\{17\}\}.* \/>/);
+        expect(text.split('{{')).toHaveLength(2);
+      }
     expect(at('icon:primary', 6)).toBe('Deals <primary/>{{15}{17}} damage');
     // A pair never goes into, or around, another pair; beside it is fine.
     for (const [from, to] of [
