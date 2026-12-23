@@ -200,7 +200,13 @@ export function MarksControl({
     >
       <div ref={panel} className={styles.panel} data-entry-marks-popup>
         <strong>Entry marks</strong>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p role="alert">
+            {error}
+            {!ready &&
+              (allowed ? ' Choose Reload marks to try again.' : ' Reload the page to try again.')}
+          </p>
+        )}
         {allowed && <MarkSyncFailure />}
         {ready && !rows.length && <p>No marks on this entry.</p>}
         {rows.map((row, position) =>

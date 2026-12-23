@@ -275,12 +275,13 @@ export const useMarksStore = create<MarksState>((set, get) => {
           if (!active()) return;
           const marks = await fetchMarks(identity.user);
           if (active()) get().accept(marks);
-        } catch (error) {
+        } catch {
           if (active())
             set({
               writable: false,
               ready: false,
-              error: `Marks unavailable; read-only. ${errorMessage(error)} Reload the page to retry.`,
+              // What to do is said where it is shown: the way to try again differs.
+              error: 'The marks could not be loaded.',
             });
         } finally {
           if (active()) {

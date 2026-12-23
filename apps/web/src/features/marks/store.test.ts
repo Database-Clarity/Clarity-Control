@@ -94,7 +94,7 @@ it.each([
   expect(useMarksStore.getState()).toMatchObject({
     ready: false,
     writable: false,
-    error: expect.stringContaining('Marks unavailable; read-only.'),
+    error: 'The marks could not be loaded.',
   });
   api.mockImplementation(async () => Response.json(marksPage(marks)));
   await useMarksStore.getState().load();
