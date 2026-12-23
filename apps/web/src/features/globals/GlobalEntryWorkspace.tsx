@@ -188,7 +188,8 @@ function Workspace({
   );
   const paneBody = useRef<HTMLDivElement>(null);
   const [paneVisible, setPaneVisible] = useState(false);
-  const hasEntry = global !== undefined;
+  // Without an ID the page only redirects: there is no pane to watch yet.
+  const hasEntry = Boolean(entryId) && global !== undefined;
   useEffect(() => {
     const pane = paneBody.current;
     if (!pane) {

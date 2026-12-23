@@ -7,6 +7,7 @@ import {
   Routes,
   useLocation,
   useNavigate,
+  useParams,
   type NavigateFunction,
 } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -347,6 +348,49 @@ it('goes to the first global by its own address, so the header names it', async 
   load();
   await mount('/globals?lang=de');
   expect(path).toBe(`/globals/${catalogue()[0]!.id}?lang=de`);
+});
+
+it('loads the usages after going on from /globals, also without idle callbacks', async () => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private seen: (entries: unknown[]) => void) {}
+      observe() {
+        this.seen([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
+  load();
+  // One component for both addresses, as in the app: it stays mounted through the redirect.
+  function Page() {
+    return (
+      <GlobalEntryWorkspace
+        actor={{ role: 'maintainer', languages: [] }}
+        entryId={useParams().id ?? ''}
+      />
+    );
+  }
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () =>
+    root!.render(
+      <MemoryRouter initialEntries={['/globals']}>
+        <Routes>
+          <Route path="/globals" element={<Page />} />
+          <Route path="/globals/:id" element={<Page />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  expect(host.querySelector('h1')).not.toBeNull();
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(host.textContent).not.toContain('Finding usages…');
+  });
 });
 
 it('keeps what was typed for a new global until Cancel', async () => {

@@ -269,6 +269,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
     const id = restore.worklistId;
     const attempt = ++openRequest.current;
     setUnopened(null);
+    setError('');
     if (id && data) {
       try {
         items = savedItems((await loadWorklist(id)).items, useDataStore.getState().data ?? data);
