@@ -38,6 +38,7 @@ import {
   type SnippetDraft,
   type SnippetErrors,
   type SnippetNotice,
+  type ChangedSnippet,
 } from './SnippetFields';
 import { conflictMessage, SnippetScopeNote } from './SnippetManager';
 import { SnippetWords, type SnippetCounts } from './SnippetTranslations';
@@ -137,6 +138,8 @@ function TeamList({
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<SnippetNotice | null>(null);
+  /** Stays as long as its form: start() clears it. */
+  const [changed, setChanged] = useState<ChangedSnippet | null>(null);
   const [source, setSource] = useState('');
   const { ask, dialog } = useUnsavedForm(unsavedSnippet(editing, draft), onUnsaved);
   const mine = usePersonalSnippets(true);
@@ -180,7 +183,7 @@ function TeamList({
     setDraft(next.draft);
     setErrors({});
     setChecked(false);
-    setNotice(next.notice);
+    setChanged(next.changed);
   }
 
   const list = team ?? [];
@@ -226,6 +229,7 @@ function TeamList({
   function start(target: CustomSnippet | 'new') {
     setEditing(target);
     setDraft(target === 'new' ? blank : draftOf(target));
+    setChanged(null);
     setErrors({});
     setChecked(false);
     setDeleting(false);
@@ -282,7 +286,7 @@ function TeamList({
             if (checked) setErrors(snippetErrors(next, others(editing)));
           }}
         />
-        <ChangedNotice notice={notice} />
+        <ChangedNotice changed={changed} />
         <div className={styles.actions}>
           <button type="submit" data-primary data-save disabled={busy}>
             {busy && !notice ? 'Saving…' : editing === 'new' ? 'Save snippet' : 'Save changes'}
@@ -293,7 +297,6 @@ function TeamList({
             onClick={() => {
               setFocus(editing === 'new' ? '[data-new]' : `[data-edit="${editing.id}"]`);
               setEditing(null);
-              if (notice?.kind === 'changed') setNotice(null);
             }}
           >
             Cancel
@@ -402,7 +405,6 @@ function TeamList({
         </button>
       </div>
       {notice &&
-        notice.kind !== 'changed' &&
         (notice.kind === 'done' ? (
           <p className={styles.notice} role="status">
             {notice.text}

@@ -178,3 +178,77 @@ it('keeps the form of a type removed elsewhere, cannot save it, and forgets it o
   expect(host.textContent).not.toContain('elsewhere');
   expect(host.querySelector('form')).toBeNull();
 });
+/** One box of "Shown to" or "In languages". */
+const tick = (legend: string, label: string) =>
+  act(async () =>
+    [...host.querySelectorAll('fieldset')]
+      .filter((item) => item.querySelector(':scope > legend')?.textContent === legend)
+      .flatMap((item) => [...item.querySelectorAll('label')])
+      .find((item) => item.textContent?.trim() === label)!
+      .querySelector('input')!
+      .click(),
+  );
+it('follows the roles somebody else chose when only the languages were changed here', async () => {
+  type('y')!.scope = limited;
+  await openDuringSave('Yankee', () => tick('In languages', 'All languages'));
+  await click('Save type');
+  await settled();
+  expect(type('y')!.scope?.roles).toEqual(['maintainer']);
+  expect(type('y')!.scope?.languages).toBeDefined();
+});
+it('follows the newer roles after a refused save, too', async () => {
+  await click('Edit Yankee');
+  await tick('In languages', 'All languages');
+  type('y')!.scope = limited;
+  await click('Save type');
+  await settled();
+  await click('Discard changes');
+  await click('Save type');
+  await settled();
+  expect(type('y')!.scope?.roles).toEqual(['maintainer']);
+  expect(type('y')!.scope?.languages).toBeDefined();
+});
+it('keeps the words while Retry fails, and closes once it works', async () => {
+  const online = vi.mocked(apiRequest).getMockImplementation()!;
+  await click('Edit Yankee');
+  await name('Yankee two');
+  vi.mocked(apiRequest).mockRejectedValue(new Error('Offline'));
+  await click('Save type');
+  await settled();
+  for (let turn = 0; turn < 2; turn++) {
+    await click('Retry mark changes');
+    await settled();
+    expect(nameField().value).toBe('Yankee two');
+    expect(host.textContent).not.toContain(notice);
+  }
+  vi.mocked(apiRequest).mockImplementation(online);
+  await click('Retry mark changes');
+  await settled();
+  expect(type('y')!.label).toBe('Yankee two');
+  expect(host.textContent).not.toContain(notice);
+  expect(host.querySelector('form')).toBeNull();
+});
+it.each([true, false])(
+  'keeps the words of two saves in a row when they are refused (second one sent: %s)',
+  async (send) => {
+    let release!: () => void;
+    gate = new Promise((resolve) => (release = resolve));
+    await click('Edit Yankee');
+    await name('Yankee two');
+    type('y')!.scope = limited;
+    await click('Save type');
+    await click('Edit Yankee two');
+    await colour('red');
+    if (send) await click('Save type');
+    await act(async () => {
+      gate = undefined;
+      release();
+    });
+    await settled();
+    expect(nameField().value).toBe('Yankee two');
+    await click('Discard changes');
+    await click('Save type');
+    await settled();
+    expect(type('y')).toMatchObject({ label: 'Yankee two', colour: 'red', scope: limited });
+  },
+);

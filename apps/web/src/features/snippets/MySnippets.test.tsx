@@ -223,3 +223,25 @@ it('signing out names the text kept while Settings is closed, and drops it', asy
   await open();
   expect(area()).toBeNull();
 });
+it('keeps the newer version in sight as long as the form is open', async () => {
+  const other = { id: 'me:2', label: 'Other', template: 'Other text' };
+  stored(mine, other);
+  await close();
+  await open();
+  await click('Edit Mine');
+  await write('My text');
+  vi.mocked(api.savePersonalSnippet).mockRejectedValueOnce(new api.SnippetConflictError(null));
+  await click('Save changes');
+  stored({ ...mine, template: 'Elsewhere' }, other);
+  await click('Reload');
+  await click('Delete Other');
+  await click('Keep');
+  expect(host.querySelector('form')?.textContent).toContain('Elsewhere');
+  await close();
+  await open();
+  expect(area()?.value).toBe('My text');
+  expect(host.querySelector('form')?.textContent).toContain('Elsewhere');
+  await click('Edit Other');
+  await click('Discard changes');
+  expect(host.querySelector('form')?.textContent).not.toContain('Elsewhere');
+});

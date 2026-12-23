@@ -104,11 +104,16 @@ function ScopeOptions<T extends string>({
   );
 }
 
+/** Always in one order, so that two of them can be compared. */
+const scopeOf = (scope: MarkType['scope']) => ({
+  roles: scope?.roles,
+  languages: scope?.languages,
+});
 /** What a type's form can change. */
 const fieldsOf = (type: MarkType) => ({
   label: type.label,
   colour: type.colour,
-  scope: type.scope ?? {},
+  scope: scopeOf(type.scope),
 });
 type Fields = ReturnType<typeof fieldsOf>;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -139,8 +144,12 @@ export function MarkTypes({
   const [removing, setRemoving] = useState(false);
   const opened = useRef<string | undefined>(undefined);
   /** The fields as the form opened, to tell whether anything was changed. */
-  const [untouched, setUntouched] = useState<Fields>({ label: '', colour: 'neutral', scope: {} });
-  const fields: Fields = { label, colour, scope };
+  const [untouched, setUntouched] = useState<Fields>({
+    label: '',
+    colour: 'neutral',
+    scope: scopeOf({}),
+  });
+  const fields: Fields = { label, colour, scope: scopeOf(scope) };
   /** The type of the open form was removed elsewhere. */
   const gone = !!editing && editing !== 'new' && !marks.types.some((type) => type.id === editing);
   const { ask, dialog } = useUnsavedForm(
@@ -158,6 +167,11 @@ export function MarkTypes({
   /** The type of the open form, once the type or its marks changed elsewhere. */
   const [changed, setChanged] = useState<string | null>(null);
   const allowed = user?.role === 'maintainer';
+  const fill = (next: Fields) => {
+    setLabel(next.label);
+    setColour(next.colour);
+    setScope(next.scope);
+  };
   const close = () => {
     setEditing(null);
     setLabel('');
@@ -166,39 +180,69 @@ export function MarkTypes({
     setRemoving(false);
     setChanged(null);
   };
-  // Saving a form compares with the marks as they are now, so the fields nobody changed here follow
-  // them: an older scope is never put back. What was typed or picked stays.
-  useEffect(() => {
-    if (!editing || editing === 'new') return;
-    const content = typeContent(marks, editing);
-    if (content === opened.current) return;
-    opened.current = content;
-    const type = marks.types.find((item) => item.id === editing);
-    if (removing || !type || !same(fieldsOf(type), untouched)) setChanged(editing);
-    setRemoving(false);
-    if (!type) return;
-    const now = fieldsOf(type);
-    if (label === untouched.label) setLabel(now.label);
-    if (colour === untouched.colour) setColour(now.colour);
-    if (same(scope, untouched.scope)) setScope(now.scope);
-    setUntouched(now);
-  }, [marks, editing, removing, untouched, label, colour, scope]);
-  /** The form of the last saved type: it opens again when that save is refused. */
-  const sent = useRef<{ id: string; reopen(): void } | null>(null);
+  /**
+   * The last saved form of a type, and what the server had before it (several saves in a row share
+   * that): when the save is refused, the form has its words again.
+   */
+  const sent = useRef<{
+    id: string;
+    fields: Fields;
+    before: Fields;
+    content: string | undefined;
+    refused?: typeof syncFailure;
+  } | null>(null);
   useEffect(() => {
     close();
     sent.current = null;
   }, [allowed, user, token]);
+  // Saving a form compares with the marks as they are now, so each field nobody changed here
+  // follows them: an older "Shown to" is never put back. What was typed or picked stays.
   useEffect(() => {
-    const refused = syncFailure?.edits.some(
-      ({ change }) => change.action === 'edit-type' && change.id === sent.current?.id,
-    );
-    if (!refused) return;
-    if (!editing) sent.current?.reopen();
-    sent.current = null;
-    // Once, as the save is refused.
+    const own = sent.current;
+    let id = editing;
+    let [mine, before] = [fields, untouched];
+    if (
+      own &&
+      syncFailure &&
+      own.refused !== syncFailure &&
+      syncFailure.edits.some(({ change }) => change.action === 'edit-type' && change.id === own.id)
+    ) {
+      own.refused = syncFailure;
+      if (!id) [id, mine] = [own.id, own.fields];
+      if (id === own.id) {
+        before = own.before;
+        opened.current = own.content;
+        setEditing(id);
+        fill(mine);
+        setUntouched(before);
+      }
+    }
+    // An own save on its way shows in the marks before the server has it.
+    if (!id || id === 'new' || (saving && own?.id === id)) return;
+    const content = typeContent(marks, id);
+    if (content === opened.current) return;
+    opened.current = content;
+    const type = marks.types.find((item) => item.id === id);
+    const now = type && fieldsOf(type);
+    // Retried and saved: nothing is left in the form.
+    if (now && same(now, mine) && !same(mine, before)) return close();
+    if (removing || !now || !(same(now, before) || (own?.id === id && same(now, own.fields))))
+      setChanged(id);
+    setRemoving(false);
+    if (!now) return;
+    const pick = <T,>(value: T, was: T, is: T) => (same(value, was) ? is : value);
+    fill({
+      label: pick(mine.label, before.label, now.label),
+      colour: pick(mine.colour, before.colour, now.colour),
+      scope: {
+        roles: pick(mine.scope.roles, before.scope.roles, now.scope.roles),
+        languages: pick(mine.scope.languages, before.scope.languages, now.scope.languages),
+      },
+    });
+    setUntouched(now);
+    // `fields` is made of label, colour, and scope.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncFailure]);
+  }, [marks, saving, syncFailure, editing, removing, untouched, label, colour, scope]);
   function save(change: MarkEdit) {
     if (!allowed || !writable) return;
     useMarksStore.getState().edit(change);
@@ -213,17 +257,14 @@ export function MarkTypes({
       (total, entries) => total + entries.filter((entry) => entry.type === id).length,
       0,
     );
-  const fill = (next: Fields) => {
-    setLabel(next.label);
-    setColour(next.colour);
-    setScope(next.scope);
-  };
   const start = (type: MarkType | 'new') => {
     setEditing(type === 'new' ? 'new' : type.id);
     opened.current = type === 'new' ? undefined : typeContent(marks, type.id);
     setChanged(null);
     const start: Fields =
-      type === 'new' ? { label: '', colour: 'neutral', scope: newMarkScope() } : fieldsOf(type);
+      type === 'new'
+        ? { label: '', colour: 'neutral', scope: scopeOf(newMarkScope()) }
+        : fieldsOf(type);
     fill(start);
     setUntouched(start);
     setRemoving(false);
@@ -237,24 +278,16 @@ export function MarkTypes({
       onSubmit={(event) => {
         event.preventDefault();
         const scoped = scope.roles || scope.languages || type?.scope;
-        const fields = { label, colour, ...(scoped && { scope }) };
-        const content = opened.current;
+        const change = { label, colour, ...(scoped && { scope }) };
+        const last = saving && sent.current?.id === type?.id ? sent.current : null;
+        const form = { fields, before: last?.before ?? untouched };
+        const content = last ? last.content : opened.current;
         save(
           type
-            ? { action: 'edit-type', id: type.id, ...fields }
-            : { action: 'create-type', id: `mark-${crypto.randomUUID()}`, ...fields },
+            ? { action: 'edit-type', id: type.id, ...change }
+            : { action: 'create-type', id: `mark-${crypto.randomUUID()}`, ...change },
         );
-        sent.current = type
-          ? {
-              id: type.id,
-              reopen() {
-                opened.current = content;
-                setEditing(type.id);
-                fill({ label, colour, scope });
-                setUntouched(untouched);
-              },
-            }
-          : null;
+        sent.current = type ? { id: type.id, ...form, content } : null;
       }}
     >
       <fieldset disabled={!writable}>

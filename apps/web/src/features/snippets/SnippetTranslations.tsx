@@ -27,6 +27,7 @@ import {
   type SnippetDraft,
   type SnippetErrors,
   type SnippetNotice,
+  type ChangedSnippet,
 } from './SnippetFields';
 import { conflictMessage, SnippetScopeNote } from './SnippetManager';
 import styles from './Snippets.module.scss';
@@ -102,6 +103,8 @@ export function SnippetWords({
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [notice, setNotice] = useState<SnippetNotice | null>(null);
+  /** Stays as long as its form: start() clears it. */
+  const [changed, setChanged] = useState<ChangedSnippet | null>(null);
 
   const { ask, dialog } = useUnsavedForm(
     editing && !sameDraft(draft, draftOf(opened ?? editing))
@@ -167,13 +170,12 @@ export function SnippetWords({
     setDraft(next.draft);
     setErrors({});
     setChecked(false);
-    setNotice(
-      next.notice ??
+    setChanged(
+      next.changed ??
         (source.template === editing.template
           ? null
           : {
               text: 'The English changed somewhere else. The form shows it as it is now.',
-              kind: 'changed',
             }),
     );
   }
@@ -194,6 +196,7 @@ export function SnippetWords({
     setEditing(snippet);
     setOpened(current);
     setDraft(draftOf(current ?? snippet));
+    setChanged(null);
     setErrors({});
     setChecked(false);
     setNotice(null);
@@ -299,7 +302,6 @@ export function SnippetWords({
         words: tags, fields, references, names, and line breaks stay as in English.
       </p>
       {notice &&
-        notice.kind !== 'changed' &&
         (notice.kind === 'done' ? (
           <p className={styles.notice} role="status">
             {notice.text}
@@ -361,7 +363,7 @@ export function SnippetWords({
                           if (checked) setErrors(translationErrors(snippet, next));
                         }}
                       />
-                      <ChangedNotice notice={notice} />
+                      <ChangedNotice changed={changed} />
                       <div className={styles.actions}>
                         <button type="submit" data-primary data-save disabled={busy}>
                           {busy && !notice ? 'Saving…' : 'Save translation'}
@@ -371,7 +373,6 @@ export function SnippetWords({
                           disabled={busy}
                           onClick={() => {
                             setEditing(null);
-                            if (notice?.kind === 'changed') setNotice(null);
                             setFocus(`[data-edit="${snippet.id}"]`);
                           }}
                         >

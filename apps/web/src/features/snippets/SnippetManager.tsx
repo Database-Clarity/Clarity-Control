@@ -15,6 +15,7 @@ import {
   type SnippetDraft,
   type SnippetErrors,
   type SnippetNotice,
+  type ChangedSnippet,
 } from './SnippetFields';
 import styles from './Snippets.module.scss';
 import { plainError } from '../../services/httpError';
@@ -25,6 +26,7 @@ import { useUnsavedForm } from '../admin/useUnsavedForm';
 export interface OpenSnippet {
   editing: CustomSnippet | 'new';
   draft: SnippetDraft;
+  changed: ChangedSnippet | null;
 }
 
 export const conflictMessage =
@@ -77,7 +79,12 @@ export function SnippetManager({
   const [draft, setDraft] = useState<SnippetDraft>(unfinished?.draft ?? blank);
   // A form that was left open does not take focus when the list shows again.
   const [restored, setRestored] = useState(!!unfinished);
-  useEffect(() => onUnfinished?.(editing && { editing, draft }), [editing, draft, onUnfinished]);
+  /** Stays as long as its form: start() clears it. */
+  const [changed, setChanged] = useState<ChangedSnippet | null>(unfinished?.changed ?? null);
+  useEffect(
+    () => onUnfinished?.(editing && { editing, draft, changed }),
+    [editing, draft, changed, onUnfinished],
+  );
   const { ask, dialog } = useUnsavedForm(unsavedSnippet(editing, draft));
   const [errors, setErrors] = useState<SnippetErrors>({});
   const [checked, setChecked] = useState(false);
@@ -110,6 +117,7 @@ export function SnippetManager({
     setRestored(false);
     setEditing(target);
     setDraft(target === 'new' ? blank : draftOf(target));
+    setChanged(null);
     setErrors({});
     setChecked(false);
     setDeleting(null);
@@ -153,7 +161,7 @@ export function SnippetManager({
     setDraft(next.draft);
     setErrors({});
     setChecked(false);
-    setNotice(next.notice);
+    setChanged(next.changed);
   }
 
   async function submit(event: React.FormEvent) {
@@ -202,7 +210,7 @@ export function SnippetManager({
           if (checked) setErrors(snippetErrors(next, others(editing)));
         }}
       />
-      <ChangedNotice notice={notice} />
+      <ChangedNotice changed={changed} />
       <div className={styles.actions}>
         <button type="submit" data-primary data-save disabled={busy}>
           {busy && !notice ? 'Saving…' : editing === 'new' ? 'Save snippet' : 'Save changes'}
@@ -213,7 +221,6 @@ export function SnippetManager({
           onClick={() => {
             back(editing);
             setEditing(null);
-            if (notice?.kind === 'changed') setNotice(null);
           }}
         >
           Cancel
@@ -241,7 +248,6 @@ export function SnippetManager({
         {actions}
       </div>
       {notice &&
-        notice.kind !== 'changed' &&
         (notice.kind === 'done' ? (
           <p className={styles.notice} role="status">
             {notice.text}

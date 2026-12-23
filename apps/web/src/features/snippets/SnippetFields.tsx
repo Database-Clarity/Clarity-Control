@@ -35,9 +35,12 @@ export const deletedMessage =
 
 export interface SnippetNotice {
   text: string;
-  /** changed: what Reload found out about the open form, said in the form (ChangedNotice). */
-  kind: 'done' | 'conflict' | 'error' | 'changed';
-  /** The version saved somewhere else. */
+  kind: 'done' | 'conflict' | 'error';
+}
+
+/** What Reload found out about the open form: `current` is the version saved somewhere else. */
+export interface ChangedSnippet {
+  text: string;
   current?: SnippetDraft;
 }
 
@@ -50,24 +53,24 @@ export function afterReload(
   opened: SnippetDraft,
   draft: SnippetDraft,
   current: SnippetDraft,
-): { draft: SnippetDraft; notice: SnippetNotice | null } {
-  if (sameDraft(draft, opened)) return { draft: current, notice: null };
+): { draft: SnippetDraft; changed: ChangedSnippet | null } {
+  if (sameDraft(draft, opened)) return { draft: current, changed: null };
   return {
     draft,
-    notice:
+    changed:
       sameDraft(current, opened) || sameDraft(current, draft)
         ? null
-        : { text: changedMessage, kind: 'changed', current },
+        : { text: changedMessage, current },
   };
 }
 
 /** Beside the words of the open form, where the person decides between the two. */
-export function ChangedNotice({ notice }: { notice: SnippetNotice | null }) {
-  if (notice?.kind !== 'changed') return null;
-  const { label, keywords, template } = notice.current ?? blankSnippet;
+export function ChangedNotice({ changed }: { changed: ChangedSnippet | null }) {
+  if (!changed) return null;
+  const { label, keywords, template } = changed.current ?? blankSnippet;
   return (
     <InlineAlert>
-      {notice.text}
+      {changed.text}
       <span className={styles.current}>
         {[label, keywords, template].filter(Boolean).map((text, index) => (
           <code key={index} className={styles.english}>
