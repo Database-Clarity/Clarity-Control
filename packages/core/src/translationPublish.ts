@@ -126,9 +126,11 @@ export function translationExpectedDigest(entry: Entry | undefined): Promise<str
 }
 
 /** Bind LIVE English and its number bindings independently of other language fallback bits. */
-export function translationEnglishDigest({ replaced: _replaced, ...entry }: Entry): Promise<string> {
+export function translationEnglishDigest(english: Entry): Promise<string> {
+  const entry = { ...english };
+  delete entry.replaced;
   if (!('text' in entry) || !entry.numbers) return translationReviewDigest(entry);
-  const { numbers, ...english } = entry;
+  const { numbers, ...text } = entry;
   const retired = Object.fromEntries(
     Object.entries(numbers.retired).map(([id, value]) => [
       id,
@@ -137,7 +139,7 @@ export function translationEnglishDigest({ replaced: _replaced, ...entry }: Entr
         : value,
     ]),
   );
-  return translationReviewDigest({ ...english, numbers: { ids: numbers.ids, retired } });
+  return translationReviewDigest({ ...text, numbers: { ids: numbers.ids, retired } });
 }
 
 export function translationFallbackIds(

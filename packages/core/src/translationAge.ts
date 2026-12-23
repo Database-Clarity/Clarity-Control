@@ -82,7 +82,8 @@ export function withReplacedEnglish<T extends { text: { en?: English } }>(
   const { en } = after.text;
   const stored = before?.text.en;
   if (!en || (at === undefined && !en.replaced && !stored?.replaced)) return after;
-  const { replaced: _submitted, ...entry } = en;
+  const entry = { ...en };
+  delete entry.replaced;
   const replaced = at === undefined ? stored?.replaced : replacedEnglish(stored, en, at);
   return { ...after, text: { ...after.text, en: { ...entry, ...(replaced && { replaced }) } } };
 }

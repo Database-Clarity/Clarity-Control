@@ -486,7 +486,8 @@ export function planLines(input: LinePlanInput): LinePlan {
             if (!chosen.has(hash)) refill.add(hash);
     }
     if (line.origin === 'translation' || line.origin === 'gone') continue;
-    const { origin: _origin, ...record } = line;
+    const record: RemovedLine & { origin?: string } = { ...line };
+    delete record.origin;
     plan.lines.push(record);
   }
   plan.refill = [...refill];
