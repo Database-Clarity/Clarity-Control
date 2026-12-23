@@ -77,7 +77,12 @@ export function RecoveredDrafts({
             {Object.entries(draft.next.text).map(([language, value]) => (
               <div key={language}>
                 <strong>{languageLabel(language)}</strong>
-                <ReadingTooltip text={value.text} lang={language as Lang} hash={hash} />
+                <ReadingTooltip
+                  text={value.text}
+                  lang={language as Lang}
+                  hash={hash}
+                  version={draft.next}
+                />
                 <details>
                   <summary>Source markup for copying</summary>
                   <pre className={styles.recoveredText}>{value.text}</pre>

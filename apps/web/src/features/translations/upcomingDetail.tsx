@@ -99,6 +99,7 @@ export function UpcomingDetail({
                   text={currentTranslation.text}
                   lang={row.language}
                   hash={row.hash}
+                  version={current}
                 />
               )}
             </>
@@ -120,7 +121,12 @@ export function UpcomingDetail({
                 </p>
               )}
               {translation && (
-                <ReadingTooltip text={translation.text} lang={row.language} hash={row.hash} />
+                <ReadingTooltip
+                  text={translation.text}
+                  lang={row.language}
+                  hash={row.hash}
+                  version={future}
+                />
               )}
               {row.currentChanged && currentTranslation && (
                 <div className={styles.changed}>
@@ -129,6 +135,7 @@ export function UpcomingDetail({
                     text={currentTranslation.text}
                     lang={row.language}
                     hash={row.hash}
+                    version={current}
                   />
                 </div>
               )}

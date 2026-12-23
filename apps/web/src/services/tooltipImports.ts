@@ -1,20 +1,19 @@
 import {
-  numberValues,
-  resolveNumberTokens,
+  importedNumberText,
+  numberInputOf,
   resolveAlias,
   showcaseTooltipHash,
   type Aliases,
   type Lang,
   type MarkupGlobals,
+  type NumberInput,
   type Tooltip,
 } from '@clarity/core';
-import { usesEnglishFallback } from './translationAge';
+import { judgedAt, usesEnglishFallback } from './translationAge';
 import type { Drafts } from './draftStorage';
 import { libraryDrafts } from './globalDrafts';
 
-type NumberInput = NonNullable<MarkupGlobals['numberInput']>;
 const numberInputs = new Map<string, Omit<NumberInput, 'fallback'>>();
-const numberedImports = new WeakMap<object, (hash: string) => boolean>();
 const numberGlobals = new WeakMap<MarkupGlobals, WeakMap<Tooltip, Map<Lang, MarkupGlobals>>>();
 
 /** One cached English map per source revision and language, never detected on a typing key. */
@@ -29,14 +28,7 @@ export function previewNumberGlobals(
   let input = numberInputs.get(key);
   if (!input) {
     if (numberInputs.size >= 64) numberInputs.delete(numberInputs.keys().next().value!);
-    let values: ReturnType<typeof numberValues>, issue: string | undefined;
-    try {
-      values = numberValues(english, lang);
-    } catch {
-      values = new Map();
-      issue = 'Save English before translating its changed numbers.';
-    }
-    input = { values, english: english.text, lang, ...(issue && { issue }) };
+    input = numberInputOf(english, lang);
     numberInputs.set(key, input);
   }
   let byTooltip = numberGlobals.get(globals);
@@ -53,8 +45,6 @@ export function previewNumberGlobals(
         get fallback() {
           return usesEnglishFallback(tooltip, lang);
         },
-        hasImportedNumbers: (hash) =>
-          !!globals.imports && !!numberedImports.get(globals.imports)?.(hash),
       },
     };
     byLanguage.set(lang, result);
@@ -62,18 +52,29 @@ export function previewNumberGlobals(
   return result;
 }
 
+/**
+ * What one version of a tooltip reads `text` with in a reading pane or a comparison: the preview's
+ * numbers from that version's own English. An old translation keeps its own words there, with its
+ * numbers as published. Without an English number to show, a token stays as it is.
+ */
+export function versionNumberGlobals(
+  version: Tooltip | null | undefined,
+  lang: Lang,
+  text: string,
+  globals: MarkupGlobals,
+): MarkupGlobals {
+  if (lang === 'en' || !version?.text.en) return globals;
+  const own = usesEnglishFallback(version, lang) ? { ...globals, lang: 'en' as const } : globals;
+  if (!text.includes('#{=')) return own;
+  const input = previewNumberGlobals(version, lang, globals).numberInput!;
+  return input.issue ? own : { ...own, numberInput: { ...input, fallback: false } };
+}
+
 function resolvedImport(tooltip: Tooltip, lang: Lang, text: string, live = false): string {
   if (live && usesEnglishFallback(tooltip, lang)) text = tooltip.text.en!.text;
-  if (lang === 'en' || !text.includes('#{=')) return text;
-  if (!live && usesEnglishFallback(tooltip, lang)) return tooltip.text.en?.text ?? '?';
-  try {
-    return resolveNumberTokens(
-      text,
-      tooltip.text.en ? numberValuesCached(tooltip, lang) : new Map(),
-    );
-  } catch {
-    return '?';
-  }
+  return importedNumberText(tooltip, lang, text, judgedAt(), () =>
+    numberValuesCached(tooltip, lang),
+  );
 }
 function numberValuesCached(tooltip: Tooltip, lang: Lang) {
   return previewNumberGlobals(tooltip, lang, emptyNumberGlobals).numberInput!.values;
@@ -151,10 +152,6 @@ export function tooltipImports(
         },
       },
     );
-    numberedImports.set(
-      proxy,
-      (key) => lang !== 'en' && !!tooltipAt(key)?.text[lang]?.text.includes('#{='),
-    );
     return proxy;
   }
   let byAliases = savedImports.get(tooltips);
@@ -228,10 +225,6 @@ export function tooltipImports(
       },
     },
   );
-  numberedImports.set(
-    proxy,
-    (key) => lang !== 'en' && !!tooltipAt(key)?.text[lang]?.text.includes('#{='),
-  );
   return proxy;
 }
 
@@ -242,5 +235,5 @@ export function importGlobals(
   lang: Lang,
 ): MarkupGlobals {
   const imports = tooltipImports(data?.bundle.tooltips ?? {}, source, lang, data?.aliases ?? {});
-  return { variables: imports[2] ?? '', titles: imports[3] ?? '', imports };
+  return { variables: imports[2] ?? '', titles: imports[3] ?? '', imports, lang };
 }

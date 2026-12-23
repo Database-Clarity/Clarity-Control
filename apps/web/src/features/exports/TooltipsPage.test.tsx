@@ -15,8 +15,11 @@ vi.mock('./useSite', () => {
       texts: {
         '3703856239': 'Published sandbox text.',
         [showcaseTooltipHash]: 'Stale sample text.',
+        '77': 'Wert 4.5.',
+        '78': 'Damage 4.5.',
       },
       types: {},
+      english: { '78': true },
     }),
     sandboxNames: async () => ({
       '3703856239': 'Pinned sandbox perk',
@@ -28,6 +31,26 @@ vi.mock('./useSite', () => {
     useSiteStore: (pick: (value: typeof site) => unknown) => pick(site),
     usePreview: () => ({ state: { kind: 'ready', client }, newer: null }),
   };
+});
+
+test('writes numbers in the language, and English ones where English stands in', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  for (const [hash, text] of [
+    ['77', 'Wert 4,5.'],
+    ['78', 'Damage 4.5.'],
+  ]) {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={[`/tooltips?hash=${hash}&lang=de`]}>
+          <TooltipsPage />
+        </MemoryRouter>,
+      ),
+    );
+    expect(host.textContent).toContain(text);
+    await act(async () => root.unmount());
+  }
 });
 
 test('hides the reserved editor hash from published tooltip links, recents, and search', async () => {

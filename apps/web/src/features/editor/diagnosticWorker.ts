@@ -15,7 +15,13 @@ const snapshots: Snapshot[] = [];
 /** Snapshot only reachable imports; never enumerate the catalogue's lazy imports record. */
 export function diagnosticGlobals(text: string, globals: MarkupGlobals): MarkupGlobals {
   const roots = [text, globals.variables, globals.titles].flatMap(markupImports);
-  const key = JSON.stringify([globals.variables, globals.titles, globals.type, roots]);
+  const key = JSON.stringify([
+    globals.variables,
+    globals.titles,
+    globals.type,
+    globals.lang,
+    roots,
+  ]);
   const cached = snapshots.find(
     (entry) =>
       entry.key === key &&
@@ -44,6 +50,7 @@ export function diagnosticGlobals(text: string, globals: MarkupGlobals): MarkupG
     variables: globals.variables,
     titles: globals.titles,
     type: globals.type,
+    lang: globals.lang,
     imports,
   };
   if (snapshots.length >= 16) snapshots.shift();

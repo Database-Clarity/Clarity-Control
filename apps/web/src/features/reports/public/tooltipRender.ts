@@ -10,6 +10,7 @@ import type {
   MarkupLine,
   MarkupSpan,
 } from '../../../../../../packages/core/src/markup/types';
+import type { Tooltip } from '../../../../../../packages/core/src/schemas';
 import {
   loadReportTooltip,
   type ReportCatalog,
@@ -78,9 +79,10 @@ export async function loadReportRender(
   const lang: Lang = fallback ? 'en' : seenLang;
   const text = textOf(file, lang);
   const markupGlobals = await reportMarkupInputs(
-    text,
+    file as unknown as Tooltip | undefined,
     item.type,
-    async (hash) => textOf(await tooltipFile(commit, hash), lang),
+    lang,
+    async (hash) => (await tooltipFile(commit, hash)) as unknown as Tooltip | undefined,
     (hash) => catalog.items[String(hash)]?.owner ?? hash,
   );
   const display = displayText(text, markupGlobals);

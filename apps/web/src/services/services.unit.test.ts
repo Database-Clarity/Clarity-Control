@@ -1257,7 +1257,7 @@ test('resolves each imported document with its own English map, in both import m
 });
 
 
-test('formats an actual token-bearing import and keeps a wholly token-free preview unchanged', () => {
+test('formats imported numbers and a text without any token', () => {
   const owner = tooltip(10, 'Original 9.');
   const imported: Tooltip = {
     ...tooltip(11, 'Value ${0.5*0.5}.'),
@@ -1279,7 +1279,7 @@ test('formats an actual token-bearing import and keeps a wholly token-free previ
   const rendered = parseMarkup('import main from 11', previewNumberGlobals(owner, 'de', globals));
   expect(rendered.lines[0].linesContent?.[0].text).toBe('Schaden 0,25.');
   expect(parseMarkup('Literal 4.5.', previewNumberGlobals(owner, 'de', globals))).toEqual(
-    parseMarkup('Literal 4.5.', globals),
+    parseMarkup('Literal 4,5.', globals),
   );
 });
 

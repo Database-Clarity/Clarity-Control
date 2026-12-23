@@ -1251,7 +1251,7 @@ it('keeps compare.ts default DOM exact with optional ranges off, and ignores ran
 });
 
 describe("TooltipPreview", () => {
-it('renders token values with locale formatting and preserves the token-free DOM exactly', async () => {
+it('writes the numbers of a translation in its language, with and without tokens', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement('div'),
     root = createRoot(host);
@@ -1273,12 +1273,13 @@ it('renders token values with locale formatting and preserves the token-free DOM
         <TooltipPreview name="Example" text="Literal 4.5." lang="de" globals={globals} />,
       ),
     );
-    const original = host.innerHTML;
+    // Globals that name no language stay as they are.
+    expect(host.textContent).toContain('Literal 4.5.');
     const input = previewNumberGlobals(source, 'de', globals);
     await act(async () =>
       root.render(<TooltipPreview name="Example" text="Literal 4.5." lang="de" globals={input} />),
     );
-    expect(host.innerHTML).toBe(original);
+    expect(host.textContent).toContain('Literal 4,5.');
     await act(async () =>
       root.render(
         <TooltipPreview name="Example" text="Dauert #{=1} Sekunden." lang="de" globals={input} />,

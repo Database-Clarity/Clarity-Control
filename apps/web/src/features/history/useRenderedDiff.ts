@@ -26,6 +26,14 @@ function startWorker() {
   };
 }
 
+/** The worker's snapshot of one side, with the English numbers its tokens stand for. */
+function sideGlobals(text: string, globals: MarkupGlobals): MarkupGlobals {
+  const { numberInput } = globals;
+  if (!numberInput) return diagnosticGlobals(text, globals);
+  // A number that cannot be written shows the English text, so its imports are needed too.
+  return { ...diagnosticGlobals(`${text}\n${numberInput.english}`, globals), numberInput };
+}
+
 /**
  * Whether two saved texts render differently (Base and Enhanced), off the main thread. Review
  * asks this for every waiting change in the background; undefined when the check failed.
@@ -75,16 +83,19 @@ export function useRenderedDiff(
 ) {
   const large = !!before && !!after && before.length + after.length > 4000;
   const snapshot = useMemo(
-    () => diagnosticGlobals(`${before}\n${after}`, globals),
+    () => sideGlobals(`${before}\n${after}`, globals),
     [before, after, globals],
   );
   const previousSnapshot = useMemo(
-    () => previous && diagnosticGlobals(before, previous),
+    () => previous && sideGlobals(before, previous),
     [before, previous],
   );
   // Capture only reachable imports for the worker's bounded source checks.
   const key = useMemo(
-    () => JSON.stringify([before, after, snapshot, previousSnapshot]),
+    () =>
+      JSON.stringify([before, after, snapshot, previousSnapshot], (_, value) =>
+        value instanceof Map ? [...value] : value,
+      ),
     [before, after, snapshot, previousSnapshot],
   );
   const [computed, setComputed] = useState<{

@@ -21,23 +21,24 @@ export const setTranslationAge = (value: boolean): void => {
   on = value;
 };
 export const translationAgeOn = (): boolean => on;
-const at = () => (on ? Date.now() : undefined);
+/** The moment core judges by; undefined for the older rule. */
+export const judgedAt = () => (on ? Date.now() : undefined);
 
 /**
  * `next` as it would be if it replaced `current` now, with the server's record of when the English
  * changed: batch English was written long before it goes live. Only to show, never to save.
  */
 export const asIfSavedNow = (current: Tooltip | null | undefined, next: Tooltip): Tooltip =>
-  withReplacedEnglish(current, next, at());
+  withReplacedEnglish(current, next, judgedAt());
 
 export const usesEnglishFallback = (tooltip: Tooltip, lang: Lang): boolean =>
-  fallsBack(tooltip, lang, at());
+  fallsBack(tooltip, lang, judgedAt());
 /** Whether the publish digest holds the English text for `lang`: it always asks the older rule. */
 export const digestShowsEnglish = (tooltip: Tooltip, lang: Lang): boolean =>
   fallsBack(tooltip, lang);
-export const translationStateOf = (tooltip: Tooltip, lang: Lang) => stateOf(tooltip, lang, at());
+export const translationStateOf = (tooltip: Tooltip, lang: Lang) => stateOf(tooltip, lang, judgedAt());
 export const translationQueue = (
   tooltips: readonly Tooltip[],
   langs?: readonly Lang[],
   aliases?: Aliases,
-) => queueOf(tooltips, langs, aliases, at());
+) => queueOf(tooltips, langs, aliases, judgedAt());

@@ -42,6 +42,7 @@ export * from './markup/numberSlots.js';
 export * from './markup/numberFormat.js';
 export * from './numbers/identity.js';
 export * from './numbers/map.js';
+export * from './numbers/input.js';
 export * from './numbers/freeze.js';
 export * from './numbers/carry.js';
 export * from './validation/numbers.js';

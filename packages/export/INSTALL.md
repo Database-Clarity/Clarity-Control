@@ -188,14 +188,14 @@ gates pass, a separately approved TEST release can build the same source with
 bound to the engine and PIN blobs. The TEST target must also have
 a publisher of version 1 or later installed.
 
-The release applies to `Database-Clarity/Live-Clarity-Database` on `converter-v2-test`.
-Keep production held through G5. During rollback, pause intake before changing the
-capability and keep an engine compatible with the stored input.
+This TEST release applies to `Database-Clarity/Live-Clarity-Database` on `converter-v2-test`
+only. Production does not use it.
 
-For the separately approved production release, build with `--production-publish-holds`
-instead. Install the resulting engine and bound capabilities before enabling the
-publisher (version 3) and switching the Worker to `converter`.
-The production attestation is for signed native and armor set bonus publication.
+Production (`converter`) uses the engine built with `--production-publish-holds`, publisher
+version 3, and a Worker whose `LIVE_BRANCH` is `converter`. It publishes base/enhanced pairs and
+armor set bonuses. Build every later engine for `converter` with the same flag: without it, every
+publish is refused as soon as production holds one base/enhanced pair. During rollback, pause
+intake before changing the capability, and keep an engine that is compatible with the stored input.
 
 ## References awaiting published text
 

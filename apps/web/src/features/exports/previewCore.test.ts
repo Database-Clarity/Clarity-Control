@@ -503,15 +503,25 @@ describe('G-PREVIEW', () => {
         '900000002': { hash: 900000002, aliasOf: 2551157718 },
       },
     };
+    const row = perks['2551157718'] as { editor: Record<string, object> };
+    const standIn = { ...row.editor.en, englishFallback: true };
+    (aliased.perks as Record<string, unknown>)['2551157718'] = { ...row, editor: { ...row.editor, de: standIn } };
     const snapshot = await loadSnapshot(io(), site, status);
-    const withAliases = new Preview(
+    const aliasPreview = new Preview(
       io(),
       { ...snapshot, input: aliased as never },
       {
         site,
         liveRaw,
       },
-    ).published('en');
+    );
+    const withAliases = aliasPreview.published('en');
+    expect(withAliases.english).toEqual({});
+    // English that stands in for an old translation is marked, for its aliases too.
+    expect(aliasPreview.published('de').english).toMatchObject({
+      '2551157718': true,
+      '900000002': true,
+    });
     expect(withAliases.types['900000001']).toBe('Weapon Trait Enhanced');
     expect(withAliases.types['900000002']).toBe('Weapon Trait');
     expect(withAliases.texts['900000001']).toBe(withAliases.texts['2551157718']);

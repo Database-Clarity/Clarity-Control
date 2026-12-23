@@ -298,6 +298,8 @@ function rowBody({ hash, change, lang, reviewed }: SaveRow, group: SaveGroup): R
     <DiffView
       before={base?.text[lang]?.text ?? ''}
       after={next.text[lang]?.text ?? ''}
+      beforeVersion={base}
+      afterVersion={next}
       lang={lang}
       hash={hash}
       beforeLabel="Saved"
@@ -322,6 +324,7 @@ function GlobalChanges({ change: { base, next } }: { change: SaveRow['change'] }
               key={lang}
               before={text}
               after=""
+              beforeVersion={base}
               lang={lang}
               hash={next.hash}
               beforeLabel="Saved"

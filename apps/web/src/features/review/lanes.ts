@@ -254,6 +254,8 @@ export interface LaneComparison {
   after: LaneText;
   /** As written: the raw view, and what tells a "Still correct" stamp from a text change. */
   source: { before: string | undefined; after: string | undefined };
+  /** The tooltip on each side; a global has none. */
+  versions?: { before: Tooltip; after: Tooltip };
 }
 
 /** The live facts a row was prepared from, named by the row. */
@@ -314,7 +316,8 @@ export function laneComparison(
   refreshNumberFallbacks(composed, lang);
   const cell = (tooltip: Tooltip, judged: boolean): LaneText =>
     publishedCell(data, tooltip, tooltip.text[lang] ? lang : 'en', 'live', undefined, judged);
-  return { before: cell(published, false), after: cell(composed, true), source };
+  const versions = { before: published, after: composed };
+  return { before: cell(published, false), after: cell(composed, true), source, versions };
 }
 
 /**

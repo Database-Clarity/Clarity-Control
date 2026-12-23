@@ -55,6 +55,7 @@ export function identityLines(
 export function TooltipDiff({
   before,
   current,
+  versions = { before, current },
   item,
   eagerLanguages = false,
   beforeLabel = 'Before',
@@ -64,6 +65,8 @@ export function TooltipDiff({
 }: {
   before: Tooltip | null;
   current: Tooltip;
+  /** The whole tooltips, where `before` and `current` hold only the language in view. */
+  versions?: { before: Tooltip | null; current: Tooltip };
   item?: Item;
   /** Bounded published snapshots render together; offscreen layout remains contained. */
   eagerLanguages?: boolean;
@@ -126,6 +129,8 @@ export function TooltipDiff({
                   key={`${current.hash}:${lang}`}
                   before={before?.text[lang]?.text ?? ''}
                   after={current.text[lang]?.text ?? ''}
+                  beforeVersion={versions.before}
+                  afterVersion={versions.current}
                   lang={lang}
                   hash={current.hash}
                   beforeLabel={beforeLabel}

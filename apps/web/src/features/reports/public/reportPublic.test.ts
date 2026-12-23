@@ -215,6 +215,68 @@ describe('loadReportRender', () => {
     expect(slim?.display).toBe('Shared source text.');
     delete files[500];
   });
+  it('writes numbers as the language of the shown text does', async () => {
+    stubFetch();
+    files[110] = { en: 'Deals 4.5 damage.', de: 'Verursacht 4.5 Schaden.' };
+    const numbers = {
+      ...catalog,
+      items: { ...catalog.items, 110: { ...catalog.items[100], owner: 110 } },
+    };
+    expect((await loadReportRender(110, 'de', numbers))!.display).toBe('Verursacht 4,5 Schaden.');
+    expect((await loadReportRender(110, 'en', numbers))!.display).toBe('Deals 4.5 damage.');
+    // English stands in for French: it keeps its numbers.
+    expect((await loadReportRender(110, 'fr', numbers))!.display).toBe('Deals 4.5 damage.');
+    delete files[110];
+    // An old translation keeps English numbers, as in the reports pane.
+    const { fetch: plain } = globalThis;
+    vi.stubGlobal('fetch', async (url: string) =>
+      url.endsWith('/tooltips/111.json')
+        ? new Response(
+            JSON.stringify({
+              text: {
+                en: { text: 'Deals 4.5 damage.', updatedAt: '2026-12-01T00:00:00Z' },
+                de: { text: 'Verursacht 4.5 Schaden.', sourceUpdatedAt: '2026-01-01T00:00:00Z' },
+              },
+            }),
+          )
+        : plain(url),
+    );
+    const old = {
+      ...catalog,
+      items: { ...catalog.items, 111: { ...catalog.items[100], owner: 111 } },
+    };
+    expect((await loadReportRender(111, 'de', old))!.display).toBe('Verursacht 4.5 Schaden.');
+  });
+  it('shows linked numbers from the English of the text they stand in', async () => {
+    stubFetch();
+    const { fetch: plain } = globalThis;
+    const at = '2026-12-01T00:00:00Z';
+    const file = (en: string, de: string, sourceUpdatedAt = at) => ({
+      text: { en: { text: en, updatedAt: at }, de: { text: de, sourceUpdatedAt } },
+    });
+    const own = 'import main from 121\nVerursacht #{=1} Schaden und 7.5.';
+    const linked: Record<number, unknown> = {
+      120: file('Deals 4.5 damage.', own),
+      121: file('Shared 2.25.', 'Geteilt #{=1}.'),
+      // Only the English imports the shared text.
+      122: file(
+        'import main from 121\nDeals 4.5 damage.',
+        'Verursacht #{=1} Schaden und 7.5.',
+        '2026-01-01T00:00:00Z',
+      ),
+    };
+    vi.stubGlobal('fetch', async (url: string) => {
+      const hash = Number(/tooltips\/(\d+)\.json$/.exec(url)?.[1]);
+      return linked[hash] ? new Response(JSON.stringify(linked[hash])) : plain(url);
+    });
+    const items = { ...catalog.items };
+    for (const hash of [120, 121, 122]) items[hash] = { ...catalog.items[100], owner: hash };
+    const shown = async (hash: number) =>
+      (await loadReportRender(hash, 'de', { ...catalog, items }))!.display;
+    expect(await shown(120)).toBe('Geteilt 2,25.\nVerursacht 4,5 Schaden und 7,5.');
+    // An old translation with a linked number shows its English, as the editor preview does.
+    expect(await shown(122)).toBe('Geteilt 2.25.\nDeals 4.5 damage.');
+  });
   it('follows imports for overrides and falls back to English', async () => {
     stubFetch();
     const override = (await loadReportRender(200, 'de', catalog))!;

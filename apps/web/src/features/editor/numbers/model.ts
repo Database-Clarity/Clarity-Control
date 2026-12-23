@@ -61,6 +61,8 @@ export function numberSource(
   ]);
   const previous = cache.get(key);
   if (previous) return previous;
+  // This is the English source, shown in the translation's number format: no token is resolved here.
+  globals = globals && { ...globals, numberInput: undefined };
   let map: ReturnType<typeof readNumberMap>;
   try {
     map = readNumberMap({ text, numbers });

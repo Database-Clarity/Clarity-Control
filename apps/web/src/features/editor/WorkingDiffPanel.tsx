@@ -85,6 +85,7 @@ export function WorkingDiffPanel({
         <TooltipDiff
           before={inView(shown.saved, lang)}
           current={inView(shown.current, lang)}
+          versions={{ before: shown.saved, current: shown.current }}
           item={shown.item}
           toggle={false}
           beforeLabel={<SavedLabel tooltip={shown.saved} lang={lang} />}

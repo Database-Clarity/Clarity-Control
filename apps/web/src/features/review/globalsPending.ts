@@ -29,6 +29,7 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import type { Bundle } from '../../services/bundle';
+import { usesEnglishFallback } from '../../services/translationAge';
 import { categoryDisplay } from '../../services/categoryLabels';
 import type { EditorData } from '../../stores/data';
 import { globalTypes, type GlobalKind } from '../globals/model';
@@ -326,11 +327,12 @@ export function publishedCell(
   /** Whether this text is published now; otherwise it is what is out already. */
   judged = side === 'next',
 ): { text: string; language: Lang } {
-  const text = data?.bundle.translationAge
-    ? (tooltip?.text[lang]?.text ?? '')
-    : exportedText(tooltip, lang);
+  // Where the age rule is on, only the publisher's reading below says what is in English.
+  const byAge = !!data?.bundle.translationAge;
+  const text = byAge ? (tooltip?.text[lang]?.text ?? '') : exportedText(tooltip, lang);
+  const language = !byAge && tooltip && usesEnglishFallback(tooltip, lang) ? 'en' : lang;
   if (!data?.bundle.globalsPending || !tooltip || tooltip.hash < 0 || tooltip.hash === showcaseTooltipHash)
-    return { text, language: lang };
+    return { text, language };
   const { options, rule } = reviewImportOptions(data, side, selected);
   // What is out now cannot tell from its text that it is in English already.
   if (rule && !judged && data.bundle.translationAge!.english[tooltip.hash]?.includes(lang))
@@ -357,7 +359,7 @@ export function publishedCell(
   } catch {
     // Leave invalid source visible in Review so the author can fix it.
   }
-  return { text, language: lang };
+  return { text, language };
 }
 
 export const publishedText = (...args: Parameters<typeof publishedCell>) =>

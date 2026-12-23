@@ -485,6 +485,7 @@ function ArchiveContents() {
                                   text={current.text[lang]?.text ?? ''}
                                   lang={lang}
                                   hash={current.hash}
+                                  version={current}
                                 />
                               </div>
                               <div>
@@ -494,6 +495,7 @@ function ArchiveContents() {
                                     text={target.text[lang]!.text}
                                     lang={lang}
                                     hash={target.hash}
+                                    version={target}
                                   />
                                 ) : (
                                   <p>(empty)</p>
@@ -503,6 +505,8 @@ function ArchiveContents() {
                             <DiffView
                               before={target.text[lang]?.text ?? ''}
                               after={current.text[lang]?.text ?? ''}
+                              beforeVersion={target}
+                              afterVersion={current}
                               beforeLabel="Current destination"
                               afterLabel="Association draft"
                               lang={lang}

@@ -359,6 +359,7 @@ export function LostTextPage() {
             <DiffView
               before={selected.text}
               after={savedText}
+              afterVersion={base}
               beforeLabel="Last nonempty revision"
               afterLabel="Current saved version"
               lang={selected.lang}

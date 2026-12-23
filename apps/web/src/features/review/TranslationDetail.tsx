@@ -178,6 +178,7 @@ export function LaneDetail({
               after={raw ? (change.source.after ?? '') : change.after.text}
               previousLanguage={change.before.language}
               currentLanguage={change.after.language}
+              versions={change.versions}
               lang={lang}
               hash={hash}
               classification={classification}
@@ -186,13 +187,26 @@ export function LaneDetail({
             />
           ) : plain ? (
             plain.text && (
-              <PlainText text={plain.text} lang={plain.language} hash={hash} side="live" />
+              <PlainText
+                text={plain.text}
+                lang={plain.language}
+                hash={hash}
+                side="live"
+                version={change?.versions?.after}
+              />
             )
           ) : (
-            // Judged by its saved text while a blocked row has no comparison.
+            // Judged by its saved text while a blocked row has no comparison. The row holds only
+            // its own language, so linked numbers read the saved tooltip's English.
             (entry.unpublishable || published?.status !== 'loading') &&
             entry.tooltip.text[lang] && (
-              <PlainText text={entry.tooltip.text[lang].text} lang={lang} hash={hash} side="live" />
+              <PlainText
+                text={entry.tooltip.text[lang].text}
+                lang={lang}
+                hash={hash}
+                side="live"
+                version={data?.bundle.tooltips[hash]}
+              />
             )
           )}
         </section>

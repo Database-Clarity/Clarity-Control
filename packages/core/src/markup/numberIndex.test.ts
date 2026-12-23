@@ -43,7 +43,7 @@ it('previews frozen values, unknown ids, and unfreezable English fallback withou
   expect(parseMarkup('Unklar #{=3}.', globals)).toEqual(
     parseMarkup('English 9.', { variables: '', titles: '', lang: 'en' }),
   );
-  expect(parseMarkup('Literal 4.5.', globals)).toEqual(parseMarkup('Literal 4.5.'));
+  expect(parseMarkup('Literal 4.5.', globals)).toEqual(parseMarkup('Literal 4,5.'));
 });
 
 it('keeps empty variables, inline markup variables, and trailing whitespace invisible', () => {
