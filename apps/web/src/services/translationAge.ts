@@ -2,6 +2,7 @@ import {
   translationQueue as queueOf,
   translationStateOf as stateOf,
   usesEnglishFallback as fallsBack,
+  withReplacedEnglish,
   type Aliases,
   type Lang,
   type Tooltip,
@@ -21,6 +22,13 @@ export const setTranslationAge = (value: boolean): void => {
 };
 export const translationAgeOn = (): boolean => on;
 const at = () => (on ? Date.now() : undefined);
+
+/**
+ * `next` as it would be if it replaced `current` now, with the server's record of when the English
+ * changed: batch English was written long before it goes live. Only to show, never to save.
+ */
+export const asIfSavedNow = (current: Tooltip | null | undefined, next: Tooltip): Tooltip =>
+  withReplacedEnglish(current, next, at());
 
 export const usesEnglishFallback = (tooltip: Tooltip, lang: Lang): boolean =>
   fallsBack(tooltip, lang, at());

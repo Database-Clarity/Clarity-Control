@@ -17,6 +17,7 @@ import {
   type ScheduleIndex,
 } from '@clarity/core/schedule';
 import { languageLabel } from '../../../languageLabels';
+import { asIfSavedNow } from '../../../services/translationAge';
 
 export type IndexEntry = ScheduleIndex['batches'][number];
 
@@ -47,7 +48,7 @@ export function memberView(
     changed: changedFields(member.base, member.proposed),
     stale: result.ok ? [] : result.fields,
     first: !pushed,
-    upcoming: tooltip,
+    upcoming: asIfSavedNow(current, tooltip),
   };
 }
 

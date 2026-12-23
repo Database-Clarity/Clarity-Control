@@ -2141,6 +2141,60 @@ describe('translation age in a scheduled publish', () => {
     expect(german(f)).toBe(shown);
   });
 
+  // 1 ms before an English is no revision: the translation is outdated beside it on purpose.
+  it.each([
+    // Written on day 2, live on day 200.
+    ['beside the English of the batch', '2030-01-02T00:00:00.000Z', 'live'],
+    // The English of Current was replaced on day 150, and the batch leaves it alone.
+    ['beside the English of Current that was replaced', undefined, 'replaced'],
+  ])('counts for a translation marked outdated %s', async (_label, written, from) => {
+    const f = await armed();
+    const en = entry('reviewed');
+    let current = tip({ text: { en, de: { ...entry('Deutsch'), sourceUpdatedAt: en.updatedAt } } });
+    f.change(D, { 'tooltips/123.json': current });
+    await f.push(PUSH1);
+    await f.pub.run();
+    const save = (text: string) => {
+      const next = { ...current, text: { ...current.text, en: entry(text, iso(f.clock.now)) } };
+      current = withReplacedEnglish(current, next, f.clock.now);
+      f.change(D, { 'tooltips/123.json': current });
+    };
+    f.clock.now += 150 * day;
+    const replaced = f.clock.now;
+    if (from === 'replaced') {
+      save('reviewed again');
+      await f.push(PUSH2, [123], iso(f.clock.now));
+      await f.pub.run();
+    }
+    f.clock.now += 50 * day;
+    const live = f.clock.now;
+    const source = iso(Date.parse(written ?? en.updatedAt) - 1);
+    const proposed = {
+      ...current,
+      text: {
+        en: written ? entry('batch text', written) : current.text.en,
+        de: { ...entry('Deutsch 12', iso(live)), sourceUpdatedAt: source },
+      },
+    };
+    await f.schedule([{ hash: 123, base: current, proposed }]);
+    await f.pub.run();
+    assertPublished(f);
+    expect(german(f)).toBe('Deutsch 12');
+    current = f.read<Tooltip>('tooltips/123.json')!;
+    expect(f.read<Tooltip>('live/tooltips/123.json')).toEqual(current);
+    const end = (from === 'live' ? live : replaced) + 90 * day;
+    for (const [at, id, shown] of [
+      [end, '01K95H000000000000000000P3', 'Deutsch 12'],
+      [end + 1, '01K95H000000000000000000P4', 'last text 1'],
+    ] as const) {
+      f.clock.now = at;
+      save(`last text ${at - end}`);
+      await f.push(id, [123], iso(at));
+      await f.pub.run();
+      expect(german(f)).toBe(shown);
+    }
+  });
+
   it('dates a removed line from the moment the batch goes live', async () => {
     const f = await armed();
     const en = entry('reviewed\nexport Info (\nLine\n)');

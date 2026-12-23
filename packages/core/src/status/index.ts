@@ -165,7 +165,7 @@ export function translationStateOf(
   const removedNumbers =
     retired &&
     numberTokens(translation.text).some(({ id }) => id !== undefined && Object.hasOwn(retired, id));
-  if (removedNumbers || (sourceUpdatedAt && ageMs > 0))
+  if (removedNumbers || ageMs > 0 || changed !== undefined)
     return {
       state: 'outdated',
       ...(removedNumbers ? { reason: 'numbers' as const } : {}),

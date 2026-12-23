@@ -6,7 +6,7 @@ import {
   type Lang,
   type Tooltip,
 } from '@clarity/core';
-import { translationStateOf } from '../../services/translationAge';
+import { asIfSavedNow, translationStateOf } from '../../services/translationAge';
 import { stampRevisions } from '../../services/save/enrichers/metadata';
 import { expectedSubmission } from '../../services/save/recovery';
 import type { EditorData } from '../../stores/data';
@@ -73,7 +73,8 @@ export function needsUpdate(
 ): Update | null {
   if (lang === 'en' || !isTranslatable(saved, data.aliases)) return null;
   const pending = pendingTooltip(saved, draft, lang);
-  const state = translationStateOf(pending, lang);
+  // `saved` can be the Upcoming tooltip of a batch, which replaces Current when it goes live.
+  const state = translationStateOf(asIfSavedNow(data.bundle.tooltips[saved.hash], pending), lang);
   return state.state === 'outdated' && translatableEntry(saved, data)
     ? { ...state, english: pending.text.en!.text }
     : null;

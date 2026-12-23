@@ -8,10 +8,30 @@ export const translationMaxAge = 90 * 24 * 60 * 60 * 1000;
 export type ReplacedEnglish = Record<string, string>;
 interface English {
   updatedAt?: string;
+  sourceUpdatedAt?: string;
   replaced?: ReplacedEnglish;
 }
+type Texts = { en?: English } & Record<string, { sourceUpdatedAt?: string } | undefined>;
 
-/** When the English first changed after a translation of revision `source`; undefined for never. */
+/** Each English revision and when it was replaced; the current one never was. */
+const revisionsOf = (english: English) => [
+  ...Object.entries(english.replaced ?? {}).map(([revision, at]) => ({
+    revision: Date.parse(revision),
+    until: Date.parse(at),
+  })),
+  { revision: Date.parse(english.updatedAt ?? ''), until: Infinity },
+];
+type Revision = ReturnType<typeof revisionsOf>[number];
+
+/** When a revision went live: as the one before it was replaced. A batch writes it much earlier. */
+const liveFrom = ({ revision, until }: Revision, all: readonly Revision[]) =>
+  Math.max(revision, ...all.map((other) => other.until).filter((at) => at < until));
+
+/**
+ * When the English first changed after a translation of revision `source`; undefined for never.
+ * A source 1 ms before a revision is no revision: a batch or a merge marks a translation as
+ * outdated beside that English on purpose (boundTranslationSources).
+ */
 export function firstEnglishChange(
   english: English | undefined,
   source: string | undefined,
@@ -20,14 +40,18 @@ export function firstEnglishChange(
   const made = Date.parse(source);
   const current = Date.parse(english.updatedAt);
   if (made === current) return undefined;
-  const revisions: number[] = [];
-  for (const [revision, at] of Object.entries(english.replaced ?? {})) {
-    if (Date.parse(revision) === made) return Date.parse(at);
-    revisions.push(Date.parse(revision));
-  }
+  const all = revisionsOf(english);
+  const known = new Map(all.map(({ revision, until }) => [revision, until]));
+  // Marked beside an English that was already replaced: that is the change. A mark from before
+  // that has its own entry (withReplacedEnglish).
+  const until = known.get(made) ?? (made + 1 === current ? undefined : known.get(made + 1));
+  if (until !== undefined) return until;
   if (made > current) return undefined;
-  // A revision the record does not hold: the first later one it does hold is the change.
-  return Math.min(current, ...revisions.filter((revision) => revision > made));
+  // A revision the record does not hold: the change is when the next one it does hold went live.
+  const [next] = all
+    .filter(({ revision }) => revision > made && !known.has(revision + 1))
+    .sort((a, b) => a.revision - b.revision);
+  return next && liveFrom(next, all);
 }
 
 /** Strictly past the 90 days at `at`; exact equality still keeps the translation. */
@@ -42,7 +66,7 @@ export function translationTooOld(
 
 /**
  * The record for English that replaces `before` at `at`. A revision that stays (a markup-only or
- * "no change in meaning" edit) adds nothing. Of the entries past 90 days only the newest stays:
+ * "no change in meaning" edit) adds nothing. Of the entries past 90 days only the newest date stays:
  * every translation of an older revision is past them as well.
  */
 export function replacedEnglish(
@@ -52,22 +76,27 @@ export function replacedEnglish(
 ): ReplacedEnglish | undefined {
   if (!before?.updatedAt || !after) return before?.replaced;
   if (before.updatedAt === after.updatedAt) return before.replaced;
-  const when = new Date(at).toISOString();
-  const current = Date.parse(after.updatedAt ?? '');
   const entries = Object.entries({
     ...before.replaced,
-    [before.updatedAt]: when,
-    // A batch can bring English written earlier. boundTranslationSources then marks the
-    // translations of the English it replaces as made just before it.
-    ...(current < Date.parse(before.updatedAt) && {
-      [new Date(current - 1).toISOString()]: when,
-    }),
-  })
-    .filter(([revision]) => revision !== after.updatedAt)
-    .sort(([, a], [, b]) => Date.parse(a) - Date.parse(b));
-  const old = entries.filter(([, date]) => at > Date.parse(date) + translationMaxAge).length;
-  const kept = entries.slice(Math.max(0, old - 1));
+    [before.updatedAt]: new Date(at).toISOString(),
+  }).filter(([revision]) => revision !== after.updatedAt);
+  const old = entries
+    .map(([, date]) => Date.parse(date))
+    .filter((date) => at > date + translationMaxAge);
+  const kept = entries.filter(([, date]) => Date.parse(date) >= Math.max(...old));
   return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/** The English that is about to be replaced, with the start of a mark beside it in its record. */
+function withMark(text: Texts): English | undefined {
+  const { en } = text;
+  if (!en?.updatedAt) return en;
+  const mark = new Date(Date.parse(en.updatedAt) - 1).toISOString();
+  if (en.replaced?.[mark] || !Object.values(text).some((entry) => entry?.sourceUpdatedAt === mark))
+    return en;
+  const all = revisionsOf(en);
+  const from = new Date(liveFrom(all[all.length - 1]!, all)).toISOString();
+  return { ...en, replaced: { ...en.replaced, [mark]: from } };
 }
 
 /**
@@ -75,7 +104,7 @@ export function replacedEnglish(
  * is off) the stored record stays as it is.
  */
 export function withReplacedEnglish<T extends { text: { en?: English } }>(
-  before: { text: { en?: English } } | null | undefined,
+  before: { text: Texts } | null | undefined,
   after: T,
   at: number | undefined,
 ): T {
@@ -84,6 +113,9 @@ export function withReplacedEnglish<T extends { text: { en?: English } }>(
   if (!en || (at === undefined && !en.replaced && !stored?.replaced)) return after;
   const entry = { ...en };
   delete entry.replaced;
-  const replaced = at === undefined ? stored?.replaced : replacedEnglish(stored, en, at);
+  const replaced =
+    at === undefined
+      ? stored?.replaced
+      : replacedEnglish(before ? withMark(before.text) : undefined, en, at);
   return { ...after, text: { ...after.text, en: { ...entry, ...(replaced && { replaced }) } } };
 }

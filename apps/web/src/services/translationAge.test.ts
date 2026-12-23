@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
+import type { BatchMember } from '@clarity/core/schedule';
+import { memberView } from '../features/review/batches/model';
+import { needsUpdate } from '../features/translations/pendingState';
+import type { EditorData } from '../stores/data';
 import { loadBundle } from './bundle';
 import {
   setTranslationAge,
@@ -16,7 +20,12 @@ const outdated = (changed: number): Tooltip => ({
   hash: 123,
   associated: [],
   text: {
-    en: { text: 'New', updatedAt: iso(changed), updatedBy: 'a', replaced: { [iso(200)]: iso(changed) } },
+    en: {
+      text: 'New',
+      updatedAt: iso(changed),
+      updatedBy: 'a',
+      replaced: { [iso(200)]: iso(changed) },
+    },
     de: { text: 'Alt', updatedAt: iso(200), updatedBy: 'b', sourceUpdatedAt: iso(200) },
   },
 });
@@ -35,6 +44,38 @@ it('asks the older rule until the data says that the new one is on', () => {
   expect(usesEnglishFallback(outdated(90.1), 'de')).toBe(true);
   expect(translationStateOf(outdated(91), 'de')).toMatchObject({ exportedInEnglish: true });
   expect(translationQueue([outdated(1)], ['de'])[0]).toMatchObject({ exportedInEnglish: false });
+});
+
+it('counts for the text of a batch as if it goes live now', () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: at });
+  const entry = (text: string, days: number) => ({ text, updatedAt: iso(days), updatedBy: 'a' });
+  const base: Tooltip = {
+    hash: 123,
+    associated: [],
+    text: { en: entry('Old', 200), de: { ...entry('Alt', 200), sourceUpdatedAt: iso(200) } },
+  };
+  // Written 150 days ago, still waiting.
+  const proposed = { ...base, text: { ...base.text, en: entry('New', 150) } };
+  const member: BatchMember = {
+    hash: 123,
+    base,
+    proposed,
+    baseCommit: 'a'.repeat(40),
+    updatedAt: iso(150),
+    updatedBy: 'a',
+  };
+  const data = {
+    categories: [],
+    items: {},
+    aliases: {},
+    bundle: { tooltips: { 123: base } },
+  } as unknown as EditorData;
+  expect(memberView(member, base, true).upcoming).toEqual(proposed);
+  setTranslationAge(true);
+  const { upcoming } = memberView(member, base, true);
+  expect(upcoming.text.en!.replaced).toEqual({ [iso(200)]: iso(0) });
+  expect(usesEnglishFallback(upcoming, 'de')).toBe(false);
+  expect(needsUpdate(proposed, undefined, 'de', data)?.exportedInEnglish).toBe(false);
 });
 
 it.each([

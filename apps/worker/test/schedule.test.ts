@@ -2,6 +2,7 @@ import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   contentHash,
+  firstEnglishChange,
   publishMonth,
   translationStateOf,
   inactiveRemovalHash,
@@ -1445,6 +1446,38 @@ describe('resolve', () => {
     expect(written.text.en?.updatedBy).toBe('alice');
     expect(written.text.fr).toEqual(withFrench.text.fr);
     expect(translationStateOf(written, 'fr').state).toBe('outdated');
+  });
+  it('with the translation age rule, the record names the new time of the English', async () => {
+    const { current } = published();
+    const translated = (updatedAt: string) => ({
+      text: 'courant',
+      updatedAt,
+      updatedBy: 'eve',
+      sourceUpdatedAt: updatedAt,
+    });
+    const first = current.text.en!.updatedAt;
+    const withFrench = { ...current, text: { ...current.text, fr: translated(first) } };
+    f.moveData({
+      'tooltips/123.json': withFrench,
+      'config/globals-in-place.json': {
+        state: 'active',
+        destination: f.env.LIVE_BRANCH,
+        legacyData: 'a'.repeat(40),
+        legacyLive: 'b'.repeat(40),
+        migratedLive: 'b'.repeat(40),
+        translationAge: true,
+      },
+    });
+    const ok = await call(`/batches/${ID}/resolve`, {
+      hash: 123,
+      expectedCurrent: await contentHash(withFrench),
+      choices: { 'text.en': 'upcoming' },
+    });
+    expect(ok.status).toBe(200);
+    const { en, fr } = (stored('tooltips/123.json') as Tooltip).text;
+    expect(en!.text).toBe('upcoming');
+    expect(en!.replaced).toEqual({ [first]: en!.updatedAt });
+    expect(firstEnglishChange(en, fr!.sourceUpdatedAt)).toBe(Date.parse(en!.updatedAt));
   });
   it('refuses #{d} and <enhanced/> from the upcoming text unless the PIN declares markupBraces', async () => {
     const { current } = published();
