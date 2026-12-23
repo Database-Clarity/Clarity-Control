@@ -204,3 +204,80 @@ it('keeps an answer with the account that asked', async () => {
   signIn(1);
   expect(rejectedDrafts()).toEqual({ 1: day(20) });
 });
+
+it.each(['{', undefined])(
+  'adds to the account’s list when its own is lost (%s)',
+  async (broken) => {
+    accounts[1] = { 1: day(20), 2: day(20) };
+    await syncRejectedDrafts();
+    if (broken) storage.set(v1, broken);
+    else storage.delete(v1);
+    rejectDraftUpdate(3, day(20));
+    await syncRejectedDrafts();
+    expect(accounts[1]).toEqual({ 1: day(20), 2: day(20), 3: day(20) });
+  },
+);
+
+it('keeps the newer rejection when a tab with old data rejects the older draft', async () => {
+  accounts[1] = { 1: day(21) };
+  await syncRejectedDrafts();
+  rejectDraftUpdate(1, day(20));
+  await syncRejectedDrafts();
+  expect(accounts[1]).toEqual({ 1: day(21) });
+  expect(rejectedDrafts()).toEqual({ 1: day(21) });
+});
+
+it('keeps a newer rejection while many entries move in parts', async () => {
+  accounts[1] = { 1100: day(21) };
+  storage.set(
+    v1,
+    JSON.stringify(Object.fromEntries(Array.from({ length: 1201 }, (_, i) => [i + 1, day(20)]))),
+  );
+  await syncRejectedDrafts();
+  expect(Object.keys(accounts[1]!)).toHaveLength(1201);
+  expect(accounts[1]![1100]).toBe(day(21));
+});
+
+/** The account takes the change in, but its answer never arrives. */
+const loseAnswer = () =>
+  api.mockImplementationOnce(async (path: string, init: RequestInit) => {
+    await server(path, init);
+    throw new TypeError('connection lost');
+  });
+
+it('sends the opposite step after an answer was lost', async () => {
+  loseAnswer();
+  rejectDraftUpdate(1, day(20));
+  await syncRejectedDrafts();
+  expect(accounts[1]).toEqual({ 1: day(20) });
+  // Taken back, again without an answer, then rejected and taken back once more.
+  loseAnswer();
+  restoreDraftUpdate(1, day(20));
+  await syncRejectedDrafts();
+  expect(accounts[1]).toEqual({});
+  loseAnswer();
+  rejectDraftUpdate(1, day(20));
+  await syncRejectedDrafts();
+  expect(accounts[1]).toEqual({ 1: day(20) });
+  restoreDraftUpdate(1, day(20));
+  await syncRejectedDrafts();
+  expect(accounts[1]).toEqual({});
+  expect(rejectedDrafts()).toEqual({});
+});
+
+it('sends a redo after the answer to Ctrl+Z was lost, and says nothing twice', async () => {
+  rejectDraftUpdate(1, day(20));
+  await syncRejectedDrafts();
+  loseAnswer();
+  restoreDraftUpdate(1, day(20));
+  await syncRejectedDrafts();
+  rejectDraftUpdate(1, day(20));
+  await syncRejectedDrafts();
+  expect(accounts[1]).toEqual({ 1: day(20) });
+  // Answered: another device's Ctrl+Z is not overruled later.
+  accounts[1] = {};
+  api.mockClear();
+  await syncRejectedDrafts();
+  expect(sent()).toEqual([]);
+  expect(rejectedDrafts()).toEqual({});
+});

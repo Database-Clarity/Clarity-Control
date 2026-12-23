@@ -19,6 +19,8 @@ import { useAuthStore } from '../../stores/auth';
 const scope = () => String(useAuthStore.getState().user?.id ?? 'anonymous');
 const rejectedKey = (account: string) => `clarity-rejected-drafts:v1:${account}`;
 const syncedKey = (account: string) => `clarity-rejected-drafts-synced:v1:${account}`;
+/** Sent, and not answered yet: the account may or may not have taken these entries in. */
+const sentKey = (account: string) => `clarity-rejected-drafts-sent:v1:${account}`;
 const changed = 'clarity-rejected-drafts';
 
 function parse(raw: string | null): RejectedDrafts | null {
@@ -48,11 +50,16 @@ function subscribe(notify: () => void) {
   };
 }
 
-let last: { raw: string | null; value: RejectedDrafts } = { raw: null, value: {} };
+/** The list as shown. A lost or damaged one is no wish to take everything back. */
+const shownList = (account: string) =>
+  parse(readRaw(rejectedKey(account))) ?? parse(readRaw(syncedKey(account))) ?? {};
+
+let last: { raw: string; value: RejectedDrafts } = { raw: '', value: {} };
 /** The current account's rejections; the same object until they change. */
 export function rejectedDrafts(): RejectedDrafts {
-  const raw = readRaw(rejectedKey(scope()));
-  if (raw !== last.raw) last = { raw, value: parse(raw) ?? {} };
+  const account = scope();
+  const raw = `${account} ${readRaw(rejectedKey(account)) ?? readRaw(syncedKey(account))}`;
+  if (raw !== last.raw) last = { raw, value: shownList(account) };
   return last.value;
 }
 
@@ -83,12 +90,12 @@ const replySchema = z.object({ rejected: rejectedDraftsSchema });
 /** Entries per request; the Worker's body limit holds them. */
 const batchSize = 500;
 
+/** Another draft of the same tooltip is only an addition: the account keeps the newer one. */
 function difference(from: RejectedDrafts, to: RejectedDrafts): RejectedDraftsChange {
-  const only = (these: RejectedDrafts, others: RejectedDrafts) =>
-    Object.fromEntries(
-      Object.entries(these).filter(([hash, createdAt]) => others[hash] !== createdAt),
-    );
-  return { add: only(to, from), remove: only(from, to) };
+  return {
+    add: Object.fromEntries(Object.entries(to).filter(([hash, at]) => from[hash] !== at)),
+    remove: Object.fromEntries(Object.entries(from).filter(([hash]) => !to[hash])),
+  };
 }
 const size = ({ add, remove }: RejectedDraftsChange) =>
   Object.keys(add).length + Object.keys(remove).length;
@@ -124,9 +131,21 @@ async function exchange(account: string): Promise<void> {
   for (;;) {
     if (!signedInAs(account)) return;
     const synced = parse(readRaw(syncedKey(account))) ?? {};
-    // An unreadable list is no wish to take everything back.
-    const shown = () => parse(readRaw(rejectedKey(account))) ?? synced;
-    const sent = firstOf(difference(synced, shown()));
+    const shown = () => shownList(account);
+    const unanswered = parse(readRaw(sentKey(account))) ?? {};
+    const change = difference(synced, shown());
+    // The account may have these or not, so each is said again as it is now.
+    for (const [hash, createdAt] of Object.entries(unanswered)) {
+      const now = shown()[hash];
+      if (now) change.add[hash] = now;
+      else change.remove[hash] = createdAt;
+    }
+    const sent = firstOf(change);
+    if (size(sent))
+      localStorage.setItem(
+        sentKey(account),
+        JSON.stringify({ ...unanswered, ...sent.remove, ...sent.add }),
+      );
     const response = await apiRequest(
       `/worklists/${rejectedDraftsId}`,
       size(sent)
@@ -145,8 +164,12 @@ async function exchange(account: string): Promise<void> {
     // The shown list first: if only one is stored, nothing reads as taken back.
     localStorage.setItem(rejectedKey(account), JSON.stringify(withChange(rejected, waiting)));
     localStorage.setItem(syncedKey(account), JSON.stringify(rejected));
+    const left = Object.fromEntries(
+      Object.entries(unanswered).filter(([hash]) => !sent.add[hash] && !sent.remove[hash]),
+    );
+    if (size(sent)) localStorage.setItem(sentKey(account), JSON.stringify(left));
     window.dispatchEvent(new Event(changed));
-    if (!size(waiting)) return;
+    if (!size(waiting) && !Object.keys(left).length) return;
   }
 }
 
