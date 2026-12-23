@@ -72,7 +72,8 @@ export function MarkupSnippet({
   lang: Lang;
   globals: MarkupGlobals;
 }) {
-  const parsed = useMemo(() => parseMarkup(text, globals), [text, globals]);
+  // A shared text shown in English keeps English numbers, also beside a translation.
+  const parsed = useMemo(() => parseMarkup(text, { ...globals, lang }), [text, globals, lang]);
   return (
     <div className={styles.snippet} lang={markupLanguage(lang)}>
       <Lines lines={parsed.lines} />
@@ -410,16 +411,17 @@ const AssociatedTooltip = memo(function AssociatedTooltip({
   lang: Lang;
   globals: MarkupGlobals;
 }) {
-  const text = useDraftStore((state) => {
-    const value = (state.drafts[target]?.next ?? tooltipFor(target, data)).text[lang]?.text;
-    return value?.trim() ? value : undefined;
-  });
+  const tooltip = useDraftStore((state) => state.drafts[target]?.next) ?? tooltipFor(target, data);
+  const value = tooltip.text[lang]?.text;
+  const text = value?.trim() ? value : undefined;
   const item = itemFor(target, data);
   const name = item?.name ?? `Tooltip ${target}`;
   const category = data.categories.find((entry) => entry.id === item?.categoryId);
   const categoryLabel = classifiedCategory(item, data)?.label;
   const type = categoryMarkupType(category);
-  const typed = useMemo(() => ({ ...globals, type }), [globals, type]);
+  // The numbers of the tooltip it is shown under are not its own.
+  const own = useMemo(() => ({ ...globals, type, numberInput: undefined }), [globals, type]);
+  const typed = useMemo(() => previewNumberGlobals(tooltip, lang, own), [tooltip, lang, own]);
   const openLink = <Link to={`/t/${canonicalHash(target, data)}`}>Open {name}</Link>;
   return (
     <div className={styles.associatedOpen} data-associated={target}>

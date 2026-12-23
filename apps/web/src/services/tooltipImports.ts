@@ -14,7 +14,6 @@ import { libraryDrafts } from './globalDrafts';
 
 type NumberInput = NonNullable<MarkupGlobals['numberInput']>;
 const numberInputs = new Map<string, Omit<NumberInput, 'fallback'>>();
-const numberedImports = new WeakMap<object, (hash: string) => boolean>();
 const numberGlobals = new WeakMap<MarkupGlobals, WeakMap<Tooltip, Map<Lang, MarkupGlobals>>>();
 
 /** One cached English map per source revision and language, never detected on a typing key. */
@@ -53,8 +52,6 @@ export function previewNumberGlobals(
         get fallback() {
           return usesEnglishFallback(tooltip, lang);
         },
-        hasImportedNumbers: (hash) =>
-          !!globals.imports && !!numberedImports.get(globals.imports)?.(hash),
       },
     };
     byLanguage.set(lang, result);
@@ -151,10 +148,6 @@ export function tooltipImports(
         },
       },
     );
-    numberedImports.set(
-      proxy,
-      (key) => lang !== 'en' && !!tooltipAt(key)?.text[lang]?.text.includes('#{='),
-    );
     return proxy;
   }
   let byAliases = savedImports.get(tooltips);
@@ -228,10 +221,6 @@ export function tooltipImports(
       },
     },
   );
-  numberedImports.set(
-    proxy,
-    (key) => lang !== 'en' && !!tooltipAt(key)?.text[lang]?.text.includes('#{='),
-  );
   return proxy;
 }
 
@@ -242,5 +231,5 @@ export function importGlobals(
   lang: Lang,
 ): MarkupGlobals {
   const imports = tooltipImports(data?.bundle.tooltips ?? {}, source, lang, data?.aliases ?? {});
-  return { variables: imports[2] ?? '', titles: imports[3] ?? '', imports };
+  return { variables: imports[2] ?? '', titles: imports[3] ?? '', imports, lang };
 }

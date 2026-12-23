@@ -77,7 +77,7 @@ export function globalsFor(data: EditorData | null, drafts: Drafts, lang: Lang) 
   let globals = languages.get(lang);
   if (!globals) {
     const imports = tooltipImports(data.bundle.tooltips, previewDrafts(drafts), lang, data.aliases);
-    globals = { variables: imports[2] ?? '', titles: imports[3] ?? '', imports };
+    globals = { variables: imports[2] ?? '', titles: imports[3] ?? '', imports, lang };
     languages.set(lang, globals);
   }
   return globals;

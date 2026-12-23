@@ -2,7 +2,6 @@ import { lowerDelimitedMarkup, lowerExoticMarkup, variableReferences } from './b
 import { numberSlots, numberTargetRanges } from './numberSlots.js';
 import { numberVariables } from '../numbers/freeze.js';
 import { numberTokens, resolveNumberTokens } from '../numbers/map.js';
-import { formatNumbers } from './numberFormat.js';
 import { elementTextMarkers, lowerElementTags, markElementTags } from './elementTags.js';
 import { markupStrayTags, parseLines } from './lines.js';
 import {
@@ -46,10 +45,12 @@ export function parseMarkup(
 }
 
 function parseOrdinary(text: string, globals: MarkupGlobals, indexed = false): ParsedMarkup {
-  const numbered = !!globals.numberInput && text.includes('#{=');
+  const input = globals.numberInput;
   const numberIssues: MarkupDiagnostic[] = [];
-  if (numbered) {
-    const input = globals.numberInput!;
+  // Preparation writes the numbers of every translation as the export does, tokens or not. A
+  // translation that is published as its English keeps English numbers.
+  if (input) globals = { ...globals, lang: input.fallback ? 'en' : (globals.lang ?? input.lang) };
+  if (input && text.includes('#{=')) {
     if (input.issue) numberIssues.push({ severity: 'error', message: input.issue });
     const tokens = numberTokens(text);
     if (
@@ -86,13 +87,12 @@ function parseOrdinary(text: string, globals: MarkupGlobals, indexed = false): P
     if (marked !== source) tagged = true;
     return lowerDelimitedMarkup(marked);
   };
-  const tinted = parseWith(text, globals, mark, numbered, indexed);
+  const tinted = parseWith(text, globals, mark, indexed);
   const parsed = tagged
     ? parseWith(
         text,
         globals,
         (source) => lowerDelimitedMarkup(lowerElementTags(lowerExoticMarkup(clean(source)))),
-        numbered,
         indexed,
       )
     : tinted;
@@ -279,7 +279,6 @@ function parseWith(
   text: string,
   globals: MarkupGlobals,
   lower: (source: string) => string,
-  numbered = false,
   indexed = false,
 ): ParsedMarkup {
   const diagnostics: MarkupDiagnostic[] = [];
@@ -292,8 +291,6 @@ function parseWith(
       imports: new Proxy(globals.imports, {
         get(target, key, receiver) {
           const value: unknown = Reflect.get(target, key, receiver);
-          if (typeof key === 'string' && globals.numberInput?.hasImportedNumbers?.(key))
-            numbered = true;
           return typeof value === 'string' ? lower(value) : value;
         },
       }),
@@ -305,8 +302,6 @@ function parseWith(
     indexed
       ? normalizeMarkupWhitespace(text.replace(/\uE100w[a-zA-Z0-9]+\uE101\uE100\uE101/g, ''))
       : text;
-  const format = (text: string) =>
-    numbered && globals.lang === undefined ? formatNumbers(text, globals.numberInput?.lang) : text;
   const titleBodies = prepared.nativeTitles
     ? Object.entries(prepared.titles).map(([name, content]) =>
         prepared.nativeTitles![name]
@@ -332,10 +327,10 @@ function parseWith(
         diagnostics.push({ severity: 'warning', message: `Unknown variable ${variable}.` });
       }
     }
-    titles[name] = parseLines(format(tidy(body)), {}, globals);
+    titles[name] = parseLines(tidy(body), {}, globals);
   }
   return {
-    lines: parseLines(format(tidy(prepared.text)), titles, globals),
+    lines: parseLines(tidy(prepared.text), titles, globals),
     diagnostics,
   };
 }

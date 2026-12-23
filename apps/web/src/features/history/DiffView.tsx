@@ -48,7 +48,7 @@ export function diffGlobals(
     data?.categories.find((category) => category.id === data.items[hash]?.categoryId),
   );
   return variantGlobals(
-    { variables: imports[2] ?? '', titles: imports[3] ?? '', imports, type },
+    { variables: imports[2] ?? '', titles: imports[3] ?? '', imports, type, lang },
     false,
   );
 }

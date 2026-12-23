@@ -163,7 +163,7 @@ test('legacy export retains the native markup guard for resolved global values a
       },
     };
     expect(() => exportLegacy([doc(100, text)], 0, undefined, {}, { globalsInPlace })).toThrow(
-      'Tooltip 100 (en): Base/enhanced markup needs the new converter',
+      'Tooltip 100 (en): Base/enhanced markup cannot be published now',
     );
   }
   expect(() =>

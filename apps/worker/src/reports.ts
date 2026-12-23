@@ -284,7 +284,7 @@ async function validateNoteAnchors(
           : owner;
         const text = await read(hash);
         if (!text.trim()) throw new HttpError(422, 'Invalid note rendition');
-        const globals = await reportMarkupInputs(text, item.data.type, read, (imported) => {
+        const globals = await reportMarkupInputs(text, item.data.type, lang, read, (imported) => {
           const entry = catalogItemSchema.safeParse(reportCatalogEntry(current, imported));
           return entry.success ? entry.data.owner : imported;
         });

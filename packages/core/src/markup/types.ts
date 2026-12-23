@@ -3,7 +3,7 @@ export interface MarkupGlobals {
   titles: string;
   imports?: Readonly<Record<string, string>>;
   type?: string;
-  /** Decimal formatting after maths; omitted/en preserves the established bytes. */
+  /** The language numbers are written in, after maths; omitted/en preserves the established bytes. */
   lang?: import('../languages.js').Lang;
   /** Optional save-validation observer; never changes variable resolution. */
   onVariable?: (name: string) => void;
@@ -11,14 +11,13 @@ export interface MarkupGlobals {
   styleRuns?: boolean;
   /** Keep an enhanced arrow inside styled text as text, as the legacy converter writes it. */
   legacyEnhancedGlyph?: boolean;
-  /** Opt-in translation preview input; imports have already resolved their own maps. */
+  /** Translation preview input; its language counts when `lang` is omitted. Imports are resolved. */
   numberInput?: {
     values: ReadonlyMap<number, string | null>;
     english: string;
     lang: import('../languages.js').Lang;
     fallback: boolean;
     issue?: string;
-    hasImportedNumbers?(hash: string): boolean;
   };
 }
 

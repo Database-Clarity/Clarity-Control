@@ -80,6 +80,7 @@ export async function loadReportRender(
   const markupGlobals = await reportMarkupInputs(
     text,
     item.type,
+    lang,
     async (hash) => textOf(await tooltipFile(commit, hash), lang),
     (hash) => catalog.items[String(hash)]?.owner ?? hash,
   );

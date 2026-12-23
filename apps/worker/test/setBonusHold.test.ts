@@ -1,4 +1,4 @@
-// Hold until cut-over (owner 2026-11-11): set bonuses are saved but never pushed live.
+// Without the production release, set bonuses are saved but never published.
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { setBonusHoldMessage, type Tooltip } from '@clarity/core';
 import { Fixture, makePrivateKey, tooltip } from './fixture.js';

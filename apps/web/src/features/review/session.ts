@@ -165,7 +165,7 @@ export async function publishReviewed(
   } catch (reason) {
     if (current()) {
       const message = errorMessage(reason);
-      // Pre-write refusals: the converter cannot express it yet, or it waits for cut-over.
+      // Pre-write refusals: the installed converter or publisher does not allow it.
       const refusals = [baseEnhancedPublishMessage, setBonusHoldMessage];
       let refusal = refusals.find((text) => text === message);
       // The legacy API client wraps errors as text. Recognize only the Worker's exact

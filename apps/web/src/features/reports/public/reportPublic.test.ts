@@ -215,6 +215,19 @@ describe('loadReportRender', () => {
     expect(slim?.display).toBe('Shared source text.');
     delete files[500];
   });
+  it('writes numbers as the language of the shown text does', async () => {
+    stubFetch();
+    files[110] = { en: 'Deals 4.5 damage.', de: 'Verursacht 4.5 Schaden.' };
+    const numbers = {
+      ...catalog,
+      items: { ...catalog.items, 110: { ...catalog.items[100], owner: 110 } },
+    };
+    expect((await loadReportRender(110, 'de', numbers))!.display).toBe('Verursacht 4,5 Schaden.');
+    expect((await loadReportRender(110, 'en', numbers))!.display).toBe('Deals 4.5 damage.');
+    // English stands in for French: it keeps its numbers.
+    expect((await loadReportRender(110, 'fr', numbers))!.display).toBe('Deals 4.5 damage.');
+    delete files[110];
+  });
   it('follows imports for overrides and falls back to English', async () => {
     stubFetch();
     const override = (await loadReportRender(200, 'de', catalog))!;

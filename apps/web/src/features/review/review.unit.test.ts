@@ -780,7 +780,7 @@ describe('unpublishable rows', () => {
     expect(selectedPending(all, entries).sort()).toEqual([123, 888]);
     expect(publishableHashes(entries).sort()).toEqual([123, 888]);
   });
-  it('holds set bonuses until cut-over: listed, with the reason, never selected', async () => {
+  it('holds set bonuses until they are released: listed, with the reason, never selected', async () => {
     const generator = { ...tooltip, hash: 900 };
     const custom = {
       ...tooltip,

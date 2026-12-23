@@ -59,6 +59,7 @@ export function TooltipsPage() {
             variables: published.value.variables,
             titles: published.value.titles,
             imports: published.value.texts,
+            lang,
           }
         : null,
     [published, lang],
