@@ -1,1 +1,0 @@
-import{c as t}from"./api-BpxASWVH.js";const o=t(()=>({work:null,stopped:0}));function s(e){o.setState({work:e})}function a(){try{for(const e of Object.keys(localStorage))e.startsWith("clarity-preview-review:v1:")&&localStorage.removeItem(e)}catch{}}export{a as d,s,o as u};
