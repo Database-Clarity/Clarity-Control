@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { findConflictBlocks, type Lang, type Tooltip } from '@clarity/core';
+import { findConflictBlocks, resolveConflictMarkers, type Lang, type Tooltip } from '@clarity/core';
 import { getHistory, getVersion } from '../../services/history';
 import { rebaseConflict } from './rebase';
 import { withReturning } from './returning';
@@ -61,6 +61,29 @@ it('asks when a replaced line was put back, and beside another clash', async () 
   const { markers, text } = await merge(base, head, both);
   expect(markers).toBe(1);
   expect(text).toContain('one\ntwo\nmy three\nmy line\n=======\none\ntwo\ntheir three\n');
+});
+
+it.each([
+  ['emptied the text', 'one', 'one\nmy line', ''],
+  ['left a blank line', 'one', 'one\n\nmy line', 'one\n'],
+  ['left a blank line, and mine replaced one', 'one\n\ntwo', 'one\n\nmine', 'one\n'],
+])('asks one question when they %s', async (_, start, mineText, theirs) => {
+  const [base, mine, head] = [make(start, 0), make(mineText, 1), make(theirs, 2)];
+  history(base, mine, head);
+  const { markers, text } = await merge(base, head, mine);
+  expect(markers).toBe(1);
+  expect(findConflictBlocks(text)).toHaveLength(1);
+  expect(resolveConflictMarkers(text, 'theirs')).toBe(theirs);
+  expect(resolveConflictMarkers(text, 'mine')).toContain(mineText.split('\n').at(-1));
+});
+
+it('asks when they removed the translation', async () => {
+  const base = make('eins', 0, 'de');
+  const mine = make('eins\nmeine', 1, 'de');
+  const head = make('', 2, 'de');
+  delete head.text.de;
+  history(base, mine, head);
+  expect((await merge(base, head, mine, 'de')).markers).toBe(1);
 });
 
 it('merges as before when my line is new, or the history cannot be read', async () => {

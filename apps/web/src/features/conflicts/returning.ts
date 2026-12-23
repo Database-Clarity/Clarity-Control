@@ -28,11 +28,13 @@ export async function withReturning(
     const since =
       Math.max(...Object.values(base.text).map((entry) => Date.parse(entry.updatedAt))) -
       5 * 60_000;
-    const commits = (await getHistory(hash)).commits.filter(
+    // The question must not wait for a read that hangs.
+    const signal = AbortSignal.timeout(10_000);
+    const commits = (await getHistory(hash, 1, signal)).commits.filter(
       ({ date }) => !date || Date.parse(date) >= since,
     );
     const saved = await Promise.all(
-      commits.map(({ commit }) => getVersion(hash, commit).catch(() => null)),
+      commits.map(({ commit }) => getVersion(hash, commit, signal).catch(() => null)),
     );
     const returning = added
       .filter(({ field, lines }) =>

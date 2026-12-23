@@ -127,6 +127,17 @@ it("follows a newer save where the remembered commit is another tooltip's", asyn
   expect(names()).toEqual(['Ten']);
 });
 
+it("keeps this tab's removal of the newest translation while the history does not list it", async () => {
+  const mine = make(10, 'Old');
+  rememberSaved([mine], [], Date.now(), undefined, 'f'.repeat(40));
+  put(mine);
+  const before = make(10, 'Old');
+  before.text.de = { text: 'Alt', updatedAt: at(5), updatedBy: 'b' };
+  server({ 10: { commit: commit('c', 5), tooltip: before } });
+  expect(await newestSave(10, 'Ten', signal())).toBeNull();
+  expect(shown(10)).toBe(mine);
+});
+
 it("keeps this tab's save of the associations while the history does not list it", async () => {
   const mine = { ...make(10, 'Old'), associated: [{ hash: 20, kind: 'related' as const }] };
   rememberSaved([mine], [], Date.now(), undefined, 'f'.repeat(40));

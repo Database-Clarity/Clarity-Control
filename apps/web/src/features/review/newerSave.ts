@@ -35,12 +35,9 @@ const same = (a: Tooltip | null | undefined, b: Tooltip | null | undefined) =>
 const publishes = (tooltip: Tooltip | null | undefined) =>
   tooltip ? stableStringify([tooltip.text, publishableHashInput(tooltip)]) : null;
 
-/** When the newest part of a tooltip was written. */
-const writtenAt = ({ text, compendium }: Tooltip) =>
-  Math.max(
-    ...Object.values(text).map(({ updatedAt }) => Date.parse(updatedAt)),
-    Date.parse(compendium?.snapshotAt ?? '') || 0,
-  );
+/** When the English was written. Only its times are in the order of the saves: the Worker sees to it. */
+const englishAt = (tooltip: Tooltip | null | undefined) =>
+  Date.parse(tooltip?.text.en?.updatedAt ?? '');
 
 /** The tooltip as a commit left it; null when that commit removed it. */
 async function versionAt(hash: number, commit: string, signal?: AbortSignal) {
@@ -90,7 +87,7 @@ async function readNewest(
     return { shown, newest };
   const saved = await versionAt(hash, newest.commit, signal);
   if (publishes(saved) === publishes(shown)) return { shown, newest };
-  return unlisted && !(saved && writtenAt(saved) > writtenAt(shown))
+  return unlisted && !(englishAt(saved) > englishAt(shown))
     ? { shown }
     : { shown, newest, newer: { hash, name, shown, saved, commit: newest.commit, at } };
 }
