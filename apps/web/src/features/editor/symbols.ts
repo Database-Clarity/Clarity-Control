@@ -24,10 +24,8 @@ import {
 import {
   enhancedArrowMarkup,
   elementTagNames,
-  elementTagToken,
   elementTextTinted,
   findRetiredMarkup,
-  markupIcons,
   markupRetiredColors,
   type RetiredOccurrence,
 } from '@clarity/core';
