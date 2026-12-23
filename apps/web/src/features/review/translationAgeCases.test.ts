@@ -519,3 +519,110 @@ it.each(['an editor', 'a translator'])('row 4: the German of a shared text stays
     expect(w.page(143, 'de')).toBe('deM2');
   }
 });
+
+describe('another shared text with the name of a removed one', () => {
+  const uses = { Beta: ' #Beta', Barrier: '\nimport Barrier from global', Note: ' <title see [Note] />' };
+  const kinds = ['Beta', 'Barrier', 'Note'] as const;
+  type Kind = (typeof kinds)[number];
+  const other = 'g_fixture9000';
+  const alone = { globals: true, names: [other] };
+  const message = (reader: string, name: string) =>
+    `${reader} (de) still uses ${name}, which was removed in English. Choose a different name, or publish that translation without it.`;
+  /** English of `name` is removed. Wall has the same kind, and German of 143 can keep the removed text. */
+  const removed = async (name: Kind, german: string, wall = true) => {
+    const w = await start({ 143: { en: 'enM', de: german } }, { [name]: { en: 'enOld', de: 'deOld' } }, { note: name === 'Note' });
+    if (wall) {
+      w.fresh(name, other, { en: 'enWall', de: 'deWall' }, 'Wall');
+      await w.done([], alone);
+    }
+    w.text(name, null);
+    await w.done([], { globals: true, names: [name] });
+    w.pass(day);
+    return w;
+  };
+
+  it.each(kinds)('a renamed one is refused while a published text keeps the removed one (%s)', async (name) => {
+    const w = await removed(name, `deM${uses[name]}`);
+    w.rename(other, name);
+    await w.refused(message('Tooltip T143', name), [], alone);
+    expect(w.page(143, 'de')).toBe('deM deOld');
+    expect(kept(w, name)).toEqual(['de']);
+    w.save(143, { de: 'deM2' });
+    await w.done([143]);
+    await w.done([], alone);
+    expect(w.page(143, 'de')).toBe('deM2');
+  });
+  it('a renamed export can go out with the last text that kept the removed one', async () => {
+    const w = await removed('Barrier', `deM${uses.Barrier}`);
+    w.rename(other, 'Barrier');
+    w.save(143, { de: 'deM2' });
+    await w.done([143], alone);
+    expect(w.page(143, 'de')).toBe('deM2');
+    expect(w.kept()).toEqual({});
+  });
+  it('but not when that text still uses it', async () => {
+    const w = await removed('Barrier', `deM${uses.Barrier}`);
+    w.rename(other, 'Barrier');
+    w.save(143, { de: `deM2${uses.Barrier}` });
+    const { globalRefusals } = await w.publish([143], alone);
+    expect(globalRefusals).toEqual([{ id: other, error: message('Tooltip T143', 'Barrier') }]);
+    expect(w.page(143, 'de')).toBe('deM2 deOld');
+    expect(kept(w, 'Barrier')).toEqual(['de']);
+  });
+  it('a renamed export can go out with a text that used it under its old name', async () => {
+    const w = await removed('Barrier', `deM${uses.Barrier}`);
+    w.save(144, { en: 'enR', de: 'deR\nimport Wall from global' });
+    await w.done([144]);
+    w.rename(other, 'Barrier');
+    w.save(143, { de: 'deM2' });
+    w.save(144, { de: `deR2${uses.Barrier}` });
+    // Review offers this name only after 143 is out, so there is no "Next" to compare.
+    expect(await w.publish([143, 144], alone)).toMatchObject({ status: 'done' });
+    expect(w.page(143, 'de')).toBe('deM2');
+    expect(w.page(144, 'de')).toBe('deR2 deWall');
+  });
+  it.each(kinds)('a renamed one can go out when nobody keeps the removed one (%s)', async (name) => {
+    const w = await removed(name, 'deM');
+    w.rename(other, name);
+    await w.done([], alone);
+    expect(w.page(143, 'de')).toBe('deM');
+    expect(w.kept()).toEqual({});
+  });
+  it.each([['Beta', 'a shared text'], ['Beta', 'a block'], ['Barrier', 'a shared text'], ['Barrier', 'a block']] as const)(
+    'a renamed one is refused when only a kept text uses the removed one (%s, %s)',
+    async (name, by) => {
+      const w = await start(
+        {
+          140: { en: `enS\n${line('Info', 'enInfo')}`, de: `deS\n${line('Info', `deInfo${by === 'a block' ? uses[name] : ''}`)}` },
+        },
+        { [name]: { en: 'enOld', de: 'deOld' } },
+      );
+      const via = 'g_fixture8000';
+      w.fresh(name, other, { en: 'enWall', de: 'deWall' }, 'Wall');
+      w.fresh('Barrier', via, { en: 'enVia', de: `deVia${by === 'a block' ? '' : uses[name]}` }, 'Via');
+      w.save(143, { en: 'enM', de: `deM\nimport ${by === 'a block' ? 'Info from 140' : 'Via from global'}` });
+      await w.done([143], { globals: true, names: [other, via] });
+      const page = w.page(143, 'de');
+      expect(page).toContain('deOld');
+      w.save(140, { en: 'enS2' });
+      w.save(140, { de: 'deS2' });
+      w.text(name, null);
+      w.text(via, null);
+      await w.done([140], { globals: true, names: [name, via] });
+      w.pass(day);
+      w.rename(other, name);
+      await w.refused(message(by === 'a block' ? 'Tooltip T140' : 'Via', name), [], alone);
+      expect(w.page(143, 'de')).toBe(page);
+    },
+  );
+  it.each(kinds.flatMap((name) => ([['de', 'deM deNew'], ['only English', 'enM']] as const).map(([lang, page]) => [name, lang, page] as const)))(
+    'a new one ends the removed one, and every page follows it (%s, %s)',
+    async (name, lang, page) => {
+      const w = await removed(name, `deM${uses[name]}`, false);
+      w.fresh(name, other, { en: 'enNew', ...(lang === 'de' && { de: 'deNew' }) });
+      await w.done([], alone);
+      expect(w.page(143, 'de')).toBe(page);
+      expect(w.kept()).toEqual({});
+    },
+  );
+});

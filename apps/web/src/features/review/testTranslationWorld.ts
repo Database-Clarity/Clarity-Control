@@ -243,7 +243,7 @@ export async function world({ on = true, note = false } = {}) {
     const selected = new Set([
       ...hashes,
       ...(options?.globals
-        ? before.bundle.globalsPending!.filter(({ name }) => (options.names ?? ['Beta']).includes(name)).map(({ id }) => globalKey(id))
+        ? before.bundle.globalsPending!.filter(({ id, name }) => [id, name].some((it) => (options.names ?? ['Beta']).includes(it))).map(({ id }) => globalKey(id))
         : []),
     ]);
     const next = reviewed(hashes, before, 'next', selected);
@@ -323,13 +323,13 @@ export async function world({ on = true, note = false } = {}) {
       if (next !== doc) f.change({ [key]: next });
     }
   };
-  /** A new shared text with the kind and the name of a removed one. */
-  const fresh = (removed: string, id: string, texts: Texts) => {
-    const old = f.read(pathOf(removed)) as GlobalRecord;
+  /** A new shared text with the kind of another one, and with the name of that one if it is removed. */
+  const fresh = (like: string, id: string, texts: Texts, name?: string) => {
+    const old = f.read(pathOf(like)) as GlobalRecord;
     const stamp = { updatedAt: iso(at), updatedBy: 'alice' };
     f.change({
       [`globals/entries/${id}.json`]: {
-        version: 1, id, kind: old.kind, name: old.name, revision: `r${++sequence}`, nameHistory: [],
+        version: 1, id, kind: old.kind, name: name ?? old.name, revision: `r${++sequence}`, nameHistory: [],
         definitions: Object.fromEntries(Object.entries(texts).map(([lang, body]) => [
           lang, { body, revision: `r${sequence}${lang}`, ...stamp, ...(lang !== 'en' && { sourceUpdatedAt: iso(at) }) },
         ])),

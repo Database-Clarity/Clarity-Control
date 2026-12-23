@@ -73,6 +73,9 @@ async function history(seed: number) {
   const covered: Record<string, number> = {};
   const cover = (what: string) => (covered[what] = (covered[what] ?? 0) + 1);
   let sequence = 0;
+  /** Texts that nobody uses. They are out, and can get the name of a removed one of their kind. */
+  const spares: Record<Shared, string[]> = { Beta: [], Barrier: [], Note: [] };
+  const taking = new Set<Shared>();
 
   const drafts = new Map<number, Source>();
   const sharedDrafts = new Map<Shared, Source & { removed?: boolean }>();
@@ -233,7 +236,7 @@ async function history(seed: number) {
     note(`  ${result.status} ${said}`);
     const at = w.time();
     const saved = savedEnglish();
-    const all = publish(state, { ...attempt, at, alias, saved });
+    const all = publish(state, { ...attempt, at, alias, saved, taking });
     // A shared text waits for another one that is saved (again) and not published yet.
     for (const [by, source] of attempt.shared)
       for (const lang of languages)
@@ -250,6 +253,22 @@ async function history(seed: number) {
     for (const name of names)
       if (called[name] !== outNames[name] && said.includes(`${called[name]} was removed in English.`))
         all.refusals.push({ name: `${called[name]} was removed in English.`, by: [], lang: 'en' });
+    // A name is not free either while a text that is in English for another reason has it, a kept
+    // text whose last reader goes with this publish, or a line that this publish ends after 90 days.
+    const holds = (name: Shared, { cells }: Pick<Source, 'cells'>, among: readonly Language[] = translations) =>
+      among.some((lang) => allUses(cells[lang]).some((use) => 'shared' in use && use.shared === name));
+    for (const name of taking) {
+      if (!attempt.shared.has(name)) continue;
+      const held = [...state.tooltips.values(), ...state.shared.values()].some((source) => holds(name, source)) ||
+        state.lines.some(({ kept }) => Object.values(kept).some(({ uses }) => uses.some((use) => 'shared' in use && use.shared === name)));
+      // A shared text of this publish that uses the name waits with it.
+      const behind = [name, ...[...attempt.shared].flatMap(([other, source]) => (source && holds(name, source, languages) ? [other] : []))];
+      for (const one of behind)
+        if (held && [`${called[one]}, which was removed in English.`, `declares ${called[one]}. Choose`, `shared change for ${called[one]} first.`].some((part) => said.includes(part))) {
+          cover('taken name refused');
+          all.refusals.push({ name: one, by: [], lang: 'de' });
+        }
+    }
     // Shared texts go out before tooltips, also with the rule off: one that needs an English block
     // which its tooltip only gets in this publish waits for the next one.
     if (said.includes("in a way that can't be published"))
@@ -264,7 +283,10 @@ async function history(seed: number) {
       const wanted = known(all.refusals);
       if (wanted.length) fail(`published, but wanted a refusal: ${JSON.stringify(wanted)}`);
       state = all.next;
-      for (const name of attempt.shared.keys()) outNames[name] = called[name];
+      for (const name of attempt.shared.keys()) {
+        outNames[name] = called[name];
+        if (taking.delete(name)) cover('name of a removed one taken');
+      }
       recordEarly(attempt.tooltips);
       return true;
     }
@@ -273,7 +295,7 @@ async function history(seed: number) {
     // Without a shared text that has to stay out, the rest can have another reason. The publisher
     // tries them one by one, so any part of them can be what it went on with.
     const parts = [...attempt.shared].reduce<[Shared, Source | null][][]>((sets, one) => [...sets, ...sets.map((set) => [...set, one])], [[]]);
-    const later = parts.flatMap((part) => publish(state, { ...attempt, at, alias, saved, shared: new Map(part) }).refusals);
+    const later = parts.flatMap((part) => publish(state, { ...attempt, at, alias, saved, taking, shared: new Map(part) }).refusals);
     // Or a shared text of this publish waits for the refused one, and its reader waits for it.
     const waits = [...attempt.shared.keys()].some((name) => said.includes(`Publish the shared change for ${called[name]} first.`));
     if (!waits && ![...all.refusals, ...later].some(({ name, by }) => namesOf(name).some((name) => said.includes(name)) || by.some((id) => said.includes(`T${id} `)))) fail(`refused for another reason than ${JSON.stringify(all.refusals)}`);
@@ -286,8 +308,11 @@ async function history(seed: number) {
         tooltips: new Map([...attempt.tooltips].filter(([hash]) => !refused.has(hash))),
         shared: new Map([...attempt.shared].filter(([name]) => !out.has(ids[name]))),
       };
-      const some = publish(state, { ...rest, at, alias, saved });
-      for (const name of rest.shared.keys()) outNames[name] = called[name];
+      const some = publish(state, { ...rest, at, alias, saved, taking });
+      for (const name of rest.shared.keys()) {
+        outNames[name] = called[name];
+        if (taking.delete(name)) cover('name of a removed one taken');
+      }
       recordEarly(rest.tooltips);
       // A translation with a name that is not out is in English, so it is nobody's reader yet.
       const unseen = (id: number | string, lang: Language) =>
@@ -322,7 +347,13 @@ async function history(seed: number) {
   const everything = (): Attempt => ({
     tooltips: new Map(drafts), shared: new Map([...sharedDrafts].map(([name, source]) => [name, source])), languages,
   });
-  settle(everything(), await w.publish([...hashes, 141], { globals: true, names }));
+  for (const name of names)
+    for (const which of [1, 2]) {
+      const id = `g_fixture${8000 + ++sequence}`;
+      w.fresh(ids[name], id, { en: `en${name}S${sequence}`, de: `de${name}S${sequence}`, fr: `fr${name}S${sequence}` }, `Spare${name}${which}`);
+      spares[name].push(id);
+    }
+  settle(everything(), await w.publish([...hashes, 141], { globals: true, names: [...names, ...Object.values(spares).flat()] }));
   checkFiles();
 
   const dirty = new Set<number | Shared>();
@@ -342,11 +373,26 @@ async function history(seed: number) {
     if (chance(0.4)) {
       const name = pick(names);
       const removed = sharedDrafts.get(name)!.removed;
-      if (!removed && chance(0.45)) {
+      const free = removed && !state.shared.has(name) && called[name] === outNames[name];
+      if (taking.has(name)) {
+        // It waits for its new name first.
+      } else if (free && spares[name].length && chance(0.5)) {
+        const id = spares[name].pop()!;
+        const number = id.slice('g_fixture'.length);
+        w.pass(1);
+        w.rename(id, called[name]);
+        ids[name] = id;
+        taking.add(name);
+        sharedDrafts.set(name, {
+          cells: Object.fromEntries(languages.map((lang) => [lang, { words: [`${lang}${name}S${Number(number) - 8000}`], uses: [], blocks: [], version: 0 }])),
+          replaced: [],
+        });
+        note(`another text gets the name of ${name}`);
+      } else if (!removed && chance(0.45)) {
         sharedDrafts.get(name)!.removed = true;
         w.text(ids[name], null);
         note(`remove ${name}`);
-      } else if (removed && !state.shared.has(name) && called[name] === outNames[name] && chance(0.5))
+      } else if (free && chance(0.5))
         // Somebody writes a new text instead, sometimes without every language.
         saveShared(name, languages.filter((lang) => lang === 'en' || chance(0.6)), true, `g_fixture${9000 + ++sequence}`);
       else saveShared(name, removed ? languages : pick<readonly Language[]>([['en'], ['de'], ['fr'], ['en', 'de']]));
@@ -359,7 +405,7 @@ async function history(seed: number) {
       const used = [...drafts.values(), ...sharedDrafts.values()].some(({ cells }) =>
         allUses(cells[lang]).some((use) => 'shared' in use && use.shared === name));
       // The save refuses to remove a translation that saved texts of its language use.
-      if (!draft.removed && draft.cells[lang] && !used) {
+      if (!draft.removed && draft.cells[lang] && !used && !taking.has(name)) {
         w.pass(1);
         const cells = { ...draft.cells };
         delete cells[lang];
@@ -374,8 +420,8 @@ async function history(seed: number) {
       const name = pick(names);
       const held = stuck.some(({ uses }) => uses.some((use) => 'shared' in use && use.shared === name));
       // A new text only takes the place of the removed one while it has its name.
-      const taking = !state.shared.has(name) && ids[name] !== w.idOf(name);
-      if (!sharedDrafts.get(name)!.removed && !held && !taking) {
+      const waits = !state.shared.has(name) && ids[name] !== w.idOf(name);
+      if (!sharedDrafts.get(name)!.removed && !held && !waits) {
         // An export can have the name of a variable or a title.
         const to = name === 'Barrier' && chance(0.5) ? pick([called.Beta, called.Note]) : `${name}N${++sequence}`;
         if (to !== called.Barrier) {

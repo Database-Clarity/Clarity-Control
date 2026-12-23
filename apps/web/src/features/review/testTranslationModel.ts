@@ -48,9 +48,13 @@ export interface Publish {
   shared: Map<Shared, Source | null>;
   languages: readonly Language[];
   alias: number;
+  /** Texts that are out already, and get the name of a removed one with this publish. */
+  taking?: ReadonlySet<Shared>;
   /** Saved and scheduled English texts, published or not. They protect a shared text as well. */
   saved?: readonly { by: number | Shared; uses: readonly Use[] }[];
 }
+
+export type Refusal = { name: string; by: (number | string)[]; lang: Language };
 
 const ninetyDays = 90 * 24 * 60 * 60 * 1000;
 const keyOf = (line: Pick<Line, 'source' | 'name'>) =>
@@ -169,7 +173,8 @@ export const viewOf = (state: State) => new View(state.tooltips, state.shared, s
 export const pageOf = (state: State, hash: number, lang: Language) =>
   [...viewOf(state).page(hash, state.shown.has(`${hash} ${lang}`) ? lang : 'en')].sort().join(' ');
 
-export function publish(state: State, { at, tooltips, shared, languages, alias, saved = [] }: Publish) {
+export function publish(state: State, attempt: Publish): { next: State; refusals: Refusal[]; idle: string[] } {
+  const { at, tooltips, shared, languages, alias, taking = new Set<Shared>(), saved = [] } = attempt;
   const before = viewOf(state);
   const texts = new Map(state.tooltips);
   const definitions = new Map(state.shared);
@@ -299,7 +304,14 @@ export function publish(state: State, { at, tooltips, shared, languages, alias, 
   }
 
   // What must be refused: a removal that its own language still uses, and a new use of a removed line.
-  const refusals: { name: string; by: (number | string)[]; lang: Language }[] = [];
+  const refusals: Refusal[] = [];
+  // The name of a removed text is free when this publish leaves no text that keeps it.
+  for (const name of taking) {
+    if (!shared.has(name)) continue;
+    const others = new Map([...shared].filter(([other]) => other !== name));
+    const line = publish(state, { ...attempt, shared: others, taking: undefined }).next.lines.find(({ source }) => source === name);
+    for (const lang of scoped) if (line?.kept[lang]) refusals.push({ name, by: [], lang });
+  }
   for (const line of lines)
     for (const lang of languages) {
       if (line.kind === 'old' || (lang === 'en' ? line.kind !== 'english' : line.only !== lang || !line.kept[lang])) continue;
@@ -330,7 +342,8 @@ export function publish(state: State, { at, tooltips, shared, languages, alias, 
       }
 
   const shown = new Set(state.shown);
-  const changed = new Set<number | string>([...tooltips.keys(), ...shared.keys()]);
+  // A new name alone changes no page.
+  const changed = new Set<number | string>([...tooltips.keys(), ...[...shared.keys()].filter((name) => !taking.has(name))]);
   if (number !== state.alias) changed.add('999');
   /** In English, everything it needs is there, but nothing it reads is part of this publish. */
   const idle: string[] = [];
