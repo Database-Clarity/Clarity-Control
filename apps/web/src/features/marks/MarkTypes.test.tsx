@@ -21,7 +21,7 @@ const loaded: Marks = {
   entries: { 42: [{ type: 'y', note: 'Private', by: 2, at }] },
 };
 const limited = { roles: ['maintainer' as const] };
-const notice = 'This mark type changed elsewhere. Your changes are still in the form';
+const notice = 'This mark type changed elsewhere.';
 let root: Root;
 let host: HTMLDivElement;
 /** The marks on the server, which other people change too. */
@@ -105,7 +105,8 @@ it('A: keeps the form of another type that changed elsewhere, and never saves it
   expect(host.textContent).toContain(notice);
   expect(nameField().value).toBe('Yankee two');
   expect(type('y')!.label).toBe('Yankee');
-  // Save again is the decision: my name, and their scope, which nobody changed here.
+  expect(host.textContent).toContain('The name you typed is still here');
+  // Save again is the decision: my name, and their scope.
   await click('Save type');
   await settled();
   expect(host.textContent).not.toContain(notice);
@@ -134,24 +135,8 @@ it('C: takes back a removal that was asked for another number of marks', async (
   expect(button('Remove type and marks')).toBeUndefined();
   expect(button('Remove type and its 3 marks')).toBeDefined();
   expect(nameField().value).toBe('Yankee two');
-  expect(host.textContent).toContain(notice);
+  expect(host.textContent).toContain('Confirm the removal again');
   expect(type('y')).toBeDefined();
-});
-it('opens the form again with its words when the save is refused', async () => {
-  await click('Edit Yankee');
-  await name('Yankee two');
-  // Changed on the server only: this page finds out as it saves.
-  type('y')!.scope = limited;
-  await click('Save type');
-  await settled();
-  expect(writes).toEqual([]);
-  expect(nameField().value).toBe('Yankee two');
-  await click('Discard changes');
-  expect(nameField().value).toBe('Yankee two');
-  await click('Save type');
-  await settled();
-  expect(type('y')).toMatchObject({ label: 'Yankee two', scope: limited });
-  expect(host.querySelector('form')).toBeNull();
 });
 it("keeps the form of a type opened again during one's own save", async () => {
   await openDuringSave('Xray');
@@ -188,98 +173,46 @@ const tick = (legend: string, label: string) =>
       .querySelector('input')!
       .click(),
   );
-it('follows the roles somebody else chose when only the languages were changed here', async () => {
+it('takes back the languages picked here when the roles changed elsewhere, and keeps the name', async () => {
   type('y')!.scope = limited;
-  await openDuringSave('Yankee', () => tick('In languages', 'All languages'));
-  await click('Save type');
-  await settled();
-  expect(type('y')!.scope?.roles).toEqual(['maintainer']);
-  expect(type('y')!.scope?.languages).toBeDefined();
-});
-it('follows the newer roles after a refused save, too', async () => {
-  await click('Edit Yankee');
-  await tick('In languages', 'All languages');
-  type('y')!.scope = limited;
-  await click('Save type');
-  await settled();
-  await click('Discard changes');
-  await click('Save type');
-  await settled();
-  expect(type('y')!.scope?.roles).toEqual(['maintainer']);
-  expect(type('y')!.scope?.languages).toBeDefined();
-});
-it('keeps the words while Retry fails, and closes once it works', async () => {
-  const online = vi.mocked(apiRequest).getMockImplementation()!;
-  await click('Edit Yankee');
-  await name('Yankee two');
-  vi.mocked(apiRequest).mockRejectedValue(new Error('Offline'));
-  await click('Save type');
-  await settled();
-  for (let turn = 0; turn < 2; turn++) {
-    await click('Retry mark changes');
-    await settled();
-    expect(nameField().value).toBe('Yankee two');
-    expect(host.textContent).not.toContain(notice);
-  }
-  vi.mocked(apiRequest).mockImplementation(online);
-  await click('Retry mark changes');
-  await settled();
-  expect(type('y')!.label).toBe('Yankee two');
-  expect(host.textContent).not.toContain(notice);
-  expect(host.querySelector('form')).toBeNull();
-});
-it.each([true, false])(
-  'keeps the words of two saves in a row when they are refused (second one sent: %s)',
-  async (send) => {
-    let release!: () => void;
-    gate = new Promise((resolve) => (release = resolve));
-    await click('Edit Yankee');
+  await openDuringSave('Yankee', async () => {
     await name('Yankee two');
-    type('y')!.scope = limited;
-    await click('Save type');
-    await click('Edit Yankee two');
-    await colour('red');
-    if (send) await click('Save type');
-    await act(async () => {
-      gate = undefined;
-      release();
-    });
-    await settled();
-    expect(nameField().value).toBe('Yankee two');
-    await click('Discard changes');
-    await click('Save type');
-    await settled();
-    expect(type('y')).toMatchObject({ label: 'Yankee two', colour: 'red', scope: limited });
-  },
-);
-const editors = { roles: ['maintainer' as const, 'editor' as const] };
-it('follows a second change elsewhere after a refused Retry', async () => {
-  await click('Edit Yankee');
-  await name('Yankee two');
-  type('y')!.scope = editors;
+    await tick('In languages', 'All languages');
+    await colour('green');
+  });
   await click('Save type');
   await settled();
+  expect(type('y')).toMatchObject({ label: 'Yankee two', colour: 'amber' });
+  expect(type('y')!.scope).toEqual(limited);
+});
+it('a mark added elsewhere leaves the form as it is', async () => {
+  server.entries[43] = [{ type: 'y', by: 2, at }];
+  await openDuringSave('Yankee', () => colour('green'));
+  expect(host.textContent).not.toContain('elsewhere');
+  await click('Save type');
+  await settled();
+  expect(type('y')!.colour).toBe('green');
+});
+it('a refused save stays with Retry and Discard, and the form opens on the newest version', async () => {
+  await click('Edit Yankee');
+  await name('Yankee two');
+  type('y')!.scope = { roles: ['maintainer', 'editor'] };
+  await click('Save type');
+  await settled();
+  expect(host.querySelector('form')).toBeNull();
   type('y')!.scope = limited;
   await click('Retry mark changes');
   await settled();
+  expect(host.querySelector('form')).toBeNull();
   await click('Discard changes');
-  await click('Save type');
-  await settled();
-  expect(type('y')).toMatchObject({ label: 'Yankee two', scope: limited });
-});
-it('follows a type saved earlier while the removal of another one is sent', async () => {
   await click('Edit Yankee');
-  await name('Yankee two');
+  await colour('red');
   await click('Save type');
   await settled();
+  expect(type('y')).toMatchObject({ label: 'Yankee', colour: 'red', scope: limited });
+});
+it('sends no second save while one is on its way, and follows the type meanwhile', async () => {
   type('y')!.scope = limited;
-  let read!: () => void;
-  gate = new Promise((resolve) => (read = resolve));
-  await click('Edit Xray');
-  await click('Remove type and its 0 marks');
-  await click('Remove type and marks');
-  await click('Edit Yankee two');
-  await name('Yankee three');
   let sent!: () => void;
   const held = new Promise<void>((resolve) => (sent = resolve));
   const real = vi.mocked(apiRequest).getMockImplementation()!;
@@ -287,12 +220,17 @@ it('follows a type saved earlier while the removal of another one is sent', asyn
     if (init?.method === 'PUT') await held;
     return real(path, init);
   });
-  await act(async () => {
-    gate = undefined;
-    read();
-  });
-  await click('Save type');
+  await click('Edit Xray');
+  await click('Remove type and its 0 marks');
+  await click('Remove type and marks');
+  await click('Edit Yankee');
+  await name('Yankee three');
+  expect((button('Save type') as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => host.querySelector('form')!.requestSubmit());
   await act(async () => sent());
+  await settled();
+  expect(writes).toHaveLength(1);
+  await click('Save type');
   await settled();
   expect(type('y')).toMatchObject({ label: 'Yankee three', scope: limited });
 });
@@ -303,19 +241,5 @@ it('says nothing about a form that another account had open', async () => {
     useAuthStore.setState({ user: { id: 2, login: 'bob', role: 'maintainer' }, token: 'token' }),
   );
   await act(async () => useMarksStore.getState().accept(structuredClone(server)));
-  expect(host.textContent).not.toContain('elsewhere');
-});
-it('closes after a Retry that works, also when the name ended in a space', async () => {
-  const online = vi.mocked(apiRequest).getMockImplementation()!;
-  await click('Edit Yankee');
-  await name('Yankee two ');
-  vi.mocked(apiRequest).mockRejectedValue(new Error('Offline'));
-  await click('Save type');
-  await settled();
-  vi.mocked(apiRequest).mockImplementation(online);
-  await click('Retry mark changes');
-  await settled();
-  expect(type('y')!.label).toBe('Yankee two');
-  expect(host.querySelector('form')).toBeNull();
   expect(host.textContent).not.toContain('elsewhere');
 });
