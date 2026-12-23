@@ -2931,9 +2931,11 @@ export class Publisher {
         const perks = this.livePerks(atomicLive?.candidate);
         const kept = this.ownMarkers(pushed, perks);
         // A joined perk whose row left with its entry is in no file any more, so undoing the join
-        // must list it as new. Any other perk without a row keeps the marker of its own removal.
+        // must list it as new. Any other perk without a row, also a joined one that has a text of
+        // its own again, keeps the marker of its own removal.
         const joined = this.read<AliasGroups>(tree, aliasGroupsPath)?.joined ?? {};
-        for (const hash of Object.keys(joined)) if (perks && !perks[hash]) delete kept[hash];
+        for (const hash of Object.keys(joined))
+          if (perks && !perks[hash] && !tree[`tooltips/${hash}.json`]) delete kept[hash];
         tree['live/pushed.json'] = this.git.writeBlob(json(kept));
       }
       let duplicatePath: string | undefined;

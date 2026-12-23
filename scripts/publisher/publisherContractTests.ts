@@ -2594,6 +2594,21 @@ export function registerPublisherContractTests(
     },
   );
 
+  it('alias groups: a joined perk with its own text keeps the marker of its own removal', async () => {
+    const f = await driftSetup();
+    joinPerks(f, 130, 200);
+    // Renamed again, it no longer fits its group, which still lists it.
+    f.rename(200);
+    expect((await f.publish(B, f.doc(200, 'Own text'))).status).toBe('done');
+    f.change(D, { 'config/inactive.json': { 200: { by: 1, at: at(1) } } });
+    const removal = await inactiveRemovalHash(200);
+    await f.request(C, [200], { 200: removal });
+    await f.pub.run();
+    expect(f.log(C)).toMatchObject({ status: 'done' });
+    expect(f.live()[200]).toBeUndefined();
+    expect(data(f, 'live/pushed.json')).toMatchObject({ 200: removal });
+  });
+
   /** Save the entry without text and publish that, as Review does. */
   async function clearEntry(f: Drifted, id: string, hash: number, ...others: Tooltip[]) {
     const pushed = f.pub.read<Record<string, string>>(
