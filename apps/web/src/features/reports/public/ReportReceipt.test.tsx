@@ -121,6 +121,24 @@ describe('receipt page', () => {
   );
 
   it.each([
+    [{ notes: 0, overall: true }, 'Noble Deeds · English · Overall note'],
+    [{ notes: 2, overall: true }, 'Noble Deeds · English · 2 notes · Overall note'],
+    [{ notes: 1, overall: false }, 'Noble Deeds · English · 1 note'],
+  ])('says what was sent (%j) and takes the keyboard focus', async (sent, line) => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const { useAuthStore } = await import('../../../stores/auth');
+    useAuthStore.setState({ user: null, loading: false });
+    const { ReportReceipt } = await import('./ReportReceipt');
+    const state = { sent: true, name: 'Noble Deeds', lang: 'en', viewed: 1, owner: 1, uploads: [] };
+    const router = createMemoryRouter([{ path: '/report/r/:id', element: <ReportReceipt /> }], {
+      initialEntries: [{ pathname: '/report/r/r-abcdefgh', state: { ...state, ...sent } }],
+    });
+    await act(async () => root.render(<RouterProvider router={router} />));
+    expect(host.querySelector('h1 + p')?.textContent).toBe(line);
+    expect(document.activeElement).toBe(host.querySelector('h1'));
+  });
+
+  it.each([
     ['/feedback', '/feedback/270582335'],
     ['/report', '/t/1823011807'],
   ])(
