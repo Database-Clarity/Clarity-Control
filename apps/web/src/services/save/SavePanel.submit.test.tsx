@@ -42,7 +42,8 @@ vi.mock('./pipeline', () => ({
 }));
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
 vi.mock('../../features/navigation/ShellOverlay', () => ({
-  ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
+  ShellOverlay: ({ children }: { children: ReactNode }) =>
+    createElement('div', { role: 'dialog', tabIndex: -1 }, children),
 }));
 vi.mock('../../ui/Dialog', () => ({
   Dialog: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) =>
@@ -177,13 +178,22 @@ describe('SaveController save submission', () => {
     await open();
     const save = host.ownerDocument.querySelector<HTMLButtonElement>('[data-save-primary]')!;
     save.focus();
-    // A browser drops the focus of a control that is disabled while the save runs; jsdom does not.
-    mocks.save.mockImplementation(async () => {
-      expect(save.disabled).toBe(true);
-      save.blur();
-      return { kind: 'retry', error: 'try later' };
-    });
+    let fail!: () => void;
+    mocks.save.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          fail = () => resolve({ kind: 'retry', error: 'try later' });
+        }),
+    );
     await act(async () => save.click());
+    // A browser drops the focus of a control that is disabled while the save runs; jsdom keeps it
+    // until it goes to another element.
+    expect(save.disabled).toBe(true);
+    const other = document.body.appendChild(document.createElement('input'));
+    other.focus();
+    other.remove();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => fail());
     expect(save.textContent).toBe('Retry');
     expect(document.activeElement).toBe(save);
   });

@@ -120,8 +120,9 @@
     width: var(--tap);
   }
 }
-// On a phone the destination takes its own row under the title.
-@media (max-width: 480px) {
+// On a narrow screen the destination takes its own row under the title. The widest title with
+// "New batch…" needs about 515 px at a UI scale of 125 %.
+@media (max-width: 600px) {
   .saveHead {
     flex-wrap: wrap;
   }
