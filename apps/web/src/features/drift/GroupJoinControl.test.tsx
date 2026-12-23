@@ -313,12 +313,16 @@ it('says nothing about a perk’s own text once the entry’s removal took it ou
   await act(async () => button('Join Pulse Monitor')!.click());
   await act(async () => button('Join')!.click());
   const { data } = useDataStore.getState();
-  // Cleared, published, and rewritten: the perk's old marker is still in the bundle.
-  const pushed = { 10: 'b', 20: await inactiveRemovalHash(20) };
-  const rewritten = { ...data!, bundle: { ...data!.bundle, pushed } };
-  const [row] = await pendingTooltips(rewritten);
-  expect(row).toMatchObject({ inactiveChange: 'restore', joined: [10] });
-  expect(joinedNote(row!, rewritten)).toBe('Apps then show this text for Pulse Monitor (10) too.');
+  // Cleared, published, and rewritten: the publish dropped the perk's own marker, or left it.
+  const removal = { 20: await inactiveRemovalHash(20) };
+  for (const pushed of [removal, { ...removal, 10: 'b' }]) {
+    const rewritten = { ...data!, bundle: { ...data!.bundle, pushed } };
+    const [row] = await pendingTooltips(rewritten);
+    expect(row).toMatchObject({ inactiveChange: 'restore', joined: [10] });
+    expect(joinedNote(row!, rewritten)).toBe(
+      'Apps then show this text for Pulse Monitor (10) too.',
+    );
+  }
 });
 
 it('names the open batch that has the perk, and says when batches cannot be read', async () => {

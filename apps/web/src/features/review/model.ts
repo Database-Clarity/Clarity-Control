@@ -221,7 +221,7 @@ async function computePending(
   const ownRow = (hash: number) => data.bundle.pushed[hash] !== undefined;
   // Without one, a perk joined by hand shows this entry already, or the group it was in before:
   // then this entry's marker is from before the join. A publish covers every perk that had joined,
-  // so the ones that still wait are the latest.
+  // so the ones that still wait are the latest. After this entry's published removal, all wait.
   const joinedLater = new Map<number, readonly number[]>(
     await Promise.all(
       tooltips.map(async (tooltip, index) => {
@@ -235,7 +235,12 @@ async function computePending(
           )
           .sort((a, b) => joinedAt(a) - joinedAt(b));
         if (!hidden.length || marker === digests[index]!.hash) return [hash, []] as const;
-        if (marker === undefined || marker === digests[index]!.bare) return [hash, hidden] as const;
+        if (
+          marker === undefined ||
+          marker === digests[index]!.bare ||
+          marker === (await inactiveRemovalHash(hash))
+        )
+          return [hash, hidden] as const;
         for (const first of hidden.keys()) {
           const latest = hidden.slice(first);
           const before = { ...data.aliases };
@@ -383,7 +388,8 @@ export function joinedNote({ joined = [], inactiveChange }: PendingTooltip, data
     joined.map((hash) => `${data.items[hash]?.name ?? 'Tooltip'} (${hash})`),
   );
   if (inactiveChange === 'remove') return `Publishing this also removes ${perks} from the apps.`;
-  // This entry's published removal took their own text out of the apps; the old markers stay.
+  // This entry's published removal took their own text out of the apps, even where the bundle
+  // still has a marker for it.
   const own =
     inactiveChange !== 'restore' && joined.every((hash) => data.bundle.pushed[hash] !== undefined);
   return `Apps then show this text for ${perks} too${
