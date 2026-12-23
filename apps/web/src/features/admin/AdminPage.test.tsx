@@ -7,7 +7,7 @@ import type { Permissions } from '@clarity/core';
 import * as permissionsApi from '../../services/permissions';
 import * as snippetsApi from '../../services/snippets';
 import { useAuthStore } from '../../stores/auth';
-import { useUnsavedWork } from '../../stores/leaveGuard';
+import { askBeforeSignOut, useUnsavedWork } from '../../stores/leaveGuard';
 import { useMarksStore } from '../marks/store';
 import type { User } from '../../services/api';
 import { LeaveGuard } from '../navigation/LeaveGuard';
@@ -507,32 +507,131 @@ describe('Unsaved work in Management', () => {
   });
 
   const conflict = () => new snippetsApi.SnippetConflictError(null as never);
-  it('Reload after a snippet conflict asks before it drops the typed text', async () => {
+  const teamOf = (...snippets: { id: string; label: string; template: string }[]) =>
+    ({ team: { v: 1, snippets } }) as Awaited<ReturnType<typeof snippetsApi.getTeamSnippets>>;
+  const note = { id: 'team:note', label: 'Editor note', template: '// note' };
+  const alerts = () =>
+    [...document.querySelectorAll('[role=alert]')].map((item) => item.textContent).join(' ');
+
+  it('Reload after a snippet conflict keeps the text and shows the newer version', async () => {
     vi.mocked(snippetsApi.saveTeamSnippet).mockRejectedValue(conflict());
-    vi.mocked(snippetsApi.saveSnippetTranslation).mockRejectedValue(conflict());
     await mount('/management/snippets');
     await click('Edit Editor note');
     await type(field('Text'), '// changed');
     await click('Save changes');
+    const newer = { ...note, template: '// theirs' };
+    vi.mocked(snippetsApi.getTeamSnippets).mockResolvedValue(teamOf(newer));
     await click('Reload');
-    expect(dialog()?.textContent).toContain('unsaved changes to the snippet “Editor note”');
-    await click('Keep editing');
     expect(field('Text').value).toBe('// changed');
-    await click('Reload');
-    await click('Discard changes');
-    expect(document.querySelector('textarea')).toBeNull();
-    expect(snippetsApi.getTeamSnippets).toHaveBeenCalledTimes(2);
-    expect(document.body.textContent).not.toContain('changed somewhere else');
+    expect(alerts()).toContain('// theirs');
+    expect(unloadAsks()).toBe(true);
+    expect(snippetsApi.saveTeamSnippet).toHaveBeenCalledTimes(1);
+    await click('Save changes');
+    expect(snippetsApi.saveTeamSnippet).toHaveBeenLastCalledWith({
+      id: note.id,
+      base: newer,
+      next: { ...note, template: '// changed' },
+    });
+  });
 
-    await choose('Words', 'de');
-    await click('Translate Editor note');
-    await type(field('Label'), 'Notiz');
-    await click('Save translation');
-    await vi.waitFor(() => expect(named('Reload')).toBeDefined());
+  it('a form nobody typed in shows the newer version after Reload', async () => {
+    vi.mocked(snippetsApi.saveTeamSnippet).mockRejectedValue(conflict());
+    await mount('/management/snippets');
+    await click('Edit Editor note');
+    await click('Delete snippet');
+    await click('Delete “Editor note”');
+    vi.mocked(snippetsApi.getTeamSnippets).mockResolvedValue(
+      teamOf({ ...note, template: '// theirs' }),
+    );
     await click('Reload');
-    expect(dialog()).not.toBeNull();
-    await click('Keep editing');
-    expect(field('Label').value).toBe('Notiz');
+    expect(field('Text').value).toBe('// theirs');
+    expect(named('Delete “Editor note”')).toBeUndefined();
+  });
+
+  it('keeps the form of a team snippet deleted elsewhere, and never saves it back', async () => {
+    await mount('/management/snippets');
+    await click('Edit Editor note');
+    await type(field('Text'), '// changed');
+    // Another write brings the newer list, without the snippet.
+    vi.mocked(snippetsApi.saveTeamSnippet).mockResolvedValueOnce(
+      teamOf({ id: 'team:refill', label: 'Refills', template: 'Refills ammo' }) as Awaited<
+        ReturnType<typeof snippetsApi.saveTeamSnippet>
+      >,
+    );
+    await click('Add the starter snippets');
+    expect(field('Text').value).toBe('// changed');
+    expect(alerts()).toContain('was deleted somewhere else');
+    vi.mocked(snippetsApi.saveTeamSnippet).mockRejectedValue(conflict());
+    await click('Save changes');
+    // Still named against the old version, so the server refuses it.
+    expect(vi.mocked(snippetsApi.saveTeamSnippet).mock.lastCall![0].base).toEqual(note);
+    expect(field('Text').value).toBe('// changed');
+  });
+
+  it('closes “Leave without saving?” when the save under it has ended', async () => {
+    let saved!: () => void;
+    vi.mocked(permissionsApi.putPermissions).mockImplementation(
+      (permissions) =>
+        new Promise((resolve) => {
+          saved = () => resolve({ permissions, revision: 'b'.repeat(40) });
+        }),
+    );
+    await mount('/management/team');
+    await click('Edit ed');
+    await click('Trial editor');
+    await click('Done');
+    await click('Save permissions');
+    await click('Translations');
+    expect(dialog()?.textContent).toContain('Leave without saving?');
+    await act(async () => saved());
+    expect(dialog()).toBeNull();
+    expect(path()).toBe('/management/team');
+    await click('Translations');
+    expect(path()).toBe('/translations');
+  });
+
+  it('says who was not added when the lookup fails after its form closed', async () => {
+    let fail!: () => void;
+    vi.mocked(permissionsApi.resolveGitHubLogin).mockReturnValue(
+      new Promise((_, reject) => (fail = () => reject(new Error('Offline')))),
+    );
+    await mount('/management/team');
+    await click('Add person');
+    const login = document.querySelector<HTMLInputElement>('input[aria-label="GitHub login"]')!;
+    await type(login, 'Neu');
+    await click('Trial editor');
+    await act(async () => login.form!.requestSubmit());
+    // The button again closes the form, as a press anywhere else does.
+    await click('Add person');
+    await act(async () => fail());
+    expect(alerts()).toContain('Neu was not added. Offline');
+  });
+
+  it('signing out asks before it drops a form or permission changes', async () => {
+    const signOut = vi.fn(() => useAuthStore.setState({ user: null }));
+    await mount('/management/team');
+    await click('Edit ed');
+    await click('Trial editor');
+    await click('Done');
+    await click('Snippets');
+    await click('Edit Editor note');
+    await type(field('Text'), '// changed');
+    await act(async () => askBeforeSignOut(signOut));
+    expect(dialog()?.textContent).toContain(
+      '1 unsaved permission change and unsaved changes to the snippet “Editor note”',
+    );
+    await click('Stay');
+    expect(dialog()).toBeNull();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(field('Text').value).toBe('// changed');
+    await act(async () => askBeforeSignOut(signOut));
+    await click('Leave and discard');
+    expect(signOut).toHaveBeenCalledOnce();
+    expect(dialog()).toBeNull();
+    expect(unloadAsks()).toBe(false);
+    // Nothing is open: no question.
+    await act(async () => askBeforeSignOut(signOut));
+    expect(signOut).toHaveBeenCalledTimes(2);
   });
 
   it('keeps a person whose lookup ends while a save is on its way, and edits made during it', async () => {

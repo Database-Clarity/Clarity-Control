@@ -145,14 +145,12 @@ it('keeps a conflicting draft, reloads the latest base, and restores keyboard fo
   vi.mocked(api.getSnippetTranslations).mockResolvedValue({
     translations: { [source.id]: latest },
   });
-  // The typed words go only after a question.
+  // The typed words stay, and the newer ones show beside them.
   await click('Reload');
   expect(host.querySelector('textarea')?.value).toBe('// {{1:Kommentar}}');
-  await click('Discard changes');
-  expect(host.querySelector('[role=alert]')).toBeNull();
-  expect(document.activeElement).toBe(host.querySelector('[data-edit]'));
-  await click('Edit');
-  expect(host.querySelector('input')?.value).toBe('Aktuell');
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('Aktuell');
+  expect(document.activeElement).toBe(host.querySelector('form'));
+  expect(api.saveSnippetTranslation).toHaveBeenCalledTimes(1);
   vi.mocked(api.saveSnippetTranslation).mockResolvedValue({
     translations: { [source.id]: latest },
   });
@@ -162,6 +160,33 @@ it('keeps a conflicting draft, reloads the latest base, and restores keyboard fo
     expect.objectContaining({ base: latest }),
   );
   expect(host.querySelector('[role=status]')?.textContent).toContain('Saved');
+});
+it('keeps the words after Reload when the English changed or its snippet was deleted', async () => {
+  vi.mocked(api.saveSnippetTranslation).mockRejectedValue(new api.SnippetConflictError(null));
+  const english = (...snippets: (typeof source)[]) =>
+    vi.mocked(api.getTeamSnippets).mockResolvedValue({
+      team: { v: 1, snippets },
+    } as Awaited<ReturnType<typeof api.getTeamSnippets>>);
+  const save = async (calls: number) => {
+    await click('Save translation');
+    await act(async () =>
+      vi.waitFor(() => expect(api.saveSnippetTranslation).toHaveBeenCalledTimes(calls)),
+    );
+  };
+  await mount();
+  await click('Edit');
+  await text('// {{1:Kommentar}}');
+  await save(1);
+  english({ ...source, template: '// {{1:remark}}' });
+  await click('Reload');
+  expect(host.querySelector('textarea')?.value).toBe('// {{1:Kommentar}}');
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('The English changed');
+  expect(host.querySelector('form')?.textContent).toContain('// {{1:remark}}');
+  await save(2);
+  english();
+  await click('Reload');
+  expect(host.querySelector('textarea')?.value).toBe('// {{1:Kommentar}}');
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('was deleted somewhere else');
 });
 it('retries a failed load, cancels editing, and confirms removal with the stored base', async () => {
   vi.mocked(api.getSnippetTranslations).mockRejectedValueOnce(new Error('Offline'));

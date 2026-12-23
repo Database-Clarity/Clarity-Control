@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../../services/snippets';
 import type { User } from '../../services/api';
 import { useAuthStore } from '../../stores/auth';
+import { lostBySignOut, useUnsavedWork } from '../../stores/leaveGuard';
 import { MySnippets } from './MySnippets';
 
 vi.mock('../../services/snippets', async (original) => ({
@@ -168,15 +169,57 @@ it('the browser asks before a reload loses the text, also while Settings is clos
   await click('Cancel');
   expect(asks()).toBe(false);
 });
-it('Reload after a conflict asks before it drops the text', async () => {
-  vi.mocked(api.savePersonalSnippet).mockRejectedValue(new api.SnippetConflictError(null));
+it('Reload after a conflict keeps the text and shows the newer version', async () => {
+  const newer = { ...mine, template: 'Elsewhere' };
+  vi.mocked(api.savePersonalSnippet).mockRejectedValueOnce(new api.SnippetConflictError(null));
   await click('Edit Mine');
   await write('My text');
   await click('Save changes');
+  // A failed read keeps the form too.
+  vi.mocked(api.getPersonalSnippets).mockRejectedValueOnce(new Error('Offline'));
   await click('Reload');
-  await click('Keep editingEnter');
   expect(area()?.value).toBe('My text');
+  vi.mocked(api.getPersonalSnippets).mockResolvedValue({
+    snippets: [{ snippet: newer, revision: 'r2' }],
+  } as unknown as Awaited<ReturnType<typeof api.getPersonalSnippets>>);
   await click('Reload');
-  await click('Discard changes');
+  expect(area()?.value).toBe('My text');
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('Elsewhere');
+  expect(api.savePersonalSnippet).toHaveBeenCalledTimes(1);
+  // Save again is the decision, against the version that was shown.
+  vi.mocked(api.savePersonalSnippet).mockResolvedValueOnce({
+    snippet: { ...mine, template: 'My text' },
+    revision: 'r3',
+  } as Awaited<ReturnType<typeof api.savePersonalSnippet>>);
+  await click('Save changes');
+  expect(api.savePersonalSnippet).toHaveBeenLastCalledWith(
+    'me:1',
+    { ...mine, template: 'My text' },
+    'r2',
+  );
+  expect(area()).toBeNull();
+});
+it('Reload after a refused removal keeps the open form of another snippet', async () => {
+  stored(mine, { id: 'me:2', label: 'Other', template: 'Other text' });
+  await close();
+  await open();
+  await click('Edit Mine');
+  await write('My text');
+  vi.mocked(api.savePersonalSnippet).mockRejectedValueOnce(new api.SnippetConflictError(null));
+  await click('Delete Other');
+  await click('Delete “Other”');
+  await click('Reload');
+  expect(area()?.value).toBe('My text');
+  expect(host.querySelector('[role=alert]')).toBeNull();
+});
+it('signing out names the text kept while Settings is closed, and drops it', async () => {
+  await click('Edit Mine');
+  await write('My text');
+  await close();
+  expect(lostBySignOut()).toContain('the snippet “Mine”');
+  act(() => useUnsavedWork.getState().kept!.drop());
+  expect(lostBySignOut()).toBe('');
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+  await open();
   expect(area()).toBeNull();
 });
