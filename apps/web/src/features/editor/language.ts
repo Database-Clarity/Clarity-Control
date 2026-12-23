@@ -204,7 +204,7 @@ export const clarityLanguage = StreamLanguage.define<MarkupState>({
     if (stream.sol()) state.bold = null;
     const from = stream.pos;
     boldTag.lastIndex = from;
-    const bold = stream.peek() === '<' ? boldTag.exec(stream.string) : null;
+    const bold = !state.comment && stream.peek() === '<' ? boldTag.exec(stream.string) : null;
     if (bold) {
       const text = from + '<bold '.length;
       state.bold = { from: text, to: text + bold[1]!.length };

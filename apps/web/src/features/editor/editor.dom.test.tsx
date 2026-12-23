@@ -2698,6 +2698,13 @@ describe('in the editor', () => {
     expect(bold.trim()).toBe('a #X 5% <arrow/> b');
   });
 
+  it('raw view draws no bold in a block comment, also at the start of a line', () => {
+    const { view } = mount('/*<bold a />\n<bold b />\n*/ <bold c />\n<bold d />');
+    act(() => view.dispatch({ effects: toggleRaw.of(true) }));
+    const bold = [...host.querySelectorAll('.cm-tint-bold')].map((el) => el.textContent);
+    expect(bold).toEqual([' c ', ' d ']);
+  });
+
   it('a multi-word tag: the icon and only its first word share one unbreakable run', () => {
     mount('Gain <void Void Breaches /> now and <solar/>Scorch stacks.');
     const [tagIcon, symbolIcon] = host.querySelectorAll<HTMLElement>('.cm-symbol');
