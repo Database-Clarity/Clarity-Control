@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Lang, MarkupGlobals } from '@clarity/core';
+import { parseMarkup, type Lang, type MarkupGlobals } from '@clarity/core';
 import { Popover } from '../../ui/Popover';
 import { TooltipPreview } from '../preview';
+import { compareRenders } from '../preview/compare';
+import { CompareLines } from '../preview/PreviewColumn';
 import { SourceRef } from '../compendium/SourceRef';
 import { sourceHref } from '../compendium/sourceLocation';
 import { useCompendiumStore } from '../compendium/store';
@@ -290,6 +292,7 @@ export function DraftLoader({
   name,
   categoryLabel,
   globals,
+  enhancedGlobals,
   onLoad,
 }: {
   /** Undefined while it loads. */
@@ -297,6 +300,8 @@ export function DraftLoader({
   name: string;
   categoryLabel?: string;
   globals: MarkupGlobals;
+  /** For an entry whose enhanced version renders this same text. */
+  enhancedGlobals?: MarkupGlobals;
   /** False when the editor could not take the draft. */
   onLoad(draft: EditorDraft): boolean;
 }) {
@@ -321,6 +326,7 @@ export function DraftLoader({
             name={name}
             categoryLabel={categoryLabel}
             globals={globals}
+            enhancedGlobals={enhancedGlobals}
             onLoad={() => {
               const loaded = onLoad(draft);
               if (loaded) close(false);
@@ -338,12 +344,14 @@ function DraftSummary({
   name,
   categoryLabel,
   globals,
+  enhancedGlobals,
   onLoad,
 }: {
   draft: EditorDraft;
   name: string;
   categoryLabel?: string;
   globals: MarkupGlobals;
+  enhancedGlobals?: MarkupGlobals;
   onLoad(): boolean;
 }) {
   const [failed, setFailed] = useState(false);
@@ -362,6 +370,13 @@ function DraftSummary({
     ? manifestSourceChanged(draft, manifestDescription(manifestText(item, perks)))
     : sourceChanged(draft, compendium);
   const { tab, gid, range } = draft.source;
+  // An update that leaves the base render as it is would show no difference: base and enhanced then.
+  const comparison = useMemo(() => {
+    if (!enhancedGlobals || !isDraftUpdate(draft)) return undefined;
+    const base = parseMarkup(draft.english, globals).lines;
+    if (compareRenders(parseMarkup(draft.basedOn, globals).lines, base).changes) return undefined;
+    return compareRenders(base, parseMarkup(draft.english, enhancedGlobals).lines);
+  }, [draft, globals, enhancedGlobals]);
   return (
     <div className={styles.summary}>
       <TooltipPreview
@@ -371,7 +386,9 @@ function DraftSummary({
         categoryLabel={categoryLabel}
         globals={globals}
         tooltipHash={draft.hash}
-      />
+      >
+        {comparison && <CompareLines comparison={comparison} preview />}
+      </TooltipPreview>
       <div className={styles.side}>
         <div className={styles.source}>
           {manifest ? (
