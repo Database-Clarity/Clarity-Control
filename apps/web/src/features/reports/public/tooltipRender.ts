@@ -3,6 +3,7 @@ import {
   displayRevision,
   displayText,
 } from '../../../../../../packages/core/src/reports/displayText';
+import { usesEnglishFallback } from '../../../../../../packages/core/src/englishFallback';
 import { reportMarkupInputs } from '../../../../../../packages/core/src/reports/markupInputs';
 import { parseMarkup } from '../../../../../../packages/core/src/markup/parse';
 import type {
@@ -10,6 +11,7 @@ import type {
   MarkupLine,
   MarkupSpan,
 } from '../../../../../../packages/core/src/markup/types';
+import type { Tooltip } from '../../../../../../packages/core/src/schemas';
 import {
   loadReportTooltip,
   type ReportCatalog,
@@ -80,7 +82,8 @@ export async function loadReportRender(
   const markupGlobals = await reportMarkupInputs(
     text,
     item.type,
-    lang,
+    // As the reports pane does: an old translation is published as English, with its numbers.
+    file && usesEnglishFallback(file as unknown as Tooltip, lang) ? 'en' : lang,
     async (hash) => textOf(await tooltipFile(commit, hash), lang),
     (hash) => catalog.items[String(hash)]?.owner ?? hash,
   );

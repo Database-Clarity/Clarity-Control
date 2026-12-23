@@ -15,6 +15,7 @@ import {
 import { buildLegacy, type LegacyInput } from '@clarity/export';
 import { importGlobals, previewNumberGlobals } from '../../services/tooltipImports';
 import { type EditorData, useDataStore } from '../../stores/data';
+import { diagnosticGlobals } from '../editor/diagnosticWorker';
 import { diffGlobals } from '../history/DiffView';
 import { ReadingTooltip } from './ReadingTooltip';
 import { MarkupSnippet, TooltipPreview } from './TooltipPreview';
@@ -147,7 +148,9 @@ describe('other places that show a translation', () => {
     expect(await shown(<ReadingTooltip text="Wert 4.5." lang="de" />)).toContain('Wert 4,5.');
     expect(await shown(<ReadingTooltip text="Value 4.5." />)).toContain('Value 4.5.');
     const { data } = useDataStore.getState();
-    const diff = (lang: Lang) => texts(parseMarkup('4.5', diffGlobals(data, {}, lang, 100)).lines);
+    // Comparisons render from this snapshot; English and German must not share one.
+    const diff = (lang: Lang) =>
+      texts(parseMarkup('4.5', diagnosticGlobals('4.5', diffGlobals(data, {}, lang, 100))).lines);
     expect(diff('de')).toBe('4,5');
     expect(diff('en')).toBe('4.5');
   });

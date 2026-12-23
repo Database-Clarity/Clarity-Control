@@ -10,6 +10,7 @@ import {
   rewriteGlobalRenames,
   rewriteTooltipGlobals,
   UnpublishedGlobal,
+  usesEnglishFallback,
   withImportedGlobalsFallback,
   type GlobalsInPlaceOptions,
   type GlobalsPending,
@@ -296,8 +297,9 @@ export function publishedCell(
   selected?: ReadonlySet<number>,
 ): { text: string; language: Lang } {
   const text = exportedText(tooltip, lang);
+  const language = tooltip && usesEnglishFallback(tooltip, lang) ? 'en' : lang;
   if (!data?.bundle.globalsPending || !tooltip || tooltip.hash < 0 || tooltip.hash === showcaseTooltipHash)
-    return { text, language: lang };
+    return { text, language };
   const { options } = reviewImportOptions(data, side, selected);
   try {
     const exported = exportLegacy(
@@ -315,7 +317,7 @@ export function publishedCell(
   } catch {
     // Leave invalid source visible in Review so the author can fix it.
   }
-  return { text, language: lang };
+  return { text, language };
 }
 
 export const publishedText = (...args: Parameters<typeof publishedCell>) =>

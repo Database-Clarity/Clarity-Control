@@ -227,6 +227,25 @@ describe('loadReportRender', () => {
     // English stands in for French: it keeps its numbers.
     expect((await loadReportRender(110, 'fr', numbers))!.display).toBe('Deals 4.5 damage.');
     delete files[110];
+    // An old translation keeps English numbers, as in the reports pane.
+    const { fetch: plain } = globalThis;
+    vi.stubGlobal('fetch', async (url: string) =>
+      url.endsWith('/tooltips/111.json')
+        ? new Response(
+            JSON.stringify({
+              text: {
+                en: { text: 'Deals 4.5 damage.', updatedAt: '2026-12-01T00:00:00Z' },
+                de: { text: 'Verursacht 4.5 Schaden.', sourceUpdatedAt: '2026-01-01T00:00:00Z' },
+              },
+            }),
+          )
+        : plain(url),
+    );
+    const old = {
+      ...catalog,
+      items: { ...catalog.items, 111: { ...catalog.items[100], owner: 111 } },
+    };
+    expect((await loadReportRender(111, 'de', old))!.display).toBe('Verursacht 4.5 Schaden.');
   });
   it('follows imports for overrides and falls back to English', async () => {
     stubFetch();

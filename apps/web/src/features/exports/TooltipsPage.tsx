@@ -59,7 +59,6 @@ export function TooltipsPage() {
             variables: published.value.variables,
             titles: published.value.titles,
             imports: published.value.texts,
-            lang,
           }
         : null,
     [published, lang],
@@ -80,8 +79,15 @@ export function TooltipsPage() {
   const text = hash && globals ? (published?.value.texts[hash] ?? null) : null;
   // The row's own semantic type, as the export engine renders it (enhanced parts and the like).
   const typed = useMemo(
-    () => (globals && hash ? { ...globals, type: published?.value.types[hash] } : globals),
-    [globals, hash, published],
+    () =>
+      globals && hash
+        ? {
+            ...globals,
+            type: published?.value.types[hash],
+            lang: published?.value.english[hash] ? ('en' as const) : lang,
+          }
+        : globals,
+    [globals, hash, published, lang],
   );
 
   return (

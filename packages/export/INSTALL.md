@@ -194,8 +194,8 @@ only. Production does not use it.
 Production (`converter`) uses the engine built with `--production-publish-holds`, publisher
 version 3, and a Worker whose `LIVE_BRANCH` is `converter`. It publishes base/enhanced pairs and
 armor set bonuses. Build every later engine for `converter` with the same flag: without it, every
-publish is refused as soon as production holds one base/enhanced pair. During rollback, pause intake before changing the capability, and keep an
-engine that is compatible with the stored input.
+publish is refused as soon as production holds one base/enhanced pair. During rollback, pause
+intake before changing the capability, and keep an engine that is compatible with the stored input.
 
 ## References awaiting published text
 

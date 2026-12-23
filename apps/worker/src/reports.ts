@@ -13,8 +13,10 @@ import {
   pushedSchema,
   displayRevision,
   displayText,
+  usesEnglishFallback,
   type Lang,
   type ReportAnchor,
+  type Tooltip,
 } from '@clarity/core';
 import {
   reportSubmissionSchema,
@@ -254,21 +256,21 @@ async function validateNoteAnchors(
   const publicCatalog = parseCatalogEnvelope(await full.text());
   if (publicCatalog.sourceCommit !== current.sourceCommit)
     throw new HttpError(409, 'Tooltip data changed; reload before sending');
-  const files = new Map<number, Promise<string>>();
-  const read = (hash: number) => {
+  const files = new Map<number, Promise<Tooltip | undefined>>();
+  const readFile = (hash: number) => {
     let pending = files.get(hash);
     if (!pending) {
       pending = (async () => {
         const response = await fetchPinned(`${current.sourceCommit}/tooltips/${hash}.json`);
-        if (response.status === 404) return '';
+        if (response.status === 404) return undefined;
         if (!response.ok) throw new HttpError(503, 'Reports are unavailable');
-        const file = tooltipSchema.parse(await response.json());
-        return file.text[lang]?.text ?? '';
+        return tooltipSchema.parse(await response.json());
       })();
       files.set(hash, pending);
     }
     return pending;
   };
+  const read = async (hash: number) => (await readFile(hash))?.text[lang]?.text ?? '';
   const renders = new Map<number, Promise<{ display: string; rev: string }>>();
   function render(source: ReportNoteSource) {
     let pending = renders.get(source.viewed_hash);
@@ -284,10 +286,18 @@ async function validateNoteAnchors(
           : owner;
         const text = await read(hash);
         if (!text.trim()) throw new HttpError(422, 'Invalid note rendition');
-        const globals = await reportMarkupInputs(text, item.data.type, lang, read, (imported) => {
-          const entry = catalogItemSchema.safeParse(reportCatalogEntry(current, imported));
-          return entry.success ? entry.data.owner : imported;
-        });
+        const file = await readFile(hash);
+        const numbers = file && usesEnglishFallback(file, lang) ? 'en' : lang;
+        const globals = await reportMarkupInputs(
+          text,
+          item.data.type,
+          numbers,
+          read,
+          (imported) => {
+            const entry = catalogItemSchema.safeParse(reportCatalogEntry(current, imported));
+            return entry.success ? entry.data.owner : imported;
+          },
+        );
         const display = displayText(text, globals);
         return { display, rev: await displayRevision(display) };
       })();

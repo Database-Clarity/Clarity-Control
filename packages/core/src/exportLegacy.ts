@@ -2,18 +2,14 @@ import { baseEnhancedPublishMessage } from './markup/baseEnhanced.js';
 import { historicalCategoryKey } from './categoryKeys.js';
 import { lowerConsumerMarkup } from './markup/braces.js';
 import { languages } from './languages.js';
+import { usesEnglishFallback } from './englishFallback.js';
 import type { LegacyCatalog, LegacyFacts, LegacyMetadata, LegacyPerk } from './legacy.js';
-import {
-  isTextlessDescription,
-  tooltipSchema,
-  type Tooltip,
-  type TooltipInput,
-} from './schemas.js';
+import { isTextlessDescription, tooltipSchema, type TooltipInput } from './schemas.js';
 import { resolveAlias, type Aliases } from './aliases.js';
 import { associationHash, projectAssociations, type AssociationInput } from './associations.js';
 import type { AliasGroups } from './aliasGroups.js';
 import { validateTextWithReads } from './validation/index.js';
-import { numberTokens, numberValues, resolveNumberTokens } from './numbers/map.js';
+import { numberValues, resolveNumberTokens } from './numbers/map.js';
 import { validateNumberTooltip } from './validation/numbers.js';
 import {
   bindInPlaceLocalVariables,
@@ -23,6 +19,8 @@ import {
   resolveGlobalsInPlace,
   type GlobalsInPlaceOptions,
 } from './globals/inPlace.js';
+
+export { translationMaxAge, usesEnglishFallback } from './englishFallback.js';
 
 function exportFacts(facts: LegacyFacts | undefined): Partial<LegacyFacts> {
   if (!facts) return {};
@@ -35,28 +33,6 @@ function exportFacts(facts: LegacyFacts | undefined): Partial<LegacyFacts> {
   };
 }
 
-export const translationMaxAge = 90 * 24 * 60 * 60 * 1000;
-/** Whether a translation is exported as the English text instead of its own (stale-translation fallback). */
-export function usesEnglishFallback(tooltip: Tooltip, language: keyof Tooltip['text']): boolean {
-  const english = tooltip.text.en;
-  const translation = tooltip.text[language];
-  return Boolean(
-    language !== 'en' &&
-    english &&
-    english.text.trim() !== '' &&
-    translation &&
-    ((translation.sourceUpdatedAt !== undefined &&
-      Date.parse(english.updatedAt) - Date.parse(translation.sourceUpdatedAt) >
-        translationMaxAge) ||
-      (translation.text.includes('#{=') &&
-        numberTokens(translation.text).some((token) => {
-          const retired = token.id === undefined ? undefined : english.numbers?.retired[token.id];
-          return (
-            retired === null || (typeof retired === 'object' && retired.fallback.includes(language))
-          );
-        }))),
-  );
-}
 export type LegacyEntry = LegacyMetadata &
   Pick<LegacyPerk, 'hash' | 'editor'> &
   Partial<LegacyFacts> & {

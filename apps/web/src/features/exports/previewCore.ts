@@ -225,6 +225,8 @@ export interface Published {
   texts: Record<string, string>;
   /** Semantic type per hash, for type-conditioned markup. */
   types: Record<string, string>;
+  /** Hashes whose text is English standing in for an old translation: English numbers. */
+  english: Record<string, true>;
 }
 
 export interface FileNumbers {
@@ -563,15 +565,20 @@ export class Preview {
     const { perks } = this.snapshot.input;
     const texts: Record<string, string> = {};
     const types: Record<string, string> = {};
+    const english: Record<string, true> = {};
     for (const [hash, perk] of Object.entries(perks)) {
       const source = 'aliasOf' in perk ? perks[String(perk.aliasOf)] : perk;
       if (!source || 'aliasOf' in source) continue;
-      const editor = source.editor as Record<string, { main: string } | undefined>;
+      const editor = source.editor as Record<
+        string,
+        { main: string; englishFallback?: true } | undefined
+      >;
       texts[hash] = editor[language]?.main ?? '';
+      if (editor[language]?.englishFallback) english[hash] = true;
       const type = (perk as { type?: string }).type ?? source.type;
       if (type !== undefined) types[hash] = type;
     }
-    return { variables: texts[2] ?? '', titles: texts[3] ?? '', texts, types };
+    return { variables: texts[2] ?? '', titles: texts[3] ?? '', texts, types, english };
   }
 
   /** The bytes a full build makes (G-PREVIEW compares them with build-site's). */
