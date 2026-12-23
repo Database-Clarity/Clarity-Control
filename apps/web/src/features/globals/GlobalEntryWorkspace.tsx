@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Link,
   Navigate,
@@ -310,7 +304,8 @@ function Workspace({
       lang={lang}
       nameTaken={(kind, name, renaming) =>
         listedGlobals(data.bundle, useDraftStore.getState().drafts).some(
-          (other) => !(renaming && other.id === openId) && other.kind === kind && other.name === name,
+          (other) =>
+            !(renaming && other.id === openId) && other.kind === kind && other.name === name,
         )
       }
       onCreate={(kind, name, text) => {
@@ -409,10 +404,7 @@ function Workspace({
     </>
   );
   const editor = (
-    <section
-      aria-label={`${name} editor (${languageLabel(lang)})`}
-      className={page.editorSection}
-    >
+    <section aria-label={`${name} editor (${languageLabel(lang)})`} className={page.editorSection}>
       {notices}
       <div className={page.editorSlot}>
         <ClarityEditor
@@ -536,9 +528,7 @@ function Workspace({
             </div>
             {!uses ? (
               <p role="status">
-                {entry
-                  ? usageError || 'Finding usages…'
-                  : 'Usages show once this global is saved.'}
+                {entry ? usageError || 'Finding usages…' : 'Usages show once this global is saved.'}
               </p>
             ) : (
               !shownRows.length && (
@@ -589,7 +579,7 @@ function Workspace({
   );
 
   return (
-    <article className={page.page}>
+    <article className={`${page.page} ${styles.entry}`}>
       <h1 className={page.srOnly}>{name}</h1>
       <VariantWorkspace
         tooltip={openId}

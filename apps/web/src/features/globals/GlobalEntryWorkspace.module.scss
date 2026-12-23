@@ -15,6 +15,13 @@
     @include controls.field;
   }
 }
+// Another global starts at the top while its usages load: the browser must not take the page back
+// to where the last one stood once they arrive.
+@media (max-width: 700px) {
+  :global(html):has(.entry) {
+    overflow-anchor: none;
+  }
+}
 .workspace {
   min-width: 0;
   padding: 0.5rem;

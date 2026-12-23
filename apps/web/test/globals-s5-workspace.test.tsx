@@ -59,6 +59,7 @@ afterEach(async () => {
   useAuthStore.setState({ user: null, token: null });
   useDataStore.setState({ data: null, status: 'idle', load: reloadData });
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   await act(async () => root?.unmount());
   root = undefined;
   host?.remove();
@@ -193,6 +194,31 @@ it('opens an export body at hash 1 and preserves its draft through typing and di
   expect(host.querySelector('textarea')!.value).toBe(entry.definitions.en!.body);
 });
 
+it('starts another global at the top of an open phone tab', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(max-width: 700px)',
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  let at = 0;
+  vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => at);
+  vi.stubGlobal('scrollTo', (_x: number, y: number) => (at = y));
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    () => ({ width: 390, left: 0, top: -at }) as DOMRect,
+  );
+  load();
+  await mount('/globals/g_title00001');
+  const tab = [...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (node) => node.textContent === 'Details',
+  )!;
+  await act(async () => tab.click());
+  at = 400;
+  await act(async () => navigate('/globals/g_damage0001'));
+  expect(tab.getAttribute('aria-selected')).toBe('true');
+  expect(at).toBe(0);
+});
+
 it('says why the globals are missing and offers a reload', async () => {
   load();
   const data = useDataStore.getState().data!;
@@ -260,7 +286,9 @@ const type = async (label: string, value: string) => {
   await act(async () => {
     const prototype = Object.getPrototypeOf(field);
     Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(field, value);
-    field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    field.dispatchEvent(
+      new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }),
+    );
   });
 };
 const runAction = async (name: string) => {
@@ -590,9 +618,7 @@ it.each([true, false])(
     changed.head = fixtureHead(4);
     changed.entries[1].revision = 'r2';
     changed.entries[1].definitions.en!.body = 'Reloads with #Damage';
-    await act(async () =>
-      acceptSaved({}, [], changed.head, [], undefined, [changed.entries[1]]),
-    );
+    await act(async () => acceptSaved({}, [], changed.head, [], undefined, [changed.entries[1]]));
     await act(async () => navigate(`/globals/${damage.id}`));
     await vi.waitFor(async () => {
       await act(async () => {});
