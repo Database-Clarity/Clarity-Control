@@ -8,7 +8,6 @@ import {
   reconcileNumberMap,
   stableStringify,
   tooltipSchema,
-  translationStateOf,
   type Tooltip,
 } from '@clarity/core';
 import {
@@ -133,10 +132,11 @@ export function validateBatchSave({
         for (const lang of languages) {
           const seen = shown.text[lang];
           // An edit that started from this translation of Current, which the batch leaves alone.
+          // The same words of another age belong to another English.
           if (
             lang !== 'en' &&
             seen &&
-            seen.text === change.base.text[lang]?.text &&
+            stableStringify(seen) === stableStringify(change.base.text[lang] ?? null) &&
             seen.text !== change.next.text[lang]?.text &&
             stored.base?.text[lang]?.text === stored.proposed.text[lang]?.text
           )
@@ -189,21 +189,17 @@ export function validateBatchSave({
         const entry = proposed.text[lang];
         if (lang === 'en' || !entry || !changed.includes(`text.${lang}`)) continue;
         let seen = shown.text[lang];
-        // A number that was typed out, or made a token, is the one that Upcoming showed. It says
-        // nothing about a newer English in Current.
+        // A number that was typed out, or made a token, is the one that Upcoming showed. Such a
+        // text is up to date only when the English it names is the one it is stored beside.
         if (
-          seen &&
+          seen?.sourceUpdatedAt &&
           english &&
           !isMarkupOnly(seen.text, entry.text) &&
-          Date.parse(seen.sourceUpdatedAt ?? '') > Date.parse(english.updatedAt)
-        )
-          seen = {
-            ...seen,
-            sourceUpdatedAt:
-              translationStateOf(shown, lang).state === 'outdated'
-                ? new Date(Date.parse(english.updatedAt) - 1).toISOString()
-                : english.updatedAt,
-          };
+          seen.sourceUpdatedAt !== english.updatedAt
+        ) {
+          const older = Math.min(Date.parse(seen.sourceUpdatedAt), Date.parse(english.updatedAt));
+          seen = { ...seen, sourceUpdatedAt: new Date(older - 1).toISOString() };
+        }
         if (seen) seenText.text[lang] = seen;
         if (seen && keepsTranslationRevision(shown, lang, entry.text, english))
           // Only its markup changed: it stays as old as it was.

@@ -23612,7 +23612,7 @@ function reconcileScheduledNumbers(base, source2, proposed, tooltip) {
   if ((changedEnglish || !source2?.text.en) && !keepsProposal && proposed.text.en && staged.length && stableStringify(readNumberMap({ text: english.text, numbers })) !== stableStringify(readNumberMap(proposed.text.en)))
     return {
       ok: false,
-      reason: `Tooltip ${tooltip.hash}: English number identities changed; reload and re-pick the staged numbers`,
+      reason: `Tooltip ${tooltip.hash}: the English numbers changed, so a number picked in the batch translation no longer fits. Keep the current translation, or type the number out in the batch first`,
       fields: staged.map((lang) => `text.${lang}`)
     };
   const en = { ...english };
@@ -37110,7 +37110,7 @@ function validateBatchSave({
       if (rebased) {
         for (const lang of languages2) {
           const seen = shown.text[lang];
-          if (lang !== "en" && seen && seen.text === change.base.text[lang]?.text && seen.text !== change.next.text[lang]?.text && stored.base?.text[lang]?.text === stored.proposed.text[lang]?.text)
+          if (lang !== "en" && seen && stableStringify(seen) === stableStringify(change.base.text[lang] ?? null) && seen.text !== change.next.text[lang]?.text && stored.base?.text[lang]?.text === stored.proposed.text[lang]?.text)
             head2.text[lang] = seen;
         }
         const sides = ignoreCopyTimes(change.base, head2, change.next);
@@ -37151,11 +37151,10 @@ function validateBatchSave({
         const entry = proposed.text[lang];
         if (lang === "en" || !entry || !changed2.includes(`text.${lang}`)) continue;
         let seen = shown.text[lang];
-        if (seen && english && !isMarkupOnly(seen.text, entry.text) && Date.parse(seen.sourceUpdatedAt ?? "") > Date.parse(english.updatedAt))
-          seen = {
-            ...seen,
-            sourceUpdatedAt: translationStateOf(shown, lang).state === "outdated" ? new Date(Date.parse(english.updatedAt) - 1).toISOString() : english.updatedAt
-          };
+        if (seen?.sourceUpdatedAt && english && !isMarkupOnly(seen.text, entry.text) && seen.sourceUpdatedAt !== english.updatedAt) {
+          const older = Math.min(Date.parse(seen.sourceUpdatedAt), Date.parse(english.updatedAt));
+          seen = { ...seen, sourceUpdatedAt: new Date(older - 1).toISOString() };
+        }
         if (seen) seenText.text[lang] = seen;
         if (seen && keepsTranslationRevision(shown, lang, entry.text, english))
           proposed.text[lang] = { ...seen, text: entry.text };

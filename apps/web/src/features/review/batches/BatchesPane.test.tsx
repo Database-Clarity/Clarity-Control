@@ -474,6 +474,11 @@ describe('Review → Batches', () => {
     expect(member.base?.text.en?.text).toBe('Ten, edited in current');
     expect(member.proposed.text.en?.text).toBe('Ten, upcoming');
     expect(view.button('Schedule…')?.disabled).toBe(false);
+    // Stale again while the page is open: the answer from before does not count.
+    fixture.setCurrent(10, tooltip(10, 'Ten, edited again'));
+    await setCurrent(10, tooltip(10, 'Ten, edited again'));
+    await view.settle(() => Boolean(view.host.querySelector('[data-stale-block]')));
+    expect(view.button('Rebase')?.disabled).toBe(true);
     await view.unmount();
   });
 

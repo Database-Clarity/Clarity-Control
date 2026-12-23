@@ -1165,6 +1165,9 @@ const MemberRow = memo(function MemberRow({
         const login = useAuthStore.getState().user?.login ?? '';
         const next = stampEnglish(current, result.tooltip, login, new Date().toISOString());
         await rebaseMember(batch.id, batch.revision, member.hash, current, next);
+        // The answers belong to this rebase. A later one asks again.
+        setChoices({});
+        setExtra([]);
       } catch (error) {
         // Current moved: take the Worker's, and the choices made against the old one are void.
         if (adoptRefusalCurrent(member.hash, error)) setChoices({});
