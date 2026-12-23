@@ -15,6 +15,32 @@ const settleWorker = () =>
     await vi.advanceTimersByTimeAsync(210);
   });
 
+it('leaves a Raw line alone when only a break was added after it', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const rows = () =>
+    [...host.querySelectorAll('[data-raw-body] > *')].map((row) => row.hasAttribute('data-same'));
+  try {
+    await act(async () => root.render(<RawBody before="First" after={'First\nSecond'} />));
+    expect(rows()).toEqual([true, false]);
+    expect(host.querySelector('ins')?.textContent).toBe('Second');
+    // An added empty line still shows as a new line.
+    await act(async () => root.render(<RawBody before={'A\nB'} after={'A\n\nB'} />));
+    expect(rows().filter((same) => !same)).toHaveLength(1);
+    // A real split is a change to the line.
+    await act(async () => root.render(<RawBody before="One Two" after={'One\nTwo'} />));
+    expect(rows()[0]).toBe(false);
+    for (const split of ['One \nTwo', 'One\n Two']) {
+      await act(async () => root.render(<RawBody before="One Two" after={split} />));
+      expect(rows()[0]).toBe(false);
+    }
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it('puts a Raw deletion in the visible single side and keeps its mark in compact mode', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');
