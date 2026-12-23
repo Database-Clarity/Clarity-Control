@@ -7,7 +7,7 @@ import type { Drafts } from '../../services/draftStorage';
 import type { EditorData } from '../../stores/data';
 import { fingerprint, type LostText, recordKey } from '../lost-text/model';
 import { editorPath, withEditorPaths } from './editorPath';
-import { archiveState, queueSources, reviewStamp } from './sources';
+import { archiveState, queueLabel, queueSources, reviewStamp } from './sources';
 import { useReportsIndex } from '../reports/pane/indexStore';
 import { useTooltipReports } from '../reports/pane/reportsCache';
 
@@ -76,6 +76,14 @@ describe('queuePlace', () => {
     expect(place.previous?.key).toBe('a');
   });
 
+  it('a kept, unsaved item stays to do and is not counted as skipped', () => {
+    const run = queue({ skipped: ['a', 'b'] });
+    const place = queuePlace(run, 'a', doneOf(), doneOf('a'));
+    expect(place.status).toBe('kept');
+    expect(place.skipped).toBe(1);
+    expect(placeLabel(place)).toBe('1 of 4');
+  });
+
   it('reads "Queue done" once every item is done, and the end state after Next on the last', () => {
     expect(placeLabel(queuePlace(queue(), 'd', doneOf('a', 'b', 'c', 'd')))).toBe('Queue done');
     const ended = queuePlace(queue({ finished: true, skipped: ['b', 'd'] }), 'd', doneOf('a', 'c'));
@@ -128,6 +136,13 @@ const data = (tooltips: Tooltip[]) =>
 
 const draft = (next: Tooltip) => ({ [next.hash]: { base: next, next } }) as unknown as Drafts;
 
+
+it('names a run of draft updates like its worklist', () => {
+  const run = (restore: object) =>
+    ({ source: 'drafts', origin: { path: '/', restore } }) as unknown as WorkQueue;
+  expect(queueLabel(run({ updates: true }))).toBe('Draft updates');
+  expect(queueLabel(run({}))).toBe(queueSources.drafts.label);
+});
 
 describe('completion hooks', () => {
   const record = {

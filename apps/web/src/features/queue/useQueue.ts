@@ -6,6 +6,7 @@ import { useDraftStore } from '../../stores/drafts';
 import { useCompendiumStore } from '../compendium/store';
 import { useSharedDecisionSnapshot } from '../compendium/sharedDecisions';
 import { useLostDecisions } from '../lost-text/decisions';
+import { useAiHunks } from '../ai/hunkStore';
 import { useRejectedDrafts } from '../ai/rejectedDrafts';
 import { visitOf, type QueueItem, type QueueVisit, type WorkQueue } from './model';
 import { queueSources, type SourceContext } from './sources';
@@ -78,6 +79,28 @@ export function useQueueDone(queue: WorkQueue | undefined): (item: QueueItem) =>
     },
     [bits, batchBits, batchId, index, queue?.source, markBits],
   );
+}
+
+/**
+ * Which items of a Drafts run hold their stored draft in the text, unsaved, with nothing left to
+ * Keep or Undo. Renders again only when an answer changes.
+ */
+export function useQueueKept(queue: WorkQueue): (item: QueueItem) => boolean {
+  const undecided = useAiHunks((state) => state.counts);
+  const items = queue.source === 'drafts' ? queue.items : undefined;
+  const kept = useDraftStore((state) =>
+    (items ?? [])
+      .filter(({ hash }) => {
+        const draft = state.drafts[hash];
+        return draft && draft.next.text.en?.text !== draft.base.text.en?.text && !undecided[hash];
+      })
+      .map((item) => item.key)
+      .join('|'),
+  );
+  return useMemo(() => {
+    const keys = new Set(kept.split('|'));
+    return (item: QueueItem) => keys.has(item.key);
+  }, [kept]);
 }
 
 export type WorkThrough =
