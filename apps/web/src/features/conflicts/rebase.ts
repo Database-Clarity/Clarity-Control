@@ -1,8 +1,10 @@
 import {
+  isMarkupOnly,
   langSchema,
   languages,
   mergeTextWithMarkers,
   merge3,
+  moveTranslationSources,
   resolveConflictMarkers,
   stableStringify,
   tooltipSchema,
@@ -102,6 +104,19 @@ export function rebaseConflict(
       markerLanguages.push(lang);
       markers += result.conflicts;
     } else mergedLanguages.push(lang);
+  }
+  const { en } = merged.text;
+  const theirs = head.text.en;
+  if (
+    en &&
+    theirs &&
+    markerLanguages.includes('en') &&
+    !isMarkupOnly(theirs.text, next.text.en?.text ?? '')
+  ) {
+    // Until it is answered, my English counts as older than theirs, so a translation of mine is
+    // outdated beside theirs. If mine is kept, the save gives it and its translations a new age.
+    const updatedAt = new Date(Date.parse(theirs.updatedAt) - 1).toISOString();
+    merged.text = { ...moveTranslationSources(merged, updatedAt).text, en: { ...en, updatedAt } };
   }
   return {
     base: head,

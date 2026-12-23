@@ -31,10 +31,7 @@ export type Access = Permissions['users'][string];
 export function requireShowcasePublication(access: Access, pin: unknown) {
   if (access.role !== 'maintainer') throw new HttpError(403, showcaseMaintainerMessage);
   if (pinVersion(pin) < 1)
-    throw new HttpError(
-      409,
-      'Update the installed publisher before publishing the Feature showcase.',
-    );
+    throw new HttpError(409, 'Update the installed publisher before publishing the Feature showcase.');
 }
 
 export function canEditLanguage(access: Access, lang: Lang): boolean {

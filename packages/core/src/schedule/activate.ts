@@ -69,7 +69,7 @@ export function reconcileScheduledNumbers(
   )
     return {
       ok: false,
-      reason: `Tooltip ${tooltip.hash}: English number identities changed; reload and re-pick the staged numbers`,
+      reason: `Tooltip ${tooltip.hash}: the English numbers changed, so a number picked in the batch translation no longer fits. Keep the current translation, or type the number out in the batch first`,
       fields: staged.map((lang) => `text.${lang}`),
     };
   const en = { ...english };

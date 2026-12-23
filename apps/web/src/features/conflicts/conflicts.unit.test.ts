@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { findConflictBlocks, merge3, resolveConflictMarkers, type Tooltip } from '@clarity/core';
+import {
+  findConflictBlocks,
+  merge3,
+  resolveConflictMarkers,
+  translationStateOf,
+  type Tooltip,
+} from '@clarity/core';
 import type { Change, SaveConflict } from '../../services/api';
 import type { Drafts } from '../../services/draftStorage';
 import { rebaseConflict, reconcileDrafts, theirsLabel } from './rebase';
 import { conflictReducer, resolveConflicts } from './reducer';
+import { stampRevisions } from '../../services/save/enrichers/metadata';
 
 describe("rebase", () => {
 const entry = (text: string, by = 'author') => ({
@@ -141,6 +148,28 @@ describe('rebaseConflict', () => {
     expect([...result.markerLanguages].sort()).toEqual(['en', 'fr']);
     expect(findConflictBlocks(result.next.text.fr!.text)[0]!.mineLines).toEqual(['']);
     expect(result.next.text.fr!.updatedBy).toBe('author');
+  });
+
+  it('a translation of my English is outdated beside their English, and current beside mine', () => {
+    const at = (day: number) => `2026-02-0${day}T00:00:00.000Z`;
+    const start = { ...base, text: { ...base.text, de: entry('Alt') } };
+    const theirs = { ...start, text: { ...start.text, en: { ...head.text.en!, updatedAt: at(1) } } };
+    const german = { ...entry('Meins', 'me'), updatedAt: at(2), sourceUpdatedAt: at(2) };
+    const mine = {
+      ...start,
+      text: { en: { ...next.text.en!, updatedAt: at(2) }, de: german },
+    };
+    const rebased = rebaseConflict(conflict(start, theirs, mine, ['text.en']))!;
+    const saved = (choice: 'mine' | 'theirs') => {
+      const en = rebased.next.text.en!;
+      const text = resolveConflictMarkers(en.text, choice);
+      const answered = { ...rebased.next, text: { ...rebased.next.text, en: { ...en, text } } };
+      return stampRevisions(theirs, answered, 'me', at(3));
+    };
+    expect(saved('theirs').text.en).toEqual(theirs.text.en);
+    expect(saved('theirs').text.de!.text).toBe('Meins');
+    expect(translationStateOf(saved('theirs'), 'de').state).toBe('outdated');
+    expect(translationStateOf(saved('mine'), 'de').state).toBe('current');
   });
 
   it('is not for $exists', () => {

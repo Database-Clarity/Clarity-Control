@@ -11,6 +11,7 @@ import {
 } from '@clarity/core';
 import {
   activate,
+  boundTranslationSources,
   compose,
   resolveActivation,
   approvedDigest,
@@ -204,7 +205,7 @@ describe('scheduled number-map authority', () => {
         next: proposed,
       });
       expect(response.status).toBe(422);
-      expect(response.body.error).toContain('Tooltip 123: English number identities changed');
+      expect(response.body.error).toContain('Tooltip 123: the English numbers changed');
       expect((stored(memberPath()) as BatchMember).proposed).toEqual(proposed);
     },
   );
@@ -335,7 +336,7 @@ describe('scheduled number-map authority', () => {
         next: staged,
       });
       expect(refused.status).toBe(422);
-      expect(refused.body.error).toContain('Tooltip 123: English number identities changed');
+      expect(refused.body.error).toContain('Tooltip 123: the English numbers changed');
       f.moveData({ 'tooltips/123.json': base });
       expect((await schedule()).status).toBe(202);
     },
@@ -1962,7 +1963,54 @@ describe('the age of a translation saved into a batch', () => {
       return translationStateOf(result.tooltip, 'de').state;
     };
     expect(published('current')).toBe('outdated');
-    expect(published('upcoming')).not.toBe('outdated');
+    // The German followed the number of Current: the safe side is outdated here too.
+    expect(published('upcoming')).toBe('outdated');
+  });
+
+  it('a number typed out is outdated beside English that it does not name', async () => {
+    const base = german(tooltip('Deals 10 damage', at(1)), 'Macht #{=1} Schaden', 1);
+    const typed = async (words: string, batchDay: number, currentDay: number) => {
+      const proposal = {
+        ...base,
+        text: { ...base.text, en: tooltip('Deals 12 damage', at(batchDay)).text.en },
+      };
+      const current = german(tooltip(words, at(currentDay)), 'Macht #{=1} Schaden', currentDay);
+      f.moveData({ [memberPath()]: member(proposal, base), 'tooltips/123.json': current });
+      const next = german(proposal, 'Macht 12 Schaden', batchDay, 5);
+      expect((await call(`/batches/${ID}/save`, saveBody(next, proposal))).status).toBe(200);
+      const { proposed } = stored(memberPath()) as BatchMember;
+      return (['current', 'upcoming'] as const).map((choice) => {
+        const result = resolveActivation({
+          base,
+          current,
+          proposed,
+          choices: { 'text.en': choice },
+        });
+        if (!result.ok || !result.tooltip) throw new Error('Expected a clean resolution');
+        return translationStateOf(boundTranslationSources(result.tooltip), 'de').state;
+      });
+    };
+    // The batch English is the later one: Current's 15 would stand beside a German 12.
+    expect(await typed('Deals 15 damage', 4, 3)).toEqual(['outdated', 'outdated']);
+    // The German translates other words of Current, not the batch English.
+    const other = 'Deals 10 damage\nHeals allies';
+    expect(await typed(other, 2, 3)).toEqual(['outdated', 'outdated']);
+    expect(await typed(other, 4, 3)).toEqual(['outdated', 'outdated']);
+  });
+
+  it('a number typed out on an older page is outdated beside the newer number of Current', async () => {
+    const base = german(tooltip('Deals 10 damage', at(1)), 'Macht #{=1} Schaden', 1);
+    const proposal = { ...base, custom: { name: 'Perk', categoryId: 'c' } };
+    const current = german(tooltip('Deals 15 damage', at(3)), 'Macht #{=1} Schaden', 3);
+    f.moveData({ [memberPath()]: member(proposal, base), 'tooltips/123.json': current });
+    const next = german(base, 'Macht 10 Schaden', 1, 1);
+    expect((await call(`/batches/${ID}/save`, saveBody(next, base))).status).toBe(200);
+    const { proposed } = stored(memberPath()) as BatchMember;
+    const result = activate({ base, current, proposed });
+    if (!result.ok) throw new Error('Expected clean activation');
+    expect(result.tooltip.text.en!.text).toBe('Deals 15 damage');
+    expect(result.tooltip.text.de!.text).toBe('Macht 10 Schaden');
+    expect(translationStateOf(result.tooltip, 'de').state).toBe('outdated');
   });
 
   it('a translation that started from Current is saved into a batch that leaves it alone', async () => {

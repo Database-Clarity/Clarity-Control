@@ -131,7 +131,7 @@ describe('number-safe activation and composition', () => {
       resolveActivation({ base, current: null, proposed, choices: { $exists: 'upcoming' } }),
     ).toMatchObject({
       ok: false,
-      reason: expect.stringContaining('Tooltip 7: English number identities changed'),
+      reason: expect.stringContaining('Tooltip 7: the English numbers changed'),
     });
   });
   const before: Tooltip = {
@@ -210,7 +210,7 @@ describe('number-safe activation and composition', () => {
       }),
     ).toMatchObject({
       ok: false,
-      reason: expect.stringContaining('Tooltip 7: English number identities changed'),
+      reason: expect.stringContaining('Tooltip 7: the English numbers changed'),
     });
     const result = compose({
       hash: 7,
