@@ -18,6 +18,7 @@ import { leadEntries, type MarkupEntry, rowEntries, rowOrder, rowSeparator } fro
 import { markupEntries, seedMigratedSnippets } from '../suggest/snippetTestSupport';
 import { followKeyboard, useKeyboardFollow, useKeyboardInset } from '../../../ui/useKeyboardInset';
 import { useMarkupRow } from './useMarkupRow';
+import { useSnippetCatalogue } from '../suggest/custom';
 
 describe("chips", () => {
 const globals: MarkupGlobals = { variables: 'var damage = 25', titles: '' };
@@ -1357,6 +1358,21 @@ describe('the markup row', () => {
     click(entryButton('base-enhanced-pair'));
     const main = second.state.selection.main;
     expect(second.state.sliceDoc(main.from, main.to)).toBe('base');
+  });
+
+  it('keeps the places of the team buttons until the team list has loaded', () => {
+    act(() => useSnippetCatalogue.setState({ byLang: {}, account: 'x' }));
+    const view = mount('x ');
+    const ids = () => rowButtons().map((button) => button.dataset.entry);
+    const first = ids();
+    expect(first).toEqual(expect.arrayContaining(['pair', 'pve', 'pvp']));
+    expect(entryButton('pve').getAttribute('aria-disabled')).toBe('true');
+    click(entryButton('pve'));
+    expect(view.state.doc.toString()).toBe('x ');
+    expect(host.querySelector('[data-row-note]')).toBeNull();
+    act(() => seedMigratedSnippets());
+    expect(ids()).toEqual(first);
+    expect(entryButton('pve').hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('the enhanced arrow symbol goes in at the caret and never replaces the selection', () => {

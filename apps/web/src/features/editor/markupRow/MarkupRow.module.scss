@@ -178,6 +178,10 @@
   &:active {
     background: var(--ctl-pressed);
   }
+  &[aria-disabled='true'] {
+    opacity: 0.45;
+    cursor: default;
+  }
   &:focus-visible {
     @include controls.focus-ring;
     outline-offset: -2px;
