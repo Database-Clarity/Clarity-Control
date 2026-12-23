@@ -115,15 +115,16 @@ describe('a save with a global', () => {
   };
   const next = { ...base, text: { en: { ...english, text: '20%' } } };
   const openGlobal = () =>
-    act(async () =>
+    act(async () => {
+      useDraftStore.setState({ drafts: { [id]: { base, next } } });
       useSaveState.setState({
         locked: true,
         review: {
           changes: [{ hash: 2, global: id, base, next }],
           submitted: { [id]: { base, next } },
         },
-      }),
-    );
+      });
+    });
 
   it('says that the page can be closed while a large save lands', async () => {
     await act(async () => root.render(createElement(SaveController)));

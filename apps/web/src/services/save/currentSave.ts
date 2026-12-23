@@ -1,6 +1,7 @@
 import {
   globalAggregateKind,
   globalReferenceSpans,
+  stableStringify,
   translationStateOf,
   type Lang,
 } from '@clarity/core';
@@ -9,7 +10,7 @@ import { changeKey, draftKey, type DraftKey } from '../draftKeys';
 import { errorMessage } from '../http';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import { writeSaveReceipt } from '../draftStorage';
+import { writeSaveReceipt, type Drafts } from '../draftStorage';
 import { newOpId } from '../publisher/ulid';
 import { acceptSaved } from './drafts';
 import { fitsSaveRequest, jsonBytes, planSaveParts, saveRequestLimits } from './requestSize';
@@ -27,6 +28,8 @@ type CurrentResult = { accepted: Set<DraftKey> } & (
 
 /** A large save this review queued without hearing what became of it: Retry asks first. */
 const unanswered = new WeakMap<SaveReview, { stageId: string; receiptId: string }>();
+/** The same for a save sent in one go. */
+const unheard = new WeakSet<SaveReview>();
 
 export function saveRemainder(review: SaveReview, accepted: ReadonlySet<DraftKey>): SaveReview {
   return {
@@ -79,6 +82,37 @@ const needsPublisher = ({ global, base, next }: Change) =>
     base.custom?.name !== next.custom?.name ||
     (!!base.text.en && !next.text.en));
 
+const stamps = new Set(['updatedAt', 'updatedBy', 'sourceUpdatedAt', 'snapshotAt']);
+/** What a draft holds, whoever wrote it and whenever. */
+const contentOf = ({ next, translationRevisions = {} }: Drafts[string]) =>
+  stableStringify([
+    JSON.parse(JSON.stringify(next, (key, value) => (stamps.has(key) ? undefined : value))),
+    translationRevisions,
+  ]);
+
+/**
+ * Why `changes` of an open review cannot be saved now: one of its drafts was changed or discarded
+ * since, in another tab, and the review would save what the person gave up there. Once the save is
+ * `running`, only a discard counts: a newer edit stays as a draft on the saved text. A save that
+ * went out without an answer may have landed, which clears its drafts, so its Retry goes on.
+ */
+export function outdatedReview(
+  review: SaveReview,
+  changes: readonly Change[],
+  running = false,
+): string | undefined {
+  if (unanswered.has(review) || unheard.has(review)) return;
+  const { drafts } = useDraftStore.getState();
+  const outdated = changes.some((change) => {
+    const key = changeKey(change);
+    const sent = review.submitted[key];
+    const now = drafts[key];
+    return sent && (!now || (!running && now !== sent && contentOf(now) !== contentOf(sent)));
+  });
+  if (outdated)
+    return 'A draft in this review was changed or discarded in another tab. Close this review, then open it again';
+}
+
 export async function saveCurrent({
   prepared,
   review,
@@ -129,6 +163,8 @@ export async function saveCurrent({
     if (!sameSession()) return fail('Your login changed. Close this review and check your role');
     if (useDraftStore.getState().external)
       return fail('Another tab changed your drafts. Choose Reload or Keep mine first');
+    const outdated = outdatedReview(review, chunk, true);
+    if (outdated) return fail(outdated);
     const current = useDataStore.getState().data;
     if (hasRecoveryOnlyDraft(chunk, review.submitted, current))
       return fail(recoveryOnlySaveMessage);
@@ -179,7 +215,9 @@ export async function saveCurrent({
       };
       const beforeWrite = () => {
         const stop = stopped(chunk);
-        if (stop) throw new Error(stop.kind === 'failed' ? stop.error : 'The save review closed');
+        if (!stop) return;
+        sent = false;
+        throw new Error(stop.kind === 'failed' ? stop.error : 'The save review closed');
       };
       const proceeding = () =>
         !accountChanged() &&
@@ -188,9 +226,12 @@ export async function saveCurrent({
         !useDraftStore.getState().external;
       let wroteReceipt = false;
       let queued = false;
+      /** The request that saves went out. */
+      let sent = false;
       const attempt = async (): Promise<SaveResult | CurrentResult> => {
         wroteReceipt = false;
         queued = false;
+        sent = false;
         // A rename it already landed would otherwise come back as a conflict with itself.
         const asked = earlier;
         earlier = undefined;
@@ -248,14 +289,19 @@ export async function saveCurrent({
                   await writeSaveReceipt(owner, receipt.id, { ...receipt, tooltips });
                   wroteReceipt = true;
                 }
+                sent = true;
               })
-            : save(chunk, message, noTranslationImpact);
+            : ((sent = true), save(chunk, message, noTranslationImpact));
       };
       let result: SaveResult | CurrentResult;
       for (;;) {
         try {
           result = await attempt();
+          unheard.delete(review);
         } catch (error) {
+          if (error instanceof SaveRefusal || error instanceof UnauthorizedError)
+            unheard.delete(review);
+          else if (sent) unheard.add(review);
           // The refusal is shown now: a later visit must not report it again.
           if (
             (error instanceof SaveRefusal ||
