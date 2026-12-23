@@ -26862,18 +26862,26 @@ init_numbers();
 
 // packages/core/src/translationAge.ts
 var translationMaxAge = 90 * 24 * 60 * 60 * 1e3;
+var revisionsOf = (english) => [
+  ...Object.entries(english.replaced ?? {}).map(([revision2, at2]) => ({
+    revision: Date.parse(revision2),
+    until: Date.parse(at2)
+  })),
+  { revision: Date.parse(english.updatedAt ?? ""), until: Infinity }
+];
+var liveFrom = ({ revision: revision2, until }, all) => Math.max(revision2, ...all.map((other) => other.until).filter((at2) => at2 < until));
 function firstEnglishChange(english, source2) {
   if (!english?.updatedAt || !source2) return void 0;
   const made = Date.parse(source2);
   const current2 = Date.parse(english.updatedAt);
   if (made === current2) return void 0;
-  const revisions = [];
-  for (const [revision2, at2] of Object.entries(english.replaced ?? {})) {
-    if (Date.parse(revision2) === made) return Date.parse(at2);
-    revisions.push(Date.parse(revision2));
-  }
+  const all = revisionsOf(english);
+  const known = new Map(all.map(({ revision: revision2, until: until2 }) => [revision2, until2]));
+  const until = known.get(made) ?? (made + 1 === current2 ? void 0 : known.get(made + 1));
+  if (until !== void 0) return until;
   if (made > current2) return void 0;
-  return Math.min(current2, ...revisions.filter((revision2) => revision2 > made));
+  const [next] = all.filter(({ revision: revision2 }) => revision2 > made && !known.has(revision2 + 1)).sort((a, b) => a.revision - b.revision);
+  return next && liveFrom(next, all);
 }
 function translationTooOld(english, source2, at2) {
   const first = firstEnglishChange(english, source2);
@@ -26882,20 +26890,23 @@ function translationTooOld(english, source2, at2) {
 function replacedEnglish(before, after, at2) {
   if (!before?.updatedAt || !after) return before?.replaced;
   if (before.updatedAt === after.updatedAt) return before.replaced;
-  const when = new Date(at2).toISOString();
-  const current2 = Date.parse(after.updatedAt ?? "");
   const entries = Object.entries({
     ...before.replaced,
-    [before.updatedAt]: when,
-    // A batch can bring English written earlier. boundTranslationSources then marks the
-    // translations of the English it replaces as made just before it.
-    ...current2 < Date.parse(before.updatedAt) && {
-      [new Date(current2 - 1).toISOString()]: when
-    }
-  }).filter(([revision2]) => revision2 !== after.updatedAt).sort(([, a], [, b]) => Date.parse(a) - Date.parse(b));
-  const old = entries.filter(([, date5]) => at2 > Date.parse(date5) + translationMaxAge).length;
-  const kept = entries.slice(Math.max(0, old - 1));
+    [before.updatedAt]: new Date(at2).toISOString()
+  }).filter(([revision2]) => revision2 !== after.updatedAt);
+  const old = entries.map(([, date5]) => Date.parse(date5)).filter((date5) => at2 > date5 + translationMaxAge);
+  const kept = entries.filter(([, date5]) => Date.parse(date5) >= Math.max(...old));
   return kept.length ? Object.fromEntries(kept) : void 0;
+}
+function withMark(text) {
+  const { en } = text;
+  if (!en?.updatedAt) return en;
+  const mark = new Date(Date.parse(en.updatedAt) - 1).toISOString();
+  if (en.replaced?.[mark] || !Object.values(text).some((entry) => entry?.sourceUpdatedAt === mark))
+    return en;
+  const all = revisionsOf(en);
+  const from = new Date(liveFrom(all[all.length - 1], all)).toISOString();
+  return { ...en, replaced: { ...en.replaced, [mark]: from } };
 }
 function withReplacedEnglish(before, after, at2) {
   const { en } = after.text;
@@ -26903,7 +26914,7 @@ function withReplacedEnglish(before, after, at2) {
   if (!en || at2 === void 0 && !en.replaced && !stored?.replaced) return after;
   const entry = { ...en };
   delete entry.replaced;
-  const replaced = at2 === void 0 ? stored?.replaced : replacedEnglish(stored, en, at2);
+  const replaced = at2 === void 0 ? stored?.replaced : replacedEnglish(before ? withMark(before.text) : void 0, en, at2);
   return { ...after, text: { ...after.text, en: { ...entry, ...replaced && { replaced } } } };
 }
 
@@ -29453,7 +29464,7 @@ function translationStateOf(tooltip, language, at2) {
   const changed2 = at2 === void 0 ? void 0 : firstEnglishChange(english, sourceUpdatedAt);
   const retired2 = english.numbers?.retired;
   const removedNumbers = retired2 && numberTokens(translation.text).some(({ id }) => id !== void 0 && Object.hasOwn(retired2, id));
-  if (removedNumbers || sourceUpdatedAt && ageMs > 0)
+  if (removedNumbers || ageMs > 0 || changed2 !== void 0)
     return {
       state: "outdated",
       ...removedNumbers ? { reason: "numbers" } : {},
