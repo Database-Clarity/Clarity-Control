@@ -206,12 +206,13 @@ export const editsInPopovers = (state: EditorState) =>
   state.field(rawMode, false) === false && state.field(reveal, false) === 'popover';
 
 // Keep the markup that was already revealed while the browser is moving touch handles.
-// A collapsed caret, an explicit symbol tap, or an edit can still reveal another token.
+// A collapsed caret, an explicit symbol tap, Find, or an edit can still reveal another token.
 const touchRevealSelection = StateField.define<EditorSelection>({
   create: (state) => state.selection,
   update(value, transaction) {
     const selection = transaction.selection;
-    if (selection && (selection.main.empty || !transaction.isUserEvent('select'))) return selection;
+    const handles = transaction.isUserEvent('select') && !transaction.isUserEvent('select.search');
+    if (selection && (selection.main.empty || !handles)) return selection;
     return value.map(transaction.changes);
   },
 });

@@ -4386,6 +4386,30 @@ describe('symbol view', () => {
     expect(tints().map((t) => t.className)).toContain('cm-tint cm-tint-yellow');
   });
 
+  it.each(['caret', 'popover'] as const)(
+    'on a touch screen with %s, Find opens a match only where code shows at the caret',
+    (symbolReveal) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(pointer: coarse)',
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }));
+      act(() => useSettingsStore.getState().update({ symbolReveal }));
+      const { view } = mount();
+      const at = doc.indexOf('5');
+      const select = (userEvent: string) =>
+        act(() => view.dispatch({ selection: { anchor: at, head: at + 1 }, userEvent }));
+      // Dragging the handles over the text never opens it.
+      for (const event of ['select', 'select.pointer']) {
+        select(event);
+        expect(content()).not.toContain('<yellow');
+      }
+      select('select.search');
+      expect(content().includes('<yellow 5 />')).toBe(symbolReveal === 'caret');
+    },
+  );
+
   it('are absent when the editor shows stored forms', () => {
     mount(doc, { symbols: false, readOnly: true });
     expect(symbols()).toHaveLength(0);
