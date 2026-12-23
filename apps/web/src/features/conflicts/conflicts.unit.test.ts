@@ -278,6 +278,25 @@ describe('conflict resolution', () => {
     });
     expect(result.changes[0].next.text.en).toEqual({ ...next.text.en, text: 'merged' });
   });
+  it('resolves a linked tooltip whose copies differ only in their time', () => {
+    const link = (at: string, plain = 'cells') => ({
+      compendium: { gid: '1', rowKey: 'Demo', snapshot: { plain, runs: [{ text: plain }] }, snapshotAt: at },
+    });
+    const c = {
+      ...conflict,
+      base: { ...base, ...link('2026-12-01T00:00:00Z') },
+      head: { ...head, ...link('2026-12-02T00:00:00Z') },
+      next: { ...next, ...link('2026-12-03T00:00:00Z') },
+    };
+    const mine = { '10:text.en': { choice: 'mine' as const } };
+    expect(resolveConflicts([change], [c], mine).changes[0]!.next).toMatchObject({
+      text: { en: next.text.en },
+      compendium: c.head.compendium,
+    });
+    // Cells that really differ are never dropped silently.
+    const other = { ...c, head: { ...head, ...link('2026-12-02T00:00:00Z', 'theirs') }, next: { ...next, ...link('2026-12-03T00:00:00Z', 'mine') } };
+    expect(() => resolveConflicts([change], [other], mine)).toThrow('Unresolved conflicts');
+  });
   it('requires an explicit choice for every conflicting field', () => {
     expect(() => resolveConflicts([change], [conflict], {})).toThrow('Choose a resolution');
   });

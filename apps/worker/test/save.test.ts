@@ -16,6 +16,8 @@ import {
 } from '@clarity/core';
 import publisherConfig from '../../../config/publisher.json';
 import { enrichTooltip } from '../../web/src/services/save/enrichers';
+import type { SaveConflict } from '../../web/src/services/api';
+import { rebaseConflict } from '../../web/src/features/conflicts/rebase';
 import { config, Fixture, makePrivateKey, sha, tooltip } from './fixture.js';
 
 // The legacy /push-live exporter (switch OFF) under test; the checked-in switch is ON since
@@ -521,6 +523,74 @@ describe('save concurrency', () => {
       ],
     });
     expect(fixture.commits).toHaveLength(0);
+  });
+
+  describe('somebody else saved a tooltip with a Compendium link', () => {
+    const linked = (text: string, cells: string, minute: number): Tooltip => ({
+      ...tooltip(text, `2026-10-01T00:0${minute}:00Z`),
+      compendium: {
+        gid: '1662574278',
+        rowKey: 'Demo',
+        snapshot: { plain: cells, runs: [{ text: cells }] },
+        snapshotAt: `2026-10-01T00:0${minute}:00Z`,
+      },
+    });
+    const base = linked('one\nshared\nthree', 'cells', 0);
+    const conflictOf = async (head: Tooltip, next: Tooltip) => {
+      fixture.moveData({ 'tooltips/123.json': head });
+      const response = await fixture.request('/save', 'POST', change(base, next));
+      expect(response.status).toBe(409);
+      const { conflicts } = (await response.json()) as { conflicts: SaveConflict[] };
+      expect(conflicts).toHaveLength(1);
+      return conflicts[0]!;
+    };
+
+    it.each([
+      ['the same cells', 'cells', 'cells'],
+      ['new cells in theirs', 'theirs', 'cells'],
+      ['new cells in mine', 'cells', 'mine'],
+    ])('merges edits to different lines in the browser (%s)', async (_, theirs, mine) => {
+      const head = linked('ONE\nshared\nthree', theirs, 1);
+      const next = linked('one\nshared\nTHREE', mine, 2);
+      const conflict = await conflictOf(head, next);
+      expect(conflict.fields).toEqual(['text.en']);
+      const rebased = rebaseConflict(conflict)!;
+      expect(rebased).toMatchObject({ markers: 0, mergedLanguages: ['en'], rows: [] });
+      expect(rebased.next.text.en!.text).toBe('ONE\nshared\nTHREE');
+      expect(rebased.next.compendium).toEqual((mine === 'mine' ? next : head).compendium);
+      // Saving the merged draft again lands.
+      const saved = await fixture.request('/save', 'POST', change(rebased.base, rebased.next));
+      expect(saved.status, await saved.text()).toBe(200);
+    });
+
+    it('asks about the same line only', async () => {
+      const conflict = await conflictOf(
+        linked('one\ntheirs\nthree', 'cells', 1),
+        linked('one\nmine\nthree', 'cells', 2),
+      );
+      expect(rebaseConflict(conflict)).toMatchObject({ markers: 1, rows: [] });
+    });
+
+    it('still asks about cells that really differ', async () => {
+      const conflict = await conflictOf(
+        linked('ONE\nshared\nthree', 'theirs', 1),
+        linked('one\nshared\nTHREE', 'mine', 2),
+      );
+      expect(conflict.fields.toSorted()).toEqual(['compendium', 'text.en']);
+      expect(rebaseConflict(conflict)).toMatchObject({ markers: 0, rows: ['compendium'] });
+    });
+
+    it('is no conflict when only the time of the copy moved', async () => {
+      const head = { ...base, compendium: linked('', 'cells', 1).compendium! };
+      const next = linked('one\nmine\nthree', 'new cells', 2);
+      fixture.moveData({ 'tooltips/123.json': head });
+      const response = await fixture.request('/save', 'POST', change(base, next));
+      expect(response.status, await response.text()).toBe(200);
+      expect(fixture.current()['tooltips/123.json']).toMatchObject({
+        text: { en: { text: 'one\nmine\nthree' } },
+        compendium: next.compendium,
+      });
+    });
   });
 
   it('accepts a retried create only with the same Bungie name', async () => {
