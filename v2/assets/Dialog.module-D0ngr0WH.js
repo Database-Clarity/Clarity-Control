@@ -1,0 +1,1 @@
+const o="_dialog_ei84r_1",e="_compact_ei84r_142",_="_form_ei84r_146",t="_hint_ei84r_151",c="_header_ei84r_174",s="_title_ei84r_182",r="_body_ei84r_195",i="_closeMark_ei84r_199",l="_footer_ei84r_203",n="_close_ei84r_199",a="_closeText_ei84r_261",d={dialog:o,compact:e,form:_,hint:t,header:c,title:s,body:r,closeMark:i,footer:l,close:n,closeText:a};export{d as s};
