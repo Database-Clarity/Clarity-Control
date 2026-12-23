@@ -420,6 +420,12 @@ describe('inline tools (phone tool row)', () => {
     const more = { ...layout, room: layout.room + 6 + 36 };
     expect(phoneFit([60, 60], more, true)).toBe(2);
     expect(phoneFit([60, 60, 60], more, true, [60, 60])).toBe(2);
+    // One tool is inline and the rest in More already: the draft adds none to the line.
+    const some = { ...layout, queue: 110, room: 250 };
+    expect(phoneFit([44, 66, 180], some)).toBe(1);
+    expect(phoneFit([44, 66, 64, 180], some, false, [44, 66, 180])).toBe(1);
+    expect(phoneFit([44, 240], some, true)).toBe(1);
+    expect(phoneFit([44, 64, 240], some, true, [44, 240])).toBe(1);
     // The queue had its own line before: the tools keep the whole one above it.
     expect(phoneFit([60, 60, 60], { ...layout, room: 192 }, false, [60, 60])).toBe(3);
   });

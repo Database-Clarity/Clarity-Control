@@ -357,19 +357,22 @@ export function phoneFit(
   layout: Omit<Layout, 'widths' | 'rowWidth'>,
   alwaysMore = false,
   before: readonly number[] = widths,
-) {
+): number {
   const { gap, headerGap, more } = layout;
   let { room, queue } = layout;
-  const beside = (some: readonly number[]) =>
-    some.reduce((sum, width) => sum + width, 0) +
-      gap * Math.max(0, some.length - 1) +
+  const beside = (some: readonly number[], count = some.length) =>
+    some.slice(0, count).reduce((sum, width) => sum + width, 0) +
+      gap * Math.max(0, count - 1) +
       headerGap +
       queue +
-      (alwaysMore ? headerGap + more : 0) <=
+      (alwaysMore || count < some.length ? headerGap + more : 0) <=
     room;
-  if (queue && !beside(widths) && beside(before)) {
-    room -= headerGap + queue;
-    queue = 0;
+  if (queue && before !== widths) {
+    const oneLine = (some: readonly number[]) => beside(some, phoneFit(some, layout, alwaysMore));
+    if (oneLine(before) && !oneLine(widths)) {
+      room -= headerGap + queue;
+      queue = 0;
+    }
   }
   if (alwaysMore) {
     if (queue && beside(widths)) return widths.length;
