@@ -351,16 +351,16 @@
     font-size: inherit;
   }
 
-  // An issue's own fix.
+  // An issue's own fix, below its message.
   li button {
     @include controls.button;
-    margin-left: 0.25rem;
+    display: flex;
+    margin: 0.25rem 0;
     padding: 0 0.625rem;
     font-size: inherit;
 
     @include theme.mobile-or-coarse {
       min-height: var(--tap);
-      margin: 0.25rem 0;
       font-size: var(--ctl-text);
     }
   }

@@ -1120,8 +1120,8 @@ function TooltipWorkspace({
             (offer.slot !== 'none' || aiDraftable) && (
               <>
                 {
-                  // A listed draft whose file failed, or whose text is already in the editor, keeps
-                  // the button's room, hidden.
+                  // A listed draft whose file failed keeps the button's room, hidden. Once its text is
+                  // in the editor there is nothing to hold: the room is Discard's.
                   offer.slot === 'draft' &&
                   offer.draft !== null &&
                   offer.draft?.english !== textOf(activeHash) ? (
@@ -1138,7 +1138,8 @@ function TooltipWorkspace({
                       onLoad={loadDraft}
                     />
                   ) : (
-                    offer.slot !== 'none' && <DraftSlot hash={activeHash} />
+                    offer.slot !== 'none' &&
+                    !(offer.slot === 'draft' && offer.draft) && <DraftSlot hash={activeHash} />
                   )
                 }
                 {(aiDraftable || draftable) && (

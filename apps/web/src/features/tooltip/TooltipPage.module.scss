@@ -304,6 +304,9 @@
       flex: 1 1 100%;
       min-width: 0;
       margin-left: 0;
+      + .paneRight {
+        margin-left: auto;
+      }
     }
     .queuePosition {
       flex: 1 1 auto;
@@ -311,6 +314,21 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+  }
+}
+// The narrowest line (a preview column open at 768px) has no room for Compendium and Reports beside
+// "Load draft…" and "Draft with AI", but it has once the draft is loaded, so the text moved on every
+// Load and Keep. They always end the queue's row there.
+@container pane-header (max-width: 34rem) {
+  .workspace[data-mode='toggle'] .paneHeader:has(> .queue:not([data-action])) {
+    // The toggles' width stays free (12.5rem with an open count on Reports): the first row always
+    // holds more than that, so the control still starts a row.
+    > .queue {
+      flex-basis: calc(100% - 12.5rem);
+    }
+    > .paneToggles {
+      order: 3;
     }
   }
 }

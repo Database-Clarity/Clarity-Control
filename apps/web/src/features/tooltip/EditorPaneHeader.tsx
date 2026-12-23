@@ -52,6 +52,7 @@ export function EditorPaneHeader({
   inactiveHash,
   markHash,
   reserveDraft = false,
+  loading,
 }: {
   lang: Lang;
   onLanguage?(lang: Lang): void;
@@ -89,6 +90,8 @@ export function EditorPaneHeader({
   inactiveHash?: number;
   markHash?: number;
   reserveDraft?: boolean;
+  /** The loading frame: the language cannot be changed yet. */
+  loading?: boolean;
 }) {
   const phone = useMedia(phoneQuery);
   if (phone)
@@ -112,6 +115,7 @@ export function EditorPaneHeader({
           inactiveHash,
           markHash,
           reserveDraft,
+          loading,
         }}
       />
     );
@@ -135,6 +139,7 @@ export function EditorPaneHeader({
         inactiveHash,
         markHash,
         reserveDraft,
+        loading,
       }}
     />
   );
@@ -379,6 +384,7 @@ function DesktopToolRow({
   inactiveHash,
   markHash,
   reserveDraft: reserve = false,
+  loading,
 }: Parameters<typeof EditorPaneHeader>[0]) {
   // With a version open the line is at its fullest: the first edit must not move the text.
   const reserveDraft = reserve || (!!activeOverride && !reason);
@@ -444,7 +450,7 @@ function DesktopToolRow({
   );
   return (
     <>
-      <LanguageSelect lang={lang} onLanguage={onLanguage} />
+      <LanguageSelect lang={lang} onLanguage={onLanguage} disabled={loading} />
       {/* Starts at its clock and grows to the batch name: in a header that wraps (queue mode) it
           never breaks the line at its whole width, so the line keeps one row. */}
       <span className={styles.destination}>{destination}</span>
@@ -587,13 +593,21 @@ function BackToBase({ onBack }: { onBack(): void }) {
   );
 }
 
-function LanguageSelect({ lang, onLanguage }: { lang: Lang; onLanguage?(lang: Lang): void }) {
+function LanguageSelect({
+  lang,
+  onLanguage,
+  disabled = !onLanguage,
+}: {
+  lang: Lang;
+  onLanguage?(lang: Lang): void;
+  disabled?: boolean;
+}) {
   return (
     <select
       className={styles.langSelect}
       aria-label="Language"
       value={lang}
-      disabled={!onLanguage}
+      disabled={disabled}
       onChange={(event) => onLanguage?.(langSchema.parse(event.target.value))}
     >
       {(onLanguage ? languages : [lang]).map((language) => (
@@ -637,6 +651,7 @@ function PhoneToolRow({
   inactiveHash,
   markHash,
   reserveDraft: reserve = false,
+  loading,
 }: Parameters<typeof EditorPaneHeader>[0]) {
   const reserveDraft = reserve || (!!activeOverride && !reason);
   const { shown: marksShown } = useHeaderMarks(markHash, lang);
@@ -645,7 +660,7 @@ function PhoneToolRow({
   );
   return (
     <>
-      <LanguageSelect lang={lang} onLanguage={onLanguage} />
+      <LanguageSelect lang={lang} onLanguage={onLanguage} disabled={loading} />
       {destination}
       {activeOverride ? (
         <>

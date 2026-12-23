@@ -631,8 +631,9 @@ describe('a draft for a tooltip that has text', () => {
     expect(count()).toBe(0);
     expect(local()?.text.en?.text).toBe(english);
     expect(rejectedDrafts()).toEqual({});
-    // Its text is in the editor already: nothing to load.
+    // Its text is in the editor already: nothing to load, and no room held for it.
     expect(page.trigger()).toBeUndefined();
+    expect(page.slot()).toBeUndefined();
     await page.unmount();
   });
 
