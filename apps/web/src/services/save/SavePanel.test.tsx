@@ -130,8 +130,8 @@ describe('SavePanel drafts summary', () => {
   });
 
   it('keeps the last save result in the shell store, not in the popover', () => {
-    useSaveNotice.setState({ notice: 'Saved 1 tooltip(s) in abc12345.' });
-    expect(render()).toContain('Saved 1 tooltip(s) in abc12345.');
+    useSaveNotice.setState({ notice: 'Saved 1 tooltip in abc12345.' });
+    expect(render()).toContain('Saved 1 tooltip in abc12345.');
   });
 
   it('disables the review button while a review is open; the controller owns the dialog', () => {

@@ -513,7 +513,7 @@ describe('reverse dependents outside the batch', () => {
         }),
       );
       await expect(prepareChanges(changes, user, data)).rejects.toThrow(
-        'dependent tooltip(s): 123',
+        'dependent tooltip: 123',
       );
     },
   );

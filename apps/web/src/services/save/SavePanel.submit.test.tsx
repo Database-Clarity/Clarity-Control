@@ -172,6 +172,22 @@ describe('SaveController save submission', () => {
     expect(mocks.save.mock.calls[1][0][0].next.associated).toEqual([]);
   });
 
+  it('brings the focus back after a failed save, so Escape works in the dialog again', async () => {
+    await render();
+    await open();
+    const save = host.ownerDocument.querySelector<HTMLButtonElement>('[data-save-primary]')!;
+    save.focus();
+    // A browser drops the focus of a control that is disabled while the save runs; jsdom does not.
+    mocks.save.mockImplementation(async () => {
+      expect(save.disabled).toBe(true);
+      save.blur();
+      return { kind: 'retry', error: 'try later' };
+    });
+    await act(async () => save.click());
+    expect(save.textContent).toBe('Retry');
+    expect(document.activeElement).toBe(save);
+  });
+
   it('submits Enter only outside commit-message text composition', async () => {
     await render();
     await open();
@@ -310,7 +326,7 @@ describe('SaveController save submission', () => {
     });
     await render();
     await openAndSave();
-    expect(useSaveNotice.getState().notice).toContain('Saved 1 tooltip(s)');
+    expect(useSaveNotice.getState().notice).toContain('Saved 1 tooltip.');
     expect(useSaveState.getState().review).toBeNull();
     expect(mocks.post).toHaveBeenCalledTimes(1);
     useAiHunks.setState({ counts: {}, sessions: {} });

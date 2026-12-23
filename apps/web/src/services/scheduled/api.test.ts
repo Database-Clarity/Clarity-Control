@@ -114,4 +114,19 @@ describe('scheduled batches client', () => {
     await expect(api.readBatchMembers('c'.repeat(40), 'x', [10])).rejects.toThrow('HTTP 500');
     await expect(api.readBatchMembers('not a sha', 'x', [10])).rejects.toThrow();
   });
+
+  it('says that the server had a problem instead of showing its error page', async () => {
+    vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
+    const api = await load();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response('<!doctype html><h1>1102</h1>', { status: 503 }),
+    );
+    await expect(api.createBatch('January')).rejects.toThrow(
+      /^The server had a problem\. Try again in a minute\.$/,
+    );
+    expect(log).toHaveBeenCalledWith('API HTTP 503');
+    log.mockRestore();
+  });
 });

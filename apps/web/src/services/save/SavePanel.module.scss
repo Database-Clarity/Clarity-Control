@@ -87,8 +87,7 @@
 
 .saveHead {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: 0.375rem 0.75rem;
   padding: 0.5rem 0.5rem 0.5rem 0.75rem;
   border-bottom: 1px solid var(--line);
@@ -123,6 +122,9 @@
 }
 // On a phone the destination takes its own row under the title.
 @media (max-width: 480px) {
+  .saveHead {
+    flex-wrap: wrap;
+  }
   .destination {
     order: 3;
     flex: 1 0 100%;
