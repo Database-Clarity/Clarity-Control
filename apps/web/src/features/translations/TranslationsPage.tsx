@@ -520,19 +520,24 @@ export function TranslationsPage() {
   const [refreshOrder, setRefreshOrder] = useState(0);
   const phone = useMedia(phoneQuery);
   const narrow = useMedia(narrowQuery);
-  const tab =
+  // Leave from the editor's queue brings the list's position and selected row back.
+  const { state: routeState, key: routeKey } = useLocation();
+  const returned = returnedState<TranslationsRestore>(routeState);
+  // The visit on which snippet words were typed beside the progress side: a window made narrow
+  // then shows List, which holds them, whatever tab was chosen before.
+  const [wordsVisit, setWordsVisit] = useState<string | null>(null);
+  const chosenTab =
     params.get('tab') === 'list' || params.get('tab') === 'progress'
       ? (params.get('tab') as 'list' | 'progress')
       : rememberedTab();
+  const tab = wordsVisit === routeKey ? 'list' : chosenTab;
   useEffect(() => {
     try {
-      localStorage.setItem(tabKey, tab);
+      localStorage.setItem(tabKey, chosenTab);
     } catch {
       // Unavailable storage: the first visit's tab again next time.
     }
-  }, [tab]);
-  // Leave from the editor's queue brings the list's position and selected row back.
-  const returned = returnedState<TranslationsRestore>(useLocation().state);
+  }, [chosenTab]);
   // The queue a row opens: its id rides in the row link's state, and the queue itself starts in
   // the click, with the rows shown at that moment (frozen from then on).
   const [pendingId] = useState(newQueueId);
@@ -653,6 +658,9 @@ export function TranslationsPage() {
   /** The open snippet words' unsaved edits, in words; null when there are none. */
   const [unsaved, setUnsaved] = useState<string | null>(null);
   const { ask, dialog } = useUnsavedForm(unsaved);
+  useEffect(() => {
+    if (unsaved && !narrow) setWordsVisit(routeKey);
+  }, [unsaved, narrow, routeKey]);
   // Every way out of the form changes the address (another page, language, category, or tab), so
   // the app's leave guard asks for all of them; a tab close or reload gets the browser's prompt.
   useEffect(() => {
@@ -767,7 +775,12 @@ export function TranslationsPage() {
           type="button"
           aria-pressed={tab === value}
           // The tab that is shown already may be missing from the address: nothing to open or ask.
-          onClick={() => value !== tab && update({ tab: value }, true)}
+          onClick={() => {
+            if (value === tab) return;
+            // Only typed snippet words hold List against this address: leaving them is no navigation.
+            if (value === chosenTab) ask(() => setWordsVisit(null));
+            else update({ tab: value }, true);
+          }}
         >
           {value === 'progress' ? 'Progress' : 'List'}
         </button>

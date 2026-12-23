@@ -522,6 +522,7 @@ describe('Unsaved work in Management', () => {
     await click('Discard changes');
     expect(document.querySelector('textarea')).toBeNull();
     expect(snippetsApi.getTeamSnippets).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).not.toContain('changed somewhere else');
 
     await choose('Words', 'de');
     await click('Translate Editor note');

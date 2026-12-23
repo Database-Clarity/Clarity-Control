@@ -21,13 +21,17 @@ vi.mock('../../services/apiAuth', () => ({ apiRequest }));
 vi.mock('../../ui/Popover', () => ({
   Popover: ({
     trigger,
+    triggerLabel,
     children,
   }: {
     trigger: ReactNode;
+    triggerLabel?: string;
     children: ReactNode | ((close: () => void) => ReactNode);
   }) => (
     <div data-popover>
-      <span data-trigger>{trigger}</span>
+      <span data-trigger aria-label={triggerLabel}>
+        {trigger}
+      </span>
       {typeof children === 'function' ? children(() => undefined) : children}
     </div>
   ),
@@ -207,6 +211,23 @@ describe('Draft with AI', () => {
     expect(host.querySelector('.cm-ai-ins')?.textContent).toBe('New');
     act(() => button('Reject all changes')!.click());
     expect(editorText()).toBe('Keep this line.\nOld second line.');
+  });
+
+  it.each([
+    [true, 99, '99 changes', null],
+    [true, 100, '99+', '100 changes'],
+    [false, 100, '100 changes', null],
+  ])('fits its count in the button (phone: %s, %i changes)', async (phone, count, shown, name) => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: phone,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    await mount('A line.');
+    act(() => useAiHunks.setState({ counts: { [HASH]: count } }));
+    const trigger = host.querySelector('[data-trigger]')!;
+    expect(trigger.textContent).toBe(shown);
+    expect(trigger.getAttribute('aria-label')).toBe(name);
   });
 
   it('asks for minimal changes by default and a rewrite only with the toggle', async () => {

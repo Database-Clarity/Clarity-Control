@@ -6,6 +6,7 @@ import { sessionToken } from '../../services/session';
 import { useAuthStore } from '../../stores/auth';
 import {
   compactQuery,
+  narrowHeaderQuery,
   driftTabQuery,
   laptopQuery,
   managementTabQuery,
@@ -41,6 +42,7 @@ export function Header({
   overlay?: ReactNode;
 }) {
   const compact = useMedia(compactQuery);
+  const narrow = useMedia(narrowHeaderQuery);
   // The tab layout band (which workspaces fold or promote) and the workspace (whether the finder
   // sits in the bar): the header's settled widths are remembered for each pair.
   const band = `${+useMedia(laptopQuery)}${+useMedia(driftTabQuery)}${+useMedia(managementTabQuery)}`;
@@ -54,8 +56,8 @@ export function Header({
         <WorkspaceTabs user={user} pathname={pathname} routeFor={routeFor} />
         {!compact && <div className={styles.finder}>{finder}</div>}
         <div className={styles.end}>
-          <WorklistsMenu />
-          <DraftButton />
+          <WorklistsMenu iconOnly={narrow} />
+          <DraftButton iconOnly={narrow} />
           <SettingsButton />
           <IdentityMenu />
         </div>
