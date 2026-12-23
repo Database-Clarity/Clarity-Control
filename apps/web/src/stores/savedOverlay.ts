@@ -17,7 +17,7 @@ export const overlayClockSkewMs = 5 * 60 * 1000;
 export const overlayServerSkewMs = overlayClockSkewMs;
 type Entry = { at: number; serverAt?: number; tooltip: Tooltip | null }; // null = deleted
 const entries = new Map<number, Entry>();
-const tooltipCommits = new WeakMap<Tooltip, string>();
+const tooltipSaves = new WeakMap<Tooltip, { commit?: string; serverAt?: number }>();
 let version = 0;
 
 type SavedRows = { tooltips: Tooltip[]; deleted: number[] } | { global: GlobalRecord };
@@ -29,7 +29,12 @@ export function subscribeSavedRows(listener: (rows: SavedRows) => void) {
 }
 
 export function savedTooltipCommit(tooltip: Tooltip): string | undefined {
-  return tooltipCommits.get(tooltip);
+  return tooltipSaves.get(tooltip)?.commit;
+}
+
+/** When the server saved it, by the server's clock, where that is known. */
+export function savedTooltipAt(tooltip: Tooltip): number | undefined {
+  return tooltipSaves.get(tooltip)?.serverAt;
 }
 
 /** Changes whenever a save is remembered or the overlay is cleared (see load() in data.ts). */
@@ -71,7 +76,7 @@ function recordSaved(
       : undefined;
   for (const tooltip of tooltips) {
     entries.set(tooltip.hash, { at: now, serverAt, tooltip });
-    if (commit) tooltipCommits.set(tooltip, commit);
+    if (commit) tooltipSaves.set(tooltip, { commit, serverAt });
   }
   for (const hash of deleted) entries.set(hash, { at: now, serverAt, tooltip: null });
   version++;
