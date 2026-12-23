@@ -533,11 +533,11 @@ export function TranslationsPage() {
   const tab = wordsVisit === routeKey ? 'list' : chosenTab;
   useEffect(() => {
     try {
-      localStorage.setItem(tabKey, tab);
+      localStorage.setItem(tabKey, chosenTab);
     } catch {
       // Unavailable storage: the first visit's tab again next time.
     }
-  }, [tab]);
+  }, [chosenTab]);
   // The queue a row opens: its id rides in the row link's state, and the queue itself starts in
   // the click, with the rows shown at that moment (frozen from then on).
   const [pendingId] = useState(newQueueId);

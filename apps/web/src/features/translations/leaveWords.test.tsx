@@ -164,12 +164,9 @@ it('does nothing when the tab that is already shown is pressed on a phone', asyn
   }
 });
 
-it.each([
-  ['', 'Leave and discard'],
-  ['&tab=progress', 'Discard changes'],
-])(
+it.each(['', '&tab=progress'])(
   'keeps the words when the window gets narrow while Progress was the tab (address: %s)',
-  async (tab, discard) => {
+  async (tab) => {
     await act(async () => root.unmount());
     let narrow = false;
     const listeners = new Set<() => void>();
@@ -194,7 +191,9 @@ it.each([
     expect(label()?.value).toBe('Notiz');
     await click('Progress');
     expect(dialog()).toContain('unsaved changes to the German words for “Editor note”');
-    await click(discard);
+    // Typing never makes List the remembered tab.
+    expect(stored).toBe('progress');
+    await click('Discard changes');
     expect(label()).toBeUndefined();
     expect(button('Progress')?.getAttribute('aria-pressed')).toBe('true');
   },
