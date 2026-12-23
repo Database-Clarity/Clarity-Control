@@ -287,9 +287,18 @@ async function history(seed: number) {
         shared: new Map([...attempt.shared].filter(([name]) => !out.has(ids[name]))),
       };
       const some = publish(state, { ...rest, at, alias, saved });
-      const wanted = known(some.refusals);
       for (const name of rest.shared.keys()) outNames[name] = called[name];
       recordEarly(rest.tooltips);
+      // A translation with a name that is not out is in English, so it is nobody's reader yet.
+      const unseen = (id: number | string, lang: Language) =>
+        typeof id === 'number' && allUses(rest.tooltips.get(id)?.cells[lang])
+          .some((use) => 'shared' in use && called[use.shared] !== outNames[use.shared]);
+      const wanted = known(some.refusals).filter(({ by, lang }) => {
+        if (lang === 'en' || !by.length || !by.every((id) => unseen(id, lang))) return true;
+        for (const id of by) some.next.shown.delete(`${id} ${lang}`);
+        cover('reader with a name that is not out');
+        return false;
+      });
       if (wanted.length) fail(`published in part, but wanted a refusal: ${JSON.stringify(wanted)}`);
       cover('publish in part');
       state = some.next;
