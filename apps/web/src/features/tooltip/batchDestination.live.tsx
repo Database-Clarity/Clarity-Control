@@ -126,6 +126,10 @@ export async function saveBatchDrafts(batchId: string): Promise<string> {
   const state = upcomingStore().getState();
   const load = state.loads[batchId];
   const local = useBatchDraftStore.getState();
+  if (local.external)
+    throw new Error(
+      'You changed the same batch draft here and in another tab. Choose Reload or Keep mine, then save again.',
+    );
   if (
     !user ||
     !['maintainer', 'editor', 'translator'].includes(user.role ?? '') ||
@@ -135,7 +139,6 @@ export async function saveBatchDrafts(batchId: string): Promise<string> {
     load?.state !== 'ready' ||
     !local.hydrated ||
     local.owner !== String(user.id) ||
-    local.external ||
     local.error
   )
     throw new Error('Reload the batch and sign in before saving. Drafts were kept.');

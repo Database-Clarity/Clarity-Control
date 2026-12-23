@@ -221,42 +221,39 @@ describe('STATE SWEEP: batch drafts (flag ON, real IndexedDB and BroadcastChanne
     reloaded.stop();
   });
 
-  it('cross-tab: a batch write flags only the batch store, and Reload or Keep mine recovers', async () => {
+  it('cross-tab: batch drafts merge by themselves, and only the same tooltip asks', async () => {
     const user = nextAccount();
     const one = await tab(user, `x-1-${user}`);
     const two = await tab(user, `x-2-${user}`);
     editBatchDraft(A, tooltip, 'en', 'From tab two', 'bob', two.batch);
     await two.batch.getState().flush();
     await settle();
-    expect(one.batch.getState().external).toBe(true);
-    expect(one.current.getState().external).toBe(false);
-
-    // Tab one writes without reloading: the compare-and-set refuses and keeps its draft.
+    // Another tooltip of the batch: both drafts stay, and nothing is asked.
     editBatchDraft(A, { ...tooltip, hash: 124 }, 'en', 'From tab one', 'alice', one.batch);
     await one.batch.getState().flush();
-    expect(one.batch.getState().error).toContain('Another tab changed local drafts');
-    expect(one.batch.getState().drafts[batchDraftKey(A, 124)]).toBeDefined();
-
-    await one.batch.getState().reloadFromStorage(reconcileDrafts);
-    expect(one.batch.getState().error).toBeNull();
-    expect(Object.keys(one.batch.getState().drafts).sort()).toEqual([
-      batchDraftKey(A, 123),
-      batchDraftKey(A, 124),
-    ]);
-    expect(Object.keys((await rawRead(batchBucketKey(user))) as Drafts).sort()).toEqual([
-      batchDraftKey(A, 123),
-      batchDraftKey(A, 124),
-    ]);
-
-    // Keep mine: tab two's next batch write wins over what tab one stored.
     await settle();
-    expect(two.batch.getState().external).toBe(true);
-    discardBatchDraft(A, 123, two.batch);
+    const keys = [batchDraftKey(A, 123), batchDraftKey(A, 124)];
+    for (const { batch } of [one, two]) {
+      expect(batch.getState()).toMatchObject({ error: null, external: false });
+      expect(Object.keys(batch.getState().drafts).sort()).toEqual(keys);
+    }
+    expect(Object.keys((await rawRead(batchBucketKey(user))) as Drafts).sort()).toEqual(keys);
+
+    // The same tooltip in both tabs: the one that stores second is asked.
+    editBatchDraft(A, tooltip, 'en', 'Two again', 'bob', two.batch);
+    editBatchDraft(A, tooltip, 'en', 'One again', 'alice', one.batch);
     await two.batch.getState().flush();
-    expect(two.batch.getState().error).toContain('Another tab');
-    await two.batch.getState().keepMine();
-    expect(two.batch.getState().error).toBeNull();
-    expect(Object.keys((await rawRead(batchBucketKey(user))) as Drafts)).toEqual([]);
+    await one.batch.getState().flush();
+    await settle();
+    const stored = async () =>
+      ((await rawRead(batchBucketKey(user))) as Drafts)[keys[0]!]!.next.text.en!.text;
+    const [asked, mine] = one.batch.getState().external ? [one, 'One again'] : [two, 'Two again'];
+    expect(asked.batch.getState()).toMatchObject({ external: true, clashes: [keys[0]] });
+    expect(await stored()).not.toBe(mine);
+    await asked.batch.getState().reloadFromStorage(reconcileDrafts);
+    expect(asked.batch.getState()).toMatchObject({ error: null, external: false });
+    expect(await stored()).toContain('One again');
+    expect(await stored()).toContain('Two again');
     // Current drafts never saw any of it.
     expect(one.current.getState().drafts).toEqual({});
     expect(two.current.getState().external).toBe(false);

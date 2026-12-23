@@ -65,8 +65,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // draft write asks before the page unloads).
 if (typeof window !== 'undefined')
   window.addEventListener('beforeunload', (event) => {
-    const { pending, error } = useBatchDraftStore.getState();
-    if (pending || error) {
+    const { pending, error, previousAccountError } = useBatchDraftStore.getState();
+    if (pending || error || previousAccountError) {
       event.preventDefault();
       event.returnValue = '';
     }
