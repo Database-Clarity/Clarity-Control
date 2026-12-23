@@ -1,6 +1,7 @@
 import { resolveAlias, type Aliases } from '../aliases.js';
 import { historicalCategoryKey } from '../categoryKeys.js';
 import { usesEnglishFallback } from '../exportLegacy.js';
+import { firstEnglishChange } from '../translationAge.js';
 import { languages, type Lang } from '../languages.js';
 import { showcaseTooltipHash } from '../markup/showcase.js';
 import { numberTokens } from '../numbers/map.js';
@@ -90,7 +91,10 @@ export interface TranslationQueueEntry {
   state: TranslationState;
   /** Removed English numbers still referenced by this translation. */
   reason?: 'numbers';
-  /** Only for `outdated`: English revision gap in ms (0 when only numbers are flagged). */
+  /**
+   * Only for `outdated`: English revision gap in ms (0 when only numbers are flagged). By the
+   * translation age rule, the time since English first changed.
+   */
   ageMs?: number;
   /** Only for `outdated`: the English revision the translation was based on, when known. */
   sourceUpdatedAt?: string;
@@ -112,6 +116,7 @@ export function translationQueue(
   tooltips: readonly Tooltip[],
   selectedLanguages: readonly Lang[] = languages,
   aliases: Aliases = {},
+  at?: number,
 ): TranslationQueueEntry[] {
   const selected = new Set(selectedLanguages);
   const entries: TranslationQueueEntry[] = [];
@@ -119,7 +124,7 @@ export function translationQueue(
     if (!isTranslatable(tooltip, aliases)) continue;
     for (const language of languages) {
       if (language === 'en' || !selected.has(language)) continue;
-      entries.push({ tooltip, language, ...translationStateOf(tooltip, language) });
+      entries.push({ tooltip, language, ...translationStateOf(tooltip, language, at) });
     }
   }
   return entries.sort(
@@ -148,12 +153,14 @@ export function isTranslatable(tooltip: Tooltip, aliases: Aliases = {}): boolean
 export function translationStateOf(
   tooltip: Tooltip,
   language: Lang,
+  at?: number,
 ): Omit<TranslationQueueEntry, 'tooltip' | 'language'> {
   const english = tooltip.text.en!;
   const translation = tooltip.text[language];
   if (!translation) return { state: 'missing' };
   const sourceUpdatedAt = translation.sourceUpdatedAt;
   const ageMs = sourceUpdatedAt ? Date.parse(english.updatedAt) - Date.parse(sourceUpdatedAt) : 0;
+  const changed = at === undefined ? undefined : firstEnglishChange(english, sourceUpdatedAt);
   const retired = english.numbers?.retired;
   const removedNumbers =
     retired &&
@@ -162,9 +169,9 @@ export function translationStateOf(
     return {
       state: 'outdated',
       ...(removedNumbers ? { reason: 'numbers' as const } : {}),
-      ageMs: Math.max(0, ageMs),
+      ageMs: Math.max(0, at !== undefined && changed !== undefined ? at - changed : ageMs),
       sourceUpdatedAt,
-      exportedInEnglish: usesEnglishFallback(tooltip, language),
+      exportedInEnglish: usesEnglishFallback(tooltip, language, at),
     };
   return { state: 'current' };
 }

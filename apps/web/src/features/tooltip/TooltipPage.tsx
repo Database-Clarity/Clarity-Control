@@ -34,12 +34,12 @@ import {
   resolveAlias,
   showcaseGlobals,
   showcaseTooltipHash,
-  translationQueue,
   type Association,
   type Lang,
   type MarkupGlobals,
   type Tooltip,
 } from '@clarity/core';
+import { translationQueue } from '../../services/translationAge';
 import { apiUrl } from '../../services/api';
 import { unreadableMessage } from '../../services/bundle';
 import { importGlobals, previewNumberGlobals } from '../../services/tooltipImports';

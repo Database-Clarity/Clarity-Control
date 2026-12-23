@@ -6,14 +6,16 @@ import {
   resolveAlias,
   selectedInactiveMoves,
   validateTextWithReads,
+  // eslint-disable-next-line no-restricted-syntax -- shared with the publisher, which has no page.
   usesEnglishFallback,
   type Aliases,
   type Lang,
   type Tooltip,
 } from '@clarity/core';
 
-const textIn = (tooltip: Tooltip, lang: Lang) =>
-  usesEnglishFallback(tooltip, lang) ? tooltip.text.en?.text : tooltip.text[lang]?.text;
+/** With the age rule a translation counts whatever its age: its reads then only add an order. */
+const textIn = (tooltip: Tooltip, lang: Lang, byAge: boolean) =>
+  usesEnglishFallback(tooltip, lang, byAge ? -Infinity : undefined) ? tooltip.text.en?.text : tooltip.text[lang]?.text;
 
 /** Observe real resolver reads, including aliases, nested imports, and prepared titles. */
 function tooltipReads(
@@ -26,6 +28,7 @@ function tooltipReads(
     beforeEdit: (source: number, reader: number) => void;
   },
   readAssociations = true,
+  byAge = false,
 ) {
   for (const tooltip of readers)
     if (readAssociations)
@@ -35,9 +38,10 @@ function tooltipReads(
   for (const lang of languages) {
     const replacements = new Map<number, string>();
     for (const [hash, tooltip] of saved) {
-      const before = tooltips[hash] && textIn(tooltips[hash], lang);
-      if (!before?.includes('export ')) continue;
-      const after = textIn(tooltip, lang) ?? '';
+      const before = tooltips[hash] && textIn(tooltips[hash], lang, byAge);
+      // Its translated readers keep a removed line for a while (core removedLines.ts).
+      if (!before?.includes('export ') || (byAge && lang !== 'en')) continue;
+      const after = textIn(tooltip, lang, byAge) ?? '';
       if (before === after) continue;
       const exports = extractBlocks(after, 'export');
       if (
@@ -53,7 +57,7 @@ function tooltipReads(
           const hash = typeof key === 'string' ? Number(key) : NaN;
           if (hash === replacing) return replacements.get(hash);
           const t = tooltips[hash];
-          return t ? (textIn(t, lang) ?? '') : undefined;
+          return t ? (textIn(t, lang, byAge) ?? '') : undefined;
         },
       },
     );
@@ -65,7 +69,7 @@ function tooltipReads(
       },
     });
     for (const tooltip of readers) {
-      const text = textIn(tooltip, lang);
+      const text = textIn(tooltip, lang, byAge);
       if (text === undefined) continue;
       const validate = () =>
         validateTextWithReads(
@@ -110,6 +114,8 @@ interface PublishDependencyOptions {
    * then certain, and only real readers of a removal are tied to it.
    */
   livePointers?: Aliases;
+  /** Whether the translation age rule is on. */
+  translationAge?: boolean;
 }
 
 export function publishDependencies(
@@ -122,6 +128,7 @@ export function publishDependencies(
     published = {},
     projectDormantAssociations = false,
     livePointers,
+    translationAge = false,
   }: PublishDependencyOptions = {},
 ): Map<number, number[]> {
   const result = new Map<number, Set<number>>(selected.map((t) => [t.hash, new Set()]));
@@ -135,6 +142,7 @@ export function publishDependencies(
     },
     undefined,
     !projectDormantAssociations,
+    translationAge,
   );
   const removedBy = new Map<number, number>();
   for (const key of Object.keys(selectedInactiveMoves(moves, result.keys(), aliases))) {
@@ -168,6 +176,8 @@ export function publishDependencies(
           uncertain.add(reader);
       },
       { saved: active, beforeEdit: (source, reader) => result.get(source)!.add(reader) },
+      undefined,
+      translationAge,
     );
     // Keep possible readers with the removals they could reference. Link them through one
     // member to keep the edges linear.

@@ -118,7 +118,11 @@ export function planReviewedPublish(
     aliases,
     new Set(pendingByHash.keys()),
     entries.map((entry) => entry.tooltip),
-    { moves: publishMoves(data, entries), published },
+    {
+      moves: publishMoves(data, entries),
+      published,
+      translationAge: !!bundle.translationAge,
+    },
   );
   for (const pair of reviewEnhancedPairs(reviewPairCandidates(pending, data), byHash)) {
     const base = dependencies.get(pair.base);

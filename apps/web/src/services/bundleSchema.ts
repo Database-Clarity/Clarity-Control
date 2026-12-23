@@ -8,6 +8,7 @@ import {
   globalIdSchema,
   globalRecordSchema,
   globalsPendingSchema,
+  removedLineSchema,
   hashSchema,
   languages,
   compendiumCopiesSchema,
@@ -79,6 +80,19 @@ const fileSchema = z.object({
   globalsReviewDefinitions: z
     .record(globalIdSchema, z.partialRecord(z.enum(languages), z.string()))
     .optional(),
+  /**
+   * Present where the translation age rule is on. What the texts do not tell: the lines English
+   * removed, the languages that apps show in English now, and the published translations of globals
+   * that are too old. Absent or malformed: the site shows the older rule and the server decides.
+   */
+  translationAge: z
+    .object({
+      removedLines: z.array(removedLineSchema),
+      english: z.record(tooltipKey, z.array(z.enum(languages))),
+      expired: z.record(globalIdSchema, z.array(z.enum(languages))),
+    })
+    .optional()
+    .catch(undefined),
   /**
    * What translators can publish by themselves, per language. Absent, malformed, or of another
    * contract: their Review has nothing to publish and the ordinary list is unchanged.

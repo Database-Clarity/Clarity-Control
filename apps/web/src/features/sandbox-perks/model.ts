@@ -6,7 +6,6 @@ import {
   parseMarkup,
   resolveAlias,
   sandboxPointerChanged,
-  usesEnglishFallback,
   type Aliases,
   type Lang,
   type MarkupSpan,
@@ -16,6 +15,7 @@ import {
   type SandboxPointers,
   type Tooltip,
 } from '@clarity/core';
+import { usesEnglishFallback } from '../../services/translationAge';
 import type { Item } from '../../services/generatorSchema';
 import type { SandboxPerkText } from '../manifest/manifestText';
 

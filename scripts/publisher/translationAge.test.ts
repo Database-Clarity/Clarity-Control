@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  exportsOf,
   globalsInPlacePath,
   removedLinesPath,
   stableStringify,
@@ -11,11 +12,15 @@ import {
   type GlobalRecord,
   type GlobalsPending,
   type Lang,
+  type MarkupGlobals,
   type RemovedLines,
   type Tooltip,
   type TranslationPublishPayload,
   type TranslationPublishRow,
 } from '../../packages/core/src/index.js';
+import { globalKey, publishedCell, publishedGlobals } from '../../apps/web/src/features/review/globalsPending.js';
+import { bundleSchema } from '../../apps/web/src/services/bundleSchema.js';
+import type { EditorData } from '../../apps/web/src/stores/data.js';
 import { buildLegacy, type LegacyInput } from '../../packages/export/src/legacy.js';
 import { paths } from './publisher.js';
 import { bundleTranslations } from './translations.js';
@@ -29,6 +34,7 @@ const day = 24 * 60 * 60 * 1000;
 const iso = (at: number) => new Date(at).toISOString();
 const line = (name: string, text: string) => `export hidden ${name} (\n${text}\n)`;
 type Texts = Partial<Record<Lang, string>>;
+const markers = (text: string) => [...new Set(text.match(/\b(?:en|de|fr)[A-Z]\w*/g) ?? [])].sort();
 
 async function world({ on = true } = {}) {
   const f = await inPlaceFixture();
@@ -122,11 +128,67 @@ async function world({ on = true } = {}) {
     const { result } = f.read(paths(payload.opId).log);
     expect(result, JSON.stringify(result)).toMatchObject({ status: 'done' });
   };
+  const editorData = () => {
+    f.pub.bundle();
+    const tree = f.git.tree(f.pub.head('editor-data-bundle'));
+    const bundle = bundleSchema.parse(f.pub.read(tree, 'bundle.json'));
+    // The fixture has no catalogue pages, so its bundle has no list of the shared texts.
+    const entries = Object.keys(f.current())
+      .filter((path) => path.startsWith('globals/entries/'))
+      .map((path) => f.read(path) as GlobalRecord);
+    return {
+      bundle: { ...bundle, globals: { ...bundle.globals, entries } },
+      aliases: f.options.aliases,
+    } as unknown as EditorData;
+  };
+  /** What Review shows of a tooltip: the marker words of its text and of what it imports. */
+  const review = (
+    data: EditorData, hash: number, lang: Lang, side: 'live' | 'next', selected: ReadonlySet<number>,
+  ) => {
+    const shown = side === 'next' ? data.bundle.tooltips[hash]! : (f.read(`live/tooltips/${hash}.json`) as Tooltip);
+    vi.useFakeTimers({ toFake: ['Date'], now: at });
+    try {
+      const cell = publishedCell(data, shown, lang, side, selected);
+      const { imports } = publishedGlobals({} as MarkupGlobals, data, cell.language, side, selected);
+      const shownText = (text: string) =>
+        text.replace(/^export hidden \w+ \([^)]*\)$/gm, '');
+      const resolve = (text: string): string =>
+        shownText(text).replace(/^import (\w+) from (\d+) *$/gm, (_all, name: string, from: string) => {
+          const source = imports![from]!;
+          return resolve(name === 'main' ? source : (exportsOf(source)[name] ?? 'enMissing'));
+        });
+      return markers(resolve(cell.text));
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  const langs = ['en', 'de', 'fr'] as const;
+  const reviewed = (hashes: readonly number[], data: EditorData, side: 'live' | 'next', selected: ReadonlySet<number>) =>
+    hashes.flatMap((hash) =>
+      langs.filter((lang) => data.bundle.tooltips[hash]?.text[lang]).map((lang) => [
+        `${hash} ${lang} ${side}`, review(data, hash, lang, side, selected),
+      ] as const),
+    );
+  /** Review must show what the publish makes, and then what is out. */
   const done = async (hashes: number[], options?: { globals?: boolean }) => {
+    const before = editorData();
+    const selected = new Set([
+      ...hashes,
+      ...(options?.globals
+        ? before.bundle.globalsPending!.filter(({ name }) => name === 'Beta').map(({ id }) => globalKey(id))
+        : []),
+    ]);
+    const next = reviewed(hashes, before, 'next', selected);
     const result = await publish(hashes, options);
     // A removal that every language still waits for changes no file.
     expect(['done', 'unchanged'], JSON.stringify(result)).toContain(result.status);
     expect(result.refusals ?? []).toEqual([]);
+    const after = editorData();
+    const out = Object.keys(live().perks).map(Number).filter((hash) => hash >= 140 && hash < 999);
+    for (const [what, shown] of [...next, ...reviewed(out, after, 'live', new Set())]) {
+      const [hash, lang] = what.split(' ');
+      expect(`${what}: ${shown.join(' ')}`).toBe(`${what}: ${page(Number(hash), lang as Lang)}`);
+    }
   };
   const refused = async (message: string | RegExp, hashes: number[], options?: { globals?: boolean }) => {
     const before = f.git.head(L);
@@ -137,7 +199,6 @@ async function world({ on = true } = {}) {
   /** The page in both files. They must agree on every marker. */
   const page = (hash: number, lang: Lang) => {
     const input = live();
-    const markers = (text: string) => [...new Set(text.match(/\b(?:en|de|fr)[A-Z]\w*/g) ?? [])].sort();
     const legacy = JSON.parse(Buffer.from(buildLegacy(input, 'clarity')).toString());
     const first = markers(JSON.stringify(legacy[hash].descriptions[lang] ?? ''));
     expect(markers(formatV2Text(input, hash, lang))).toEqual(first);

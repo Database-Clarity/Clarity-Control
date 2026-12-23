@@ -628,7 +628,7 @@ function retainedReaders(
 
 /** Each selected root's selected dependencies (publishDependencies, as Review plans parts). */
 function selectedDependencies(
-  { reader, tree, aliases, moves, perks }: HoldInputs,
+  { reader, tree, aliases, moves, perks, translationAge }: HoldInputs,
   roots: ReadonlyMap<number, number[]>,
   saved: ReadonlyMap<number, Tooltip>,
 ): Map<number, number[]> {
@@ -672,6 +672,7 @@ function selectedDependencies(
     {
       moves,
       published,
+      translationAge,
       ...(perks && {
         livePointers: Object.fromEntries(
           Object.entries(perks).flatMap(([hash, row]) =>

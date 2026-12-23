@@ -1,0 +1,32 @@
+import {
+  translationQueue as queueOf,
+  translationStateOf as stateOf,
+  usesEnglishFallback as fallsBack,
+  type Aliases,
+  type Lang,
+  type Tooltip,
+} from '@clarity/core';
+
+/**
+ * Whether a translation goes out in English, by the rule the publisher uses: by age where
+ * `translationAge` is on in the loaded data, else by the gap between the English revisions (also
+ * before the data has loaded). Import these here, never from core (eslint.config.js).
+ *
+ * A Web Worker has its own copy of this value: whoever posts to one that needs it sends
+ * `translationAgeOn()` along.
+ */
+let on = false;
+export const setTranslationAge = (value: boolean): void => {
+  on = value;
+};
+export const translationAgeOn = (): boolean => on;
+const at = () => (on ? Date.now() : undefined);
+
+export const usesEnglishFallback = (tooltip: Tooltip, lang: Lang): boolean =>
+  fallsBack(tooltip, lang, at());
+export const translationStateOf = (tooltip: Tooltip, lang: Lang) => stateOf(tooltip, lang, at());
+export const translationQueue = (
+  tooltips: readonly Tooltip[],
+  langs?: readonly Lang[],
+  aliases?: Aliases,
+) => queueOf(tooltips, langs, aliases, at());

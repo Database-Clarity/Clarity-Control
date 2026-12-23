@@ -3,10 +3,10 @@ import {
   isTranslatable,
   languages,
   merge3,
-  translationStateOf,
   type Lang,
   type Tooltip,
 } from '@clarity/core';
+import { translationStateOf } from '../../services/translationAge';
 import { stampRevisions } from '../../services/save/enrichers/metadata';
 import { expectedSubmission } from '../../services/save/recovery';
 import type { EditorData } from '../../stores/data';

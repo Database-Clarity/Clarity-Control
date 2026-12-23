@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { translationStateOf, type Lang, type Tooltip } from '@clarity/core';
+import { type Lang, type Tooltip } from '@clarity/core';
+import { translationStateOf } from '../../services/translationAge';
 import type { EditorData } from '../../stores/data';
 import { needsUpdate, type Update } from '../translations/pendingState';
 import { useChangeSize } from '../translations/useChangeSizes';

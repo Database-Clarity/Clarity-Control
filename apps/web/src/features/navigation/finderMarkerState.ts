@@ -1,9 +1,5 @@
-import {
-  resolveCompendiumLink,
-  translationStateOf,
-  type CompendiumData,
-  type Lang,
-} from '@clarity/core';
+import { resolveCompendiumLink, type CompendiumData, type Lang } from '@clarity/core';
+import { translationStateOf } from '../../services/translationAge';
 import type { EditorData } from '../../stores/data';
 import { sourceNeedsUpdate } from '../compendium/tracking';
 import { classifyItem, inactiveCategory, isSetSelector } from '../compendium/itemClassification';

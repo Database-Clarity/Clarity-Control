@@ -29,6 +29,26 @@ export default tseslint.config(
   {
     files: ['apps/web/src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
-    rules: reactHooks.configs.recommended.rules,
+    rules: {
+      ...reactHooks.configs.recommended.rules,
+      'no-restricted-syntax': [
+        'error',
+        // Core judges by the older rule unless it gets a time: a page asks the one file that knows.
+        ...[
+          'ImportDeclaration:not([source.value=/translationAge$/]) > ImportSpecifier[imported.name=/NAMES/]',
+          'MemberExpression[property.name=/NAMES/]',
+        ].map((selector) => ({
+          selector: selector.replace(
+            'NAMES',
+            '^(usesEnglishFallback|translationStateOf|translationQueue|outdatedTranslations)$',
+          ),
+          message: 'Import it from services/translationAge.',
+        })),
+      ],
+    },
+  },
+  {
+    files: ['apps/web/src/services/translationAge.ts', 'apps/web/src/**/*.test.{ts,tsx}'],
+    rules: { 'no-restricted-syntax': 'off' },
   },
 );

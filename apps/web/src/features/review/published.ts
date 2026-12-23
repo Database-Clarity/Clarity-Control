@@ -1,4 +1,5 @@
-import { tooltipSchema, usesEnglishFallback, type Lang, type Tooltip } from '@clarity/core';
+import { tooltipSchema, type Lang, type Tooltip } from '@clarity/core';
+import { usesEnglishFallback } from '../../services/translationAge';
 import { create } from 'zustand';
 import { getPushedVersion } from '../../services/history';
 import { errorMessage } from '../../services/http';

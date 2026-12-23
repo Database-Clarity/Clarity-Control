@@ -1,5 +1,7 @@
 import {
   exportLegacy,
+  exportsOf,
+  linePast,
   showcaseTooltipHash,
   globalsInPlaceDefinition,
   globalsInPlaceLibraryText,
@@ -11,11 +13,15 @@ import {
   rewriteTooltipGlobals,
   UnpublishedGlobal,
   withImportedGlobalsFallback,
+  withKeptDefinitions,
+  withRemovedLines,
+  withTranslationAge,
   type GlobalsInPlaceOptions,
   type GlobalsPending,
   type GlobalRename,
   type Lang,
   type MarkupGlobals,
+  type RemovedLine,
   type Tooltip,
 } from '@clarity/core';
 import type { Bundle } from '../../services/bundle';
@@ -153,7 +159,10 @@ function publishedDefinitions(bundle: Bundle) {
     const after: Definitions['titles'][string] = {};
     for (const lang of languages) {
       const cell = change?.languages[lang];
-      const current = entry && globalsInPlaceDefinition(entry.definitions, lang);
+      // With the translation age rule `expired` says which translations are too old (ageRule).
+      const current = bundle.translationAge
+        ? entry?.definitions[lang]
+        : entry && globalsInPlaceDefinition(entry.definitions, lang);
       const old = cell
         ? cell.beforeAvailable === false
           ? null
@@ -294,11 +303,18 @@ export function publishedCell(
   lang: Lang,
   side: 'live' | 'next',
   selected?: ReadonlySet<number>,
+  /** Whether this text is published now; otherwise it is what is out already. */
+  judged = side === 'next',
 ): { text: string; language: Lang } {
-  const text = exportedText(tooltip, lang);
+  const text = data?.bundle.translationAge
+    ? (tooltip?.text[lang]?.text ?? '')
+    : exportedText(tooltip, lang);
   if (!data?.bundle.globalsPending || !tooltip || tooltip.hash < 0 || tooltip.hash === showcaseTooltipHash)
     return { text, language: lang };
-  const { options } = reviewImportOptions(data, side, selected);
+  const { options, rule } = reviewImportOptions(data, side, selected);
+  // What is out now cannot tell from its text that it is in English already.
+  if (rule && !judged && data.bundle.translationAge!.english[tooltip.hash]?.includes(lang))
+    return { ...publishedCell(data, tooltip, 'en', side, selected, judged), language: 'en' };
   try {
     const exported = exportLegacy(
       [tooltip],
@@ -306,7 +322,7 @@ export function publishedCell(
       undefined,
       {},
       {
-        globalsInPlace: options,
+        globalsInPlace: rule ? { ...options, translationAge: () => rule(judged) } : options,
         preserveMarkupForPreview: true,
       },
     )[tooltip.hash];
@@ -321,11 +337,25 @@ export function publishedCell(
 export const publishedText = (...args: Parameters<typeof publishedCell>) =>
   publishedCell(...args).text;
 
+type ImportOptions = {
+  options: GlobalsInPlaceOptions;
+  source: (hash: number) => { document: Tooltip; draft?: boolean } | undefined;
+  /** Only with the translation age rule. */
+  rule?: ReturnType<typeof withTranslationAge>['rule'];
+};
+/** The last answer per side: with the age rule it reads every global, and Review asks per cell. */
+const ageOptions = new WeakMap<
+  EditorData,
+  Partial<Record<'live' | 'next', { selected?: ReadonlySet<number>; value: ImportOptions }>>
+>();
+
 function reviewImportOptions(
   data: EditorData,
   side: 'live' | 'next',
   selected?: ReadonlySet<number>,
-) {
+): ImportOptions {
+  const known = ageOptions.get(data)?.[side];
+  if (known && known.selected === selected) return known.value;
   const { renames, ...definitions } = reviewDefinitions(data.bundle, side, selected);
   const source = (hash: number) => {
     const canonical = resolveAlias(hash, data.aliases);
@@ -336,10 +366,102 @@ function reviewImportOptions(
     if (published && published.hash !== showcaseTooltipHash)
       return { document: renames.length ? rewriteTooltipGlobals(published, renames) : published };
   };
-  return {
-    options: withImportedGlobalsFallback(definitions, source, { preserveMarkupForPreview: true }),
-    source,
+  if (!data.bundle.translationAge)
+    return {
+      options: withImportedGlobalsFallback(definitions, source, { preserveMarkupForPreview: true }),
+      source,
+    };
+  const value = withAge(data, definitions, source, side, selected);
+  ageOptions.set(data, { ...ageOptions.get(data), [side]: { selected, value } });
+  return value;
+}
+
+/** The publisher's own rule (core withTranslationAge), with what the bundle says is out now. */
+function withAge(
+  data: EditorData,
+  definitions: GlobalsInPlaceOptions,
+  source: ImportOptions['source'],
+  side: 'live' | 'next',
+  selected: ReadonlySet<number> | undefined,
+): ImportOptions {
+  const { removedLines, english, expired } = data.bundle.translationAge!;
+  const at = Date.now();
+  const lines = side === 'live' ? removedLines : linesAfter(data, removedLines, selected, at);
+  const tooOld = new Set<string>();
+  const pending = new Map((data.bundle.globalsPending ?? []).map((entry) => [entry.id, entry]));
+  for (const { id, kind, name } of data.bundle.globals?.entries ?? []) {
+    const change = pending.get(id);
+    // A selected global leaves out its own translations that are too old (`afterAvailable`).
+    if (side === 'next' && change && selected?.has(globalKey(id))) continue;
+    for (const lang of expired[id] ?? []) tooOld.add(`${kind}/${change?.previousName ?? name}/${lang}`);
+  }
+  const lined = (hash: number) => {
+    const input = source(hash);
+    return input && { ...input, document: withRemovedLines(input.document, lines) };
   };
+  const { rule, ...options } = withTranslationAge(
+    { ...definitions, definitions: withKeptDefinitions(definitions.definitions, lines) },
+    {
+      at,
+      source: (hash) => {
+        const input = lined(hash);
+        return (
+          input && {
+            document: input.document,
+            ...(!input.draft && {
+              published: (lang: Lang) => !english[input.document.hash]?.includes(lang),
+            }),
+          }
+        );
+      },
+      expired: (kind, name, lang) => tooOld.has(`${kind}/${name}/${lang}`),
+      exportOptions: { preserveMarkupForPreview: true },
+    },
+  );
+  return { options, source: lined, rule };
+}
+
+/** The removed lines once the selected rows are published: their own removals join. */
+function linesAfter(
+  { bundle }: EditorData,
+  removed: readonly RemovedLine[],
+  selected: ReadonlySet<number> | undefined,
+  at: number,
+): RemovedLine[] {
+  const lines = removed.map((line) => (linePast(line, at) ? { ...line, kept: {} } : line));
+  if (!selected) return lines;
+  const removedAt = new Date(at).toISOString();
+  for (const { id, kind, name, previousName, change, languages: cells } of bundle.globalsPending ??
+    []) {
+    const english = change === 'removed' || (cells.en?.before && cells.en.after === null);
+    if (!english || !selected.has(globalKey(id))) continue;
+    const kept = Object.fromEntries(
+      languages.flatMap((lang) =>
+        lang !== 'en' && typeof cells[lang]?.before === 'string'
+          ? [[lang, cells[lang].before]]
+          : [],
+      ),
+    );
+    lines.push({ kind, id, name: previousName ?? name, removedAt, kept });
+  }
+  for (const document of Object.values(bundle.globalsReviewImports ?? {})) {
+    const draft = selected.has(document.hash) && bundle.tooltips[document.hash];
+    if (!draft) continue;
+    const now = exportsOf(draft.text.en?.text);
+    for (const name of Object.keys(exportsOf(document.text.en?.text))) {
+      const known = lines.some(
+        (line) => line.kind === 'tooltip' && line.hash === document.hash && line.name === name,
+      );
+      if (known || Object.hasOwn(now, name)) continue;
+      const kept: RemovedLine['kept'] = {};
+      for (const lang of languages) {
+        const body = lang !== 'en' && exportsOf(document.text[lang]?.text)[name];
+        if (typeof body === 'string') kept[lang] = body;
+      }
+      lines.push({ kind: 'tooltip', hash: document.hash, name, removedAt, kept });
+    }
+  }
+  return lines;
 }
 
 /** A filled cell and its numeric imports use the same definitions and source selection. */

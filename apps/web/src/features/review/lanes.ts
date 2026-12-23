@@ -288,7 +288,11 @@ export function laneComparison(
     const record = data.bundle.globals?.entries.find((entry) => entry.id === id);
     const available =
       cell?.afterAvailable ??
-      (!record || !saved || !!globalsInPlaceDefinition(record.definitions, lang));
+      (!record ||
+        !saved ||
+        (data.bundle.translationAge
+          ? !data.bundle.translationAge.expired[id]?.includes(lang)
+          : !!globalsInPlaceDefinition(record.definitions, lang)));
     const english = pending?.languages.en
       ? pending.languages.en.before
       : record?.definitions.en?.body;
@@ -307,9 +311,9 @@ export function laneComparison(
   else delete composed.text[lang];
   // The publisher's own step: a fixed formula ends this language's number fallback.
   refreshNumberFallbacks(composed, lang);
-  const cell = (tooltip: Tooltip): LaneText =>
-    publishedCell(data, tooltip, tooltip.text[lang] ? lang : 'en', 'live');
-  return { before: cell(published), after: cell(composed), source };
+  const cell = (tooltip: Tooltip, judged: boolean): LaneText =>
+    publishedCell(data, tooltip, tooltip.text[lang] ? lang : 'en', 'live', undefined, judged);
+  return { before: cell(published, false), after: cell(composed, true), source };
 }
 
 /**

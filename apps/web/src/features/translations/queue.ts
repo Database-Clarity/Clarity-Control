@@ -2,11 +2,11 @@ import {
   isMovedInactive,
   isTranslatable,
   isPairedEnhancedMod,
-  translationStateOf,
   type Lang,
   type Tooltip,
   type TranslationState,
 } from '@clarity/core';
+import { translationStateOf } from '../../services/translationAge';
 import {
   classifyItem,
   listingCategoryId,

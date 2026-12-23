@@ -208,7 +208,8 @@ export async function classifyTooltip(
   selected?: ReadonlySet<number>,
 ): Promise<Classification | undefined> {
   // A selected shared translation can change a cell even when its authored source is identical.
-  const comparedLanguages = selected
+  // With the translation age rule, time alone can change one as well.
+  const comparedLanguages = selected || data.bundle.translationAge
     ? languages.filter((lang) => before.text[lang] || saved.text[lang])
     : textLanguages(before, saved);
   const outputs = await Promise.all(

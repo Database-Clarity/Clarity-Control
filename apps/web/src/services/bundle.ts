@@ -1,6 +1,7 @@
 import { inactiveMovesSchema } from '@clarity/core';
 import { fetchJson, fetchOptionalJson } from './http';
 import { bundleSchema, type Bundle } from './bundleSchema';
+import { setTranslationAge } from './translationAge';
 export { bundleSchema, type Bundle } from './bundleSchema';
 
 /** Why a tooltip in the bundle's `unreadable` list cannot be edited or saved. */
@@ -27,5 +28,6 @@ export async function loadBundle(signal?: AbortSignal, fresh = false): Promise<B
       cache: 'no-store',
     }),
   ]);
+  setTranslationAge(!!bundle.translationAge);
   return { ...bundle, inactiveMoves: moves ?? {} };
 }

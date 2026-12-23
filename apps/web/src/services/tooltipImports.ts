@@ -1,7 +1,6 @@
 import {
   numberValues,
   resolveNumberTokens,
-  usesEnglishFallback,
   resolveAlias,
   showcaseTooltipHash,
   type Aliases,
@@ -9,6 +8,7 @@ import {
   type MarkupGlobals,
   type Tooltip,
 } from '@clarity/core';
+import { usesEnglishFallback } from './translationAge';
 import type { Drafts } from './draftStorage';
 import { libraryDrafts } from './globalDrafts';
 

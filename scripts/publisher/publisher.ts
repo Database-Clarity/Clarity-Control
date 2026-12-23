@@ -4716,6 +4716,7 @@ export class Publisher {
       globalsPending: inPlace.globalsPending,
       // Review reads only the text of these.
       globalsReviewImports: splitCompendiumCopies(inPlace.reviewImports).tooltips,
+      ...(inPlace.translationAge ? { translationAge: inPlace.translationAge } : {}),
       ...(scoped ? { translationPublish: scoped.value } : {}),
       ...(Object.keys(inPlace.reviewDefinitions).length
         ? { globalsReviewDefinitions: inPlace.reviewDefinitions }

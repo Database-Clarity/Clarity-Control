@@ -11,7 +11,8 @@ import {
   worklistStamp,
 } from './savedSources';
 import { loadWorklist } from './worklists';
-import { translationStateOf, type CompendiumData, type Lang, type Tooltip } from '@clarity/core';
+import { type CompendiumData, type Lang, type Tooltip } from '@clarity/core';
+import { translationStateOf } from '../../services/translationAge';
 import type { User } from '../../services/api';
 import type { Drafts } from '../../services/draftStorage';
 import type { EditorData } from '../../stores/data';

@@ -3,14 +3,8 @@ import type { Item } from '../../services/generator';
 import { useEffect, useState, type ReactNode } from 'react';
 import { languageLabel } from '../../languageLabels';
 import { numberTokens } from '@clarity/core/numbers';
-import {
-  usesEnglishFallback,
-  languages,
-  sameCell,
-  type CompendiumLink,
-  type Lang,
-  type Tooltip,
-} from '@clarity/core';
+import { languages, sameCell, type CompendiumLink, type Lang, type Tooltip } from '@clarity/core';
+import { usesEnglishFallback } from '../../services/translationAge';
 import { isPendingLink } from '../../services/pendingCopy';
 import { useDataStore } from '../../stores/data';
 import { CompendiumDiff } from '../compendium/CompendiumDiff';

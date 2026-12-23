@@ -35,6 +35,7 @@ import {
   resolveAlias,
   resolveGlobalsInPlace,
   stableStringify,
+  translationTooOld,
   UnpublishedGlobal,
   type Aliases,
   type GlobalRecord,
@@ -1647,6 +1648,21 @@ export function bundleInPlaceReview(
     }
   }
   const pending = pendingEntries(published.store, saved);
+  const scope: AgeScope | undefined = fence.translationAge && {
+    at: pub.options.now(),
+    documents: [],
+    // Without a tooltip in the selection every pointer stays as LIVE has it.
+    aliases: {},
+  };
+  /** Whether a shared translation shows in a tooltip published now. */
+  const usable = (entry: GlobalRecord, lang: Lang) => {
+    const cell = entry.definitions[lang];
+    return scope
+      ? !!cell &&
+          (lang === 'en' ||
+            !translationTooOld(entry.definitions.en, cell.sourceUpdatedAt, scope.at))
+      : !!globalsInPlaceDefinition(entry.definitions, lang);
+  };
   let testNativeBaseEnhanced: boolean | undefined;
   let review: ReviewRun | undefined;
   const globalsPending: GlobalsPending = pending.map((entry) => {
@@ -1670,6 +1686,7 @@ export function bundleInPlaceReview(
         false,
         testNativeBaseEnhanced,
         review,
+        scope,
       );
       affected = [...new Set([...Object.keys(plan.refills).map(Number), ...plan.rewritten.keys()])];
       renameOnly =
@@ -1707,9 +1724,9 @@ export function bundleInPlaceReview(
           const beforeAvailable =
             !!previous &&
             !previous.tombstone &&
-            !!globalsInPlaceDefinition(previous.definitions, lang);
-          const afterAvailable =
-            !entry.tombstone && !!globalsInPlaceDefinition(entry.definitions, lang);
+            // What is out keeps a translation of any age.
+            (scope ? before !== null : usable(previous, lang));
+          const afterAvailable = !entry.tombstone && usable(entry, lang);
           return before !== after ||
             beforeAvailable !== afterAvailable ||
             (previous?.name !== entry.name && (before !== null || after !== null))
@@ -1749,7 +1766,9 @@ export function bundleInPlaceReview(
       if (entry.tombstone || pendingIds.has(entry.id)) continue;
       const before = Object.fromEntries(
         languages.flatMap((lang) => {
-          const definition = globalsInPlaceDefinition(entry.definitions, lang);
+          const definition = scope
+            ? entry.definitions[lang]
+            : globalsInPlaceDefinition(entry.definitions, lang);
           return definition ? [[lang, definition.body]] : [];
         }),
       );
@@ -1758,5 +1777,34 @@ export function bundleInPlaceReview(
         reviewDefinitions[entry.id] = before;
     }
   }
-  return { globalsPending, pushed, reviewImports, reviewDefinitions };
+  const list = <T>(items: readonly T[], key: (item: T) => string | number, langs: (item: T) => Lang[]) =>
+    Object.fromEntries(
+      items.flatMap((item) => {
+        const found = langs(item);
+        return found.length ? [[key(item), found]] : [];
+      }),
+    );
+  return {
+    globalsPending,
+    pushed,
+    reviewImports,
+    reviewDefinitions,
+    ...(scope && {
+      translationAge: {
+        removedLines: removedLinesAt(pub, tree),
+        english: list(
+          Object.values(input.perks),
+          ({ hash }) => hash,
+          (row) =>
+            'editor' in row ? languages.filter((lang) => row.editor[lang]?.englishFallback) : [],
+        ),
+        expired: list(
+          published.store.entries.filter(({ tombstone }) => !tombstone),
+          ({ id }) => id,
+          (entry) =>
+            languages.filter((lang) => !!entry.definitions[lang] && !usable(entry, lang)),
+        ),
+      },
+    }),
+  };
 }

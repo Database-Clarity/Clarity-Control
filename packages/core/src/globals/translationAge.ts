@@ -18,7 +18,7 @@ type Kinds = keyof GlobalsInPlaceDefinitions;
  */
 function definitionsAt(
   definitions: GlobalsInPlaceDefinitions,
-  at: number,
+  expired: NonNullable<TranslationAgeInput['expired']>,
   only?: (kind: Kinds, name: string) => boolean,
 ): GlobalsInPlaceDefinitions {
   return Object.fromEntries(
@@ -33,7 +33,7 @@ function definitionsAt(
               name,
               Object.fromEntries(
                 Object.entries(entry).flatMap(([lang, value]) =>
-                  lang !== 'en' && judged && translationTooOld(entry.en, value.sourceUpdatedAt, at)
+                  lang !== 'en' && judged && expired(kind as Kinds, name, lang as Lang)
                     ? []
                     : [[lang, lang === 'en' ? value : { body: value.body }]],
                 ),
@@ -56,6 +56,8 @@ export interface TranslationAgeInput {
   source: (
     hash: number,
   ) => { document: Tooltip; published?: (lang: Lang) => boolean } | undefined;
+  /** Whether a shared translation is too old at `at`. Default: from its own dates. */
+  expired?: (kind: Kinds, name: string, lang: Lang) => boolean;
   /** The shared texts this publish replaces. */
   replaces?: (kind: Kinds, name: string) => boolean;
   exportOptions?: Pick<LegacyExportOptions, 'preserveMarkupForPreview' | 'testNativeBaseEnhanced'>;
@@ -68,10 +70,21 @@ export interface TranslationAgeInput {
  */
 export function withTranslationAge(
   options: GlobalsInPlaceOptions,
-  { at, source, replaces, exportOptions }: TranslationAgeInput,
+  {
+    at,
+    source,
+    replaces,
+    exportOptions,
+    expired = (kind, name, lang) => {
+      const entry = options.definitions[kind]?.[name];
+      return translationTooOld(entry?.en, entry?.[lang]?.sourceUpdatedAt, at);
+    },
+  }: TranslationAgeInput,
 ): GlobalsInPlaceOptions & {
   /** Whether a tooltip is in its own language after this publish. */
   translated: (hash: number, lang: Lang) => boolean;
+  /** The rule of a tooltip that is published now, or of one that keeps what is out. */
+  rule: (judge: boolean) => { at: number; options: GlobalsInPlaceOptions };
 } {
   const cells = new Map<string, { text?: string } | 'open'>();
   /** What a publish leaves of a tooltip in one language; `judge` for a selected reader. */
@@ -124,12 +137,12 @@ export function withTranslationAge(
   };
   const judged: GlobalsInPlaceOptions = {
     ...options,
-    definitions: definitionsAt(options.definitions, at),
+    definitions: definitionsAt(options.definitions, expired),
     importFallback: imports(true),
   };
   const kept: GlobalsInPlaceOptions = {
     ...options,
-    definitions: definitionsAt(options.definitions, at, replaces ?? (() => false)),
+    definitions: definitionsAt(options.definitions, expired, replaces ?? (() => false)),
     importFallback: imports(false),
   };
   const rule = (judge: boolean) =>
@@ -137,8 +150,9 @@ export function withTranslationAge(
   return {
     ...options,
     // The proof reads every reader with one library: all translations a reader may still use.
-    definitions: definitionsAt(options.definitions, at, () => false),
+    definitions: definitionsAt(options.definitions, expired, () => false),
     translationAge: (hash, lang) => rule(!keeps(source(hash), lang)),
     translated: (hash, lang) => typeof cell(hash, lang, false) === 'string',
+    rule,
   };
 }
