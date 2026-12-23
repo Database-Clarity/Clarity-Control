@@ -18,9 +18,10 @@ export function LeaveGuard() {
 function Blocking() {
   const unsaved = useRef<UnsavedWork | null>(null);
   const blocker = useBlocker(({ nextLocation }) => {
-    const work = useUnsavedWork.getState().work;
+    const { work, stopped } = useUnsavedWork.getState();
     if (work && !work.keeps(nextLocation.pathname)) {
       unsaved.current = work;
+      useUnsavedWork.setState({ stopped: stopped + 1 });
       return true;
     }
     unsaved.current = null;

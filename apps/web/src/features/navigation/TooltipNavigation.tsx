@@ -131,6 +131,7 @@ import { prepareFinderMarkers, rollupFinderMarkers, type MarkerIndex } from './f
 import { defaultLanguage } from '../tooltip/language';
 import { WorkspaceLanguageContext } from '../tooltip/WorkspaceLanguage';
 import { useAuthStore } from '../../stores/auth';
+import { useUnsavedWork } from '../../stores/leaveGuard';
 import { exoticArmourRowIcon, groupIcon } from './groupIcons';
 import {
   clearStepStates,
@@ -1218,6 +1219,10 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         return;
       if (event.target instanceof Element && event.target.closest('a[href]')) stepping.commit();
     };
+    // A step the leave guard stopped is over: its history timer must not try it again later.
+    const stopWatching = useUnsavedWork.subscribe((state, before) => {
+      if (state.stopped !== before.stopped) stepping.cancel();
+    });
     element.addEventListener('wheel', wheel, { passive: false });
     window.addEventListener('popstate', pop);
     document.addEventListener('click', explicit, true);
@@ -1227,6 +1232,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       window.removeEventListener('popstate', pop);
       document.removeEventListener('click', explicit, true);
       document.removeEventListener('change', change, true);
+      stopWatching();
       stepping.cancel();
     };
   }, [stepping, wheelStepper, selecting]);

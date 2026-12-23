@@ -9,6 +9,7 @@ import { Layout } from './Layout';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
+import { setUnsavedWork } from '../../stores/leaveGuard';
 import { useSettingsStore } from '../../stores/settings';
 
 vi.mock('../../services/save/SavePanel', () => ({
@@ -218,5 +219,49 @@ describe('leaving an edited tooltip whose preview was never shown', () => {
     await click(option);
     expect(route()).toBe('/t/102');
     expect(dialog()).toBeNull();
+  });
+});
+
+describe('a step stopped by undecided AI changes', () => {
+  const undecided = () =>
+    setUnsavedWork({
+      what: '1 undecided AI change',
+      keeps: (to) => to === '/t/100',
+      refusal: { title: 'Decide the AI changes first', body: 'Keep or reject it.' },
+    });
+  const stay = () =>
+    click([...dialog()!.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Stay')));
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  afterEach(() => setUnsavedWork(null));
+
+  it.each([false, true])('is not tried again later (edited after Stay: %s)', async (edits) => {
+    await mount();
+    await act(async () => undecided());
+    await shiftWheel();
+    expect(dialog()?.textContent).toContain('Decide the AI changes first');
+    await stay();
+    expect(tooltipField().value).toBe('Sample 100');
+    if (edits) await act(async () => useDraftStore.setState({ drafts: edited(100) }));
+    await wait(1200);
+    expect(dialog()).toBeNull();
+    expect(route()).toBe('/t/100');
+  });
+
+  it('does not move by itself once the changes are decided, and the next step works', async () => {
+    await mount();
+    await act(async () => undecided());
+    await shiftWheel();
+    await stay();
+    await act(async () => setUnsavedWork(null));
+    await wait(1200);
+    expect(route()).toBe('/t/100');
+    await shiftWheel();
+    await wait(1200);
+    expect(route()).toBe('/t/101');
+    await act(async () => router.navigate(-1));
+    expect(route()).toBe('/t/100');
   });
 });

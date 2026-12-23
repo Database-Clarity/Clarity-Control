@@ -17,7 +17,11 @@ export interface UnsavedWork {
   refusal?: { title: string; body: string };
 }
 
-export const useUnsavedWork = create<{ work: UnsavedWork | null }>(() => ({ work: null }));
+export const useUnsavedWork = create<{
+  work: UnsavedWork | null;
+  /** Counts the navigations the guard stopped, so that stepping ends a gesture that was stopped. */
+  stopped: number;
+}>(() => ({ work: null, stopped: 0 }));
 
 export function setUnsavedWork(work: UnsavedWork | null) {
   useUnsavedWork.setState({ work });
