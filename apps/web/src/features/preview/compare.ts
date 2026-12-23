@@ -3,8 +3,8 @@ import type { MarkupLine, MarkupSpan } from '@clarity/core';
 /**
  * Compare view: the Base render and the Enhanced render read as one text. A line that exists in
  * both but differs carries the runs used to compare it and both original renders.
- * This is a working view of two renders the consumer shows separately — it is never the render
- * itself, which is why it can never count as "previewed".
+ * This is a working view of two renders the consumer shows separately, never the
+ * render itself.
  */
 export type CompareSegment =
   | {

@@ -2,7 +2,7 @@ import { useLayoutEffect, type RefObject } from 'react';
 
 /**
  * Something that owns the keyboard or the wheel above the page: a modal dialog (save, conflict,
- * the preview leave guard), an open sheet or popover that marks itself with `data-shell-overlay`,
+ * the leave guard), an open sheet or popover that marks itself with `data-shell-overlay`,
  * or an expanded combobox, whose arrows and wheel belong to its list.
  */
 const owners = new Map<Element, number>();

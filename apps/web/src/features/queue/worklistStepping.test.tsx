@@ -10,7 +10,6 @@ import { disposeSteppingActivity } from '../navigation/steppingActivity';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import { usePreviewReviewStore } from '../../stores/previewReview';
 import { useSettingsStore } from '../../stores/settings';
 import { visitOf, type QueueItem } from './model';
 import { reviewStamp } from './sources';
@@ -183,7 +182,6 @@ beforeEach(() => {
     activate: async () => {},
   });
   useAuthStore.setState({ user: null, loading: false });
-  usePreviewReviewStore.setState({ scope: null, entries: {}, prompt: null });
   useSettingsStore.getState().setPane('editor:left', { width: 336, collapsed: true });
   useSettingsStore.getState().update({ worklistStepping: true });
   resetWorkQueues();

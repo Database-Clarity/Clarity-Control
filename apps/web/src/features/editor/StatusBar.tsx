@@ -1,4 +1,3 @@
-import { usePreviewWarnings, type PreviewWarningContext } from '../preview/usePreviewWarnings';
 import {
   memo,
   useEffect,
@@ -35,15 +34,11 @@ export interface ConflictStatus {
   onNext(): void;
 }
 
-/** What the page tells the bar about the preview column: how many edits it has not shown yet. */
+/** What the page tells the bar about the preview column. */
 export interface PreviewStatus {
-  /** Items with edits no Base or Enhanced render has shown. */
-  unpreviewed?: number;
-  /** Live review status stays local to the bar, so acknowledgements never rerender the workspace. */
-  review?: PreviewWarningContext;
   /** The column is hidden, so nothing is being shown. */
   collapsed: boolean;
-  /** Opens the column on a render that counts as seen. */
+  /** Opens the column. */
   onShow(): void;
 }
 
@@ -76,38 +71,32 @@ function useFit(bar: RefObject<HTMLDivElement | null>, content: string) {
     const reason = element.querySelector<HTMLElement>('[data-status-reason]');
     const cut = (item: HTMLElement | null | undefined) =>
       !!item && item.scrollWidth > item.clientWidth + 1;
-    // The preview item may shrink only while it is idle and unreserved (nothing to show). Shown
-    // or reserved, a squeezed item counts as crowded, and its count text cut short steps down
-    // as far as the short labels, as a cut read-only reason does.
+    // A squeezed preview item counts as crowded, and its text cut short steps down as far as the
+    // short labels, as a cut read-only reason does.
     const preview = element.querySelector<HTMLElement>('[data-status-preview]');
-    const previewHolds =
-      !!preview &&
-      (!preview.hasAttribute('data-inactive') || preview.hasAttribute('data-reserved'));
-    const previewText = previewHolds
-      ? preview.querySelector<HTMLElement>('[data-status-preview-text]')
-      : null;
+    const previewText = element.querySelector<HTMLElement>('[data-status-preview-text]');
     const crowded = (step: number) =>
       element.scrollWidth > element.clientWidth + 1 ||
-      (previewHolds && cut(preview)) ||
+      cut(preview) ||
       (step < shortLabels && (cut(reason) || cut(previewText)));
     const steps = () => {
       let step = 0;
       element.dataset.fit = '0';
       while (step < fitSteps && crowded(step)) element.dataset.fit = String(++step);
     };
-    delete element.dataset.countDropped;
+    delete element.dataset.previewTextDropped;
     delete element.dataset.reasonFirst;
     steps();
     // A read-only reason still cut short takes the room of the key hints, the position, and the
-    // preview's count: nothing is typed meanwhile.
+    // preview's text: nothing is typed meanwhile.
     if (cut(reason)) {
       element.dataset.reasonFirst = '';
       steps();
     }
-    // A count still cut short once the labels have stepped down would read as a fragment ("1 pr…"):
-    // it drops whole (Show preview keeps the count in its title), and the labels fit again without it.
+    // "Preview hidden" still cut short once the labels have stepped down would read as a fragment:
+    // it drops whole (Show preview says enough), and the labels fit again without it.
     if (cut(previewText)) {
-      element.dataset.countDropped = '';
+      element.dataset.previewTextDropped = '';
       steps();
     }
   };
@@ -192,8 +181,6 @@ export type StatusBarProps = {
 };
 
 export function StatusBar(props: StatusBarProps) {
-  const liveWarnings = usePreviewWarnings(props.preview?.review);
-  const unpreviewed = props.preview?.review ? liveWarnings : (props.preview?.unpreviewed ?? 0);
   const { numbers, issues, panel, onPanel } = props;
   const toggleNumbers = useCallback(
     () => onPanel(panel === 'numbers' ? null : 'numbers'),
@@ -210,14 +197,7 @@ export function StatusBar(props: StatusBarProps) {
       onOpen={toggleNumbers}
     />
   ) : null;
-  return (
-    <StatusBarView
-      {...props}
-      numberStatus={numberStatus}
-      unpreviewed={unpreviewed}
-      reserveKey={String(props.preview?.review?.canonical ?? '')}
-    />
-  );
+  return <StatusBarView {...props} numberStatus={numberStatus} />;
 }
 
 export function StatusBarView({
@@ -229,8 +209,6 @@ export function StatusBarView({
   parityCount = 0,
   terms,
   numberStatus,
-  unpreviewed,
-  reserveKey,
   line,
   column,
   preview,
@@ -243,20 +221,11 @@ export function StatusBarView({
   onRawView,
 }: Omit<StatusBarProps, 'numbers'> & {
   numberStatus?: ReactNode;
-  unpreviewed: number;
-  reserveKey: string;
 }) {
   const errors = issues.filter((issue) => issue.severity === 'error').length;
   const toggle = (next: StatusPanel) => onPanel(panel === next ? null : next);
   const root = useRef<HTMLDivElement>(null);
-  const showsPreview = preview ? unpreviewed > 0 || preview.collapsed : undefined;
-  // The idle preview item gives its room to the labels until it first shows for this text; from
-  // then on it keeps that room while idle, so a slow render while typing changes the labels at
-  // most once instead of on every render (see .preview[data-reserved]).
-  const reserve = useRef({ key: reserveKey, on: false });
-  if (reserve.current.key !== reserveKey) reserve.current = { key: reserveKey, on: false };
-  if (showsPreview) reserve.current.on = true;
-  const reserved = reserve.current.on;
+  const previewHidden = preview?.collapsed ?? false;
   useFit(
     root,
     [
@@ -272,10 +241,7 @@ export function StatusBarView({
       conflicts?.count ?? 0,
       rawView !== undefined && Boolean(onRawView),
       Boolean(onSuggest),
-      showsPreview,
-      reserved,
-      // The count's text form and digits (a longer count can be cut short where a shorter fitted).
-      unpreviewed > 0 ? String(unpreviewed).length : preview?.collapsed ? 'hidden' : '',
+      previewHidden,
     ].join('|'),
   );
   return (
@@ -540,33 +506,12 @@ export function StatusBarView({
         <span>{keyOf('key-leave')} leaves the editor</span>
         {conflicts && conflicts.count > 0 && <span>{keyOf('key-conflict')} next conflict</span>}
       </span>
-      {/* An idle preview item stays in place (hidden) but yields its width to the labels until it
-        first shows; once reserved it keeps its room, so it never pushes items while typing. With
-        the text read-only nothing is typed, so the read-only reason gets that room instead. */}
-      {preview && (showsPreview || !readOnlyReason) && (
-        <span
-          className={styles.preview}
-          data-status-preview
-          data-inactive={!(unpreviewed > 0 || preview.collapsed) || undefined}
-          data-reserved={reserved || undefined}
-          aria-hidden={!(unpreviewed > 0 || preview.collapsed) || undefined}
-          data-attention={unpreviewed > 0 || undefined}
-        >
-          <span
-            className={styles.previewText}
-            data-status-preview-text
-            title={unpreviewed > 0 ? `${plural(unpreviewed, 'change')} not previewed` : undefined}
-          >
-            {unpreviewed > 0 ? `${unpreviewed} not previewed` : 'Preview hidden'}
+      {preview && previewHidden && (
+        <span className={styles.preview} data-status-preview>
+          <span className={styles.previewText} data-status-preview-text>
+            Preview hidden
           </span>
-          <button
-            type="button"
-            className={styles.item}
-            onClick={preview.onShow}
-            disabled={!(unpreviewed > 0 || preview.collapsed)}
-            // The count's words stay on the button too, for when useFit drops the count text.
-            title={unpreviewed > 0 ? `${plural(unpreviewed, 'change')} not previewed` : undefined}
-          >
+          <button type="button" className={styles.item} onClick={preview.onShow}>
             Show preview
             <kbd>Alt+P</kbd>
           </button>
