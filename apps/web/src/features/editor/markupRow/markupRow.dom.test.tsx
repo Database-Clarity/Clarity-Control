@@ -1547,6 +1547,19 @@ describe('the All popover', () => {
     expect(popover.querySelector('p')!.textContent!.length).toBeLessThan(60);
   });
 
+  it.each([
+    [true, 'Tap to insert · Enter inserts the first match'],
+    [false, 'Hover for details · Enter inserts the first match'],
+  ])('its hint names what the pointer in hand does (touch: %s)', (coarse, hint) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: coarse && query === '(pointer: coarse)',
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    mount('x');
+    expect(openAll().querySelector('p')!.textContent).toBe(hint);
+  });
+
   it('keeps global variables in their own group, apart from the tooltip variables', () => {
     mount('var local = 3' + NL + 'Hit for ');
     const popover = openAll();
