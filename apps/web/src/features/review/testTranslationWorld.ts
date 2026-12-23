@@ -4,6 +4,8 @@ import {
   globalsInPlacePath,
   removedLinesPath,
   replacedEnglish,
+  rewriteGlobalRenames,
+  rewriteTooltipGlobals,
   stableStringify,
   translationPublishIntentDigest,
   translationPublishCapability,
@@ -102,7 +104,7 @@ export async function world({ on = true, note = false } = {}) {
     const op = opAt();
     const rows = globals
       ? pending()
-          .filter(({ name }) => names.includes(name))
+          .filter(({ id, name }) => names.includes(name) || names.includes(id))
           .map(({ id, digest }) => ({ id, expected: digest }))
       : undefined;
     await f.request(hashes, op, rows);
@@ -290,10 +292,47 @@ export async function world({ on = true, note = false } = {}) {
    * Save a shared text by its name, as the server does; null removes it. Translations count for
    * the English beside them, or for the one named by `source`.
    */
-  const text = (name: string, texts: Texts | null, { source }: { source?: string } = {}) => {
-    const path = Object.keys(f.current()).find(
-      (key) => key.startsWith('globals/entries/') && f.read(key).name === name,
-    )!;
+  const entries = () => Object.keys(f.current()).filter((key) => key.startsWith('globals/entries/'));
+  /** By name, or by id where a name is not enough. */
+  const pathOf = (name: string, kind?: string) =>
+    entries().find((key) => [f.read(key).name, f.read(key).id].includes(name) && (!kind || f.read(key).kind === kind))!;
+  /** Give a shared text a new name, as the server does: every saved text follows. */
+  const rename = (id: string, to: string) => {
+    const path = pathOf(id);
+    const entry = f.read(path) as GlobalRecord;
+    const from = entry.name;
+    const renames = [{ kind: entry.kind, from, to }];
+    entry.nameHistory.push({ name: from, revision: entry.revision, at: iso(at), by: 'alice' } as never);
+    entry.name = to;
+    entry.revision = `r${++sequence}`;
+    f.change({ [path]: entry });
+    for (const key of entries()) {
+      const other = f.read(key) as GlobalRecord;
+      const body = other.definitions;
+      const before = stableStringify(body);
+      if (other.tombstone) continue;
+      for (const [lang, definition] of Object.entries(body)) {
+        const next = rewriteGlobalRenames(definition.body, renames);
+        if (next !== definition.body) Object.assign(definition, { body: next, revision: `r${++sequence}${lang}` });
+      }
+      if (stableStringify(body) !== before) f.change({ [key]: { ...other, revision: `r${++sequence}` } });
+    }
+    for (const key of Object.keys(f.current()).filter((key) => /^tooltips\/\d{3}\.json$/.test(key))) {
+      const doc = f.read(key) as Tooltip;
+      const next = rewriteTooltipGlobals(doc, renames);
+      if (next !== doc) f.change({ [key]: next });
+    }
+  };
+  /** Remove a shared text in one translation only. */
+  const drop = (name: string, lang: 'de' | 'fr') => {
+    const path = pathOf(name);
+    const entry = f.read(path) as GlobalRecord;
+    delete entry.definitions[lang];
+    entry.revision = `r${++sequence}`;
+    f.change({ [path]: entry });
+  };
+  const text = (name: string, texts: Texts | null, { source, kind }: { source?: string; kind?: string } = {}) => {
+    const path = pathOf(name, kind);
     const entry = f.read(path) as GlobalRecord;
     entry.revision = `r${++sequence}`;
     if (texts === null) entry.tombstone = { at: iso(at), by: 'alice' };
@@ -320,7 +359,7 @@ export async function world({ on = true, note = false } = {}) {
   const idOf = (name: string) =>
     f.saved.entries.find((entry: GlobalRecord) => entry.name === name)?.id;
   return {
-    ...f, save, text, idOf, batch, reviewed, stored, waiting, live, pending, editorData, review, publish, translate, done, refused, page, kept, alias, shared,
+    ...f, save, text, rename, drop, idOf, batch, reviewed, stored, waiting, live, pending, editorData, review, publish, translate, done, refused, page, kept, alias, shared,
     pass: (time: number) => (at += time),
     time: () => at,
   };

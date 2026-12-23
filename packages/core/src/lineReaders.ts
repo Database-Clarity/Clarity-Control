@@ -19,6 +19,7 @@ export interface LineView {
 export type Line = LineIdentity & { text?: Partial<Record<Lang, string>> };
 export interface LineReaders {
   tooltips: number[];
+  /** `kind/name`: a title and an export can have the same name. */
   shared: string[];
 }
 
@@ -153,7 +154,7 @@ export function lineReaders(
         const self = lines.find((line) => line.kind === kind && line.name === name);
         // A line that is gone in English is only read through its own readers.
         if (!body || (self && !entry.en)) continue;
-        for (const key of find.shared(body)) add(key).shared.push(name);
+        for (const key of find.shared(body)) add(key).shared.push(`${kind}/${name}`);
       }
   }
   return result;

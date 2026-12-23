@@ -32,6 +32,7 @@ import {
   protectCommentedGlobalImports,
   pushedSchema,
   reconcileGlobalStore,
+  returnedNames,
   rewriteGlobalRenames as rewrite,
   rewriteTooltipGlobals as rewriteTooltip,
   resolveAlias,
@@ -482,8 +483,13 @@ export function releaseOptions(
     variables: new Set<string>(),
     titles: new Set<string>(),
   };
+  const names = new Map(published.entries.map(({ id, name }) => [id, name]));
   for (const entry of saved.entries)
-    if (!entry.tombstone && !Object.hasOwn(definitions[entry.kind] ?? {}, entry.name))
+    // A text that got a new name and then was removed was never out under that name.
+    if (
+      (!entry.tombstone || (names.get(entry.id) ?? entry.name) !== entry.name) &&
+      !Object.hasOwn(definitions[entry.kind] ?? {}, entry.name)
+    )
       unavailable[entry.kind].add(entry.name);
   for (const line of held)
     if (line.kind !== 'tooltip' && !Object.hasOwn(definitions[line.kind] ?? {}, line.name))
@@ -550,10 +556,15 @@ export function assertScheduledGlobalNames(
   }
 }
 
-function renamesOf(published: GlobalStore, selected: readonly GlobalRecord[]): Rename[] {
+/** `kept`: a removed text that got a new name before counts too, because its readers can keep it. */
+function renamesOf(
+  published: GlobalStore,
+  selected: readonly GlobalRecord[],
+  kept = false,
+): Rename[] {
   return selected.flatMap((entry) => {
     const previous = published.entries.find(({ id }) => id === entry.id);
-    return previous && !previous.tombstone && previous.name !== entry.name && !entry.tombstone
+    return previous && !previous.tombstone && previous.name !== entry.name && (kept || !entry.tombstone)
       ? [{ kind: entry.kind, from: previous.name, to: entry.name }]
       : [];
   });
@@ -1020,7 +1031,9 @@ function selectedRelease(
     if (issue) throw new Error(issue);
   }
 
-  const renames = renamesOf(published.store, selected);
+  const removed = scope ? removedLinesAt(pub, tree) : [];
+  const returned = returnedNames(removed, selected);
+  const renames = [...renamesOf(published.store, selected, !!scope), ...returned];
   const changedVariables = new Set<string>();
   const changedTitles = new Set<string>();
   for (const entry of selected) {
@@ -1216,15 +1229,26 @@ function selectedRelease(
     }
   }
   const publishedDocs = new Map(updatedDocs.map((doc) => [doc.hash, doc]));
+  // A kept line follows a new name as every published text does.
   const lines =
     scope &&
     releaseLines(pub, tree, live, scope, {
       before: { definitions: globalsInPlaceDefinitions(before.entries) },
       after: options,
       selected,
-      previous,
+      previous: renames.length
+        ? new Map(beforeEntries.map((entry) => [entry.id, entry]))
+        : previous,
       current: next.entries,
       documents: () => updatedDocs,
+      source: (hash) => rewritten.get(hash),
+      lines: removed.map((line) => ({
+        ...line,
+        name: returned.find(({ kind, from }) => kind === line.kind && from === line.name)?.to ?? line.name,
+        kept: Object.fromEntries(
+          Object.entries(line.kept).map(([lang, body]) => [lang, rewrite(body, renames)]),
+        ),
+      })),
       secondaries: review?.secondaries,
       testNativeBaseEnhanced,
     });
@@ -1277,6 +1301,8 @@ export function releaseLines(
   > & {
     secondaries?: ReturnType<typeof historicalSecondaries>;
     lines?: LinePlan['lines'];
+    /** A published source that this publish rewrites for a new name. */
+    source?: (hash: number) => Tooltip | undefined;
   },
 ) {
   const stored = input.lines ?? removedLinesAt(pub, tree);
@@ -1286,7 +1312,7 @@ export function releaseLines(
     live,
     scope,
     lines: stored,
-    source: (hash) => (live.perks[hash] ? read(hash) : undefined),
+    source: (hash) => (live.perks[hash] ? (input.source?.(hash) ?? read(hash)) : undefined),
     historical: () => input.secondaries ?? historicalSecondaries(pub, tree, live),
   });
   // A tooltip that imports another part of a reader changes with it, at any depth. A selected one
@@ -1625,9 +1651,13 @@ export function inPlacePublishError(
       `${globalName} was removed in English. Remove it from the text.`,
     );
   const { published, saved } = inPlaceStores(pub, tree);
-  const entry = saved.entries.find(
-    (entry) => !entry.tombstone && entry.kind === kind && entry.name === globalName,
-  );
+  const named = saved.entries.filter((entry) => entry.kind === kind && entry.name === globalName);
+  const entry = named.find(({ tombstone }) => !tombstone);
+  if (!entry && named.length)
+    return String(error).replace(
+      dependency.message,
+      `${globalName} was removed in English. Remove it from the text.`,
+    );
   const previous = entry && published.store.entries.find(({ id }) => id === entry.id);
   if (!entry || !previous || previous.tombstone || previous.name === entry.name)
     return String(error);
@@ -1895,10 +1925,10 @@ export function bundleInPlaceReview(
         ),
       })
     : new Map<string, never>();
-  /** A shared text can have the name of one of another kind, so Review gets its ids. */
+  /** Review asks for a shared text by its id. */
   const idsOf = (names: readonly string[]) =>
-    published.store.entries.flatMap(({ id, name, tombstone }) =>
-      !tombstone && names.includes(name) ? [id] : [],
+    published.store.entries.flatMap(({ id, kind, name, tombstone }) =>
+      !tombstone && names.includes(`${kind}/${name}`) ? [id] : [],
     );
   return {
     globalsPending,

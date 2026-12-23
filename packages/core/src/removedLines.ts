@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { langSchema, type Lang } from './languages.js';
 import { hashSchema } from './legacy.js';
 import { timestampSchema, type Tooltip } from './schemas.js';
-import { globalAggregateHash, globalIdSchema, globalKindSchema } from './globals/model.js';
+import { globalAggregateHash, globalIdSchema, globalKindSchema, type GlobalRecord } from './globals/model.js';
 import type { GlobalsInPlaceDefinitions } from './globals/inPlace.js';
+import type { GlobalRename } from './globals/references.js';
 import { extractBlocks, extractVariables, markupBlocks } from './markup/syntax.js';
 import { translationMaxAge } from './translationAge.js';
 
@@ -115,6 +116,19 @@ export function withRemovedLines(tooltip: Tooltip, lines: readonly RemovedLine[]
   return { ...tooltip, text };
 }
 
+/** Removed shared texts that come back under another name: the texts that kept them follow it. */
+export const returnedNames = (
+  lines: readonly RemovedLine[],
+  entries: readonly Pick<GlobalRecord, 'id' | 'name' | 'tombstone' | 'definitions'>[],
+): GlobalRename[] =>
+  lines.flatMap((line) => {
+    if (line.kind === 'tooltip') return [];
+    const entry = entries.find(({ id }) => id === line.id);
+    return entry && !entry.tombstone && entry.definitions.en && entry.name !== line.name
+      ? [{ kind: line.kind, from: line.name, to: entry.name }]
+      : [];
+  });
+
 /**
  * Shared definitions with the translations that removed lines still keep. A removed text stays
  * known in every language, so that a reader left without one is in English, not with a gap.
@@ -131,10 +145,12 @@ export function withKeptDefinitions(
     titles: Object.assign(Object.create(null), definitions.titles),
   };
   for (const line of shared) {
-    if (result[line.kind][line.name]?.en) continue;
-    result[line.kind][line.name] = Object.fromEntries(
-      Object.entries(line.kept).map(([lang, body]) => [lang, { body }]),
-    );
+    const own = result[line.kind][line.name];
+    result[line.kind][line.name] = {
+      ...Object.fromEntries(Object.entries(line.kept).map(([lang, body]) => [lang, { body }])),
+      // Only one language loses its text: English and the others stay as they are.
+      ...(own?.en && own),
+    };
   }
   return result;
 }

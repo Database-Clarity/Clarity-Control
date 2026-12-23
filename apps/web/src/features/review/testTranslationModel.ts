@@ -94,8 +94,9 @@ class View {
     return text;
   }
   sharedText(name: Shared, lang: Language): Pick<Cell, 'words' | 'uses'> | undefined {
-    if (this.shared.has(name)) return this.shared.get(name)!.cells[lang];
-    const kept = this.lines.find(({ source }) => source === name)?.kept[lang];
+    const own = this.shared.get(name)?.cells[lang];
+    if (own) return own;
+    const kept = this.lines.find(({ source, only }) => source === name && (!only || only === lang))?.kept[lang];
     return kept && { words: [kept.word], uses: kept.uses };
   }
   /** The lines that these uses read, themselves or through what they read. */
@@ -195,22 +196,25 @@ export function publish(state: State, { at, tooltips, shared, languages, alias, 
   }
   for (const [name, source] of shared) {
     const old = state.shared.get(name);
-    if (source || !old) continue;
-    const kept: Line['kept'] = {};
-    for (const lang of scoped) {
-      const cell = old.cells[lang];
-      if (cell && !tooOld(old, lang, at))
-        kept[lang] = { name: 'Info', hidden: true, word: cell.words[0]!, uses: cell.uses };
+    if (!old) continue;
+    for (const only of source ? scoped : [undefined]) {
+      const kept: Line['kept'] = {};
+      for (const lang of only ? [only] : scoped) {
+        const cell = old.cells[lang];
+        if (cell && !source?.cells[lang] && !tooOld(old, lang, at))
+          kept[lang] = { name: 'Info', hidden: true, word: cell.words[0]!, uses: cell.uses };
+      }
+      if (!source) lines.push({ source: name, name, removedAt: at, kept, kind: 'english' });
+      else if (kept[only!]) lines.push({ source: name, name, removedAt: at, kept, kind: 'translation', only });
     }
-    lines.push({ source: name, name, removedAt: at, kept, kind: 'english' });
   }
   for (const hash of tooltips.keys())
     for (const name of ['Info', 'Own'] as const) {
       const old = state.tooltips.get(hash);
       const next = texts.get(hash)!;
-      const again = state.lines.some((line) => line.source === hash && line.name === name) && !!blockOf(english(next), name);
-      if (!blockOf(english(old), name) && !again) continue;
-      const gone = !blockOf(english(next), name);
+      // A line that English removed before stays what it is, until English has it again.
+      if (lines.some((line) => line.source === hash && line.name === name)) continue;
+      const gone = !!blockOf(english(old), name) && !blockOf(english(next), name);
       for (const only of gone ? [undefined] : scoped) {
         const kept: Line['kept'] = {};
         for (const lang of only ? [only] : scoped) {
@@ -233,7 +237,7 @@ export function publish(state: State, { at, tooltips, shared, languages, alias, 
       const text = after.sharedText(use.shared, lang);
       const definition = definitions.get(use.shared);
       if (!text) return false;
-      if (definition && (judged || shared.has(use.shared)) && tooOld(definition, lang, at)) return false;
+      if (definition?.cells[lang] && (judged || shared.has(use.shared)) && tooOld(definition, lang, at)) return false;
       return complete(text.uses, lang, judged);
     });
   /** Whether every part of a tooltip is there. `strict` for one published now: none is too old. */
@@ -339,7 +343,12 @@ export function publish(state: State, { at, tooltips, shared, languages, alias, 
     tooltips: texts, shown, shared: definitions, alias: number,
     lines: lines
       .filter(({ kind }) => kind !== 'translation')
-      .map(({ source, name, removedAt, kept }) => ({ source, name, removedAt, kept })),
+      .map(({ source, name, removedAt, kept }) => ({
+        source, name, removedAt,
+        // What a reader shows is the block that its tooltip has, as long as it has one.
+        kept: Object.fromEntries(Object.entries(kept).map(([lang, block]) =>
+          [lang, (typeof source === 'number' && blockOf(texts.get(source)?.cells[lang as Language], name)) || block])),
+      })),
   };
   return { next, refusals, idle };
 }

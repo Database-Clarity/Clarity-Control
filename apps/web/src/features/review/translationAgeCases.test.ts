@@ -339,3 +339,173 @@ describe('a shared text and the rest of a publish', () => {
     expect([w.page(142, 'en'), w.page(142, 'de')]).toEqual(['enBarNew enM2', 'deBarNew deM2']);
   });
 });
+
+describe('a shared text gets a new name while a kept line uses it', () => {
+  const gamma = { globals: true, names: ['Gamma'] };
+  const shared = { Beta: { en: 'enBeta', de: 'deBeta' }, Barrier: { en: 'enBar', de: 'deBar #Beta' } };
+  const reader = { 143: { en: 'enM', de: 'deM\nimport Barrier from global' } };
+  it('in the publish of the removal', async () => {
+    const w = await start(reader, shared);
+    w.rename('Beta', 'Gamma');
+    w.text('Barrier', null);
+    await w.done([], { globals: true, names: ['Gamma', 'Barrier'] });
+    expect(w.page(143, 'de')).toBe('deBar deBeta deM');
+  });
+  it('after the removal, before a reader is published', async () => {
+    const w = await start(reader, shared);
+    w.text('Barrier', null);
+    await w.done([], barrier);
+    w.rename('Beta', 'Gamma');
+    await w.done([], gamma);
+    w.save(143, { de: 'deM2\nimport Barrier from global' });
+    await w.done([143]);
+    expect(w.page(143, 'de')).toBe('deBar deBeta deM2');
+  });
+  it('together with a reader', async () => {
+    const w = await start(reader, shared);
+    w.text('Barrier', null);
+    await w.done([], barrier);
+    w.rename('Beta', 'Gamma');
+    w.save(143, { de: 'deM2\nimport Barrier from global' });
+    await w.done([143], gamma);
+    expect(w.page(143, 'de')).toBe('deBar deBeta deM2');
+  });
+  it('and the line is the block of a tooltip', async () => {
+    const w = await start({
+      140: { en: `enS\n${plain('Info', 'enLine')}`, de: `deS\n${plain('Info', 'deLine #Beta')}` },
+      142: { en: 'enM', de: 'deM\nimport Info from 140' },
+    }, { Beta: shared.Beta });
+    w.save(140, { en: 'enS2', de: 'deS2' });
+    await w.done([140]);
+    w.rename('Beta', 'Gamma');
+    await w.done([], gamma);
+    w.save(140, { de: 'deS3' });
+    await w.done([140]);
+    expect(w.page(142, 'de')).toBe('deBeta deLine deM');
+  });
+  it('and the block imports the text', async () => {
+    const w = await start({
+      142: { en: `enS\n${plain('Info', 'enLine')}`, de: `deS\n${plain('Info', 'deLine\nimport Barrier from global')}` },
+      143: { en: 'enM', de: 'deM\nimport Info from 142' },
+    }, { Barrier: { en: 'enBar', de: 'deBar' } });
+    w.save(142, { en: 'enS2', de: 'deS2' });
+    await w.done([142]);
+    w.rename('Barrier', 'Wall');
+    await w.done([], { globals: true, names: ['Wall'] });
+    expect(w.page(143, 'de')).toBe('deBar deLine deM');
+  });
+});
+
+describe('a new name and a removal of the same shared text', () => {
+  const reader = { 143: { en: 'enM', de: 'deM #Beta' } };
+  const shared = { Beta: { en: 'enBeta', de: 'deBeta' } };
+  const gamma = { globals: true, names: ['Gamma'] };
+  it('a text that comes back under another name keeps its readers', async () => {
+    const w = await start(reader, shared);
+    w.text('Beta', null);
+    await w.done([], beta);
+    w.text('Beta', { en: 'enBeta2', de: 'deBeta2' });
+    w.rename('Beta', 'Gamma');
+    await w.done([], gamma);
+    expect(w.page(143, 'de')).toBe('deBeta2 deM');
+  });
+  it('a removed text with a new name that was never published keeps its readers', async () => {
+    const w = await start(reader, shared);
+    w.rename('Beta', 'Gamma');
+    w.text('Gamma', null);
+    await w.done([], gamma);
+    expect(w.page(143, 'de')).toBe('deBeta deM');
+    w.save(143, { de: 'deM2 #Gamma' });
+    await w.done([143]);
+    expect(w.page(143, 'de')).toBe('deBeta deM2');
+  });
+  it('Review does not take a saved text of a removed one for what is out', async () => {
+    const w = await start({ 143: { en: 'enM', de: 'deM' } }, { Barrier: { en: 'enBar' } });
+    w.text('Barrier', { de: 'deBar' });
+    w.text('Barrier', null);
+    w.save(143, { de: 'deM2\nimport Barrier from global' });
+    await w.done([143]);
+    expect(w.page(143, 'de')).toBe('enM');
+  });
+  it('a page never shows the name of a removed text that is still out under its old one', async () => {
+    const w = await start(reader, shared);
+    w.rename('Beta', 'Gamma');
+    w.text('Gamma', null);
+    w.save(143, { en: 'enM2 #Gamma' });
+    const result = await w.publish([143]);
+    expect(JSON.stringify(result)).toContain('Gamma was removed in English. Remove it from the text.');
+    expect(w.page(143, 'en')).toBe('enM');
+  });
+  it('nor the name that a removed text only had between two saves', async () => {
+    const w = await start(reader, shared);
+    w.text('Beta', null);
+    await w.done([], beta);
+    w.text('Beta', { en: 'enBeta2' });
+    w.rename('Beta', 'Gamma');
+    w.text('Gamma', null);
+    w.save(143, { de: 'deM2 #Gamma' });
+    const result = await w.publish([143]);
+    expect(JSON.stringify(result)).toContain('Gamma was removed in English. Remove it from the text.');
+    expect(w.page(143, 'de')).toBe('deBeta deM');
+  });
+});
+
+describe('a title and an export with the same name', () => {
+  const clash = async (name: string, readsBeta: boolean) => {
+    const w = await start(
+      { ...(readsBeta && { 143: { en: 'enM', de: 'deM #Beta' } }), 144: { en: 'enQ', de: 'deQ <title see [Note] />' } },
+      { Beta: { en: 'enBeta', de: 'deBeta' }, Note: { en: 'enNote', de: 'deNote #Beta' }, Barrier: { en: 'enBar', de: 'deBar' } },
+      { note: true },
+    );
+    w.rename('Barrier', name);
+    await w.publish([], { globals: true, names: [name] });
+    w.text('Beta', null);
+    await w.done([], beta);
+    return w;
+  };
+  it.each(['Other', 'Note'])('row 10: export %s leaves a line alone that it does not use', async (name) => {
+    const w = await clash(name, true);
+    w.pass(90 * day + 1);
+    w.text(name, { de: 'deBarTwo' }, { kind: 'exports' });
+    await w.done([], { globals: true, names: [name] });
+    expect(w.page(143, 'de')).toBe('deBeta deM');
+  });
+  it.each(['Other', 'Note'])('row 12: export %s cannot start to use the line', async (name) => {
+    const w = await clash(name, false);
+    w.text(name, { de: 'deBarTwo #Beta' }, { kind: 'exports' });
+    expect(await w.publish([], { globals: true, names: [name] })).toMatchObject({ status: 'rejected', error: expect.stringContaining(`${name} (de) uses Beta, which was removed in English.`) });
+  });
+});
+
+it.each(['an editor', 'a translator'])('row 6: a kept block stays as it is out, not as it was at the removal (%s)', async (who) => {
+  const w = await start({
+    140: { en: `enS\n${plain('Info', 'enLine')}`, de: `deS\n${plain('Info', 'deOld')}` },
+    142: { en: 'enM', de: 'deM\nimport Info from 140' },
+  });
+  w.save(140, { en: 'enS2' });
+  await w.done([140]);
+  w.save(140, { de: `deS2\n${plain('Info', 'deNew')}` });
+  if (who === 'an editor') await w.done([140]);
+  else await w.translate([140], 'de');
+  expect(w.page(142, 'de')).toBe('deM deNew');
+  w.save(140, { de: 'deS3' });
+  if (who === 'an editor') await w.done([140]);
+  else await w.translate([140], 'de');
+  expect(w.page(142, 'de')).toBe('deM deNew');
+});
+
+it.each(['an editor', 'a translator'])('row 4: the German of a shared text stays while a published German text uses it (%s)', async (who) => {
+  const w = await start({ 143: { en: 'enM', de: 'deM #Beta' } }, { Beta: { en: 'enBeta', de: 'deBeta' } });
+  // Saved without it, so the save of the removal passes, but not published.
+  w.save(143, { de: 'deM2' });
+  w.drop('Beta', 'de');
+  const said = who === 'an editor'
+    ? JSON.stringify(await w.publish([], beta))
+    : await w.translate([], 'de', { shared: true }).then(() => 'published', (error: Error) => error.message);
+  expect(said).toContain('Tooltip T143 still uses Beta in de.');
+  expect(w.page(143, 'de')).toBe('deBeta deM');
+  if (who === 'an editor') {
+    await w.done([143], beta);
+    expect(w.page(143, 'de')).toBe('deM2');
+  }
+});

@@ -11,6 +11,7 @@ import {
   isLegacyAliasStub,
   resolveAlias,
   resolveGlobalsInPlace,
+  returnedNames,
   rewriteGlobalRenames,
   rewriteTooltipGlobals,
   translationTooOld,
@@ -172,15 +173,17 @@ function publishedDefinitions(bundle: Bundle) {
           : cell.before
         : publishedBodies
           ? (publishedBodies[lang] ?? null)
-          : (current?.body ?? null);
+          : change?.change === 'removed'
+            ? // It lists every language that is out.
+              null
+            : (current?.body ?? null);
       if (old !== null) before[lang] = { body: old };
       if (current) after[lang] = { body: current.body };
     }
     if (entry && !entry.tombstone) savedDefinitions.set(id, after);
     if (change && unpublishedName(change)) added[kind][name] = after;
     if (change?.change === 'new') continue;
-    const published = change?.change === 'renamed' ? change.previousName : name;
-    if (published !== undefined) live[kind][published] = before;
+    live[kind][change?.previousName ?? name] = before;
   }
   const next: Definitions = {
     variables: { ...live.variables, ...added.variables },
@@ -202,9 +205,18 @@ function reviewDefinitions(
   const choices =
     bundle.globalsPending?.filter((entry) => !entry.refusal && selected.has(globalKey(entry.id))) ??
     [];
-  const renames = choices.flatMap(({ kind, name, change, previousName }) =>
-    change === 'renamed' && previousName ? [{ kind, from: previousName, to: name }] : [],
-  );
+  const chosen = new Set(choices.map(({ id }) => id));
+  const renames = [
+    ...choices.flatMap(({ kind, name, change, previousName }) =>
+      previousName && (change === 'renamed' || bundle.translationAge)
+        ? [{ kind, from: previousName, to: name }]
+        : [],
+    ),
+    ...returnedNames(
+      bundle.translationAge?.removedLines ?? [],
+      (bundle.globals?.entries ?? []).filter(({ id }) => chosen.has(id)),
+    ),
+  ];
   const next = none();
   for (const { kind } of globalTypes) {
     for (const [name, cells] of Object.entries(published.live[kind])) {
@@ -219,7 +231,8 @@ function reviewDefinitions(
     }
   }
   for (const { kind, from } of renames) delete next[kind][from];
-  for (const { kind, name, change } of choices) if (change === 'removed') delete next[kind][name];
+  for (const { kind, name, previousName, change } of choices)
+    if (change === 'removed') delete next[kind][previousName ?? name];
 
   for (const { id, kind, name, change, languages: cells } of choices) {
     if (change === 'removed') continue;
@@ -238,7 +251,10 @@ function reviewDefinitions(
     exports: new Set<string>(),
   };
   for (const entry of bundle.globalsPending ?? [])
-    if (unpublishedName(entry) && !Object.hasOwn(next[entry.kind], entry.name))
+    if (
+      (unpublishedName(entry) || (entry.previousName && !chosen.has(entry.id))) &&
+      !Object.hasOwn(next[entry.kind], entry.name)
+    )
       unavailable[entry.kind].add(entry.name);
   return { definitions: next, unavailable, renames };
 }
@@ -386,7 +402,7 @@ function reviewImportOptions(
       options: withImportedGlobalsFallback(definitions, source, { preserveMarkupForPreview: true }),
       source,
     };
-  const value = withAge(data, definitions, source, side, selected);
+  const value = withAge(data, definitions, source, side, selected, renames);
   ageOptions.set(data, { ...ageOptions.get(data), [side]: { selected, value } });
   return value;
 }
@@ -398,10 +414,19 @@ function withAge(
   source: ImportOptions['source'],
   side: 'live' | 'next',
   selected: ReadonlySet<number> | undefined,
+  renames: Parameters<typeof rewriteGlobalRenames>[1],
 ): ImportOptions {
   const { removedLines, english, usableUntil } = data.bundle.translationAge!;
   const at = Date.now();
-  const lines = side === 'live' ? [...removedLines] : linesAfter(data, removedLines, selected, at);
+  // A kept line follows a new name as every published text does.
+  const lines = (
+    side === 'live' ? removedLines : linesAfter(data, removedLines, selected, at)
+  ).map((line) => ({
+    ...line,
+    kept: Object.fromEntries(
+      Object.entries(line.kept).map(([lang, body]) => [lang, rewriteGlobalRenames(body, renames)]),
+    ),
+  }));
   const tooOld = new Set<string>();
   const pending = new Map((data.bundle.globalsPending ?? []).map((entry) => [entry.id, entry]));
   for (const { id, kind, name, definitions } of data.bundle.globals?.entries ?? []) {
@@ -508,7 +533,7 @@ function linesAfter(
   }
   const removedAt = new Date(at).toISOString();
   for (const entry of bundle.globalsPending ?? []) {
-    const { id, kind, name, previousName, languages: cells } = entry;
+    const { id, kind, name, languages: cells } = entry;
     if (!removesEnglish(entry) || !selected.has(globalKey(id))) continue;
     const kept = Object.fromEntries(
       languages.flatMap((lang) =>
@@ -517,7 +542,7 @@ function linesAfter(
           : [],
       ),
     );
-    lines.push({ kind, id, name: previousName ?? name, removedAt, kept });
+    lines.push({ kind, id, name, removedAt, kept });
   }
   for (const document of Object.values(bundle.globalsReviewImports ?? {})) {
     const draft = selected.has(document.hash) && bundle.tooltips[document.hash];

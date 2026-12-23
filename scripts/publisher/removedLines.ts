@@ -394,7 +394,13 @@ export function planLines(input: LinePlanInput): LinePlan {
 
   const chosen = new Set([...drafts.keys(), ...gone]);
   const changed = new Set(selected.map(({ id }) => id));
-  const changedNames = new Set(selected.flatMap(({ id, name }) => [name, previous.get(id)?.name]));
+  const changedNames = new Set(
+    selected.flatMap(({ id, kind, name }) => [
+      `${kind}/${name}`,
+      `${kind}/${previous.get(id)?.name}`,
+    ]),
+  );
+  const nameOf = (shared: string) => shared.slice(shared.indexOf('/') + 1);
   const uses = (found: LineReaders | undefined) =>
     !!found && found.tooltips.length + found.shared.length > 0;
   /** Its source, or a published reader of it, is part of this publish. */
@@ -513,7 +519,7 @@ export function planLines(input: LinePlanInput): LinePlan {
       const tooltips = readers.tooltips.filter(
         (hash) => line.kind !== 'tooltip' || hash !== line.hash,
       );
-      const names = [...tooltips.map((hash) => `tooltip ${label(hash)}`), ...readers.shared];
+      const names = [...tooltips.map((hash) => `tooltip ${label(hash)}`), ...readers.shared.map(nameOf)];
       if (!names.length) continue;
       const list = names.slice(0, 5).join(', ') + (names.length > 5 ? `, and ${names.length - 5} more` : '');
       const language = lang === 'en' ? '' : ` in ${lang}`;
@@ -570,7 +576,7 @@ export function planLines(input: LinePlanInput): LinePlan {
           );
         const shared = next?.shared.find((name) => !old?.shared.includes(name));
         if (shared !== undefined)
-          plan.sharedIssue ??= `${shared}${lang === 'en' ? '' : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`;
+          plan.sharedIssue ??= `${nameOf(shared)}${lang === 'en' ? '' : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`;
       }
   }
 
@@ -594,6 +600,15 @@ export function planLines(input: LinePlanInput): LinePlan {
     const record: Partial<Candidate> = { ...line };
     delete record.origin;
     delete record.others;
+    // A block that its own tooltip still has is kept as that tooltip shows it now, so its readers
+    // do not go back to an older text when it is dropped.
+    if (line.kind === 'tooltip')
+      record.kept = Object.fromEntries(
+        Object.entries(line.kept).map(([lang, body]) => {
+          const document = (scoped.includes(lang as Lang) && drafts.get(line.hash)) || published.get(line.hash);
+          return [lang, exportsOf(document?.text[lang as Lang]?.text)[line.name] ?? body];
+        }),
+      );
     plan.lines.push(record as RemovedLine);
   }
   plan.refill = [...refill];
