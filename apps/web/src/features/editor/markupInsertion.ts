@@ -69,6 +69,8 @@ interface ProtectedRange {
   incomplete?: boolean;
   protectStart?: boolean;
   protectEnd?: boolean;
+  /** A selection that holds all of this holds the token whole, and may be wrapped. */
+  whole?: { from: number; to: number };
 }
 
 export type Rejection = 'context' | 'expansion' | 'table-link' | 'line-style' | TagOracleRefusal;
@@ -190,9 +192,14 @@ function protectedRanges(
     for (const range of markupInlineRanges(line.text)) {
       tokens.push({ from: line.from + range.from, to: line.from + range.to });
     }
-    if (tagging && line.text.includes('{{')) {
+    if (line.text.includes('{{')) {
       for (const pair of baseEnhancedPairs(line.text)) {
-        tokens.push({ from: line.from + pair.from, to: line.from + pair.to, kind: 'formula' });
+        const whole = { from: line.from + pair.from, to: line.from + pair.to };
+        if (tagging) tokens.push({ ...whole, kind: 'formula' });
+        // Markup may go into either half or around the pair, never between its braces.
+        else
+          for (const from of [whole.from, whole.from + 2 + pair.base.length, whole.to - 2])
+            tokens.push({ from, to: from + 2, whole });
       }
     }
     for (const match of line.text.matchAll(/<[^>\n]*(?:>|$)/g)) {
@@ -260,6 +267,8 @@ function intersects(from: number, to: number, protectedRange: ProtectedRange) {
         ((protectedRange.incomplete || protectedRange.protectEnd) && from === protectedRange.to))
     );
   }
+  const { whole } = protectedRange;
+  if (whole && from <= whole.from && to >= whole.to) return false;
   return (
     (from < protectedRange.to && to > protectedRange.from) ||
     (protectedRange.protectStart && to === protectedRange.from) ||
