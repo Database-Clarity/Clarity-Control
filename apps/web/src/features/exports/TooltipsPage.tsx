@@ -52,17 +52,21 @@ export function TooltipsPage() {
       live = false;
     };
   }, [client, lang]);
-  const globals = useMemo<MarkupGlobals | null>(
-    () =>
-      published && published.lang === lang
-        ? {
-            variables: published.value.variables,
-            titles: published.value.titles,
-            imports: published.value.texts,
-          }
-        : null,
-    [published, lang],
-  );
+  // A page in English imports English text, as the file does.
+  const inEnglish = !!hash && published?.lang === lang && !!published.value.english[hash];
+  const [english, setEnglish] = useState<Published | null>(null);
+  useEffect(() => {
+    if (!client || !inEnglish) return;
+    let live = true;
+    client.published('en').then((value) => live && setEnglish(value));
+    return () => {
+      live = false;
+    };
+  }, [client, inEnglish]);
+  const globals = useMemo<MarkupGlobals | null>(() => {
+    const value = inEnglish ? english : published?.lang === lang ? published.value : null;
+    return value && { variables: value.variables, titles: value.titles, imports: value.texts };
+  }, [published, english, inEnglish, lang]);
   const choose = (pick: Pick) => {
     setRecent(rememberPick('tooltips', pick));
     setParams((current) => {
@@ -84,10 +88,10 @@ export function TooltipsPage() {
         ? {
             ...globals,
             type: published?.value.types[hash],
-            lang: published?.value.english[hash] ? ('en' as const) : lang,
+            lang: inEnglish ? ('en' as const) : lang,
           }
         : globals,
-    [globals, hash, published, lang],
+    [globals, hash, published, inEnglish, lang],
   );
 
   return (

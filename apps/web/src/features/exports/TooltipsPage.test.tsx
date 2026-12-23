@@ -9,14 +9,15 @@ import { TooltipsPage } from './TooltipsPage';
 vi.mock('./useSite', () => {
   const site = { status: null, error: null };
   const client = {
-    published: async () => ({
+    published: async (language: string) => ({
       variables: '',
       titles: '',
       texts: {
         '3703856239': 'Published sandbox text.',
         [showcaseTooltipHash]: 'Stale sample text.',
         '77': 'Wert 4.5.',
-        '78': 'Damage 4.5.',
+        '78': 'import main from 79\nDamage 4.5.',
+        '79': language === 'en' ? 'Shared 1.5.' : 'Geteilt 1.5.',
       },
       types: {},
       english: { '78': true },
@@ -37,7 +38,7 @@ test('writes numbers in the language, and English ones where English stands in',
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   for (const [hash, text] of [
     ['77', 'Wert 4,5.'],
-    ['78', 'Damage 4.5.'],
+    ['78', 'Shared 1.5.Damage 4.5.'],
   ]) {
     const host = document.createElement('div');
     const root = createRoot(host);
