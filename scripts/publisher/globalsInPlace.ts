@@ -2,6 +2,7 @@ import {
   exportWithInactiveMoves,
   withoutEnglish,
   exportLegacy,
+  exportsOf,
   globalPublishedSchema,
   activeAliases,
   composeGlobalRelease,
@@ -26,6 +27,7 @@ import {
   legacyGlobalsInPlaceDefinitions,
   lowerConsumerMarkup,
   withImportedGlobalsFallback,
+  withKeptDefinitions,
   publishableHashInput,
   protectCommentedGlobalImports,
   pushedSchema,
@@ -68,7 +70,15 @@ import { GlobalsPublisher } from './globals.js';
 import { unloweredEntry } from './consumerOutput.js';
 import { pinProjectsDormantAssociations } from '../../packages/core/src/associationPublication.js';
 import { ConsumerOutputRejected, type Publisher, type Receipt } from './publisher.js';
-import { ageOptions, planLines, removedLinesAt, type AgeScope, type LinePlan } from './removedLines.js';
+import {
+  ageOptions,
+  planLines,
+  publishedReaders,
+  removedLinesAt,
+  type AgeScope,
+  type LinePlan,
+  type Replaces,
+} from './removedLines.js';
 
 export function globalsFence(pub: Publisher, tree: Tree): GlobalsInPlaceFence | undefined {
   if (!tree[globalsInPlacePath]) return undefined;
@@ -498,8 +508,9 @@ export function authoredInPlaceOptions(
       (hash) => plan.rewritten.get(hash) ?? pub.read<Tooltip>(tree, `live/tooltips/${hash}.json`),
       age.lines,
       { ...age.scope, documents, aliases },
-      undefined,
+      age.replaces,
       testNativeBaseEnhanced,
+      age.out,
     );
   const drafts = new Map(documents.map((doc) => [doc.hash, doc]));
   return withImportedGlobalsFallback(plan.options, (hash) => {
@@ -916,7 +927,16 @@ function selectedRelease(
   published: ReturnType<typeof inPlaceStores>['published'];
   refills: Receipt['exported'];
   rewritten: Map<number, Tooltip>;
-  age?: Pick<LinePlan, 'lines' | 'restored'> & { scope: AgeScope; issues: LinePlan['tooltipIssues'] };
+  age?: Pick<LinePlan, 'lines'> & {
+    scope: AgeScope;
+    /** The lines between the two steps of a publish. */
+    between: RemovedLine[];
+    issues: LinePlan['tooltipIssues'];
+    /** What was out before this publish, where `live` is a state in the middle of it. */
+    out?: LegacyInput;
+    /** The shared texts that it replaces. */
+    replaces?: Replaces;
+  };
 } {
   const { published, saved } = review?.stores ?? inPlaceStores(pub, tree);
   const held = scope ? [] : removedLinesAt(pub, tree);
@@ -1219,7 +1239,6 @@ function selectedRelease(
         { definitions: globalsInPlaceDefinitions(before.entries) },
         { definitions: options.definitions },
         (hash) => publishedDocs.get(hash),
-        selected,
       )
     : [
         withImportedGlobalsFallback(
@@ -1274,23 +1293,41 @@ export function releaseLines(
   // counts as well: this is what the release does before the selected texts replace theirs.
   const refill = !plan.refill.length
     ? []
-    : [...publicationReaders(live)(plan.refill)].map(Number).filter((hash) => {
+    : [
+        ...new Set([
+          ...[...publicationReaders(live)(plan.refill)].map(Number),
+          ...hiddenImporters(live, input.documents()),
+        ]),
+      ].filter((hash) => {
         const row = live.perks[hash];
         return row && 'editor' in row;
       });
+  // Until the selected texts replace what is out, English still has what this publish removes, and
+  // the exports that come back hold as they were. A shared text is back already.
+  const between = [
+    ...plan.lines.map((line) => {
+      const old = line.kind === 'tooltip' ? undefined : input.previous.get(line.id);
+      const en = old?.tombstone ? undefined : old?.definitions.en;
+      return en ? { ...line, kept: { ...line.kept, en: en.body } } : line;
+    }),
+    ...plan.restored.filter(({ kind }) => kind === 'tooltip'),
+  ];
+  const replaces: Replaces = (kind, name) =>
+    input.selected.some((entry) => entry.kind === kind && entry.name === name);
   return {
     issue: plan.sharedIssue,
     refill,
     age: {
       scope,
+      out: live,
+      replaces,
       lines: plan.lines,
-      restored: plan.restored,
+      between,
       issues: plan.tooltipIssues,
       options: (
         before: GlobalsInPlaceOptions,
         after: GlobalsInPlaceOptions,
         source: (hash: number) => Tooltip | undefined = read,
-        selected: readonly GlobalRecord[] = [],
       ): [GlobalsInPlaceOptions, GlobalsInPlaceOptions] => {
         const unselected = { ...scope, documents: [], removed: [], aliases: {} };
         const rule = (options: GlobalsInPlaceOptions, lines: LinePlan['lines'], replace: boolean) =>
@@ -1300,12 +1337,10 @@ export function releaseLines(
             source,
             lines,
             unselected,
-            replace
-              ? (kind, name) => selected.some((entry) => entry.kind === kind && entry.name === name)
-              : undefined,
+            replace ? replaces : undefined,
             input.testNativeBaseEnhanced,
           );
-        return [rule(before, stored, false), rule(after, [...plan.lines, ...plan.restored], true)];
+        return [rule(before, stored, false), rule(after, between, true)];
       },
     },
   };
@@ -1416,6 +1451,19 @@ export function refillPublishedDocuments(
   return refills;
 }
 
+/** English output can hide an import in the published translation. */
+const hiddenImporters = (live: LegacyInput, documents: readonly Tooltip[]) =>
+  documents.flatMap(({ hash, text }) => {
+    const row = live.perks[hash];
+    return row &&
+      'editor' in row &&
+      languages.some(
+        (lang) => row.editor[lang]?.englishFallback && text[lang]?.text.includes('import '),
+      )
+      ? [hash]
+      : [];
+  });
+
 /** A selected author's fallback can change the language read by its published importers. */
 export function refillImportedTooltips(
   pub: Publisher,
@@ -1459,18 +1507,8 @@ export function refillImportedTooltips(
   };
   const importers = affectedRows(plan.live, withAuthoredRows, roots);
   for (const hash of refilled) importers.add(hash);
-  // English output can hide a different import in the published translation.
-  for (const document of publishedDocuments(pub, tree, plan.live, 'optional')) {
-    const row = plan.live.perks[document.hash];
-    if (
-      'editor' in row &&
-      languages.some(
-        (lang) =>
-          row.editor[lang]?.englishFallback && document.text[lang]?.text.includes('import '),
-      )
-    )
-      importers.add(String(document.hash));
-  }
+  for (const hash of hiddenImporters(plan.live, publishedDocuments(pub, tree, plan.live, 'optional')))
+    importers.add(String(hash));
   const selected = new Set(documents.map(({ hash }) => hash));
   const snapshots = [...importers].flatMap((key) => {
     const hash = Number(key);
@@ -1493,8 +1531,11 @@ export function refillImportedTooltips(
       ...(plan.age && {
         age: {
           ...plan.age,
-          lines: [...plan.age.lines, ...plan.age.restored],
+          lines: plan.age.between,
           scope: { ...plan.age.scope, removed: [] },
+          // The state in the middle of this publish.
+          out: undefined,
+          replaces: undefined,
         },
       }),
     },
@@ -1672,6 +1713,15 @@ export function bundleInPlaceReview(
       }
   for (const entry of [...published.store.entries, ...saved.entries])
     for (const { body } of Object.values(entry.definitions)) collect(body);
+  // An export that English is about to lose can end without a reader, so Review needs its source.
+  if (fence.translationAge)
+    for (const [hash, { text }] of Object.entries(current)) {
+      const path = `live/tooltips/${hash}.json`;
+      if (!tree[path] || tree[path] === tree[`tooltips/${hash}.json`]) continue;
+      const kept = exportsOf(text.en?.text);
+      const out = exportsOf(pub.read<Tooltip>(tree, path)?.text.en?.text);
+      if (Object.keys(out).some((name) => !Object.hasOwn(kept, name))) targets.add(Number(hash));
+    }
   const reviewImports: Record<string, Tooltip> = {};
   for (const hash of targets) {
     if (hash === showcaseTooltipHash || globalsInPlaceLibraryText(hash) !== undefined) continue;
@@ -1684,7 +1734,11 @@ export function bundleInPlaceReview(
       if (document?.hash !== canonical || !tooltipSchema.safeParse(document).success) continue;
       reviewImports[hash] = document;
       // Its published text can import what no saved text and no published page names.
-      if (fence.translationAge) for (const { text } of Object.values(document.text)) collect(text);
+      if (fence.translationAge) {
+        for (const { text } of Object.values(document.text)) collect(text);
+        // Review asks for what a moved number shows under its own number as well.
+        targets.add(canonical);
+      }
     } catch {
       // The review can omit an unreadable import. Release planning still refuses it.
     }
@@ -1826,6 +1880,26 @@ export function bundleInPlaceReview(
         return found.length ? [[key(item), found]] : [];
       }),
     );
+  const removedLines = scope ? removedLinesAt(pub, tree) : [];
+  const readers = removedLines.length
+    ? publishedReaders({
+        live: input,
+        published: new Map(
+          publishedDocuments(pub, tree, input, 'review').map((document) => [document.hash, document]),
+        ),
+        lines: removedLines,
+        historical: historicalSecondaries(pub, tree, input),
+        definitions: withKeptDefinitions(
+          globalsInPlaceDefinitions(published.store.entries),
+          removedLines,
+        ),
+      })
+    : new Map<string, never>();
+  /** A shared text can have the name of one of another kind, so Review gets its ids. */
+  const idsOf = (names: readonly string[]) =>
+    published.store.entries.flatMap(({ id, name, tombstone }) =>
+      !tombstone && names.includes(name) ? [id] : [],
+    );
   return {
     globalsPending,
     pushed,
@@ -1833,7 +1907,18 @@ export function bundleInPlaceReview(
     reviewDefinitions,
     ...(scope && {
       translationAge: {
-        removedLines: removedLinesAt(pub, tree),
+        removedLines,
+        readers: Object.fromEntries(
+          [...readers].map(([key, found]) => [
+            key,
+            Object.fromEntries(
+              Object.entries(found).map(([lang, { tooltips, shared }]) => [
+                lang,
+                [...tooltips, ...idsOf(shared)],
+              ]),
+            ),
+          ]),
+        ),
         english: list(
           Object.values(input.perks),
           ({ hash }) => hash,

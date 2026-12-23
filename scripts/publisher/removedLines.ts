@@ -7,11 +7,13 @@ import {
   lineKey,
   linePast,
   lineReaders,
+  MissingGlobalTranslation,
   removedLinesPath,
   removedLinesSchema,
   resolveAlias,
   selectedInactiveMoves,
   translationTooOld,
+  UnpublishedGlobal,
   withKeptDefinitions,
   withRemovedLines,
   withTranslationAge,
@@ -20,6 +22,7 @@ import {
   type GlobalsInPlaceOptions,
   type InactiveMoves,
   type Lang,
+  type Line,
   type LineReaders,
   type LineView,
   type RemovedLine,
@@ -114,6 +117,8 @@ const releasedCanonical = (
   return drafts.has(canonical) || !live.perks[hash] ? canonical : liveCanonical(live, hash);
 };
 
+export type Replaces = (kind: keyof GlobalsInPlaceOptions['definitions'], name: string) => boolean;
+
 /** The sources of the age rule: the selected drafts, and what is published of every other one. */
 export function ageOptions(
   options: GlobalsInPlaceOptions,
@@ -121,8 +126,10 @@ export function ageOptions(
   published: (hash: number) => Tooltip | undefined,
   lines: readonly RemovedLine[],
   scope: AgeScope,
-  replaces?: (kind: keyof GlobalsInPlaceOptions['definitions'], name: string) => boolean,
+  replaces?: Replaces,
   testNativeBaseEnhanced = false,
+  /** What was out before this publish. A step in the middle of it does not count. */
+  out = live,
 ) {
   const drafts = new Map(scope.documents.map((document) => [document.hash, document]));
   const gone = new Set(scope.removed);
@@ -133,6 +140,7 @@ export function ageOptions(
     {
       at: scope.at,
       replaces,
+      past: lines.filter((line) => linePast(line, scope.at)),
       exportOptions: { testNativeBaseEnhanced },
       source: (hash) => {
         if (sources.has(hash)) return sources.get(hash);
@@ -141,13 +149,100 @@ export function ageOptions(
         const document = draft ?? (gone.has(canonical) ? undefined : published(canonical));
         const source = document && {
           document: released(document),
-          ...(!draft && { published: (lang: Lang) => publishedIn(live, canonical, lang) }),
+          ...(!draft && { published: (lang: Lang) => publishedIn(out, canonical, lang) }),
         };
         sources.set(hash, source);
         return source;
       },
     },
   );
+}
+
+type Historical = readonly { hash: number; lang: Lang; kind: string; name: string }[];
+
+const cellOf = (
+  live: LegacyInput,
+  document: Tooltip | undefined,
+  hash: number,
+  lang: Lang,
+  older: boolean,
+) => {
+  const text = document?.text[lang]?.text;
+  if (text === undefined) return undefined;
+  const main = text.replace(/\r/g, '');
+  const row = older ? liveCell(live, hash, lang) : undefined;
+  return {
+    main,
+    secondary: row && !row.englishFallback && row.secondary !== row.main ? row.secondary : main,
+  };
+};
+const memo = <T>(read: (hash: number, lang: Lang) => T) => {
+  const values = new Map<string, T>();
+  return (hash: number, lang: Lang) => {
+    const key = `${hash}/${lang}`;
+    if (!values.has(key)) values.set(key, read(hash, lang));
+    return values.get(key)!;
+  };
+};
+/** The filled older text no longer names the shared text it was filled from. */
+function withHistorical(
+  found: ReturnType<typeof lineReaders>,
+  texts: readonly Line[],
+  langs: readonly Lang[],
+  historical: Historical,
+  counts: (hash: number, lang: Lang) => boolean,
+) {
+  for (const use of historical) {
+    const line = texts.find(({ kind, name }) => kind === use.kind && name === use.name);
+    if (!line || !langs.includes(use.lang) || !counts(use.hash, use.lang)) continue;
+    const entry = (found.get(lineKey(line))![use.lang] ??= { tooltips: [], shared: [] });
+    if (!entry.tooltips.includes(use.hash)) entry.tooltips.push(use.hash);
+  }
+  return found;
+}
+
+/** Who reads which line in what is out now. Review gets the same answer with the bundle. */
+export function publishedReaders({
+  live,
+  published,
+  lines,
+  texts = lines.map((line) => ({
+    ...line,
+    text: { ...(line.kind !== 'tooltip' && { en: 'x' }), ...line.kept },
+  })),
+  historical,
+  langs = languages,
+  definitions,
+}: {
+  live: LegacyInput;
+  published: ReadonlyMap<number, Tooltip>;
+  /** The removed lines that what is out still follows. */
+  lines: readonly RemovedLine[];
+  /** The lines to look for. */
+  texts?: readonly Line[];
+  historical: Historical;
+  langs?: readonly Lang[];
+  /** The published shared texts, with the kept translations. */
+  definitions: GlobalsInPlaceOptions['definitions'];
+}) {
+  const counts = (hash: number, lang: Lang) => publishedIn(live, hash, lang);
+  const documents = memo((hash) => {
+    const document = published.get(hash);
+    return document && withRemovedLines(document, lines);
+  });
+  const found = lineReaders(
+    {
+      hashes: [...published.keys()].filter((hash) => globalsInPlaceLibraryText(hash) === undefined),
+      canonical: (hash) => liveCanonical(live, hash),
+      cell: memo((hash, lang) =>
+        counts(hash, lang) ? cellOf(live, documents(hash, 'en'), hash, lang, true) : undefined,
+      ),
+      definitions,
+    },
+    texts,
+    langs,
+  );
+  return withHistorical(found, texts, langs, historical, counts);
 }
 
 export interface LinePlanInput {
@@ -164,7 +259,7 @@ export interface LinePlanInput {
   current: readonly GlobalRecord[];
   lines: readonly RemovedLine[];
   /** Older published secondary text that was filled from a shared text. */
-  historical: () => readonly { hash: number; lang: Lang; kind: string; name: string }[];
+  historical: () => Historical;
   testNativeBaseEnhanced?: boolean;
 }
 export interface LinePlan {
@@ -185,6 +280,11 @@ type Candidate = RemovedLine & {
   /** Removed in some languages only: what the other ones still have. */
   others?: RemovedLine['kept'];
 };
+
+const needsShared = (error: unknown): boolean =>
+  error instanceof UnpublishedGlobal ||
+  error instanceof MissingGlobalTranslation ||
+  (error instanceof Error && !!error.cause && needsShared(error.cause));
 
 /** Rows 1 to 17 of the removed-line table, from one view of now and one of after this publish. */
 export function planLines(input: LinePlanInput): LinePlan {
@@ -282,59 +382,15 @@ export function planLines(input: LinePlanInput): LinePlan {
   );
   const afterHashes = hashes.filter((hash) => !gone.has(hash));
   const afterCanonical = (hash: number) => releasedCanonical(live, drafts, scope.aliases, hash);
-  const cell = (document: Tooltip | undefined, hash: number, lang: Lang, older: boolean) => {
-    const text = document?.text[lang]?.text;
-    if (text === undefined) return undefined;
-    const main = text.replace(/\r/g, '');
-    const row = older ? liveCell(live, hash, lang) : undefined;
-    return {
-      main,
-      secondary:
-        row && !row.englishFallback && row.secondary !== row.main ? row.secondary : main,
-    };
-  };
-  const memo = <T>(read: (hash: number, lang: Lang) => T) => {
-    const values = new Map<string, T>();
-    return (hash: number, lang: Lang) => {
-      const key = `${hash}/${lang}`;
-      if (!values.has(key)) values.set(key, read(hash, lang));
-      return values.get(key)!;
-    };
-  };
-  const readers = (
-    view: Pick<LineView, 'cell' | 'canonical' | 'hashes' | 'definitions'>,
-    counts: (hash: number, lang: Lang) => boolean,
-  ) => {
-    const found = lineReaders({ ...view, cell: memo(view.cell) }, texts, scoped);
-    // The filled older text no longer names the shared text it was filled from.
-    for (const use of historical) {
-      const line = texts.find(
-        ({ kind, name }) => kind === use.kind && name === use.name,
-      );
-      if (!line || !scoped.includes(use.lang) || !counts(use.hash, use.lang)) continue;
-      const entry = (found.get(lineKey(line))![use.lang] ??= { tooltips: [], shared: [] });
-      if (!entry.tooltips.includes(use.hash)) entry.tooltips.push(use.hash);
-    }
-    return found;
-  };
+  const cell = (document: Tooltip | undefined, hash: number, lang: Lang, older: boolean) =>
+    cellOf(live, document, hash, lang, older);
+  const readers = (view: LineView, counts: (hash: number, lang: Lang) => boolean) =>
+    withHistorical(lineReaders({ ...view, cell: memo(view.cell) }, texts, scoped), texts, scoped, historical, counts);
   const beforeDefinitions = withKeptDefinitions(input.before.definitions, lines);
-  const beforeDocument = new Map(
-    hashes.flatMap((hash) => {
-      const document = published.get(hash);
-      return document ? [[hash, withRemovedLines(document, lines)] as const] : [];
-    }),
-  );
   const isPublished = (hash: number, lang: Lang) => publishedIn(live, hash, lang);
-  const now = readers(
-    {
-      hashes,
-      canonical: (hash) => liveCanonical(live, hash),
-      cell: (hash, lang) =>
-        isPublished(hash, lang) ? cell(beforeDocument.get(hash), hash, lang, true) : undefined,
-      definitions: beforeDefinitions,
-    },
-    isPublished,
-  );
+  const now = publishedReaders({
+    live, published, lines, texts, historical, langs: scoped, definitions: beforeDefinitions,
+  });
 
   const chosen = new Set([...drafts.keys(), ...gone]);
   const changed = new Set(selected.map(({ id }) => id));
@@ -379,10 +435,28 @@ export function planLines(input: LinePlanInput): LinePlan {
       (kind, name) => replaced.has(`${kind}/${name}`),
       input.testNativeBaseEnhanced,
     );
+    let retired = false;
+    const retire = (line: Candidate, lang: Lang) => {
+      delete line.kept[lang];
+      retired = true;
+    };
+    for (const line of candidates)
+      if (line.kind === 'tooltip')
+        for (const lang of Object.keys(line.kept) as Lang[])
+          if (scoped.includes(lang) && !options.complete(line.hash, line.name, lang))
+            retire(line, lang);
+    if (retired) continue;
     const document = (hash: number) => drafts.get(hash) ?? published.get(hash);
-    const translated = memo((hash, lang) =>
-      lang === 'en' ? !!document(hash)?.text.en : options.translated(hash, lang),
-    );
+    const translated = memo((hash, lang) => {
+      if (lang === 'en') return !!document(hash)?.text.en;
+      try {
+        return options.translated(hash, lang);
+      } catch (error) {
+        // A selected text can need a shared text that this attempt leaves out. Its export says so.
+        if (needsShared(error)) return false;
+        throw error;
+      }
+    });
     after = readers(
       {
         hashes: afterHashes,
@@ -397,7 +471,6 @@ export function planLines(input: LinePlanInput): LinePlan {
       },
       (hash, lang) => !chosen.has(hash) && isPublished(hash, lang) && translated(hash, lang),
     );
-    let retired = false;
     for (const line of candidates)
       for (const lang of Object.keys(line.kept) as Lang[]) {
         if (!scoped.includes(lang)) continue;
@@ -406,8 +479,7 @@ export function planLines(input: LinePlanInput): LinePlan {
           !(line.origin === 'pending' && linePast(line, scope.at) && touched(line, lang))
         )
           continue;
-        delete line.kept[lang];
-        retired = true;
+        retire(line, lang);
       }
     if (!retired) break;
   }
@@ -512,7 +584,12 @@ export function planLines(input: LinePlanInput): LinePlan {
       if (lang in line.kept) continue;
       const readers = now.get(lineKey(line))![lang]?.tooltips ?? [];
       for (const hash of readers) refill.add(hash);
-      if (line.kind === 'tooltip' && stored.has(`${lineKey(line)}/${lang}`)) refill.add(line.hash);
+      // Its own page can come back as well: the line can have needed what is missing.
+      if (
+        line.kind === 'tooltip' &&
+        (line.origin === 'english' || stored.has(`${lineKey(line)}/${lang}`))
+      )
+        refill.add(line.hash);
     }
     const record: Partial<Candidate> = { ...line };
     delete record.origin;

@@ -1,0 +1,421 @@
+import { appendFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { stableStringify, type Tooltip } from '@clarity/core';
+import { buildLegacy } from '../../../../../packages/export/src/legacy.js';
+import { formatV2Text } from '../../../../../scripts/publisher/testInPlace.js';
+import { globalKey } from './globalsPending';
+import {
+  allUses, pageOf, publish, translations,
+  type Block, type Cell, type Language, type Name, type Publish, type Shared, type Source, type State, type Use,
+} from './testTranslationModel';
+import { day, iso, world, type Result, type Texts } from './testTranslationWorld';
+
+/**
+ * Random histories of saves and publishes. After every step the pages in both files, the refusals,
+ * and Review must be what the second model (testTranslationModel) reads from the rule.
+ *
+ * More of them: `HISTORIES=500:40,7 npx vitest run <this file>` runs 40 from seed 500 and seed 7, and
+ * `HISTORY_LOG=<file>` collects what they covered.
+ */
+const seeds = (process.env.HISTORIES ?? '1:4').split(',').flatMap((part) => {
+  const [first, count = 1] = part.split(':').map(Number);
+  return Array.from({ length: count }, (_, i) => first! + i);
+});
+const hashes = [140, 142, 143, 144, 145];
+const languages = ['en', 'de', 'fr'] as const;
+const names = ['Beta', 'Barrier', 'Note'] as const;
+
+const random = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+};
+
+/** The markup of a text. */
+function markup({ words, uses, blocks }: Pick<Cell, 'words' | 'uses' | 'blocks'>): string {
+  const inline = uses.flatMap((use) =>
+    'shared' in use && use.shared !== 'Barrier'
+      ? [use.shared === 'Beta' ? '#Beta' : '<title see [Note] />']
+      : [],
+  );
+  return [
+    [...words, ...inline].join(' '),
+    ...uses.flatMap((use) =>
+      'from' in use
+        ? [`import ${use.name} from ${use.from}`]
+        : use.shared === 'Barrier' ? ['import Barrier from global'] : [],
+    ),
+    ...blocks.map(({ name, hidden, word, uses }) =>
+      `export ${hidden ? 'hidden ' : ''}${name} (\n${markup({ words: [word], uses, blocks: [] })}\n)`),
+  ].join('\n');
+}
+
+async function history(seed: number) {
+  const next = random(seed);
+  for (let i = 0; i < 5; i++) next();
+  const chance = (part: number) => next() < part;
+  const pick = <T,>(items: readonly T[]) => items[Math.floor(next() * items.length)]!;
+  const w = await world({ note: true });
+  // New texts can no longer have `export hidden`, so most histories only have plain blocks.
+  const hidden = chance(0.25) ? 0.4 : 0;
+  const start = w.time();
+  const steps: string[] = [];
+  const note = (text: string) => steps.push(`day ${((w.time() - start) / day).toFixed(4)} ${text}`);
+  const covered: Record<string, number> = {};
+  const cover = (what: string) => (covered[what] = (covered[what] ?? 0) + 1);
+  let sequence = 0;
+
+  const drafts = new Map<number, Source>();
+  const sharedDrafts = new Map<Shared, Source & { removed?: boolean }>();
+  let state: State = { tooltips: new Map(), shown: new Set(), shared: new Map(), lines: [], alias: 140 };
+  let alias = 140;
+  let waiting: { hash: number; base: Tooltip; proposed: Tooltip; cells: Partial<Record<Language, Cell>>; version: number } | undefined;
+
+  /** `source` with new texts: new English starts the clock of what it replaces. */
+  const edited = <T extends Source>(source: T | undefined, cells: Partial<Record<Language, Cell>>, version?: number): T => {
+    const result = { ...source, cells: { ...source?.cells }, replaced: [...(source?.replaced ?? [])] } as T;
+    if (cells.en) {
+      const old = result.cells.en?.version ?? -1;
+      if (old >= 0) result.replaced[old] = w.time();
+      result.cells.en = { ...cells.en, version: old + 1 };
+    }
+    for (const lang of translations)
+      if (cells[lang]) result.cells[lang] = { ...cells[lang], version: version ?? result.cells.en!.version };
+    return result;
+  };
+  const text = (hash: number, lang: Language): Cell => {
+    const own = ++sequence;
+    const many = lang === 'en' ? 0.45 : 1;
+    const lower = hashes.filter((other) => other < hash);
+    const numbered = (from: number) => (hash > 142 && from === alias && chance(0.5) ? 999 : from);
+    const uses: Use[] = [
+      ...names.flatMap((shared) => (chance(0.22 * many) && (shared !== 'Barrier' || hash !== 140) ? [{ shared }] : [])),
+      ...lower.flatMap((from) => (chance(0.2 * many) ? [{ from: numbered(from), name: 'main' as const }] : [])),
+      ...lower.flatMap((from) =>
+        (['Info', 'Own'] as const).flatMap((name) => (chance(0.2 * many) ? [{ from: numbered(from), name }] : [])),
+      ),
+    ];
+    const blocks = (['Info', 'Own'] as const).flatMap((name): Block[] =>
+      chance(lang === 'en' ? 0.62 : 0.72)
+        ? [{
+            name, hidden: chance(hidden), word: `${lang}${name}${hash}v${own}`,
+            uses: [
+              ...(chance(0.15 * many) ? [{ shared: 'Beta' as const }] : []),
+              ...(lower.length && chance(0.15 * many) ? [{ from: pick(lower), name: pick(['Info', 'Own'] as const) }] : []),
+            ],
+          }]
+        : [],
+    );
+    return { words: [`${lang}T${hash}v${own}`], uses, blocks, version: 0 };
+  };
+  /** English keeps its words and only takes a wrapper off, renames a block, or drops one. */
+  const reshaped = (cell: Cell): Cell => {
+    const blocks = [...cell.blocks];
+    const at = Math.floor(next() * blocks.length);
+    const [block] = blocks.splice(at, 1);
+    if (!block) return cell;
+    const other: Name = block.name === 'Info' ? 'Own' : 'Info';
+    const how = pick(['unwrap', 'rename', 'remove']);
+    cover(`${block.hidden ? 'hidden' : 'plain'} ${how}`);
+    if (how === 'rename' && !blocks.some(({ name }) => name === other)) blocks.push({ ...block, name: other });
+    return {
+      ...cell,
+      words: [`enT0v${++sequence}`, ...cell.words, ...(how === 'unwrap' ? [block.word] : [])],
+      uses: how === 'unwrap' ? [...cell.uses, ...block.uses.filter((use) => !cell.uses.some((same) => stableStringify(same) === stableStringify(use)))] : cell.uses,
+      blocks,
+    };
+  };
+  const written = (cells: Partial<Record<Language, Cell>>): Texts =>
+    Object.fromEntries(Object.entries(cells).map(([lang, cell]) => [lang, markup(cell)]));
+  const save = (hash: number, cells: Partial<Record<Language, Cell>>) => {
+    w.pass(1);
+    drafts.set(hash, edited(drafts.get(hash), cells));
+    w.save(hash, written(cells));
+    note(`save ${hash} ${JSON.stringify(written(cells))}`);
+  };
+  const saveShared = (name: Shared, langs: readonly Language[], uses = true) => {
+    w.pass(1);
+    const cells = Object.fromEntries(
+      langs.map((lang) => [lang, {
+        words: [`${lang}${name}V${++sequence}`],
+        uses: [
+          ...(uses && name !== 'Beta' && chance(lang === 'en' ? 0.1 : 0.3) ? [{ shared: 'Beta' as const }] : []),
+          ...(uses && name === 'Barrier' && chance(lang === 'en' ? 0.1 : 0.35) ? [{ from: 140, name: pick(['Info', 'Own', 'main'] as const) }] : []),
+        ],
+        blocks: [], version: 0,
+      } satisfies Cell]),
+    );
+    const draft = edited(sharedDrafts.get(name), cells);
+    delete draft.removed;
+    sharedDrafts.set(name, draft);
+    w.text(name, written(cells));
+    note(`shared ${name} ${JSON.stringify(written(cells))}`);
+  };
+
+  const fail = (message: string): never => {
+    throw new Error(`seed ${seed}: ${message}\n  ${steps.join('\n  ')}\n  lines ${JSON.stringify(state.lines)}\n  stored ${JSON.stringify(w.kept())}`);
+  };
+  const check = (what: string, got: string, expected: string) => {
+    if (got !== expected) fail(`${what}\n    is     ${got}\n    wanted ${expected}`);
+  };
+  /** Both files, and the raw markup that must never reach them. */
+  const checkFiles = () => {
+    const live = w.live();
+    const file = JSON.parse(Buffer.from(buildLegacy(live, 'clarity')).toString());
+    for (const [hash, { cells }] of state.tooltips)
+      for (const lang of languages) {
+        if (!cells[lang]) continue;
+        const page = pageOf(state, hash, lang);
+        check(`page ${hash} ${lang}`, w.page(hash, lang), page);
+        const row = live.perks[hash]!;
+        const english = 'editor' in row && !!row.editor[lang]!.englishFallback;
+        if (lang !== 'en') check(`mark ${hash} ${lang}`, english ? 'English' : 'own', state.shown.has(`${hash} ${lang}`) ? 'own' : 'English');
+        if (english) cover('page in English');
+        for (const text of [formatV2Text(live, hash, lang), JSON.stringify(file[hash].descriptions[lang])])
+          if (/import |#Beta|Barrier from|export |undefined|\[Note\]/.test(text)) fail(`raw markup in ${hash} ${lang}: ${text}`);
+      }
+    if (/"replaced"|removedAt|"kept"|translationAge/.test(stableStringify(live))) fail('a record is in the live file');
+  };
+  const checkReview = (pages: readonly (readonly [string, readonly string[]])[], from: State) => {
+    for (const [what, shown] of pages) {
+      const [hash, lang] = what.split(' ');
+      // A translation that was never published has no page yet.
+      if (!from.tooltips.get(Number(hash))?.cells[lang as Language]) continue;
+      check(`Review ${what}`, shown.join(' '), pageOf(from, Number(hash), lang as Language));
+    }
+  };
+  type Attempt = Omit<Publish, 'at' | 'alias' | 'saved'>;
+  /** A scheduled publish that was refused stays where it is until someone takes it back. */
+  const stuck: { by: number; uses: Use[] }[] = [];
+  const savedEnglish = () => [
+    ...stuck,
+    ...[...drafts].map(([by, { cells }]) => ({ by, uses: allUses(cells.en) })),
+    ...[...sharedDrafts].flatMap(([by, { cells, removed }]) => (removed ? [] : [{ by, uses: allUses(cells.en) }])),
+  ];
+  const settle = (attempt: Attempt, result: Result) => {
+    const said = [
+      result.error,
+      ...(result.globalRefusals ?? []).map(({ error }) => error),
+      ...(result.outcomes ?? []).map(({ error }) => error),
+    ].filter(Boolean).join(' | ');
+    note(`  ${result.status} ${said}`);
+    const at = w.time();
+    const saved = savedEnglish();
+    const all = publish(state, { ...attempt, at, alias, saved });
+    // A shared text waits for another one that is saved (again) and not published yet.
+    for (const [by, source] of attempt.shared)
+      for (const lang of languages)
+        for (const use of allUses(source?.cells[lang]))
+          if ('shared' in use && !state.shared.has(use.shared) && !attempt.shared.has(use.shared) && !sharedDrafts.get(use.shared)!.removed)
+            all.refusals.push({ name: use.shared, by: [by], lang });
+    // Shared texts go out before tooltips, also with the rule off: one that needs an English block
+    // which its tooltip only gets in this publish waits for the next one.
+    if (said.includes("in a way that can't be published"))
+      for (const [by, source] of attempt.shared)
+        for (const use of allUses(source?.cells.en))
+          if ('from' in use && use.name !== 'main' && attempt.tooltips.has(use.from) && !state.tooltips.get(use.from)?.cells.en?.blocks.some(({ name }) => name === use.name)) {
+            cover('shared text before its block');
+            all.refusals.push({ name: "in a way that can't be published", by: [by], lang: 'en' });
+          }
+    for (const id of all.idle) note(`  ${id} could be back`);
+    if (!said) {
+      if (all.refusals.length) fail(`published, but wanted a refusal: ${JSON.stringify(all.refusals)}`);
+      state = all.next;
+      return true;
+    }
+    cover('refusal');
+    if (!all.refusals.length) fail(`refused, but the rule allows it: ${said}`);
+    // Without a shared text that has to stay out, the rest can have another reason.
+    const later = publish(state, {
+      ...attempt, at, alias, saved,
+      shared: new Map([...attempt.shared].filter(([name]) => !all.refusals.some(({ by }) => by.includes(name)))),
+    }).refusals;
+    if (![...all.refusals, ...later].some(({ name, by }) => said.includes(name) || by.some((id) => said.includes(`T${id} `)))) fail(`refused for another reason than ${JSON.stringify(all.refusals)}`);
+    if (['done', 'unchanged'].includes(result.status)) {
+      // The rest of the publish went on without what was refused.
+      const ids = new Set((result.globalRefusals ?? []).map(({ id }) => id));
+      const refused = new Set((result.outcomes ?? []).filter(({ error }) => error).map(({ hash }) => hash));
+      const rest = {
+        ...attempt,
+        tooltips: new Map([...attempt.tooltips].filter(([hash]) => !refused.has(hash))),
+        shared: new Map([...attempt.shared].filter(([name]) => !ids.has(w.idOf(name)!))),
+      };
+      const some = publish(state, { ...rest, at, alias, saved });
+      if (some.refusals.length) fail(`published in part, but wanted a refusal: ${JSON.stringify(some.refusals)}`);
+      cover('publish in part');
+      state = some.next;
+    }
+    return false;
+  };
+
+  w.alias(140);
+  w.save(141, { en: 'enP', de: 'deP' });
+  // The first English of a shared text uses nothing, so that the first publish cannot be refused.
+  for (const name of names) saveShared(name, languages, false);
+  for (const hash of hashes)
+    save(hash, Object.fromEntries(
+      languages.filter((lang) => lang === 'en' || chance(0.9)).map((lang) => {
+        const cell = text(hash, lang);
+        if (lang !== 'en') return [lang, cell];
+        const blocks = (['Info', 'Own'] as const).map((name) => ({ name, hidden: chance(hidden), word: `en${name}${hash}v${sequence}`, uses: [] }));
+        return [lang, { ...cell, uses: [], blocks }];
+      }),
+    ));
+  const everything = (): Attempt => ({
+    tooltips: new Map(drafts), shared: new Map([...sharedDrafts].map(([name, source]) => [name, source])), languages,
+  });
+  settle(everything(), await w.publish([...hashes, 141], { globals: true, names }));
+  checkFiles();
+
+  const dirty = new Set<number | Shared>();
+  for (let step = 0; step < 14; step++) {
+    w.pass(Math.floor(next() * 32 * day) + 1);
+    for (let i = Math.floor(next() * 3); i >= 0; i--) {
+      const hash = pick(hashes);
+      const lang = pick(languages);
+      const old = drafts.get(hash)!.cells[lang];
+      if (lang === 'en' && chance(0.45)) save(hash, { en: reshaped(old!) });
+      // The same words again: the translation is confirmed.
+      else if (lang !== 'en' && old && chance(0.2)) save(hash, { [lang]: old });
+      else if (chance(0.15)) save(hash, { en: text(hash, 'en'), de: text(hash, 'de') });
+      else save(hash, { [lang]: text(hash, lang) });
+      dirty.add(hash);
+    }
+    if (chance(0.4)) {
+      const name = pick(names);
+      const removed = sharedDrafts.get(name)!.removed;
+      if (!removed && chance(0.45)) {
+        sharedDrafts.get(name)!.removed = true;
+        w.text(name, null);
+        note(`remove ${name}`);
+      } else saveShared(name, removed ? languages : pick<readonly Language[]>([['en'], ['de'], ['fr'], ['en', 'de']]));
+      dirty.add(name);
+    }
+    if (chance(0.15)) {
+      alias = pick([140, 142]);
+      w.alias(alias);
+      note(`999 shows ${alias}`);
+      if (chance(0.7)) dirty.add(alias);
+    }
+    const settled = hashes.filter((hash) => stableStringify(w.stored(hash)!.text) === stableStringify(w.read(`live/tooltips/${hash}.json`).text));
+    // A tooltip with saved changes that wait refuses a scheduled publish.
+    if (!waiting && settled.length && chance(0.3)) {
+      const hash = pick(settled);
+      const lang = pick(languages);
+      const base = w.stored(hash)!;
+      const cells = { [lang]: text(hash, lang) };
+      const stamp = { updatedAt: iso(w.time()), updatedBy: 'alice' };
+      const proposed = structuredClone(base);
+      proposed.text[lang] = {
+        text: markup(cells[lang]!), ...stamp,
+        ...(lang !== 'en' && { sourceUpdatedAt: base.text.en!.updatedAt }),
+      };
+      waiting = { hash, base, proposed, cells, version: drafts.get(hash)!.cells.en!.version };
+      note(`schedule ${hash} ${JSON.stringify(written(cells))}`);
+    }
+    // Often exactly at the end of some 90 days, or a moment later.
+    const ends = [
+      ...state.lines.map(({ removedAt }) => removedAt),
+      ...[...state.tooltips.values(), ...state.shared.values()].flatMap(({ replaced }) => replaced),
+    ].flatMap((at) => (at ? [at + 90 * day, at + 90 * day + 1] : [])).filter((at) => at > w.time());
+    if (ends.length && chance(0.5)) w.pass(pick(ends) - w.time());
+    // Some rows wait, so a removal can meet texts that were saved but never published.
+    const chosen = [...dirty].filter(() => chance(0.65));
+    const kind = next();
+    if (waiting && kind < 0.35) {
+      const { hash, base, proposed, cells, version } = waiting;
+      waiting = undefined;
+      if (stableStringify(w.stored(hash)) !== stableStringify(base)) continue;
+      const source = edited(drafts.get(hash), cells, version);
+      // A schedule stores the text that it replaces too.
+      const before = allUses(drafts.get(hash)!.cells.en);
+      // Only the scheduled texts replace what is out, beside what is saved.
+      note(`scheduled publish of ${hash}`);
+      cover('scheduled publish');
+      const out = state.tooltips.get(hash)!;
+      const live = { ...source, cells: { ...out.cells, ...Object.fromEntries(Object.keys(cells).map((lang) => [lang, source.cells[lang as Language]])) } };
+      if (settle({ tooltips: new Map([[hash, live]]), shared: new Map(), languages }, await w.batch([{ hash, base, proposed }]))) {
+        drafts.set(hash, source);
+      } else stuck.push({ by: hash, uses: [...allUses(source.cells.en), ...before] });
+      if (drafts.get(hash) !== source && w.stored(hash)!.text.en!.updatedAt !== base.text.en!.updatedAt) drafts.set(hash, source);
+      checkFiles();
+      continue;
+    }
+    // A translator cannot publish the retired `export hidden`.
+    if (kind > 0.75 && !hidden) {
+      const lang = pick(translations);
+      const hash = pick(hashes);
+      const draft = drafts.get(hash)!;
+      const out = state.tooltips.get(hash)!;
+      // A translator publishes beside the English that is out.
+      if (draft.cells.en!.version !== out.cells.en!.version || !draft.cells[lang] || JSON.stringify(draft.cells[lang]) === JSON.stringify(out.cells[lang])) continue;
+      note(`translator publishes ${lang} of ${hash}`);
+      cover('publish in one language');
+      let result: Result = { status: 'done' };
+      try {
+        await w.translate([hash], lang);
+      } catch (error) {
+        result = { status: 'rejected', error: (error as Error).message };
+      }
+      // Its marker counts the numbers that lead to it, so after one moved an editor publishes first.
+      if (result.error?.includes('could not be verified')) continue;
+      settle({ tooltips: new Map([[hash, draft]]), shared: new Map(), languages: [lang] }, result);
+      checkFiles();
+      continue;
+    }
+    if (!chosen.length) continue;
+    const data = w.editorData();
+    const pending = data.bundle.globalsPending!.filter(({ name }) => chosen.includes(name as Shared));
+    const rows = chosen.filter((id): id is number => typeof id === 'number');
+    const attempt: Attempt = {
+      tooltips: new Map(rows.map((hash) => [hash, drafts.get(hash)!])),
+      shared: new Map(pending.map(({ name }) => {
+        const draft = sharedDrafts.get(name as Shared)!;
+        return [name as Shared, draft.removed ? null : draft];
+      })),
+      languages,
+    };
+    if (!rows.length && !pending.length) continue;
+    note(`publish ${[...rows, ...pending.map(({ name }) => name)].join(', ')}`);
+    const selected = new Set([...rows, ...pending.map(({ id }) => globalKey(id))]);
+    checkReview(w.reviewed([...state.tooltips.keys()], data, 'live', new Set()), state);
+    // Review does not offer a shared text that cannot be published on its own.
+    const offered = pending.every(({ refusal }) => !refusal);
+    const pages = offered ? w.reviewed(rows, data, 'next', selected) : [];
+    const complete = settle(attempt, await w.publish(rows, { globals: pending.length > 0, names: pending.map(({ name }) => name) }));
+    checkFiles();
+    if (complete) {
+      cover('publish');
+      checkReview(pages, state);
+      for (const id of chosen) dirty.delete(id);
+    } else if (chance(0.7))
+      // Someone repairs what was refused.
+      for (const hash of rows) {
+        const cells = Object.entries(drafts.get(hash)!.cells).filter(([lang]) => lang === 'en' || chance(0.4));
+        save(hash, Object.fromEntries(cells.map(([lang]) => [lang, {
+          words: [`${lang}T${hash}v${++sequence}`], uses: [], version: 0,
+          blocks: (['Info', 'Own'] as const).map((name) => ({ name, hidden: false, word: `${lang}${name}${hash}v${sequence}`, uses: [] })),
+        }])));
+      }
+    for (const line of state.lines) {
+      if (Object.keys(line.kept).length) cover('kept line');
+      if (w.time() > line.removedAt + 90 * day) cover('line past 90 days');
+    }
+  }
+  return covered;
+}
+
+describe('random histories', () => {
+  it.each(seeds)('seed %i', async (seed) => {
+    const log = (text: string) => process.env.HISTORY_LOG && appendFileSync(process.env.HISTORY_LOG, `${text}\n`);
+    try {
+      const covered = await history(seed);
+      log(`seed ${seed} ok ${JSON.stringify(covered)}`);
+      expect(Object.keys(covered).length).toBeGreaterThan(0);
+    } catch (error) {
+      log(`seed ${seed} FAIL ${(error as Error).stack}`);
+      throw error;
+    }
+  }, 60_000);
+});

@@ -112,6 +112,6 @@ it('judges a translation in the worker by the rule that came with its data', asy
     return usesEnglishFallback(outdated, 'de');
   };
   expect(send(1)).toBe(true);
-  expect(send(2, { removedLines: [], english: {}, usableUntil: {} })).toBe(false);
+  expect(send(2, { removedLines: [], readers: {}, english: {}, usableUntil: {} })).toBe(false);
   expect(send(3)).toBe(true);
 });

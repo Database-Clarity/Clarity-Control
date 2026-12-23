@@ -71,12 +71,21 @@ export function definesLine(document: Tooltip | null | undefined, line: RemovedL
   return Object.hasOwn(names, line.name);
 }
 
+/**
+ * A text without an export block. The words of a block that shows on the page stay: only a hidden
+ * one goes as a whole.
+ */
 function withoutExport(text: string, name: string): string {
   let result = '';
   let at = 0;
   for (const { from, to } of markupBlocks(text, exportOpen)) {
-    if (exportName(text.slice(from, to)) !== name) continue;
+    const block = text.slice(from, to);
+    if (exportName(block) !== name) continue;
     result += text.slice(at, from);
+    if (!block.startsWith('export hidden ')) {
+      const words = block.split('\n').slice(1, -1).join('\n');
+      result += words && text[to] === '\n' ? `${words}\n` : words;
+    }
     // The line break after the block belongs to it.
     at = text[to] === '\n' ? to + 1 : to;
   }
@@ -85,7 +94,7 @@ function withoutExport(text: string, name: string): string {
 
 /**
  * The published text of a tooltip with its removed lines applied: a language that keeps a line
- * has it (hidden when its own text no longer does), any other language has it no more.
+ * has it (hidden when its own text no longer does), any other language can no longer be asked for it.
  */
 export function withRemovedLines(tooltip: Tooltip, lines: readonly RemovedLine[]): Tooltip {
   const own = lines.filter((line) => line.kind === 'tooltip' && line.hash === tooltip.hash);

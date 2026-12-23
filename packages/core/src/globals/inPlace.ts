@@ -30,7 +30,10 @@ export interface GlobalsInPlaceOptions {
   definitions: GlobalsInPlaceDefinitions;
   unavailable?: Partial<Record<Kind, ReadonlySet<string>>>;
   importFallback?: (source: string, language: Lang) => MissingGlobalTranslation | undefined;
-  /** Observes each shared text the resolver reads. */
+  /**
+   * Observes each shared text the resolver reads. While observing, a text of any age counts, and
+   * one that is missing is empty: the reads after it count as well.
+   */
   onRead?: (kind: Kind, name: string) => void;
   /**
    * The translation age rule, where it is on: the moment that judges this tooltip's own
@@ -343,7 +346,7 @@ export function resolveGlobalsInPlace(
     if (!entries || !Object.hasOwn(entries, name)) return;
     const entry = entries[name];
     if (needed) onRead?.(kind, name);
-    const selected = globalsInPlaceDefinition(entry, language);
+    const selected = onRead ? (entry[language] ?? { body: '' }) : globalsInPlaceDefinition(entry, language);
     if (!selected && needed)
       throw new MissingGlobalTranslation(
         kind,
@@ -360,6 +363,7 @@ export function resolveGlobalsInPlace(
       /^import ([A-z0-9 ]+?) from global *$/gm,
       (_line, rawName: string) => {
         const name = rawName.trim();
+        if (onRead && (active.has(name) || !Object.hasOwn(definitions.exports ?? {}, name))) return '';
         if (active.has(name)) throw new Error(`Remove the cycle in shared export ${name}.`);
         if (authored) requirePublished('exports', name);
         const body = lookup('exports', name);

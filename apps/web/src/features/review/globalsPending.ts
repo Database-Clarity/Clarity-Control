@@ -4,7 +4,6 @@ import {
   exportsOf,
   lineKey,
   linePast,
-  lineReaders,
   showcaseTooltipHash,
   globalsInPlaceDefinition,
   globalsInPlaceLibraryText,
@@ -319,18 +318,24 @@ export function publishedCell(
   // What is out now cannot tell from its text that it is in English already.
   if (rule && !judged && data.bundle.translationAge!.english[tooltip.hash]?.includes(lang))
     return { ...publishedCell(data, tooltip, 'en', side, selected, judged), language: 'en' };
-  try {
+  const read = (document: Tooltip) => {
     const exported = exportLegacy(
-      [tooltip],
+      [document],
       0,
       undefined,
       {},
       {
-        globalsInPlace: rule ? { ...options, translationAge: () => rule(judged) } : options,
+        globalsInPlace: rule ? { ...options, translationAge: (hash, language) => rule(judged, hash, language) } : options,
         preserveMarkupForPreview: true,
       },
-    )[tooltip.hash];
-    const cell = exported && !isLegacyAliasStub(exported) ? exported.editor[lang] : undefined;
+    )[document.hash];
+    return exported && !isLegacyAliasStub(exported) ? exported.editor[lang] : undefined;
+  };
+  try {
+    let cell = read(tooltip);
+    // A block that ended with its line in English no longer needs anything.
+    const released = cell?.englishFallback ? options.released?.(tooltip) : undefined;
+    if (released && released !== tooltip) cell = read(released);
     if (cell) return { text: cell.main, language: cell.englishFallback ? 'en' : lang };
   } catch {
     // Leave invalid source visible in Review so the author can fix it.
@@ -396,13 +401,15 @@ function withAge(
 ): ImportOptions {
   const { removedLines, english, usableUntil } = data.bundle.translationAge!;
   const at = Date.now();
-  const lines = side === 'live' ? removedLines : linesAfter(data, removedLines, source, selected, at);
+  const lines = side === 'live' ? [...removedLines] : linesAfter(data, removedLines, selected, at);
   const tooOld = new Set<string>();
   const pending = new Map((data.bundle.globalsPending ?? []).map((entry) => [entry.id, entry]));
   for (const { id, kind, name, definitions } of data.bundle.globals?.entries ?? []) {
     const change = pending.get(id);
-    // A selected global is judged by its saved dates, any other one by the published dates.
-    const chosen = side === 'next' && change && selected?.has(globalKey(id));
+    // A selected global is judged by its saved dates. Any other one, and one that English removes,
+    // by the published dates.
+    const chosen =
+      side === 'next' && change && !removesEnglish(change) && selected?.has(globalKey(id));
     for (const lang of languages) {
       if (lang === 'en') continue;
       const until = usableUntil[id]?.[lang];
@@ -414,37 +421,62 @@ function withAge(
         tooOld.add(`${kind}/${chosen ? name : (change?.previousName ?? name)}/${lang}`);
     }
   }
-  const lined = (hash: number) => {
-    const input = source(hash);
-    return input && { ...input, document: withRemovedLines(input.document, lines) };
-  };
-  const { rule, ...options } = withTranslationAge(
-    { ...definitions, definitions: withKeptDefinitions(definitions.definitions, lines) },
-    {
-      at,
-      source: (hash) => {
-        const input = lined(hash);
-        return (
-          input && {
-            document: input.document,
-            ...(!input.draft && {
-              published: (lang: Lang) => !english[input.document.hash]?.includes(lang),
-            }),
-          }
-        );
+  const read = (lines: readonly RemovedLine[]) => {
+    const lined = (hash: number) => {
+      const input = source(hash);
+      return input && { ...input, document: withRemovedLines(input.document, lines) };
+    };
+    const { rule, complete, ...options } = withTranslationAge(
+      {
+        ...definitions,
+        definitions: withKeptDefinitions(definitions.definitions, lines),
+        released: (document) => withRemovedLines(document, lines),
       },
-      expired: (kind, name, lang) => tooOld.has(`${kind}/${name}/${lang}`),
-      exportOptions: { preserveMarkupForPreview: true },
-    },
-  );
-  return { options, source: lined, rule };
+      {
+        at,
+        source: (hash) => {
+          const input = lined(hash);
+          return (
+            input && {
+              document: input.document,
+              ...(!input.draft && {
+                published: (lang: Lang) => !english[input.document.hash]?.includes(lang),
+              }),
+            }
+          );
+        },
+        past: lines.filter((line) => linePast(line, at)),
+        expired: (kind, name, lang) => tooOld.has(`${kind}/${name}/${lang}`),
+        exportOptions: { preserveMarkupForPreview: true },
+      },
+    );
+    return { options, source: lined, rule, complete };
+  };
+  let result = read(lines);
+  if (side === 'live') return result;
+  for (;;) {
+    let ended = false;
+    for (const [index, line] of lines.entries()) {
+      if (line.kind !== 'tooltip') continue;
+      const kept = Object.entries(line.kept).filter(([lang]) =>
+        result.complete(line.hash, line.name, lang as Lang),
+      );
+      if (kept.length === Object.keys(line.kept).length) continue;
+      lines[index] = { ...line, kept: Object.fromEntries(kept) };
+      ended = true;
+    }
+    if (!ended) return result;
+    result = read(lines);
+  }
 }
+
+const removesEnglish = ({ change, languages: { en } }: PendingGlobal) =>
+  change === 'removed' || (!!en?.before && en.after === null);
 
 /** The removed lines once the selected rows are published: their own removals join. */
 function linesAfter(
-  { bundle, aliases }: EditorData,
+  { bundle }: EditorData,
   removed: readonly RemovedLine[],
-  source: ImportOptions['source'],
   selected: ReadonlySet<number> | undefined,
   at: number,
 ): RemovedLine[] {
@@ -457,47 +489,30 @@ function linesAfter(
     return !!selected?.has(globalKey(line.id)) && !entry?.tombstone && !!entry?.definitions.en;
   };
   const lines = removed.filter((line) => !restored(line));
-  if (!selected) return lines.map((line) => (linePast(line, at) ? { ...line, kept: {} } : line));
-  // After 90 days a line ends with the publish of its source, or of a text that reads it.
-  const past = lines.filter((line) => linePast(line, at));
-  const drafts = [...selected].filter((hash) => hash > 0 && bundle.tooltips[hash]);
-  const readers = lineReaders(
-    {
-      hashes: drafts,
-      canonical: (hash) => source(hash)?.document.hash ?? resolveAlias(hash, aliases),
-      cell: (hash, lang) => {
-        const main = source(hash)?.document.text[lang]?.text;
-        return main === undefined ? undefined : { main, secondary: main };
-      },
-      definitions: withKeptDefinitions(publishedDefinitions(bundle).live, lines),
-    },
-    past.map((line) => ({ ...line, text: line.kept })),
-    languages.filter((lang) => past.some(({ kept }) => lang in kept)),
-  );
-  const chosenNames = new Set(
-    (bundle.globalsPending ?? []).flatMap(({ id, name, previousName }) =>
-      selected.has(globalKey(id)) ? [name, previousName] : [],
-    ),
-  );
-  for (const line of past) {
-    const own = selected.has(line.kind === 'tooltip' ? line.hash : globalKey(line.id));
-    const found = readers.get(lineKey(line))!;
+  const tooOld = (id: string, lang: Lang) => {
+    const until = bundle.translationAge!.usableUntil[id]?.[lang];
+    return !!until && at > Date.parse(until);
+  };
+  if (!selected) return lines;
+  // After 90 days a line ends with the publish of its source, or of a text that reads it now.
+  const chosen = (id: string | number) => selected.has(typeof id === 'string' ? globalKey(id) : id);
+  for (const [index, line] of lines.entries()) {
+    if (!linePast(line, at)) continue;
+    const readers = bundle.translationAge!.readers[lineKey(line)];
     const kept = Object.entries(line.kept).filter(
       ([lang]) =>
-        !own &&
-        !found[lang as Lang]?.tooltips.length &&
-        !found[lang as Lang]?.shared.some((name) => chosenNames.has(name)),
+        !chosen(line.kind === 'tooltip' ? line.hash : line.id) &&
+        !readers?.[lang as Lang]?.some(chosen),
     );
-    lines[lines.indexOf(line)] = { ...line, kept: Object.fromEntries(kept) };
+    lines[index] = { ...line, kept: Object.fromEntries(kept) };
   }
   const removedAt = new Date(at).toISOString();
-  for (const { id, kind, name, previousName, change, languages: cells } of bundle.globalsPending ??
-    []) {
-    const english = change === 'removed' || (cells.en?.before && cells.en.after === null);
-    if (!english || !selected.has(globalKey(id))) continue;
+  for (const entry of bundle.globalsPending ?? []) {
+    const { id, kind, name, previousName, languages: cells } = entry;
+    if (!removesEnglish(entry) || !selected.has(globalKey(id))) continue;
     const kept = Object.fromEntries(
       languages.flatMap((lang) =>
-        lang !== 'en' && typeof cells[lang]?.before === 'string'
+        lang !== 'en' && typeof cells[lang]?.before === 'string' && !tooOld(id, lang)
           ? [[lang, cells[lang].before]]
           : [],
       ),

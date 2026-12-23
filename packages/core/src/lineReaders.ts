@@ -23,7 +23,7 @@ export interface LineReaders {
 }
 
 /** Which of `lines` a tooltip reads in one language, itself or through what it imports. */
-function reader(view: LineView, lines: readonly Line[], lang: Lang) {
+function reader(view: Omit<LineView, 'hashes'>, lines: readonly Line[], lang: Lang) {
   const kinds = {
     exports: { ...view.definitions.exports },
     variables: { ...view.definitions.variables },
@@ -117,9 +117,16 @@ function reader(view: LineView, lines: readonly Line[], lang: Lang) {
   };
 }
 
-/** The lines one tooltip reads in one language. */
-export const linesReadBy = (view: LineView, lines: readonly Line[], hash: number, lang: Lang) =>
-  lines.length ? reader(view, lines, lang).tooltip(hash) : new Set<string>();
+/** The lines that one tooltip, or only `body`, reads in one language: many questions, one view. */
+export function linesReadBy(view: Omit<LineView, 'hashes'>, lines: readonly Line[]) {
+  const byLanguage = new Map<Lang, ReturnType<typeof reader>>();
+  return (hash: number, lang: Lang, body?: string): Set<string> => {
+    if (!lines.length) return new Set();
+    let found = byLanguage.get(lang);
+    if (!found) byLanguage.set(lang, (found = reader(view, lines, lang)));
+    return body === undefined ? found.tooltip(view.canonical(hash)) : found.shared(body);
+  };
+}
 
 /**
  * Which tooltips and shared texts read which line, per language. Only text that is published in
@@ -144,7 +151,8 @@ export function lineReaders(
       for (const [name, entry] of Object.entries(entries ?? {})) {
         const body = entry[lang]?.body;
         const self = lines.find((line) => line.kind === kind && line.name === name);
-        if (!body || self) continue;
+        // A line that is gone in English is only read through its own readers.
+        if (!body || (self && !entry.en)) continue;
         for (const key of find.shared(body)) add(key).shared.push(name);
       }
   }
@@ -169,7 +177,7 @@ export function newLineUses<T extends Line>(
     if (!text || text === before?.[lang]?.text) return [];
     const reads = (source: string | undefined) =>
       reader(
-        { hashes: [], canonical, cell: () => undefined, definitions: { exports: {}, variables: {}, titles: {} } },
+        { canonical, cell: () => undefined, definitions: { exports: {}, variables: {}, titles: {} } },
         others,
         lang,
       ).shared(source?.replace(/\r/g, '') ?? '');

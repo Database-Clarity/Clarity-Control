@@ -297,10 +297,7 @@ function effectFacts(
   if (unloweredEntry({ [hash]: cell }) || cell.main.includes('{{') || cell.secondary.includes('{{'))
     throw new Error(`Tooltip ${hash} (${lang}) contains markup held from publication.`);
   const language: Lang = cell.englishFallback ? 'en' : lang;
-  const keepsLine = lines.some(
-    (line) => line.kind === 'tooltip' && line.kept[lang] !== undefined &&
-      line.hash === (aliases[hash]?.to ?? hash),
-  );
+  const own = aliases[hash]?.to ?? hash;
   const reads = new Set<number>();
   let importWork: number | undefined;
   const importLanguages = new Set([lang, 'en'] as const);
@@ -337,10 +334,17 @@ function effectFacts(
       lang: language,
     };
     const checked = validateTextWithReads(expanded, language, globals, false, hash, aliases);
+    // A kept line is published as a hidden export, which no author may write any more. It is in
+    // the text of its own tooltip, and of each tooltip that shows that one.
+    const keepsLine = lines.some(
+      (line) =>
+        line.kind === 'tooltip' &&
+        line.kept[lang] !== undefined &&
+        (line.hash === own || reads.has(line.hash)),
+    );
     const issue = checked.issues.find(
       (value) =>
         value.severity === 'error' ||
-        // A kept line is published as a hidden export, which no author may write any more.
         (value.code === 'retired' && !(keepsLine && value.message.includes('export hidden'))),
     );
     if (issue) throw new Error(`Tooltip ${hash} (${lang}): ${issue.message}`);
@@ -424,7 +428,7 @@ function context(pub: Publisher, tree: Tree, live: string, at: number) {
         options,
         rewritten: new Map(),
         ...(age && {
-          age: { scope: { at, documents: drafts, aliases }, lines: [...lines], restored: [], issues: new Map() },
+          age: { scope: { at, documents: drafts, aliases }, lines: [...lines], between: [], issues: new Map() },
         }),
       },
       drafts,
@@ -687,7 +691,7 @@ function context(pub: Publisher, tree: Tree, live: string, at: number) {
             next,
             snapshots(lang),
             ...(plan
-              ? plan.age.options(beforeOptions, options, undefined, [global])
+              ? plan.age.options(beforeOptions, options)
               : ([optionsFor(), optionsFor(options)] as const)),
             lang,
           ),
