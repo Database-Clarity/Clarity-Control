@@ -212,7 +212,7 @@ export function TeamSection({
       language={language}
       disabled={draft.busy}
       onAdd={(id, access) => {
-        update(id, access);
+        draft.add(id, access);
         everyone();
         setSearch('');
         setOpen(id);

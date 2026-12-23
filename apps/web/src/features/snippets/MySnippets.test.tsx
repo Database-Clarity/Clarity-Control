@@ -156,3 +156,27 @@ it('asks before another snippet or a new one drops the text', async () => {
   await click('Discard changes');
   expect(area()?.value).toBe('Other text');
 });
+it('the browser asks before a reload loses the text, also while Settings is closed', async () => {
+  const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  await click('Edit Mine');
+  expect(asks()).toBe(false);
+  await write('My text');
+  expect(asks()).toBe(true);
+  await close();
+  expect(asks()).toBe(true);
+  await open();
+  await click('Cancel');
+  expect(asks()).toBe(false);
+});
+it('Reload after a conflict asks before it drops the text', async () => {
+  vi.mocked(api.savePersonalSnippet).mockRejectedValue(new api.SnippetConflictError(null));
+  await click('Edit Mine');
+  await write('My text');
+  await click('Save changes');
+  await click('Reload');
+  await click('Keep editingEnter');
+  expect(area()?.value).toBe('My text');
+  await click('Reload');
+  await click('Discard changes');
+  expect(area()).toBeNull();
+});

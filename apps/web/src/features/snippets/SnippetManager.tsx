@@ -225,11 +225,12 @@ export function SnippetManager({
             retryLabel="Reload"
             onRetry={
               notice.kind === 'conflict'
-                ? () => {
-                    setNotice(null);
-                    setEditing(null);
-                    onReload();
-                  }
+                ? () =>
+                    ask(() => {
+                      setNotice(null);
+                      setEditing(null);
+                      onReload();
+                    })
                 : undefined
             }
           >

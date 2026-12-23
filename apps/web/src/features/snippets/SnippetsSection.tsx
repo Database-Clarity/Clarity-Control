@@ -378,7 +378,7 @@ function TeamList({
         ) : (
           <InlineAlert
             retryLabel="Reload"
-            onRetry={notice.kind === 'conflict' ? reload : undefined}
+            onRetry={notice.kind === 'conflict' ? () => ask(reload) : undefined}
           >
             {plainError(notice.text)}
           </InlineAlert>

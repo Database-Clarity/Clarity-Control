@@ -47,6 +47,8 @@ import {
 import { availableLanguages, entryPath, queuePath, queueSummary } from './worklist';
 import { newQueueId, visitState } from '../queue/model';
 import type { TranslationsRestore } from '../queue/sources';
+import { setUnsavedWork } from '../../stores/leaveGuard';
+import { useUnsavedForm } from '../admin/useUnsavedForm';
 import { startQueue } from '../queue/start';
 import { translationItem } from '../queue/translationRows';
 import { returnedState } from '../queue/WorkThroughBar';
@@ -556,6 +558,8 @@ export function TranslationsPage() {
       if (value) next.set(key, value);
       else next.delete(key);
     }
+    // The view that is open already: nothing to do, and nothing to ask about.
+    if (String(next) === String(params)) return;
     setParams(next, { replace: !push });
   };
   const commitText = () => {
@@ -646,6 +650,25 @@ export function TranslationsPage() {
     [data, language],
   );
 
+  /** The open snippet words' unsaved edits, in words; null when there are none. */
+  const [unsaved, setUnsaved] = useState<string | null>(null);
+  const { ask, dialog } = useUnsavedForm(unsaved);
+  // Every way out of the form changes the address (another page, language, category, or tab), so
+  // the app's leave guard asks for all of them; a tab close or reload gets the browser's prompt.
+  useEffect(() => {
+    if (!unsaved) return;
+    setUnsavedWork({ what: unsaved, keeps: () => false });
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => {
+      setUnsavedWork(null);
+      window.removeEventListener('beforeunload', beforeUnload);
+    };
+  }, [unsaved]);
+
   const showSkeleton = useSkeletonVisible(loading || !index, 'queue', false);
   if (loading || !index || showSkeleton) return <Loading />;
 
@@ -683,10 +706,14 @@ export function TranslationsPage() {
   };
   const chooseSource = (next: TranslationsSource) => {
     if (next === source) return;
-    rememberedSource = next;
-    setChosenSource(next);
-    // Each view has its own state filter; the language, category, and text carry over.
-    if (params.get('state') || params.get('open')) update({ state: null, open: null });
+    // Not a change of address, so it asks here.
+    ask(() => {
+      setUnsavedWork(null);
+      rememberedSource = next;
+      setChosenSource(next);
+      // Each view has its own state filter; the language, category, and text carry over.
+      if (params.get('state') || params.get('open')) update({ state: null, open: null });
+    });
   };
 
   const renderFilter = (onKeyDown: (event: KeyboardEvent) => void) => (
@@ -869,7 +896,7 @@ export function TranslationsPage() {
           )}
           {view === 'snippets' && snippetWords ? (
             <div className={styles.words}>
-              <SnippetWords lang={language} />
+              <SnippetWords key={language} lang={language} onUnsaved={setUnsaved} />
             </div>
           ) : view === 'matrix' && user?.role === 'maintainer' ? (
             <CoverageMatrix index={index} languages={available} />
@@ -905,7 +932,7 @@ export function TranslationsPage() {
             <p className={styles.empty} role="status">
               {filtered
                 ? 'No tooltips match these filters.'
-                : `Nothing to translate in ${categoryName ?? languageLabel(language)}.`}
+                : `Nothing to translate in ${categoryName ?? languageLabel(language)}.`}{' '}
               {filtered && (
                 <button
                   type="button"
@@ -930,6 +957,7 @@ export function TranslationsPage() {
       onClickCapture={onClickCapture}
       bar={
         <>
+          {dialog}
           {sourceSwitch}
           {paneTabs}
         </>
