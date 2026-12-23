@@ -68,25 +68,35 @@ function AllList({
       ...row.map((entry) => ({ ...entry, group: 'Markup tools' })),
       ...entries.filter(({ id }) => !rowIds.has(id)),
     ];
-    return ['Markup tools', ...entryGroups]
-      .map((group) => ({
-        group,
-        entries: all
-          .filter((entry) => entry.group === group)
-          .map((entry) => ({
-            entry,
-            score: query
-              ? Math.max(
-                  fuzzyScore(`${entry.label} ${entry.markup}`.replace(/[<>/]/g, ' '), query) ?? -1,
-                  (fuzzyScore(entry.keys, query) ?? 0) - 15,
-                )
-              : 0,
-          }))
-          .filter(({ score }) => !query || score > 0)
-          .sort((a, b) => b.score - a.score)
-          .map(({ entry }) => entry),
-      }))
-      .filter(({ entries: found }) => found.length);
+    const typed = query.trim().toLowerCase();
+    const named = (entry: MarkupEntry) => !!typed && entry.label.toLowerCase() === typed;
+    // Equal names: Mine, then Team, then built-in.
+    const rank = ({ group, entries: [first] }: { group: string; entries: MarkupEntry[] }) =>
+      !named(first!) ? 3 : group === 'Mine' ? 0 : group === 'Team' ? 1 : 2;
+    return (
+      ['Markup tools', ...entryGroups]
+        .map((group) => ({
+          group,
+          entries: all
+            .filter((entry) => entry.group === group)
+            .map((entry) => ({
+              entry,
+              score: query
+                ? Math.max(
+                    fuzzyScore(`${entry.label} ${entry.markup}`.replace(/[<>/]/g, ' '), query) ??
+                      -1,
+                    (fuzzyScore(entry.keys, query) ?? 0) - 15,
+                  )
+                : 0,
+            }))
+            .filter(({ score }) => !query || score > 0)
+            .sort((a, b) => +named(b.entry) - +named(a.entry) || b.score - a.score)
+            .map(({ entry }) => entry),
+        }))
+        .filter(({ entries: found }) => found.length)
+        // An option of exactly the typed name leads, so Enter takes it.
+        .sort((a, b) => rank(a) - rank(b))
+    );
   }, [entries, query]);
   // Docked (a phone), Escape hands the caret back to the text, so the keyboard stays where the
   // author was typing. The window listener runs before the popover's own (document) one.

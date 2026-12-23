@@ -1797,6 +1797,54 @@ describe('the All popover', () => {
     expect(filtered).toContain('Symbols');
   });
 
+  it('Enter takes the option named as typed before one that only contains the word', () => {
+    const view = mount('x ');
+    const names = () => {
+      const popover = openAll();
+      const filter = popover.querySelector<HTMLInputElement>('input')!;
+      act(() => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        setter.call(filter, 'bold');
+        filter.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      const groups = [...popover.querySelectorAll('[role=group]')].map((node) =>
+        node.getAttribute('aria-label'),
+      );
+      act(
+        () =>
+          void filter.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+          ),
+      );
+      return groups;
+    };
+    const groups = names();
+    expect(groups[0]).toBe('Format');
+    expect(groups).toContain('Symbols');
+    expect(view.state.doc.toString()).toBe('<bold Text />x ');
+    // Of two options with that name, the author's own leads.
+    const catalogue = useSnippetCatalogue.getState().byLang.en!;
+    act(() =>
+      useSnippetCatalogue.setState({
+        byLang: {
+          en: {
+            ...catalogue,
+            mine: [
+              {
+                ...catalogue.team[0]!,
+                snippet: { ...catalogue.team[0]!.snippet, id: 'mine:b', label: 'Bold' },
+                source: 'mine',
+                established: undefined,
+                enhanced: false,
+              },
+            ],
+          },
+        },
+      }),
+    );
+    expect(names().slice(0, 2)).toEqual(['Mine', 'Format']);
+  });
+
   it('is compact: icon chips carry no label text, the name sits in the tooltip', () => {
     mount('x');
     const popover = openAll();
