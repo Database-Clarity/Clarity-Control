@@ -170,7 +170,8 @@ describe('typing with an on-screen keyboard', () => {
         seen.push([value, view.state.doc.toString()]);
       },
     });
-    vi.spyOn(view, 'composing', 'get').mockReturnValue(true);
+    // Also when a word was only picked up again, with no letter typed yet.
+    vi.spyOn(view, 'compositionStarted', 'get').mockReturnValue(true);
     press(view, 'Enter');
     expect(seen).toEqual([
       [null, 'Gains <so'],

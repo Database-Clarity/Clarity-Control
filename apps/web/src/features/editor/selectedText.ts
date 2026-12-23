@@ -40,12 +40,12 @@ export function isTyping(transaction: Transaction): boolean {
 
 /**
  * Ends the word an on-screen keyboard is composing, before its text is replaced. Chrome on Android
- * types through an EditContext, which keeps the word's old place while it is composed: the next
- * key would write over the start of what took its place. Detaching it ends the composition; the
- * focus, and with it the keyboard, stays.
+ * types through an EditContext, which keeps the word's old place while it is composed (also when
+ * the caret was only put on it): the next key would write over the start of what took its place.
+ * Detaching it ends the composition; the focus, and with it the keyboard, stays.
  */
 export function endComposition(view: EditorView): void {
-  if (!view.composing) return;
+  if (!view.compositionStarted) return;
   const content = view.contentDOM as HTMLElement & { editContext?: unknown };
   const context = content.editContext;
   if (!context) return;
