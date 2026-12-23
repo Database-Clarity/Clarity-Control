@@ -77,6 +77,7 @@ import { PreviewColumn, type EnhancedView } from '../preview';
 import { effectiveMode, previewedHashes, type PreviewMode } from '../preview/previewMode';
 import { useAcknowledgePreview } from '../navigation/useAcknowledgePreview';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
+import { isCoarsePointer } from '../../ui/focus';
 import { compendiumVisit } from '../queue/compendiumVisit';
 import { HistoryPanel } from '../history/HistoryPanel';
 import { useSaveState } from '../../services/save/state';
@@ -991,11 +992,14 @@ function TooltipWorkspace({
     );
     return root && EditorView.findFromDOM(root);
   };
-  /** After the confirm, the editor takes focus (the confirm closes without taking it back). */
+  /**
+   * After the confirm, the editor takes focus (the confirm closes without taking it back), except
+   * on a touch screen, where that would raise the keyboard.
+   */
   const discardDraft = () => {
     discard(activeHash);
     const editor = activeEditor();
-    if (editor && !editor.state.readOnly) editor.focus();
+    if (editor && !editor.state.readOnly && !isCoarsePointer()) editor.focus();
   };
   /** Loading is a typed-in edit: one undo step in the editor, then the normal draft and save flow. */
   const loadDraft = (draft: EditorDraft): boolean => {
