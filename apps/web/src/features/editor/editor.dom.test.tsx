@@ -1746,6 +1746,27 @@ describe('find and replace persistence', () => {
     expect(view.hasFocus).toBe(true);
     expect(changed).not.toHaveBeenCalled();
   });
+  it('keeps the caret and selection when a step ends on the text it began on', () => {
+    const show = (stepping: boolean) =>
+      act(() =>
+        root.render(
+          <ClarityEditor
+            value="One text"
+            tooltipHash={10}
+            lang="en"
+            globals={globals}
+            onChange={() => {}}
+            stepping={stepping}
+          />,
+        ),
+      );
+    show(false);
+    const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!;
+    act(() => view.dispatch({ selection: { anchor: 3, head: 6 } }));
+    show(true);
+    show(false);
+    expect(view.state.selection.main).toMatchObject({ anchor: 3, head: 6 });
+  });
   it('commits the landed document before layout observers can see the resumed editor', () => {
     const snapshots: string[] = [];
     const changed = vi.fn();

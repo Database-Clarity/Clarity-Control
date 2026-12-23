@@ -6,6 +6,8 @@ export const phoneQuery = '(max-width: 700px)';
 export const touchQuery = '(max-width: 700px), (pointer: coarse)';
 /** Compact desktop: the finder drops to a band and the left column starts collapsed. */
 export const compactQuery = '(max-width: 1099px)';
+/** Tablet widths where the header's buttons run past the window unless Worklists and Drafts are icons. */
+export const narrowHeaderQuery = '(max-width: 779px)';
 /** Laptop widths where Translations folds into More. */
 export const laptopQuery = '(max-width: 1280px)';
 /**
@@ -27,7 +29,13 @@ const hasMatchMedia = () =>
  * window is the 853px window the compact layout is built for. The phone query stays physical (it
  * matches the stylesheets' own 700px media queries, which the scale limit in settings protects).
  */
-const scaleAware = new Set([compactQuery, laptopQuery, driftTabQuery, managementTabQuery]);
+const scaleAware = new Set([
+  compactQuery,
+  narrowHeaderQuery,
+  laptopQuery,
+  driftTabQuery,
+  managementTabQuery,
+]);
 export const uiScaleEvent = 'clarity-ui-scale';
 function resolve(query: string): string {
   if (!scaleAware.has(query) || typeof document === 'undefined') return query;

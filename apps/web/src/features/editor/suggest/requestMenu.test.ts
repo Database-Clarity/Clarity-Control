@@ -61,6 +61,27 @@ function requested(doc: string, anchor?: number, head?: number) {
   return { state, context, items: judgeItems(listed, context, state, globals) };
 }
 
+test('offers tags around a whole base and enhanced pair, and no pair around it', () => {
+  const doc = 'Deals {{15}{17}} damage\nand {{1}{2}} more';
+  for (const [from, to] of [
+    [6, 16],
+    [0, 23],
+    [0, doc.length],
+  ] as const) {
+    const { items } = requested(doc, from, to);
+    const refused = (id: string) => items.find((item) => item.id === id)?.unavailable;
+    for (const id of ['tag:pve', 'tag:pvp', 'tag:bold', 'tag:exotic']) {
+      expect(
+        items.some((item) => item.id === id),
+        id,
+      ).toBe(true);
+      expect(refused(id), `${id} ${from}-${to}`).toBeUndefined();
+    }
+    const pair = items.find((item) => item.id.endsWith('base-enhanced-pair'));
+    if (pair) expect(pair.unavailable).toBe(unavailableReasons.context);
+  }
+});
+
 /** Every option the registry holds. The Format wraps and the PvE/PvP snippets are the same markup as a tag, which lists them. */
 const registry = [
   ...markupTransforms.map((transform) => `transform:${transform.id}`),

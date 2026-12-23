@@ -356,7 +356,8 @@ export function ClarityEditor({
   const view = useRef<EditorView | null>(null);
   const wasSuspended = useRef(false);
   const restoreFocus = useRef(false);
-  const wasStepping = useRef(false);
+  /** Stepping put another text in the editor, whose caret goes to its start once stepping ends. */
+  const steppedOn = useRef(false);
   const scrolled = useRef(false);
   if (suspended && !wasSuspended.current) restoreFocus.current = view.current?.hasFocus ?? false;
   wasSuspended.current = suspended;
@@ -754,7 +755,6 @@ export function ClarityEditor({
     const editor = view.current;
     if (!editor) return;
     if (stepping) {
-      wasStepping.current = true;
       const selection = editor.dom.ownerDocument.getSelection();
       // Retire an old DOM range only when another control owns focus. A focused
       // editor must keep receiving native text/composition input during a burst.
@@ -971,8 +971,9 @@ export function ClarityEditor({
     if (!editor) return;
     const switched = document.current.tooltipHash !== tooltipHash || document.current.lang !== lang;
     document.current = { tooltipHash, lang };
-    const endingStep = !stepping && wasStepping.current;
-    if (endingStep) wasStepping.current = false;
+    // A step that never left this text (the leave question stopped it) keeps its caret.
+    const endingStep = !stepping && steppedOn.current;
+    if (endingStep) steppedOn.current = false;
     if (!switched && editor.state.doc.toString() === value) {
       if (
         endingStep &&
@@ -989,6 +990,7 @@ export function ClarityEditor({
         });
       return;
     }
+    if (stepping) steppedOn.current = true;
     if (switched) {
       // The markup help is about markup, not this text: stepping on leaves it open, untouched.
       setPanel((now) => (now === 'help' ? now : null));

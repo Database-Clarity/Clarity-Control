@@ -10,7 +10,7 @@ import { collectPageErrors, knownDefectSummary } from './known-defects.mjs';
 // Overhaul P2 step 4 in the real shell on synthetic data: the editor status bar (24px, 52px on a
 // phone), the character-warning and markup-help panels that open UPWARD over the text without
 // moving it, the light editor, Show preview while the preview is hidden, and the interface scale
-// (85 / 100 / 150 %). Both themes at 390 / 768 / 1280: zero horizontal overflow, nothing clipped,
+// (85 / 100 / 125 %, the largest). Both themes at 390 / 768 / 1280: zero horizontal overflow, nothing clipped,
 // no wrapping inside controls.
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shots = process.argv[2] ?? resolve(web, '../../.agents/reports/overhaul-p2s4-shots');
@@ -167,7 +167,7 @@ const panelButton = (page, name) =>
 
 try {
   for (const theme of ['dark', 'light']) {
-    for (const scale of [undefined, 85, 150]) {
+    for (const scale of [undefined, 85, 125]) {
       for (const [width, height, phone] of [
         [1280, 800, false],
         [768, 900, false],
@@ -296,31 +296,31 @@ try {
     }
   }
 
-  // At 150 % a one-row header would crush the finder: the compact layout follows the scale.
+  // At 125 % a one-row header would crush the finder: the compact layout follows the scale.
   for (const theme of ['dark', 'light']) {
     for (const width of [1280, 1440]) {
-      const { context, page, errors } = await open(theme, { width, height: 800 }, { scale: 150 });
+      const { context, page, errors } = await open(theme, { width, height: 800 }, { scale: 125 });
       const finder = await page.getByRole('combobox', { name: 'Tooltip' }).boundingBox();
-      assert.ok(finder.width >= 200, `${theme} ${width} s150: finder is ${finder.width}px wide`);
+      assert.ok(finder.width >= 200, `${theme} ${width} s125: finder is ${finder.width}px wide`);
       // The category select became a custom list (cb93a2d8): a "Category" combobox.
       const select = await page
         .locator('header')
         .getByRole('combobox', { name: 'Category' })
         .first()
         .boundingBox();
-      assert.ok(select.width >= 120, `${theme} ${width} s150: category select ${select.width}px`);
-      await noOverflow(page, `${theme} ${width} s150 header`);
-      await page.screenshot({ path: `${shots}/${theme}-${width}-s150-header.png` });
+      assert.ok(select.width >= 120, `${theme} ${width} s125: category select ${select.width}px`);
+      await noOverflow(page, `${theme} ${width} s125 header`);
+      await page.screenshot({ path: `${shots}/${theme}-${width}-s125-header.png` });
       assert.deepEqual(errors, []);
       await context.close();
     }
   }
-  // The phone's view tabs never break a word at 150 %.
+  // The phone's view tabs never break a word at 125 %.
   {
     const { context, page } = await open(
       'light',
       { width: 390, height: 844 },
-      { phone: true, scale: 150 },
+      { phone: true, scale: 125 },
     );
     const broken = await page.evaluate(
       () =>
@@ -364,12 +364,12 @@ try {
   {
     const { context, page } = await open('dark', { width: 1280, height: 800 });
     await page.locator('[data-settings-button]').click();
-    const range = page.getByLabel('Interface scale');
+    const range = page.getByRole('slider', { name: 'Interface size' });
     await range.waitFor();
-    await range.fill('150');
-    assert.equal(await page.evaluate(() => document.documentElement.style.fontSize), '150%');
-    await page.screenshot({ path: `${shots}/dark-settings-s150.png` });
-    await page.getByRole('button', { name: '100%', exact: true }).click();
+    await range.fill('125');
+    assert.equal(await page.evaluate(() => document.documentElement.style.fontSize), '125%');
+    await page.screenshot({ path: `${shots}/dark-settings-s125.png` });
+    await page.getByRole('button', { name: 'Reset interface size to 100%' }).click();
     assert.equal(await page.evaluate(() => document.documentElement.style.fontSize), '');
     await context.close();
   }
