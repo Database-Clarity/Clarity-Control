@@ -222,6 +222,13 @@ export const withPendingLinks = (bucket: DraftStorage): DraftStorage => ({
   write: (drafts) => bucket.write(toStored(drafts)),
 });
 
+/** What is stored is not in a form this build can read, so trying again cannot help. */
+export class UnreadableDrafts extends Error {
+  constructor(cause: unknown) {
+    super('the drafts stored in this browser are in a form this page cannot read.', { cause });
+  }
+}
+
 export interface DraftStorage {
   read(): Promise<Drafts>;
   write(drafts: Drafts): Promise<void>;
@@ -365,7 +372,7 @@ export function createIndexedDbBucket(
     read: () =>
       load((stored) => {
         const parsed = schema.safeParse(stored ?? {});
-        if (!parsed.success) throw new Error(`Stored drafts are invalid: ${parsed.error.message}`);
+        if (!parsed.success) throw new UnreadableDrafts(parsed.error);
         expected = JSON.stringify(stored ?? {});
         return parsed.data;
       }),
@@ -401,9 +408,7 @@ export function createIndexedDbBucket(
           transaction.onabort = () =>
             reject(
               conflict
-                ? new Error(
-                    'Another tab changed local drafts. Keep this tab open; recover the other tab before reloading.',
-                  )
+                ? new Error('Another tab changed local drafts.')
                 : (transaction.error ?? new Error('Draft write aborted')),
             );
           transaction.onerror = () => reject(transaction.error);

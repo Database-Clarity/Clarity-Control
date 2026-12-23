@@ -2,7 +2,6 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
-import { reconcileDrafts } from '../features/conflicts/rebase';
 import { browserIO, clearMoved, collectSnapshot } from '../features/migrate/storage';
 import { createDraftStore } from '../stores/drafts';
 import { createIndexedDbStorage, draftsSchema, userDraftKey } from './draftStorage';
@@ -83,21 +82,16 @@ it('adopts a global’s signed-out draft like a tooltip’s', async () => {
   expect(Object.keys(await bucket(account))).toEqual(['10', '11', globalId]);
 });
 
-it('takes a global’s draft another tab stored after Reload, and drops it after Keep mine', async () => {
-  for (const answer of ['reload', 'mine'] as const) {
-    await bucket(account, { 10: draft(10) });
-    const state = tab(answer).getState;
-    await state().activate(7);
-    await bucket(account, { 10: draft(10), ...global });
-    state().edit(draft(10).base, 'en', `Edited ${answer}`, 'alice');
-    await state().flush();
-    expect(state().error).toContain('NOT safely stored');
-    await (answer === 'mine' ? state().keepMine() : state().reloadFromStorage(reconcileDrafts));
-    expect(state().error).toBeNull();
-    expect(Object.keys(await bucket(account))).toEqual(
-      answer === 'mine' ? ['10'] : ['10', globalId],
-    );
-  }
+it('keeps a global’s draft another tab stored, next to an edit made here', async () => {
+  await bucket(account, { 10: draft(10) });
+  const state = tab('a').getState;
+  await state().activate(7);
+  await bucket(account, { 10: draft(10), ...global });
+  state().edit(draft(10).base, 'en', 'Edited', 'alice');
+  await state().flush();
+  expect(state()).toMatchObject({ error: null, external: false });
+  expect(Object.keys(state().drafts)).toEqual(['10', globalId]);
+  expect(Object.keys(await bucket(account))).toEqual(['10', globalId]);
 });
 
 it('still refuses a bucket with any other key that does not match', async () => {
@@ -175,16 +169,19 @@ it('judges a message that arrives during its own write by what is stored', async
   await theirs;
   await settle();
   put.mockRestore();
-  expect(state()).toMatchObject({ error: null, external: true });
+  await state().flush();
+  expect(state()).toMatchObject({ error: null, external: false, drafts: newer });
 
-  // This tab has not seen it, so its next write is a conflict and replaces nothing.
+  // A change this tab has not heard of: its next write is a conflict and replaces nothing.
+  const unheard = { 10: draft(10, 'Theirs again') };
+  await bucket(account, unheard);
   state().edit(draft(10).base, 'en', 'Mine once more', 'alice');
   await state().flush();
   expect(state()).toMatchObject({ error: expect.stringContaining('Another tab'), external: true });
-  expect(await bucket(account)).toEqual(newer);
+  expect(await bucket(account)).toEqual(unheard);
 });
 
-it('reports a conflict when the stored drafts are gone or are not JSON', async () => {
+it('replaces nothing when the stored drafts are gone or cannot be read', async () => {
   for (const stored of [undefined, { 10: draft(10), g_a: new Date() }, { g_a: 1n }]) {
     await bucket(account, { 10: draft(10) });
     const state = tab('a').getState;
@@ -192,7 +189,15 @@ it('reports a conflict when the stored drafts are gone or are not JSON', async (
     await bucket(account, stored ?? null);
     state().edit(draft(10).base, 'en', 'Mine', 'alice');
     await state().flush();
-    expect(state().error).toContain('Another tab changed local drafts');
+    // Gone: another tab discarded the draft that was edited here. Unreadable: no retry can help.
+    if (!stored) expect(state()).toMatchObject({ external: true, clashes: ['10'] });
+    else {
+      expect(state()).toMatchObject({ external: false, canRetry: false });
+      expect(state().error).toContain('Copy the text you changed here');
+      await state().keepMine();
+    }
+    expect(await bucket(account)).toEqual(stored);
+    expect(state().drafts[10]!.next.text.en!.text).toBe('Mine');
   }
 });
 

@@ -64,7 +64,7 @@ export function useBatchEditing(
         : !state.owner || auth.loading || state.owner !== String(auth.user?.id)
           ? 'Read-only: loading this account’s batch drafts.'
           : state.external
-            ? 'Read-only: another tab changed these batch drafts. Reload before editing.'
+            ? 'Paused: another tab changed these batch drafts too. Answer the notice above.'
             : state.error
               ? `Read-only: ${state.error}`
               : listFailed

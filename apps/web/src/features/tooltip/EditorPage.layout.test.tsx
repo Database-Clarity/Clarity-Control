@@ -376,7 +376,7 @@ describe('inline conflicts on the page', () => {
     expect(row.textContent).toContain('1 conflict in the text');
   });
 
-  it('pauses editing while another tab changed the drafts and conflicts are open', async () => {
+  it('pauses editing while a tooltip changed in two tabs waits for an answer', async () => {
     useDraftStore.setState({
       external: true,
       drafts: { 10: { base: data.bundle.tooltips[10]!, next: tip(10, marked) } },
@@ -385,8 +385,8 @@ describe('inline conflicts on the page', () => {
     const props = vi.mocked(ClarityEditor).mock.calls.at(-1)![0];
     expect(props.readOnly).toBe(true);
     expect(props.readOnlyReason).toContain('Paused: another tab changed your drafts');
-    // Without an open conflict another tab's write does not stop the editor.
-    await act(async () => useDraftStore.setState({ external: true, drafts: {} }));
+    // Edits to different tooltips merge by themselves: nothing to answer, and nothing pauses.
+    await act(async () => useDraftStore.setState({ external: false }));
     expect(vi.mocked(ClarityEditor).mock.calls.at(-1)![0].readOnly).toBe(false);
   });
 });

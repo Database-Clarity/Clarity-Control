@@ -41,7 +41,7 @@ import { ShellOverlay } from '../../features/navigation/ShellOverlay';
 import { focusOnOpen } from '../../ui/focus';
 import styles from './SavePanel.module.scss';
 import { startGlobalDraftCarryOver } from './carryGlobalDrafts';
-import { saveCurrent, saveRemainder, withDependents } from './currentSave';
+import { outdatedReview, saveCurrent, saveRemainder, withDependents } from './currentSave';
 import { conflictNotice, countRows, useSaveNotice } from './notice';
 import { startSaveRecovery } from './recovery';
 import { permissionError, prepareChanges } from './pipeline';
@@ -578,10 +578,15 @@ function SaveSession({
     try {
       await drafts.flush();
       if (accountChanged(generation)) return;
-      if (useDraftStore.getState().error)
+      const { error: notStored, external } = useDraftStore.getState();
+      if (notStored)
         throw new Error(
-          'Local drafts are not safely stored. Close this review and retry draft storage.',
+          external
+            ? 'You changed the same tooltip here and in another tab. Close this review, choose Reload or Keep mine, then save again.'
+            : 'Local drafts are not safely stored. Close this review and retry draft storage.',
         );
+      const outdated = outdatedReview(review, changes);
+      if (outdated) throw new Error(`${outdated}.`);
       // Saving English text on a linked tooltip records the Compendium cell as reviewed. Fetch
       // the current source now; if it differs from what the editor was shown, show the new diff
       // and wait for an explicit tick. What was fetched and ticked is exactly what gets recorded.
@@ -684,6 +689,13 @@ function SaveSession({
             const current = useDataStore.getState().data;
             if (hasRecoveryOnlyDraft(changes, review.submitted, current))
               throw new Error(recoveryOnlySaveMessage);
+            // What the batch confirmed so far has left the drafts because it was saved.
+            const outdated = outdatedReview(
+              review,
+              changes.filter(({ hash }) => !batchConfirmed.has(hash)),
+              true,
+            );
+            if (outdated) throw new Error(`${outdated}.`);
             if (current !== data || useSaveState.getState().review !== review)
               throw new Error(
                 'The save snapshot changed. Review the current validation before saving.',
@@ -729,7 +741,7 @@ function SaveSession({
         rememberRemainder(result.accepted, result.accepted.size ? currentDestination : destination);
         const outcome = useConflictStore
           .getState()
-          .begin(result.result.conflicts, result.kept, result.result.serverAt);
+          .begin(result.result.conflicts, result.kept, result.result.serverAt, review.submitted);
         onSaved(conflictNotice(outcome, saved));
         close();
       } else if (result.kind === 'failed') {
