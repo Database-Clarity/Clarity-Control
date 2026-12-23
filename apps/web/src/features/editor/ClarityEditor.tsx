@@ -73,14 +73,7 @@ import { followKeyboard, visibleBand } from '../../ui/useKeyboardInset';
 import { findWidgetExtension, findWidgetPanel, openReplace } from './findWidget';
 import { globalFindExtension } from './globalFind/host';
 import { rememberSearch, restoreSearch } from './searchMemory';
-import {
-  rawMode,
-  setSymbolReveal,
-  switchedOnTag,
-  symbolExtensions,
-  toggleRaw,
-  toggleRawView,
-} from './symbols';
+import { rawMode, switchedOnTag, symbolExtensions, toggleRaw, toggleRawView } from './symbols';
 import { tagDeletion } from './tagDelete';
 import { hasImportDependencies, validationDiagnostics } from './diagnostics';
 import { useEditorDiagnostics } from './useEditorDiagnostics';
@@ -483,9 +476,6 @@ export function ClarityEditor({
   const acceptKey = useSettingsStore((state) => state.settings.suggestAccept);
   const acceptKeyRef = useRef(acceptKey);
   acceptKeyRef.current = acceptKey;
-  const symbolReveal = useSettingsStore((state) => state.settings.symbolReveal);
-  const revealRef = useRef(symbolReveal);
-  revealRef.current = symbolReveal;
   const rawRef = useRef(false);
   const [rawView, setRawView] = useState(false);
   const flipRawView = useCallback(() => view.current && toggleRawView(view.current), []);
@@ -780,10 +770,6 @@ export function ClarityEditor({
       editor.requestMeasure();
     }
   }, [suspended]);
-  useEffect(() => {
-    if (!suspended && view.current && symbolsOn.current)
-      setSymbolReveal(view.current, symbolReveal);
-  }, [symbolReveal, suspended]);
   useLayoutEffect(() => {
     referenceLive.current = {
       tooltipHash,
@@ -839,7 +825,7 @@ export function ClarityEditor({
       numberConfig.current.of(numberHost.of(numberLive.current)),
       ...(symbolsOn.current
         ? [
-            symbolExtensions({ mode: () => revealRef.current, raw: () => rawRef.current }),
+            symbolExtensions({ raw: () => rawRef.current }),
             tagDeletion,
             linkFieldsExtension(setOpenLink),
           ]

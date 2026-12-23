@@ -15,7 +15,7 @@ import { editsInPopovers, hiddenTags, removeTag } from './symbols';
  * The fields of a link or title (owner 2026-12-22): its text is all the editor shows, and a click,
  * a tap, or Alt+Enter on it opens a popover with the two parts of its markup (LinkPopover.tsx).
  * This is the editor's side: which link is open, and each field's edit as an ordinary change of
- * the text. The raw view and "show the code at the caret" keep the code and open nothing.
+ * the text. The raw view keeps the code and opens nothing.
  */
 export type LinkFieldName = 'text' | 'target';
 type Blank = Partial<Record<LinkFieldName, boolean>>;

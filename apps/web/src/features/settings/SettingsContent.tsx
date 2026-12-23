@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { dateFormats, timeDisplays, type SyncedSettings } from '@clarity/core';
+import { dateFormats, timeDisplays } from '@clarity/core';
 import {
   useSettingsStore,
   editorFontSizes,
   editorFonts,
+  type SyncedSettings,
   type TouchSize,
 } from '../../stores/settings';
 import { uiScaleMax, uiScaleMin, uiScaleStep } from '../../ui/uiScale';
@@ -293,14 +294,6 @@ export function SettingsContent() {
             'suggestAccept',
             ['enter', 'tab'],
             'Use Shift+Enter for a new line while this suggestion is visible. In the suggestion menu, either key accepts the highlighted choice.',
-          )}
-        </label>
-        <label>
-          {settingLabels.symbolReveal}
-          {select(
-            'symbolReveal',
-            ['popover', 'caret'],
-            'Pointing at a symbol shows its code in a small box. Moving the text cursor to it shows the code in the editor.',
           )}
         </label>
         <label>

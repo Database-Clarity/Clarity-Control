@@ -9,7 +9,7 @@ import {
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { drawnAt, replaceDrawn } from './tagDelete';
-import { rawMode, setReveal, toggleRaw } from './symbols';
+import { rawMode, toggleRaw } from './symbols';
 
 /**
  * Find and replace in the normal view work on what the author sees (owner 2026-12-22): the search
@@ -58,7 +58,6 @@ function visible(state: EditorState): Visible | null {
   if (cached) return cached;
   const drawn = state.update({
     selection: { anchor: 0 },
-    effects: setReveal.of('popover'),
     filter: false,
   }).state;
   const { doc } = drawn;

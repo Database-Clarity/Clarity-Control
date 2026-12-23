@@ -22,12 +22,9 @@ const source = [
   'End text',
 ].join('\n');
 
-async function open(options, reveal = 'popover') {
+async function open(options) {
   const page = await browser.newPage(options);
   page.on('pageerror', (error) => console.error(error));
-  await page.addInitScript((symbolReveal) => {
-    localStorage.setItem('clarity-settings:device:v1', JSON.stringify({ symbolReveal }));
-  }, reveal);
   await page.goto(`http://127.0.0.1:${port}/test/shell.html`, { waitUntil: 'commit' });
   await page.waitForFunction(() => window.shellFixture?.editor(), null, { timeout: 90000 });
   await page.evaluate((doc) => {
@@ -195,40 +192,14 @@ function checkPhone(phone) {
 }
 
 try {
-  for (const reveal of ['popover', 'caret']) {
-    const phone = await open(devices['Pixel 7'], reveal);
-    const result = await checkPhone(phone);
-    assert.deepEqual(result.failures, [], reveal);
-    assert.ok(result.wraps, 'phone fixture wraps the logical line');
-    if (reveal === 'popover' && process.env.TOUCH_SELECTION_SCREENSHOT)
-      await phone.screenshot({ path: process.env.TOUCH_SELECTION_SCREENSHOT });
-    if (reveal === 'caret') {
-      await phone.locator('.cm-symbol[data-symbol="arc"]').tap();
-      await phone.waitForFunction(() =>
-        window.shellFixture.editor().contentDOM.textContent.includes('<arc/>'),
-      );
-      await phone.evaluate(() => {
-        const view = window.shellFixture.editor();
-        const anchor = view.domAtPos(1);
-        const head = view.domAtPos(view.state.doc.line(3).to);
-        getSelection().setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
-      });
-      await phone.waitForFunction(() => {
-        const view = window.shellFixture.editor();
-        return view.state.selection.main.head === view.state.doc.line(3).to;
-      });
-      assert.equal(await phone.locator('.cm-symbol[data-symbol="arc"]').count(), 0);
-      assert.equal(await phone.locator('.cm-symbol[data-symbol="solar"]').count(), 2);
-      await phone.evaluate(() => {
-        const view = window.shellFixture.editor();
-        const caret = view.domAtPos(1);
-        getSelection().collapse(caret.node, caret.offset);
-      });
-      await phone.locator('.cm-symbol[data-symbol="arc"]').waitFor();
-    }
-    await phone.close();
-    console.log(`Touch selection and markup copy passed in ${reveal} mode.`);
-  }
+  const phone = await open(devices['Pixel 7']);
+  const result = await checkPhone(phone);
+  assert.deepEqual(result.failures, []);
+  assert.ok(result.wraps, 'phone fixture wraps the logical line');
+  if (process.env.TOUCH_SELECTION_SCREENSHOT)
+    await phone.screenshot({ path: process.env.TOUCH_SELECTION_SCREENSHOT });
+  await phone.close();
+  console.log('Touch selection and markup copy passed.');
 
   const desktop = await open({ viewport: { width: 1280, height: 900 } });
   const drag = await desktop.evaluate(() => {

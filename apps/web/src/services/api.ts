@@ -5,7 +5,7 @@ import {
   type GlobalRecord,
 } from '../../../../packages/core/src/globals/model';
 import { hashSchema } from '../../../../packages/core/src/legacy';
-import { syncedSettingsSchema, type SyncedSettings } from '../../../../packages/core/src/settings';
+import { syncedSettingsSchema } from '../../../../packages/core/src/settings';
 import { tooltipSchema, type Tooltip } from '../../../../packages/core/src/schemas';
 import {
   translationRevisionsSchema,
@@ -190,8 +190,15 @@ export async function readSaveResult(response: Response): Promise<SaveResult> {
   return { kind: 'saved', ...data, ...(savedAt === undefined ? {} : { savedAt }) };
 }
 
+/**
+ * The account's settings as the site uses them. The server still sends and accepts `symbolReveal`, a
+ * setting the site no longer has: older open tabs and stored copies hold it. It is dropped here.
+ */
+export const settingsSchema = syncedSettingsSchema.omit({ symbolReveal: true }).strip();
+export type SyncedSettings = z.infer<typeof settingsSchema>;
+
 const remoteSettingsSchema = z.object({
-  settings: syncedSettingsSchema.nullable(),
+  settings: settingsSchema.nullable(),
   revision: z.string().nullable(),
 });
 export type RemoteSettings = z.infer<typeof remoteSettingsSchema>;

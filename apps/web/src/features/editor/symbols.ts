@@ -49,7 +49,6 @@ import { dockedBarHeight } from './markupRow/dock';
 import { hasDiagnosticWorker, requestDiagnostics } from './diagnosticWorker';
 import { nativeTouchSelection } from './selectedText';
 import previewStyles from '../preview/TooltipPreview.module.scss';
-import type { SymbolReveal } from '../../stores/settings';
 
 /**
  * Symbol view. An icon tag (`<arc/>`) is drawn as one fixed-width symbol widget. A colour tag
@@ -192,34 +191,8 @@ export const rawMode = StateField.define<boolean>({
   },
 });
 
-export const setReveal = StateEffect.define<SymbolReveal>();
-const reveal = StateField.define<SymbolReveal>({
-  create: () => 'popover',
-  update(value, transaction) {
-    for (const effect of transaction.effects) if (effect.is(setReveal)) return effect.value;
-    return value;
-  },
-});
-
-/** Whether markup is hidden and edited in popovers: not in the raw view, nor with "show at caret". */
-export const editsInPopovers = (state: EditorState) =>
-  state.field(rawMode, false) === false && state.field(reveal, false) === 'popover';
-
-// Keep the markup that was already revealed while the browser is moving touch handles.
-// A collapsed caret, an explicit symbol tap, Find, or an edit can still reveal another token.
-const touchRevealSelection = StateField.define<EditorSelection>({
-  create: (state) => state.selection,
-  update(value, transaction) {
-    const selection = transaction.selection;
-    const handles = transaction.isUserEvent('select') && !transaction.isUserEvent('select.search');
-    if (selection && (selection.main.empty || !handles)) return selection;
-    return value.map(transaction.changes);
-  },
-});
-
-function selectionForReveal(state: EditorState) {
-  return state.field(touchRevealSelection, false) ?? state.selection;
-}
+/** Whether markup is hidden and edited in popovers: not in the raw view. */
+export const editsInPopovers = (state: EditorState) => state.field(rawMode, false) === false;
 
 interface Target {
   from: number;
@@ -377,9 +350,6 @@ const glueMark = Decoration.mark({ class: 'cm-glue', inclusiveStart: true });
 
 function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Range<Decoration>[] {
   const text = state.doc.sliceString(from, to);
-  const caret = state.field(reveal) === 'caret' ? selectionForReveal(state) : null;
-  const touched = (from: number, to: number) =>
-    caret?.ranges.some((r) => r.from <= to && r.to >= from);
   const ranges: Range<Decoration>[] = [];
   // An icon keeps its first word on its line: CodeMirror's caret buffers beside a widget are
   // break opportunities, so the icon and the word after it share one unbreakable mark.
@@ -388,7 +358,6 @@ function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Rang
     if (length) ranges.push(glueMark.range(icon, word + length));
   };
   for (const symbol of findSymbols(text, from)) {
-    if (touched(symbol.from, symbol.to)) continue;
     ranges.push(
       Decoration.replace({
         widget: new SymbolWidget(symbol.name),
@@ -403,7 +372,6 @@ function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Rang
         Decoration.mark({ class: `cm-ref cm-ref-${tag.name}` }).range(tag.openTo, tag.closeFrom),
       );
       if (
-        !touched(tag.from, tag.to) &&
         !selectedInside(state, tag) &&
         !code.some((range) => range.from < tag.to && range.to > tag.from)
       )
@@ -423,26 +391,24 @@ function symbolRanges(state: EditorState, from = 0, to = state.doc.length): Rang
             : `cm-tint cm-tint-${tag.name === 'exotic' ? 'yellow' : tag.name}`,
         }).range(tag.openTo, tag.closeFrom),
       );
-    // The markup is hidden (zero width, atomic) unless the caret is in the tag. Element-tagged
-    // text keeps its icon: the opening markup is drawn as the element's symbol.
-    if (!touched(tag.from, tag.to)) {
-      ranges.push(
-        (tag.element
-          ? Decoration.replace({
-              widget: new SymbolWidget(tag.name, true),
-            })
-          : Decoration.replace({})
-        ).range(tag.from, tag.openTo),
-      );
-      if (tag.element) glue(tag.from, tag.openTo);
-      ranges.push(Decoration.replace({}).range(tag.closeFrom, tag.to));
-    }
+    // The markup is hidden (zero width, atomic). Element-tagged text keeps its icon: the opening
+    // markup is drawn as the element's symbol.
+    ranges.push(
+      (tag.element
+        ? Decoration.replace({
+            widget: new SymbolWidget(tag.name, true),
+          })
+        : Decoration.replace({})
+      ).range(tag.from, tag.openTo),
+    );
+    if (tag.element) glue(tag.from, tag.openTo);
+    ranges.push(Decoration.replace({}).range(tag.closeFrom, tag.to));
   }
   return ranges;
 }
 
 /** Icons and colour tags are line-local. Rebuild only the lines an edit can change. */
-function changedLines(transaction: Transaction, revealMoved: boolean, codeMoved: boolean) {
+function changedLines(transaction: Transaction, codeMoved: boolean) {
   const lines: { from: number; to: number }[] = [];
   const add = (from: number, to: number) =>
     lines.push({
@@ -450,12 +416,6 @@ function changedLines(transaction: Transaction, revealMoved: boolean, codeMoved:
       to: transaction.state.doc.lineAt(to).to,
     });
   transaction.changes.iterChangedRanges((_from, _to, from, to) => add(from, to));
-  if (revealMoved) {
-    // Moving the selection can reveal markup on its new lines and hide it on its former lines.
-    for (const range of selectionForReveal(transaction.startState).ranges)
-      add(transaction.changes.mapPos(range.from, -1), transaction.changes.mapPos(range.to, 1));
-    for (const range of selectionForReveal(transaction.state).ranges) add(range.from, range.to);
-  }
   if (codeMoved) {
     const mapped = (range: { from: number; to: number }) =>
       add(transaction.changes.mapPos(range.from, -1), transaction.changes.mapPos(range.to, 1));
@@ -491,7 +451,7 @@ function selectionShowsCode({ startState, state }: Transaction): boolean {
 
 /**
  * A line-local decoration field: built whole on a mode change, else rebuilt only on the lines an
- * edit (or a caret reveal) can change.
+ * edit can change.
  */
 function lineDecorations(
   ranges: (state: EditorState, from?: number, to?: number) => Range<Decoration>[],
@@ -503,19 +463,14 @@ function lineDecorations(
     create: build,
     update(value, transaction) {
       const modeChanged =
-        transaction.startState.field(rawMode) !== transaction.state.field(rawMode) ||
-        transaction.startState.field(reveal) !== transaction.state.field(reveal);
+        transaction.startState.field(rawMode) !== transaction.state.field(rawMode);
       if (modeChanged) return build(transaction.state);
-      const revealMoved =
-        !!transaction.selection &&
-        transaction.state.field(reveal) === 'caret' &&
-        selectionForReveal(transaction.startState) !== selectionForReveal(transaction.state);
       const codeMoved =
         transaction.startState.facet(showCode) !== transaction.state.facet(showCode) ||
         (!!transaction.selection && selectionShowsCode(transaction));
-      if (!transaction.docChanged && !revealMoved && !codeMoved) return value;
+      if (!transaction.docChanged && !codeMoved) return value;
       if (transaction.state.field(rawMode)) return Decoration.none;
-      const lines = changedLines(transaction, revealMoved, codeMoved);
+      const lines = changedLines(transaction, codeMoved);
       return value.map(transaction.changes).update({
         filterFrom: lines[0].from,
         filterTo: lines.at(-1)!.to,
@@ -621,14 +576,14 @@ export function drawnSymbolAt(state: EditorState, pos: number): boolean {
 }
 
 function popoverFor(state: EditorState): Popover | null {
-  // "Group with icon" asks, or says why not, in the icon's popover, whatever the reveal mode.
+  // "Group with icon" asks, or says why not, in the icon's popover, in the raw view too.
   const asked = state.field(groupAsked);
   if (asked !== null) {
     const symbol = selectedSymbol(state);
     if (symbol?.from === asked.icon)
       return { from: symbol.from, to: symbol.to, source: 'selected' };
   }
-  if (state.field(rawMode) || state.field(reveal) !== 'popover') return null;
+  if (state.field(rawMode)) return null;
   const symbol = selectedSymbol(state);
   if (symbol) {
     return { from: symbol.from, to: symbol.to, source: 'selected' };
@@ -1162,7 +1117,7 @@ function changeElement(view: EditorView, tag: TagRange, name: string) {
 
 /** Alt+Backspace on a pinned tag: untag it. */
 function untagSelected(view: EditorView): boolean {
-  if (view.state.readOnly || view.state.field(reveal) !== 'popover') return false;
+  if (view.state.readOnly) return false;
   const tag = selectedTag(view.state);
   if (!tag || (!tag.element && !canUntag(view.state, tag))) return false;
   untag(view, tag);
@@ -1188,7 +1143,7 @@ export function removeTag(
 
 /** A pinned colour tag: remove the markup, keep the text it enclosed. */
 function removeSelectedTag(view: EditorView): boolean {
-  if (view.state.readOnly || view.state.field(reveal) !== 'popover') return false;
+  if (view.state.readOnly) return false;
   const tag = selectedTag(view.state);
   if (!tag) return false;
   removeTag(view, tag);
@@ -1209,7 +1164,7 @@ export function toggleRawView(view: EditorView): boolean {
  */
 export function pinTagAtCaret(view: EditorView): boolean {
   const { state } = view;
-  if (state.field(rawMode) || state.field(reveal) !== 'popover') return false;
+  if (state.field(rawMode)) return false;
   const { from, to } = state.selection.main;
   const line = state.doc.lineAt(from);
   if (to > line.to) return false;
@@ -1263,14 +1218,12 @@ const symbolKeys = keymap.of([
 ]);
 
 /**
- * The symbol widgets, tints, popover and keys. The reveal mode (device setting) and the raw toggle are
- * read when a state is built, so a new document keeps the user's choice.
+ * The symbol widgets, tints, popover and keys. The raw toggle is read when a state is built, so a new
+ * document keeps the user's choice.
  */
-export function symbolExtensions(initial: { mode(): SymbolReveal; raw(): boolean }): Extension[] {
+export function symbolExtensions(initial: { raw(): boolean }): Extension[] {
   return [
     rawMode.init(() => initial.raw()),
-    reveal.init(() => initial.mode()),
-    ...(nativeTouchSelection() ? [touchRevealSelection] : []),
     hovered,
     hoverPaused,
     tagPinned,
@@ -1300,8 +1253,4 @@ export function symbolExtensions(initial: { mode(): SymbolReveal; raw(): boolean
       },
     }),
   ];
-}
-
-export function setSymbolReveal(view: EditorView, mode: SymbolReveal) {
-  if (view.state.field(reveal) !== mode) view.dispatch({ effects: setReveal.of(mode) });
 }

@@ -9,7 +9,6 @@ import { findTags, symbolExtensions, toggleRaw } from './symbols';
 import { numberExtension, numberHost } from './numbers/state';
 import { numberSource } from './numbers/model';
 import { tagDeletion } from './tagDelete';
-import type { SymbolReveal } from '../../stores/settings';
 
 /** Find and replace in the normal view act on what is drawn; hidden code is never found or cut. */
 const doc =
@@ -27,7 +26,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function open(text: string, mode: SymbolReveal = 'popover') {
+function open(text: string) {
   const parent = document.createElement('div');
   document.body.append(parent);
   view = new EditorView({
@@ -38,7 +37,7 @@ function open(text: string, mode: SymbolReveal = 'popover') {
         history(),
         search({ top: true, createPanel: findWidgetPanel }),
         findWidgetExtension,
-        symbolExtensions({ mode: () => mode, raw: () => false }),
+        symbolExtensions({ raw: () => false }),
         numberHost.of({ source: numberSource('Gain 25 damage', undefined, 'de'), lang: 'de' }),
         numberExtension(),
         tagDeletion,
@@ -148,18 +147,6 @@ describe('replace in the normal view', () => {
     type('replace', by);
     press('replaceAll');
     expect(text()).toBe(expected);
-  });
-
-  it('protects the code that is shown at the caret', () => {
-    open(doc, 'caret');
-    type('search', 'arc');
-    press('next');
-    vi.advanceTimersByTime(80);
-    expect(count()).toBe('1 of 2');
-    type('replace', 'Solar');
-    press('replaceAll');
-    expect(text()).toContain('<arc Solar damage />');
-    expect(findTags(text())).toHaveLength(3);
   });
 
   it('a selection opens the search on its visible text', () => {
@@ -278,7 +265,7 @@ describe('Replace all on random tooltips', () => {
     () => '\n',
   ];
 
-  it.each(['popover', 'caret'] as const)('changes only what is drawn (%s)', (mode) => {
+  it('changes only what is drawn', () => {
     for (let round = 0; round < 40; round++) {
       const parts = Array.from({ length: 12 }, () => pick(shapes)());
       const before = parts.join(pick([' ', ' ', '']));
@@ -288,7 +275,7 @@ describe('Replace all on random tooltips', () => {
       const tags = codes();
       view.dom.parentElement!.remove();
       view.destroy();
-      open(before, mode);
+      open(before);
       type('search', find);
       type('replace', 'Qz');
       const shown = seen.toLowerCase().split(find.toLowerCase()).length - 1;

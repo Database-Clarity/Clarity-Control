@@ -364,53 +364,6 @@ try {
     await check(theme, 1280, 800, false, 85, `${theme}-1280-scale85`);
     await check(theme, 1280, 800, false, 150, `${theme}-1280-scale150`);
   }
-
-  // Caret reveal (device setting): the raw tag shows only where the caret is.
-  {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    await context.addInitScript(() => {
-      localStorage.setItem('clarity-settings:device:v1', JSON.stringify({ symbolReveal: 'caret' }));
-    });
-    const page = await context.newPage();
-    await page.goto(url);
-    await page.locator('header').first().waitFor();
-    await page.evaluate(() => {
-      window.shellFixture.role('maintainer');
-      window.shellFixture.variants();
-      window.shellFixture.kinetic();
-      window.location.hash = '#/t/1000?lang=en';
-    });
-    await page.locator('.cm-content').first().waitFor();
-    await page.locator('.cm-content').click();
-    await page.keyboard.press('Control+Home');
-    await page.keyboard.insertText('<arc/> <solar/> text\n');
-    await page.locator('.cm-symbol').first().waitFor();
-    const total = await page.locator('.cm-symbol').count();
-    await page.locator('.cm-symbol').first().click();
-    assert.ok(
-      (await page.locator('.cm-symbol').count()) < total,
-      'caret mode reveals the symbol under the caret',
-    );
-    assert.equal(await page.locator('.cm-symbol-popover').count(), 0, 'caret mode has no popover');
-    await page.screenshot({ path: `${shots}/caret-reveal.png` });
-    // A caret inside a colour tag reveals that tag's markup (its text stays tinted); others stay hidden.
-    await page.keyboard.press('Control+Home');
-    await page.keyboard.insertText('<pve 5 /> and <pvp [3] />\n');
-    await page.locator('.cm-tint-pve').first().waitFor();
-    await page.keyboard.press('Control+Home');
-    await page.keyboard.press('End');
-    await page.keyboard.press('Control+Home');
-    await page.locator('.cm-tint-pvp').first().click();
-    const revealed = await page.locator('.cm-content').textContent();
-    assert.ok(revealed.includes('<pvp [3]'), 'caret in a tag reveals its markup');
-    assert.ok(!revealed.includes('<pve'), 'other tags stay hidden');
-    assert.ok(
-      (await page.locator('.cm-tint-pvp').count()) >= 1,
-      'the tag stays tinted while its markup is revealed',
-    );
-    await page.screenshot({ path: `${shots}/caret-reveal-tint.png` });
-    await context.close();
-  }
   knownDefectSummary();
   console.log('symbols browser checks passed');
 } finally {
