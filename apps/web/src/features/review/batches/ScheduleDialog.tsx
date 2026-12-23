@@ -39,7 +39,8 @@ export function ScheduleDialog({
   savedChangesDigest?: string;
   names: (hash: number) => string;
   onClose(): void;
-  onDone(message: string): void;
+  /** `until`: the revision of a queued request; the message ends when it settles. */
+  onDone(message: string, until?: number): void;
 }) {
   const device = browserTimeZone();
   const zones = useMemo(() => zoneOptions(device), [device]);
@@ -75,6 +76,7 @@ export function ScheduleDialog({
         queued
           ? `${batch.name}: ${reschedule ? 'Reschedule' : 'Schedule'} requested for ${when}. It shows Scheduled once its changes are prepared.`
           : `${batch.name} ${reschedule ? 'rescheduled' : 'scheduled'}: not published before ${when}.`,
+        queued ? next.revision : undefined,
       );
     } catch (reason) {
       setError(reason);

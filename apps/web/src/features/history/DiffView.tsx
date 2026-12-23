@@ -213,7 +213,16 @@ export const RawBody = memo(function RawBody({
   const oneSided = !compact && (!before || !after);
   const changed = (line?: RawLine) =>
     !!line && (!!line.breakKind || line.parts.some((part) => part.kind));
-  const cell = (line: RawLine | undefined, side: 'old' | 'new') =>
+  const lineText = (line: RawLine) => line.parts.map(({ text }) => text).join('');
+  // Only a break was added after it: the line itself did not change, and the new line below shows.
+  const onlySplit = (old?: RawLine, line?: RawLine) =>
+    line?.breakKind === 'insert' &&
+    line.parts.some(({ text }) => text.trim()) &&
+    !line.parts.some(({ kind }) => kind) &&
+    !!old &&
+    !changed(old) &&
+    lineText(old) === lineText(line);
+  const cell = (line: RawLine | undefined, side: 'old' | 'new', split = false) =>
     line ? (
       <div
         className={styles.cell}
@@ -235,7 +244,7 @@ export const RawBody = memo(function RawBody({
               <ins key={index}>{part.text}</ins>
             ),
           )}
-          {!oneSided && line.breakKind && <Break kind={line.breakKind} />}
+          {!oneSided && !split && line.breakKind && <Break kind={line.breakKind} />}
           {!line.parts.length && !line.breakKind && '​'}
         </code>
       </div>
@@ -251,7 +260,10 @@ export const RawBody = memo(function RawBody({
       <Folded
         rows={diff.rows}
         same={([a, b]) =>
-          a !== null && b !== null && !changed(diff.before[a]) && !changed(diff.after[b])
+          a !== null &&
+          b !== null &&
+          !changed(diff.before[a]) &&
+          (!changed(diff.after[b]) || onlySplit(diff.before[a], diff.after[b]))
         }
         render={([a, b], same) => (
           <Row same={same} oneSided={oneSided}>
@@ -259,6 +271,7 @@ export const RawBody = memo(function RawBody({
             {cell(
               oneSided && a !== null ? diff.before[a] : b === null ? undefined : diff.after[b],
               'new',
+              a !== null && b !== null && onlySplit(diff.before[a], diff.after[b]),
             )}
           </Row>
         )}

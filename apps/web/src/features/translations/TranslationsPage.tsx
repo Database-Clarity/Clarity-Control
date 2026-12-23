@@ -766,7 +766,8 @@ export function TranslationsPage() {
           key={value}
           type="button"
           aria-pressed={tab === value}
-          onClick={() => update({ tab: value }, true)}
+          // The tab that is shown already may be missing from the address: nothing to open or ask.
+          onClick={() => value !== tab && update({ tab: value }, true)}
         >
           {value === 'progress' ? 'Progress' : 'List'}
         </button>

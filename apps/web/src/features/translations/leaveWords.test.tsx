@@ -141,6 +141,29 @@ it('asks before another page, language, category, Back, or a reload drops snippe
   expect(unloadAsks()).toBe(false);
 });
 
+it('does nothing when the tab that is already shown is pressed on a phone', async () => {
+  await act(async () => root.unmount());
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  // List is the remembered tab, and the address names none.
+  vi.stubGlobal('localStorage', { getItem: () => 'list', setItem: () => {} });
+  root = createRoot(host);
+  await act(async () => root.render(<RouterProvider router={router} />));
+  await write();
+  await click('List');
+  expect(dialog()).toBeUndefined();
+  expect(label()?.value).toBe('Notiz');
+  for (const leave of ['Progress', 'Other page']) {
+    await click(leave);
+    expect(dialog()).toContain('unsaved changes to the German words for “Editor note”');
+    await click('Stay');
+    expect(label()?.value).toBe('Notiz');
+  }
+});
+
 it('asks before the switch to Upcoming, which keeps the address', async () => {
   await write();
   await click('Upcoming');

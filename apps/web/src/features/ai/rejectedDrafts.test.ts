@@ -138,6 +138,20 @@ it('never reads a lost or damaged list as taking everything back', async () => {
   }
 });
 
+it('sends no removal when the list is damaged twice in the same way', async () => {
+  rejectDraftUpdate(1, day(20));
+  await syncRejectedDrafts();
+  storage.set(v1, '{');
+  // The only read of the damaged list; nothing reads the list again before the next damage.
+  rejectDraftUpdate(2, day(21));
+  await syncRejectedDrafts();
+  storage.set(v1, '{');
+  rejectDraftUpdate(3, day(22));
+  await syncRejectedDrafts();
+  expect(sent().flatMap(({ remove }) => Object.keys(remove))).toEqual([]);
+  expect(accounts[1]).toEqual({ 1: day(20), 2: day(21), 3: day(22) });
+});
+
 it('keeps and sends a change made while a request is on its way', async () => {
   let answer!: () => void;
   api.mockImplementationOnce(async (path: string, init: RequestInit) => {

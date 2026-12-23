@@ -1,3 +1,4 @@
+import { ignoreCopyTimes } from '../compendium/copyTime.js';
 import { merge3 } from '../merge3.js';
 import { reconcileScheduledNumbers } from './activate.js';
 import { validateNumberTooltip } from '../validation/numbers.js';
@@ -75,7 +76,11 @@ export function composeParsed(input: ComposeInput, boundSources = true): Compose
   let unpublished: string[] = [];
   if (snapshot) {
     tooltip = snapshot;
-    for (const field of changed) {
+    // As in activation: a Compendium copy that is new only in its time is no change, so it never
+    // replaces a link published since and is not unpublished work.
+    const sides = base ? ignoreCopyTimes(base, snapshot, proposed) : { base, next: proposed };
+    const written = changedFields(sides.base, sides.next);
+    for (const field of written) {
       if (field === 'associated' && base) {
         const result = mergeAssociations(base, snapshot, proposed);
         if (!result.ok)
@@ -84,14 +89,14 @@ export function composeParsed(input: ComposeInput, boundSources = true): Compose
             reason: `Tooltip ${hash} has conflicting association edits. Rebase the batch.`,
           };
         tooltip = { ...tooltip, associated: result.merged.associated };
-      } else tooltip = withField(tooltip, proposed, field);
+      } else tooltip = withField(tooltip, sides.next, field);
     }
-    unpublished = changed.filter(
+    unpublished = written.filter(
       (field) =>
         !(field === 'associated' && base) &&
         !sameFieldValue(
           field,
-          base ? fieldValue(base, field) : undefined,
+          sides.base ? fieldValue(sides.base, field) : undefined,
           fieldValue(snapshot, field),
         ),
     );

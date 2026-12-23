@@ -1,3 +1,4 @@
+import { ignoreCopyTimes } from '../compendium/copyTime.js';
 import { merge3 } from '../merge3.js';
 import { readNumberMap, reconcileNumberMap } from '../numbers/map.js';
 import { stableStringify } from '../contentHash.js';
@@ -127,6 +128,10 @@ function mergeChanged(
   return result;
 }
 
+/** The merge's sides: a Compendium copy that differs from current's only in its time is current's. */
+const mergeSides = (base: Tooltip | null, current: Tooltip | null, proposed: Tooltip) =>
+  base && current ? ignoreCopyTimes(base, current, proposed) : { base, next: proposed };
+
 /**
  * Activation (batch → current saved), used unchanged at schedule time (clean = schedulable),
  * at the claim, and in RECORD. Existence follows save.ts:109-125 (R14): base null and current
@@ -136,7 +141,8 @@ export function activate({ base, current, proposed }: ActivationInput): Activati
   const changed = changedFields(base, proposed);
   if ((base === null) !== (current === null)) return { ok: false, fields: [existsField], changed };
   const empty = { hash: proposed.hash, text: {}, associated: [] };
-  const result = mergeChanged(base ?? empty, current ?? empty, proposed, changed);
+  const sides = mergeSides(base, current, proposed);
+  const result = mergeChanged(sides.base ?? empty, current ?? empty, sides.next, changed);
   if (!result.ok)
     return {
       ok: false,
@@ -200,8 +206,9 @@ export function resolveActivation({
         };
   }
   if (choices[existsField]) throw new Error('No existence choice applies here');
-  const from = base ?? { hash: proposed.hash, text: {}, associated: [] };
-  const result = mergeChanged(from, current ?? from, proposed, changed, choices);
+  const sides = mergeSides(base, current, proposed);
+  const from = sides.base ?? { hash: proposed.hash, text: {}, associated: [] };
+  const result = mergeChanged(from, current ?? from, sides.next, changed, choices);
   if (!result.ok)
     return {
       ok: false,
