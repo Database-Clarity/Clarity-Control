@@ -26901,7 +26901,8 @@ function withReplacedEnglish(before, after, at2) {
   const { en } = after.text;
   const stored = before?.text.en;
   if (!en || at2 === void 0 && !en.replaced && !stored?.replaced) return after;
-  const { replaced: _submitted, ...entry } = en;
+  const entry = { ...en };
+  delete entry.replaced;
   const replaced = at2 === void 0 ? stored?.replaced : replacedEnglish(stored, en, at2);
   return { ...after, text: { ...after.text, en: { ...entry, ...replaced && { replaced } } } };
 }
@@ -27979,16 +27980,18 @@ function translationEnglishGate(input2) {
 function translationExpectedDigest(entry) {
   return translationReviewDigest(entry ?? null);
 }
-function translationEnglishDigest({ replaced: _replaced, ...entry }) {
+function translationEnglishDigest(english) {
+  const entry = { ...english };
+  delete entry.replaced;
   if (!("text" in entry) || !entry.numbers) return translationReviewDigest(entry);
-  const { numbers, ...english } = entry;
+  const { numbers, ...text } = entry;
   const retired2 = Object.fromEntries(
     Object.entries(numbers.retired).map(([id, value2]) => [
       id,
       value2 && typeof value2 === "object" ? { value: value2.value, variables: value2.variables } : value2
     ])
   );
-  return translationReviewDigest({ ...english, numbers: { ids: numbers.ids, retired: retired2 } });
+  return translationReviewDigest({ ...text, numbers: { ids: numbers.ids, retired: retired2 } });
 }
 function translationFallbackIds(english, lang) {
   return Object.entries(english?.numbers?.retired ?? {}).flatMap(
@@ -34647,7 +34650,8 @@ function planLines(input2) {
         }
     }
     if (line.origin === "translation" || line.origin === "gone") continue;
-    const { origin: _origin, ...record3 } = line;
+    const record3 = { ...line };
+    delete record3.origin;
     plan.lines.push(record3);
   }
   plan.refill = [...refill];
