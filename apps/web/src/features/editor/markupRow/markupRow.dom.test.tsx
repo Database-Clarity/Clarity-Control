@@ -1371,7 +1371,12 @@ describe('the markup row', () => {
     act(() => view.dispatch({ selection: { anchor: 3 } }));
     click(entryButton('icon:solar'));
     expect(view.state.doc.toString()).toBe('<bold word />');
-    expect(host.querySelector('[role=status]')?.textContent).toMatch(/Cannot insert markup/);
+    const note = host.querySelector<HTMLElement>('[data-row-note]')!;
+    expect(note.textContent).toMatch(/Cannot insert markup/);
+    // It stands on the buttons, inside the bar, and a click clears it.
+    expect(note.parentElement!.contains(host.querySelector('[role=toolbar]'))).toBe(true);
+    click(note);
+    expect(host.querySelector('[data-row-note]')).toBeNull();
   });
 
   it('arrow keys move along the row, a number key inserts, and Esc returns to the text', () => {

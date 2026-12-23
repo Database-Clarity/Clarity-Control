@@ -269,6 +269,20 @@ export const MarkupRow = memo(function MarkupRow({
     event.preventDefault();
   }
 
+  // It stands on the buttons for a few seconds, so it never covers the text and nothing moves.
+  const note = message && (
+    <div
+      className={styles.note}
+      role="status"
+      data-row-note
+      title="Click to close"
+      // Pressing it never moves focus out of the text.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => setMessage('')}
+    >
+      {message}
+    </div>
+  );
   let index = -1;
   return (
     <div
@@ -333,6 +347,8 @@ export const MarkupRow = memo(function MarkupRow({
             <NumberStrip store={numbers} view={view} onOpen={onNumbers} countOnly />
           )}
         </div>
+        {/* Raw and All stay in reach beside it; the docked bar is narrow and gives it all its width. */}
+        {!docked && note}
       </div>
       {/* The element symbols' outlined edge marks the mode; the label points back at them. On a
         phone the bar's width goes to the seven symbols instead. */}
@@ -384,11 +400,7 @@ export const MarkupRow = memo(function MarkupRow({
         onResult={setMessage}
         docked={docked}
       />
-      {message && (
-        <div className={styles.note} role="status">
-          {message}
-        </div>
-      )}
+      {docked && note}
     </div>
   );
 });
