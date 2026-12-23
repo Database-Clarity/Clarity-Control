@@ -408,6 +408,17 @@ describe('the suggestion menu', () => {
     expect(menu()).toBeNull();
   });
 
+  it('is no wider than an editor a little narrower than itself', () => {
+    const view = mount('Text ');
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
+      new DOMRect(40, 0, 528, 800),
+    );
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1280);
+    press(view, ' ', { ctrlKey: true, keyCode: 32 });
+    expect(menu()!.style.maxWidth).toBe('528px');
+    expect(menu()!.style.getPropertyValue('--menu-left')).toBe('40px');
+  });
+
   it('never covers a multi-line selection: above, it sits on the first line, not the last', () => {
     const view = mount('First line here\nSecond line here\nThird line here');
     const from = 6;

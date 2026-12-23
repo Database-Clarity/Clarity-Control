@@ -225,6 +225,13 @@ describe('Draft with AI', () => {
     expect(sent()[1]).toContain('improve the current text so it explains this entry fully');
   });
 
+  it('offers no rewrite of an empty entry', async () => {
+    relay();
+    await mount(' \n');
+    expect(button('Run')).toBeDefined();
+    expect(host.textContent).not.toContain('Rewrite the text');
+  });
+
   it('a reply that only drops the last line becomes one change, and the run ends', async () => {
     relay({ text: proposalJson('Keep this line.') });
     await mount('Keep this line.\nGone line.');

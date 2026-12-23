@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import type { EditorView } from '@codemirror/view';
-import type { Lang, MarkupGlobals } from '@clarity/core';
+import { markupSnippetExamples, type Lang, type MarkupGlobals } from '@clarity/core';
 import { EntryGlyph } from './EntryGlyph';
 import { AllPopover } from './AllPopover';
 import {
@@ -34,7 +34,7 @@ import type { UsageCorpus } from '../suggest/usage';
 import styles from './MarkupRow.module.scss';
 import { NumberStrip } from '../numbers/NumberTools';
 import type { NumberStore } from '../numbers/state';
-import { emptyCatalogue, useSnippetCatalogue } from '../suggest/custom';
+import { useSnippetCatalogue } from '../suggest/custom';
 
 const noSubscription = () => () => {};
 const untagged: TagSelection = { kind: 'none' };
@@ -99,10 +99,16 @@ export const MarkupRow = memo(function MarkupRow({
   // receive the live globals separately; import snapshot edits must not rebuild every entry.
   const variables = globals.variables;
   const allowBaseEnhanced = offersBaseEnhanced(globals);
-  const catalogue = useSnippetCatalogue((state) => state.byLang[lang] ?? emptyCatalogue);
+  const catalogue = useSnippetCatalogue((state) => state.byLang[lang]);
   const entries = useMemo(() => {
     const scoped = { variables, titles: '', allowBaseEnhanced };
-    return markupEntries(scoped, '', establishedSnippets(catalogue, scoped));
+    // Until the team's snippets have loaded, the usual ones hold their places (disabled), so the
+    // buttons after them never move.
+    return markupEntries(
+      scoped,
+      '',
+      catalogue ? establishedSnippets(catalogue, scoped) : markupSnippetExamples,
+    );
   }, [variables, allowBaseEnhanced, catalogue]);
   const lead = docked ? sourceText : undefined;
   const items = useMemo(() => leadEntries(rowEntries(entries), lead), [entries, lead]);
@@ -120,9 +126,11 @@ export const MarkupRow = memo(function MarkupRow({
     return observeDock(element);
   }, [docked]);
 
+  const waits = (entry: MarkupEntry) => !catalogue && entry.team === true;
+
   function run(entry: MarkupEntry) {
     const editor = view.current;
-    if (!editor) return;
+    if (!editor || waits(entry)) return;
     const refusal = tagMode.kind === 'refused' && isElementIcon(entry) ? tagMode.reason : '';
     const result = entry.run(editor, globals);
     // A selection that cannot be tagged: the icon went in at the caret as before; say why.
@@ -269,6 +277,20 @@ export const MarkupRow = memo(function MarkupRow({
     event.preventDefault();
   }
 
+  // It stands on the buttons for a few seconds, so it never covers the text and nothing moves.
+  const note = message && (
+    <div
+      className={styles.note}
+      role="status"
+      data-row-note
+      title="Click to close"
+      // Pressing it never moves focus out of the text.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => setMessage('')}
+    >
+      {message}
+    </div>
+  );
   let index = -1;
   return (
     <div
@@ -313,6 +335,7 @@ export const MarkupRow = memo(function MarkupRow({
                 data-entry={item.id}
                 data-wrap={wraps || undefined}
                 tabIndex={own === active ? 0 : -1}
+                aria-disabled={waits(item) || undefined}
                 aria-label={wraps ? `Tag selection as ${elementLabel(item.label)}` : item.label}
                 aria-keyshortcuts={key ? String(key) : undefined}
                 title={
@@ -333,6 +356,8 @@ export const MarkupRow = memo(function MarkupRow({
             <NumberStrip store={numbers} view={view} onOpen={onNumbers} countOnly />
           )}
         </div>
+        {/* Raw and All stay in reach beside it; the docked bar is narrow and gives it all its width. */}
+        {!docked && note}
       </div>
       {/* The element symbols' outlined edge marks the mode; the label points back at them. On a
         phone the bar's width goes to the seven symbols instead. */}
@@ -384,11 +409,7 @@ export const MarkupRow = memo(function MarkupRow({
         onResult={setMessage}
         docked={docked}
       />
-      {message && (
-        <div className={styles.note} role="status">
-          {message}
-        </div>
-      )}
+      {docked && note}
     </div>
   );
 });

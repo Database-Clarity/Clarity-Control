@@ -371,6 +371,7 @@ function DraftForm({
   }, [key, option]);
 
   const running = phase.kind === 'running';
+  const hasText = /\S/.test(editor()?.state.doc.toString() ?? '');
   // A new run waits until the previous run's changes are decided, like Save.
   const undecided = useAiHunks((state) => state.counts[hash] ?? 0);
   const ready =
@@ -564,15 +565,17 @@ function DraftForm({
           </select>
         </label>
       )}
-      <label className={styles.tick}>
-        <input
-          type="checkbox"
-          checked={rewrite}
-          disabled={running}
-          onChange={(event) => setRewrite(event.target.checked)}
-        />
-        Rewrite the text
-      </label>
+      {hasText && (
+        <label className={styles.tick}>
+          <input
+            type="checkbox"
+            checked={rewrite}
+            disabled={running}
+            onChange={(event) => setRewrite(event.target.checked)}
+          />
+          Rewrite the text
+        </label>
+      )}
       <label className={styles.field}>
         <span>Instruction</span>
         <input

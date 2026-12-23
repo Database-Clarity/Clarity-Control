@@ -178,6 +178,10 @@
   &:active {
     background: var(--ctl-pressed);
   }
+  &[aria-disabled='true'] {
+    opacity: 0.45;
+    cursor: default;
+  }
   &:focus-visible {
     @include controls.focus-ring;
     outline-offset: -2px;
@@ -308,26 +312,26 @@
   transform: rotate(45deg);
 }
 
-// A refusal, over the text just under the row, for a few seconds (nothing moves).
+// A refusal, on the row's own buttons for a few seconds: it covers no text and nothing moves. Two
+// lines fit the row (three on the docked bar).
 .note {
   position: absolute;
   z-index: 3;
-  top: 100%;
-  left: 0;
-  right: 0;
-  padding: 0.25rem 0.5rem;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0 0.5rem;
+  overflow: hidden;
   font-size: 0.75rem;
+  line-height: 1.15;
   color: var(--warn);
-  background: var(--warn-bg);
-  border-bottom: 1px solid var(--warn-edge);
-  pointer-events: none;
+  background: linear-gradient(var(--warn-bg), var(--warn-bg)) var(--editor);
+  cursor: pointer;
 
-  // Docked, it hangs above the bar instead, over the last visible lines.
   .row[data-docked] > & {
-    top: auto;
-    bottom: 100%;
-    border-top: 1px solid var(--warn-edge);
-    border-bottom: 0;
+    inset: 0 0 env(safe-area-inset-bottom, 0px);
+    padding: 0 var(--page-x);
   }
 }
 

@@ -104,7 +104,14 @@ function useFit(bar: RefObject<HTMLDivElement | null>, content: string) {
       while (step < fitSteps && crowded(step)) element.dataset.fit = String(++step);
     };
     delete element.dataset.countDropped;
+    delete element.dataset.reasonFirst;
     steps();
+    // A read-only reason still cut short takes the room of the key hints, the position, and the
+    // preview's count: nothing is typed meanwhile.
+    if (cut(reason)) {
+      element.dataset.reasonFirst = '';
+      steps();
+    }
     // A count still cut short once the labels have stepped down would read as a fragment ("1 pr…"):
     // it drops whole (Show preview keeps the count in its title), and the labels fit again without it.
     if (cut(previewText)) {

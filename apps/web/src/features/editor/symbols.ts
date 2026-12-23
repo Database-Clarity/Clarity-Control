@@ -192,7 +192,7 @@ export const rawMode = StateField.define<boolean>({
   },
 });
 
-const setReveal = StateEffect.define<SymbolReveal>();
+export const setReveal = StateEffect.define<SymbolReveal>();
 const reveal = StateField.define<SymbolReveal>({
   create: () => 'popover',
   update(value, transaction) {

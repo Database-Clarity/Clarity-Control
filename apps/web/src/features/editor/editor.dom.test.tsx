@@ -127,6 +127,11 @@ describe('status bar', () => {
     });
     render(bar({ readOnlyReason: 'Paused: another tab changed your drafts.' }));
     expect(status().dataset.fit).toBe('2');
+    // Still cut there: the hints and the position make room for it until the reason fits.
+    expect(status().hasAttribute('data-reason-first')).toBe(true);
+    widths.mockReturnValue(200);
+    render(bar({ readOnlyReason: 'Read-only.' }));
+    expect(status().hasAttribute('data-reason-first')).toBe(false);
     // A shown preview item squeezed below its content counts as crowded (its key hint would draw
     // over the position); an idle, unreserved one may shrink freely.
     const onShow = () => undefined;

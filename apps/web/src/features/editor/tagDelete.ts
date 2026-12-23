@@ -42,7 +42,7 @@ interface Span extends Interval {
 }
 
 /** Everything drawn in place of markup that touches `from…to`; nothing in the raw view. */
-function drawnAt(state: EditorState, from: number, to = from): Span[] {
+export function drawnAt(state: EditorState, from: number, to = from): Span[] {
   if (state.field(rawMode, false) !== false) return [];
   const found = drawnMarkup(state, from, to);
   state.field(numberField, false)?.decorations.between(from, to, (start, end) => {
@@ -179,6 +179,17 @@ function tagChanges(state: EditorState, edits: readonly Edit[]): ChangeSet {
     ...gone.map(({ from, to }) => ({ from, to })),
     ...edits.map(({ at, insert }) => ({ from: at, insert })),
   ]);
+}
+
+/** Replaces text as typing over it does (find and replace); `edits` are sorted and apart. */
+export function replaceDrawn(
+  state: EditorState,
+  edits: readonly { from: number; to: number; insert: string }[],
+): ChangeSet {
+  return tagChanges(
+    state,
+    edits.map((edit) => visibleEdit(state, { ...edit, at: edit.from }, 'other')),
+  );
 }
 
 /**

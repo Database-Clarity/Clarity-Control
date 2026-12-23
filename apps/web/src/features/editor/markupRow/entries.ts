@@ -212,6 +212,9 @@ function viaTemplate(
         plain,
       });
       if (!item) return 'context';
+      // The selected text is the base already: the caret goes on to the enhanced text.
+      if (entry.id === 'base-enhanced-pair' && item.from < item.to)
+        item.stops = item.stops.slice(1);
       const rejection = insertItem(view, found ? { ...item, link: found.link } : item, {
         typed: item.from === item.to,
       });
