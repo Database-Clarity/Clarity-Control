@@ -19,6 +19,7 @@ export * from './aliases.js';
 export * from './sandboxPointers.js';
 export * from './inactiveMoves.js';
 export * from './merge3.js';
+export { moveTranslationSources } from './translationSources.js';
 export * from './markup/index.js';
 export * from './validation/index.js';
 export * from './validation/glyphs.js';

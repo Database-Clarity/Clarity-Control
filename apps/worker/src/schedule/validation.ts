@@ -2,15 +2,18 @@ import { z } from 'zod';
 import {
   hashSchema,
   ignoreCopyTimes,
+  isMarkupOnly,
+  languages,
   merge3,
   reconcileNumberMap,
   stableStringify,
   tooltipSchema,
+  translationStateOf,
   type Tooltip,
 } from '@clarity/core';
 import {
   activate,
-  resolveActivation,
+  upcomingOf,
   batchMemberSchema,
   changedFields,
   composeParsed as compose,
@@ -19,13 +22,14 @@ import {
   type Batch,
   type BatchMember,
 } from '@clarity/core/schedule';
-import { refuseUnlowerable } from '../elementTags.js';
+import { refuseUnlowerable, replacedNumberFields } from '../elementTags.js';
 import type { RepoFile } from '../github.js';
 import { HttpError } from '../http.js';
 import {
   checkEdit,
   checkEnglishRevision,
   checkTranslationStamps,
+  keepsTranslationRevision,
   type Access,
 } from '../permissions.js';
 import type { Identity } from '../types.js';
@@ -117,15 +121,35 @@ export function validateBatchSave({
       // Before the merge against what the client edited, after it against the stored proposal
       // (save.ts:107/:127); the second check is the authoritative one.
       checkEdit(access, change.base, change.next);
-      if (!sameTooltip(change.base, stored.proposed)) {
+      const currentFile = files[input.changes.length + index];
+      const current = currentFile ? tooltipSchema.parse(currentFile.value) : null;
+      if (current && current.hash !== change.hash)
+        throw new HttpError(502, 'Stored tooltip hash mismatch');
+      // The translator edited what Upcoming showed, which can be a translation saved in Current.
+      const shown = upcomingOf(stored, current).tooltip;
+      const rebased = !sameTooltip(change.base, stored.proposed);
+      const head = { ...stored.proposed, text: { ...stored.proposed.text } };
+      if (rebased) {
+        for (const lang of languages) {
+          const seen = shown.text[lang];
+          // An edit that started from this translation of Current, which the batch leaves alone.
+          if (
+            lang !== 'en' &&
+            seen &&
+            seen.text === change.base.text[lang]?.text &&
+            seen.text !== change.next.text[lang]?.text &&
+            stored.base?.text[lang]?.text === stored.proposed.text[lang]?.text
+          )
+            head.text[lang] = seen;
+        }
         // English saves take the same Compendium cells again with a new time.
-        const sides = ignoreCopyTimes(change.base, stored.proposed, change.next);
-        const result = merge3(sides.base, stored.proposed, sides.next);
+        const sides = ignoreCopyTimes(change.base, head, change.next);
+        const result = merge3(sides.base, head, sides.next);
         if (!result.ok) {
           conflicts.push({
             ...change,
             ...sides,
-            head: stored.proposed,
+            head,
             fields: result.conflicts.map(({ field }) => field),
           });
           continue;
@@ -151,30 +175,69 @@ export function validateBatchSave({
       // A batch save has no "No translation impact" tick (direct saves only, with their audit
       // trailer): an English change needs a new, newer revision.
       checkEnglishRevision(access, stored.proposed, proposed, false, Date.parse(now));
-      const currentFile = files[input.changes.length + index];
-      const current = currentFile ? tooltipSchema.parse(currentFile.value) : null;
-      if (current && current.hash !== change.hash)
-        throw new HttpError(502, 'Stored tooltip hash mismatch');
       // Use the real Upcoming projection: identical concurrent English wording keeps
       // current's revision, even when the batch itself changed English.
-      const projection = { base: stored.base, current, proposed };
-      const activation = activate(projection);
-      let english = activation.ok ? activation.tooltip.text.en : proposed.text.en;
-      if (!activation.ok) {
-        const choices: Record<string, 'upcoming'> = {};
-        for (const field of activation.fields)
-          if (field !== '$exists' || (stored.base !== null && current === null))
-            choices[field] = 'upcoming';
-        for (let pass = 0; pass < 2; pass++) {
-          const resolved = resolveActivation({ ...projection, choices });
-          if (resolved.ok) {
-            english = resolved.tooltip?.text.en;
-            break;
-          }
-          for (const field of resolved.missing) choices[field] = 'upcoming';
-        }
+      const english = upcomingOf({ base: stored.base, proposed }, current).tooltip.text.en;
+      const seenText = { ...stored.proposed, text: { ...stored.proposed.text } };
+      if (shown.text.en) seenText.text.en = shown.text.en;
+      // Upcoming shows a translation of a later batch English as outdated, so it may name that one.
+      const newest = [english, proposed.text.en, shown.text.en].sort(
+        (a, b) => Date.parse(b?.updatedAt ?? '') - Date.parse(a?.updatedAt ?? ''),
+      )[0];
+      const edited = change.base.text.en;
+      for (const lang of languages) {
+        const entry = proposed.text[lang];
+        if (lang === 'en' || !entry || !changed.includes(`text.${lang}`)) continue;
+        let seen = shown.text[lang];
+        // A number that was typed out, or made a token, is the one that Upcoming showed. It says
+        // nothing about a newer English in Current.
+        if (
+          seen &&
+          english &&
+          !isMarkupOnly(seen.text, entry.text) &&
+          Date.parse(seen.sourceUpdatedAt ?? '') > Date.parse(english.updatedAt)
+        )
+          seen = {
+            ...seen,
+            sourceUpdatedAt:
+              translationStateOf(shown, lang).state === 'outdated'
+                ? new Date(Date.parse(english.updatedAt) - 1).toISOString()
+                : english.updatedAt,
+          };
+        if (seen) seenText.text[lang] = seen;
+        if (seen && keepsTranslationRevision(shown, lang, entry.text, english))
+          // Only its markup changed: it stays as old as it was.
+          proposed.text[lang] = { ...seen, text: entry.text };
+        else if (
+          english?.text === proposed.text.en?.text &&
+          entry.sourceUpdatedAt === proposed.text.en?.updatedAt
+        )
+          // The same words are saved in Current under another revision, which Upcoming keeps.
+          proposed.text[lang] = { ...entry, sourceUpdatedAt: english?.updatedAt };
+        else if (
+          newest &&
+          edited &&
+          edited.text !== proposed.text.en?.text &&
+          entry.sourceUpdatedAt === edited.updatedAt &&
+          Date.parse(edited.updatedAt) > Date.parse(newest.updatedAt)
+        )
+          // It translates a newer English of Current, which the batch replaces: it is outdated.
+          proposed.text[lang] = {
+            ...entry,
+            sourceUpdatedAt: new Date(Date.parse(newest.updatedAt) - 1).toISOString(),
+          };
       }
-      checkTranslationStamps(stored.proposed, proposed, english ?? proposed.text.en);
+      checkTranslationStamps(seenText, proposed, newest);
+      const replaced = rebased ? replacedNumberFields(proposed, stored.proposed) : [];
+      if (replaced.length) {
+        conflicts.push({
+          ...change,
+          ...ignoreCopyTimes(change.base, head, change.next),
+          head,
+          fields: replaced,
+        });
+        continue;
+      }
       refuseUnlowerable(proposed, pin, 'saved', stored.proposed);
       const member = batchMemberSchema.parse({
         ...stored,

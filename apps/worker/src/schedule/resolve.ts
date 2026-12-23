@@ -143,19 +143,19 @@ export async function resolveBatch(
       }
       throw new HttpError(400, error instanceof Error ? error.message : 'Invalid choices');
     }
-    if (!result.ok && result.reason) throw new HttpError(422, result.reason);
+    if (!result.ok && result.reason && result.missing.every((field) => input.choices[field]))
+      throw new HttpError(422, result.reason);
     if (!result.ok)
       return json(
         {
-          error: 'Choose upcoming or current for every conflicted field',
+          error: result.reason ?? 'Choose upcoming or current for every conflicted field',
           missing: result.missing,
           current,
         },
         409,
       );
     const at = new Date().toISOString();
-    if (result.tooltip)
-      checkEdit(state.access, current, result.tooltip, conflict.proposed.text);
+    if (result.tooltip) checkEdit(state.access, current, result.tooltip, conflict.proposed.text);
     const age = ageRule(
       state.extra[4]?.value,
       state.extra[5]?.value,

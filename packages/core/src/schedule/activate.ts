@@ -1,4 +1,6 @@
+import { languages } from '../languages.js';
 import { ignoreCopyTimes } from '../compendium/copyTime.js';
+import { isMarkupOnly } from '../markup/braces.js';
 import { merge3 } from '../merge3.js';
 import { readNumberMap, reconcileNumberMap } from '../numbers/map.js';
 import { stableStringify } from '../contentHash.js';
@@ -39,7 +41,7 @@ export function reconcileScheduledNumbers(
   source: Tooltip | null,
   proposed: Tooltip,
   tooltip: Tooltip,
-): { ok: true; tooltip: Tooltip } | { ok: false; reason: string } {
+): { ok: true; tooltip: Tooltip } | { ok: false; reason: string; fields: string[] } {
   const english = tooltip.text.en;
   if (!english) return { ok: true, tooltip };
   const changedEnglish = !sameFieldValue('text.en', base?.text.en, proposed.text.en);
@@ -52,20 +54,23 @@ export function reconcileScheduledNumbers(
     : source?.text.en?.text === english.text
       ? source.text.en.numbers
       : reconcileNumberMap(source?.text.en, english, tooltip);
-  const stagedTokens = Object.entries(tooltip.text).some(
-    ([lang, entry]) => lang !== 'en' && entry.text.includes('#{='),
-  );
+  // The tokens of a translation that `source` holds already are ids of its English.
+  const staged = languages.filter((lang) => {
+    const text = tooltip.text[lang]?.text;
+    return lang !== 'en' && text?.includes('#{=') && text !== source?.text[lang]?.text;
+  });
   if (
     (changedEnglish || !source?.text.en) &&
     !keepsProposal &&
     proposed.text.en &&
-    stagedTokens &&
+    staged.length &&
     stableStringify(readNumberMap({ text: english.text, numbers })) !==
       stableStringify(readNumberMap(proposed.text.en))
   )
     return {
       ok: false,
       reason: `Tooltip ${tooltip.hash}: English number identities changed; reload and re-pick the staged numbers`,
+      fields: staged.map((lang) => `text.${lang}`),
     };
   const en = { ...english };
   delete en.numbers;
@@ -105,12 +110,34 @@ function mergeChanged(
   }
   const result = merge3(from, current, to);
   if (!result.ok) return result;
+  // Other markup on current's words is no new English: it keeps current's revision, so that no
+  // translation changes its age. The batch's new translations of these words name that revision too.
+  const { text } = result.merged;
+  const [saved, english] = [current.text.en, text.en];
+  if (saved && english && (saved.text === english.text || isMarkupOnly(saved.text, english.text))) {
+    const { updatedAt, updatedBy } = saved;
+    text.en = { ...english, updatedAt, updatedBy };
+    for (const lang of languages) {
+      const entry = text[lang];
+      const isNew =
+        entry?.updatedAt === proposed.text[lang]?.updatedAt &&
+        entry?.updatedAt !== base.text[lang]?.updatedAt;
+      if (lang !== 'en' && entry && isNew && entry.sourceUpdatedAt === english.updatedAt)
+        text[lang] = { ...entry, sourceUpdatedAt: updatedAt };
+    }
+  }
   const transfer = reconcileScheduledNumbers(identityBase, current, proposed, result.merged);
   if (!transfer.ok)
     return {
       ok: false as const,
       reason: transfer.reason,
-      conflicts: [{ field: 'text.en', base: undefined, head: undefined, next: transfer.reason }],
+      // Keeping current's translation is an answer, whichever English is chosen.
+      conflicts: transfer.fields.map((field) => ({
+        field,
+        base: undefined,
+        head: undefined,
+        next: transfer.reason,
+      })),
     };
   result.merged = transfer.tooltip;
   const issues = validateNumberTooltip(result.merged, current);
@@ -216,4 +243,36 @@ export function resolveActivation({
       ...('reason' in result ? { reason: String(result.reason) } : {}),
     };
   return { ok: true, tooltip: result.merged };
+}
+
+/**
+ * One member's future state. Clean: the activation result. Stale (current moved a field the batch
+ * changes, or the existence rule): the batch's value wins each conflicted field only, which is what
+ * an "Apply upcoming" resolution would publish; clean fields keep core's merge (an association both
+ * sides added stays), and the conflicted fields are reported.
+ */
+export function upcomingOf(
+  member: { base: Tooltip | null; proposed: Tooltip },
+  current: Tooltip | null,
+): { tooltip: Tooltip; stale: string[] } {
+  const input = { base: member.base, current, proposed: member.proposed };
+  const result = activate(input);
+  if (result.ok) return { tooltip: result.tooltip, stale: [] };
+  const choices: Record<string, ActivationChoice> = {};
+  // A deleted tooltip takes one existence choice; a tooltip created meanwhile merges against an
+  // empty base, whose conflicts are named on the first pass (no existence choice applies there).
+  for (const field of result.fields)
+    if (field !== existsField || (member.base !== null && current === null))
+      choices[field] = 'upcoming';
+  try {
+    for (let pass = 0; pass < 2; pass++) {
+      const resolved = resolveActivation({ ...input, choices });
+      if (resolved.ok)
+        return { tooltip: resolved.tooltip ?? member.proposed, stale: result.fields };
+      for (const field of resolved.missing) choices[field] = 'upcoming';
+    }
+  } catch {
+    // An unexpected shape falls back to the proposal below.
+  }
+  return { tooltip: member.proposed, stale: result.fields };
 }

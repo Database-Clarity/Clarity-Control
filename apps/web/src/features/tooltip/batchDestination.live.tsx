@@ -6,6 +6,7 @@ import {
   isMarkupOnly,
   languages,
   merge3,
+  reconcileNumberMap,
   stableStringify,
   type Lang,
   type Tooltip,
@@ -104,7 +105,7 @@ export function edit(
         if (text === (base.text[lang]?.text ?? '') || text === (future.text[lang]?.text ?? '')) {
           if (base.text[lang]) next.text[lang] = base.text[lang];
           else delete next.text[lang];
-        } else
+        } else {
           next.text[lang] = {
             text,
             updatedAt: new Date().toISOString(),
@@ -113,6 +114,10 @@ export function edit(
               ? { sourceUpdatedAt: future.text.en.updatedAt }
               : {}),
           };
+          // The ids that the save will give these numbers, for the tokens picked meanwhile.
+          const numbers = lang === 'en' && reconcileNumberMap(base.text.en, next.text.en!, next);
+          if (numbers) next.text.en!.numbers = numbers;
+        }
         return next;
       },
     },
@@ -174,6 +179,12 @@ export async function saveBatchDrafts(batchId: string): Promise<string> {
       return prepared.map((change, index) => {
         const authored = changes[index]!;
         const text = { ...change.next.text };
+        const english = authored.next.text.en;
+        const newest = Math.max(
+          ...[text.en, tooltips[change.hash]?.text.en].map((en) =>
+            en ? Date.parse(en.updatedAt) : 0,
+          ),
+        );
         for (const lang of languages) {
           const entry = authored.next.text[lang];
           if (
@@ -183,9 +194,22 @@ export async function saveBatchDrafts(batchId: string): Promise<string> {
             isMarkupOnly(authored.base?.text[lang]?.text, entry.text)
           )
             continue;
-          // The revision the author actually read, even if the batch moved meanwhile.
-          if (entry.sourceUpdatedAt && text[lang])
-            text[lang] = { ...text[lang]!, sourceUpdatedAt: entry.sourceUpdatedAt };
+          // A translation of this draft's own English has its revision already.
+          if (
+            english?.text !== authored.base?.text.en?.text &&
+            entry.sourceUpdatedAt === english?.updatedAt
+          )
+            continue;
+          // The revision the author actually read, even if the batch moved meanwhile. English that
+          // was never saved has none: the translation is just outdated.
+          if (entry.sourceUpdatedAt && text[lang] && newest)
+            text[lang] = {
+              ...text[lang]!,
+              sourceUpdatedAt:
+                Date.parse(entry.sourceUpdatedAt) > newest
+                  ? new Date(newest - 1).toISOString()
+                  : entry.sourceUpdatedAt,
+            };
         }
         return { ...change, next: { ...change.next, text } };
       });

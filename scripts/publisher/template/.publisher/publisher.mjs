@@ -23489,19 +23489,31 @@ function merge3(baseInput, headInput, nextInput) {
     if (value2 !== void 0) merged[key] = value2;
   }
   const text = {};
+  const onMergedEnglish = (entry, language) => {
+    const [english, mine2] = [text.en, next.text.en];
+    return english && english.text === mine2?.text && english.updatedAt !== mine2.updatedAt && entry === next.text[language] && entry.sourceUpdatedAt === mine2.updatedAt && entry.text !== head.text[language]?.text && entry.updatedAt !== base.text[language]?.updatedAt ? { ...entry, sourceUpdatedAt: english.updatedAt } : entry;
+  };
   for (const language of languages2) {
     const original2 = base.text[language], theirs2 = head.text[language], mine2 = next.text[language];
     const oldEnglish = base.text.en;
-    const carried = (entry, english) => Boolean(
-      original2 && oldEnglish && english && original2.sourceUpdatedAt === oldEnglish.updatedAt && original2.text === entry.text && original2.updatedBy === entry.updatedBy && entry.updatedAt === entry.sourceUpdatedAt && Date.parse(entry.sourceUpdatedAt ?? "") > Date.parse(oldEnglish.updatedAt) && Date.parse(entry.updatedAt) <= Date.parse(english.updatedAt)
+    const carried = (entry) => Boolean(
+      original2?.sourceUpdatedAt && original2.text === entry.text && original2.updatedBy === entry.updatedBy && entry.updatedAt === entry.sourceUpdatedAt && Date.parse(entry.updatedAt) > Date.parse(original2.sourceUpdatedAt)
     );
+    const keepsCarry = (theirs3, mine3, original3) => {
+      if (mine3.updatedAt !== original3?.updatedAt || !head.text.en) return false;
+      try {
+        return isMarkupOnly(theirs3.text, mine3.text, numberValues(head.text.en, language));
+      } catch {
+        return false;
+      }
+    };
     let edited;
     if (language !== "en" && original2 && theirs2 && mine2) {
-      if (carried(theirs2, head.text.en) && mine2.text !== original2.text) edited = mine2;
-      else if (carried(mine2, next.text.en) && theirs2.text !== original2.text) edited = theirs2;
+      if (carried(theirs2) && mine2.text !== original2.text) edited = mine2;
+      else if (carried(mine2) && theirs2.text !== original2.text) edited = theirs2;
     }
-    if (edited && oldEnglish && text.en) {
-      text[language] = canCarryNumbers(oldEnglish, text.en, edited) ? { ...edited, sourceUpdatedAt: text.en.updatedAt } : edited;
+    if (edited) {
+      text[language] = theirs2 && edited === mine2 && keepsCarry(theirs2, edited, original2) ? { ...theirs2, text: edited.text } : oldEnglish && text.en && canCarryNumbers(oldEnglish, text.en, edited) ? { ...edited, sourceUpdatedAt: text.en.updatedAt } : onMergedEnglish(edited, language);
       continue;
     }
     const value2 = stamped(
@@ -23512,7 +23524,8 @@ function merge3(baseInput, headInput, nextInput) {
       // Retries keep the complete saved entry, including its authoritative number map.
       (entry) => entry.text
     );
-    if (value2 !== void 0) text[language] = value2;
+    if (value2 !== void 0)
+      text[language] = language === "en" ? value2 : onMergedEnglish(value2, language);
   }
   const original = new Map(base.associated.map(({ hash: hash2, kind: kind2 }) => [hash2, kind2]));
   const theirs = new Map(head.associated.map(({ hash: hash2, kind: kind2 }) => [hash2, kind2]));
@@ -23550,7 +23563,9 @@ var init_merge3 = __esm({
     init_contentHash();
     init_languages();
     init_schemas3();
+    init_braces();
     init_carry();
+    init_map();
     equal2 = (a, b) => a === void 0 || b === void 0 ? a === b : stableStringify(a) === stableStringify(b);
   }
 });
@@ -23581,13 +23596,15 @@ function reconcileScheduledNumbers(base, source2, proposed, tooltip) {
   const changedEnglish = !sameFieldValue("text.en", base?.text.en, proposed.text.en);
   const keepsProposal = changedEnglish && english.text === proposed.text.en?.text && sameFieldValue("text.en", source2?.text.en, base?.text.en);
   const numbers = keepsProposal ? proposed.text.en?.numbers : source2?.text.en?.text === english.text ? source2.text.en.numbers : reconcileNumberMap(source2?.text.en, english, tooltip);
-  const stagedTokens = Object.entries(tooltip.text).some(
-    ([lang, entry]) => lang !== "en" && entry.text.includes("#{=")
-  );
-  if ((changedEnglish || !source2?.text.en) && !keepsProposal && proposed.text.en && stagedTokens && stableStringify(readNumberMap({ text: english.text, numbers })) !== stableStringify(readNumberMap(proposed.text.en)))
+  const staged = languages2.filter((lang) => {
+    const text = tooltip.text[lang]?.text;
+    return lang !== "en" && text?.includes("#{=") && text !== source2?.text[lang]?.text;
+  });
+  if ((changedEnglish || !source2?.text.en) && !keepsProposal && proposed.text.en && staged.length && stableStringify(readNumberMap({ text: english.text, numbers })) !== stableStringify(readNumberMap(proposed.text.en)))
     return {
       ok: false,
-      reason: `Tooltip ${tooltip.hash}: English number identities changed; reload and re-pick the staged numbers`
+      reason: `Tooltip ${tooltip.hash}: English number identities changed; reload and re-pick the staged numbers`,
+      fields: staged.map((lang) => `text.${lang}`)
     };
   const en = { ...english };
   delete en.numbers;
@@ -23606,12 +23623,30 @@ function mergeChanged(base, current2, proposed, changed, choices = {}, identityB
   }
   const result = merge3(from, current2, to);
   if (!result.ok) return result;
+  const { text } = result.merged;
+  const [saved, english] = [current2.text.en, text.en];
+  if (saved && english && (saved.text === english.text || isMarkupOnly(saved.text, english.text))) {
+    const { updatedAt, updatedBy } = saved;
+    text.en = { ...english, updatedAt, updatedBy };
+    for (const lang of languages2) {
+      const entry = text[lang];
+      const isNew = entry?.updatedAt === proposed.text[lang]?.updatedAt && entry?.updatedAt !== base.text[lang]?.updatedAt;
+      if (lang !== "en" && entry && isNew && entry.sourceUpdatedAt === english.updatedAt)
+        text[lang] = { ...entry, sourceUpdatedAt: updatedAt };
+    }
+  }
   const transfer = reconcileScheduledNumbers(identityBase, current2, proposed, result.merged);
   if (!transfer.ok)
     return {
       ok: false,
       reason: transfer.reason,
-      conflicts: [{ field: "text.en", base: void 0, head: void 0, next: transfer.reason }]
+      // Keeping current's translation is an answer, whichever English is chosen.
+      conflicts: transfer.fields.map((field) => ({
+        field,
+        base: void 0,
+        head: void 0,
+        next: transfer.reason
+      }))
     };
   result.merged = transfer.tooltip;
   const issues = validateNumberTooltip(result.merged, current2);
@@ -23686,11 +23721,32 @@ function resolveActivation({
     };
   return { ok: true, tooltip: result.merged };
 }
+function upcomingOf(member, current2) {
+  const input2 = { base: member.base, current: current2, proposed: member.proposed };
+  const result = activate(input2);
+  if (result.ok) return { tooltip: result.tooltip, stale: [] };
+  const choices = {};
+  for (const field of result.fields)
+    if (field !== existsField || member.base !== null && current2 === null)
+      choices[field] = "upcoming";
+  try {
+    for (let pass = 0; pass < 2; pass++) {
+      const resolved = resolveActivation({ ...input2, choices });
+      if (resolved.ok)
+        return { tooltip: resolved.tooltip ?? member.proposed, stale: result.fields };
+      for (const field of resolved.missing) choices[field] = "upcoming";
+    }
+  } catch {
+  }
+  return { tooltip: member.proposed, stale: result.fields };
+}
 var existsField, mergeSides;
 var init_activate = __esm({
   "packages/core/src/schedule/activate.ts"() {
     "use strict";
+    init_languages();
     init_copyTime();
+    init_braces();
     init_merge3();
     init_map();
     init_contentHash();
@@ -24539,6 +24595,7 @@ __export(schedule_exports, {
   scheduleRequestSchema: () => scheduleRequestSchema,
   scheduledStagingSchema: () => scheduledStagingSchema,
   signScheduleIntent: () => signScheduleIntent,
+  upcomingOf: () => upcomingOf,
   verifyScheduleIntent: () => verifyScheduleIntent,
   verifyScheduleRequest: () => verifyScheduleRequest,
   withField: () => withField,
@@ -28468,6 +28525,9 @@ function applyInactiveLive(perks, moves, hashes, aliases, previous = perks) {
 
 // packages/core/src/index.ts
 init_merge3();
+
+// packages/core/src/translationSources.ts
+init_languages();
 
 // packages/core/src/globals/index.ts
 init_languages();
@@ -35279,11 +35339,14 @@ function keepsTranslationRevision(head, lang, text, english = head?.text.en) {
   if (!before) return false;
   if (text === before.text) return true;
   const tokenEdit = before.text.includes("#{=") || text.includes("#{=");
-  return isMarkupOnly(
-    before.text,
-    text,
-    tokenEdit && head?.text.en ? numberValues(head.text.en, lang) : void 0,
-    tokenEdit && english ? numberValues(english, lang) : void 0
+  return (
+    // The same tokens, or the same numbers.
+    isMarkupOnly(before.text, text) || isMarkupOnly(
+      before.text,
+      text,
+      tokenEdit && head?.text.en ? numberValues(head.text.en, lang) : void 0,
+      tokenEdit && english ? numberValues(english, lang) : void 0
+    )
   );
 }
 
@@ -35985,6 +36048,11 @@ function refuseUnlowerable(tooltip, pin, action, head) {
   refuseUnlowerableTags(tooltip, pin === void 0 || current2, action);
   refuseUnlowerableDelimited(tooltip, pin === void 0 || current2, action);
 }
+function replacedNumberFields(merged, head) {
+  if (merged.hash === showcaseTooltipHash) return [];
+  const langs = validateNumberTooltip(merged, head).map(({ lang }) => lang).filter((lang) => lang !== "en" && merged.text[lang]?.text !== head.text[lang]?.text);
+  return [...new Set(langs)].map((lang) => `text.${lang}`);
+}
 function firstTag(tooltip) {
   for (const [lang, entry] of Object.entries(tooltip.text)) {
     const [tag] = findElementTags(entry.text);
@@ -36073,14 +36141,26 @@ function validateBatchSave({
         continue;
       }
       checkEdit(access, change.base, change.next);
-      if (!sameTooltip(change.base, stored.proposed)) {
-        const sides = ignoreCopyTimes(change.base, stored.proposed, change.next);
-        const result = merge3(sides.base, stored.proposed, sides.next);
+      const currentFile = files[input2.changes.length + index];
+      const current2 = currentFile ? tooltipSchema.parse(currentFile.value) : null;
+      if (current2 && current2.hash !== change.hash)
+        throw new HttpError(502, "Stored tooltip hash mismatch");
+      const shown = upcomingOf(stored, current2).tooltip;
+      const rebased = !sameTooltip(change.base, stored.proposed);
+      const head2 = { ...stored.proposed, text: { ...stored.proposed.text } };
+      if (rebased) {
+        for (const lang of languages2) {
+          const seen = shown.text[lang];
+          if (lang !== "en" && seen && seen.text === change.base.text[lang]?.text && seen.text !== change.next.text[lang]?.text && stored.base?.text[lang]?.text === stored.proposed.text[lang]?.text)
+            head2.text[lang] = seen;
+        }
+        const sides = ignoreCopyTimes(change.base, head2, change.next);
+        const result = merge3(sides.base, head2, sides.next);
         if (!result.ok) {
           conflicts.push({
             ...change,
             ...sides,
-            head: stored.proposed,
+            head: head2,
             fields: result.conflicts.map(({ field }) => field)
           });
           continue;
@@ -36101,28 +36181,44 @@ function validateBatchSave({
         proposed.text.en = english2;
       }
       checkEnglishRevision(access, stored.proposed, proposed, false, Date.parse(now));
-      const currentFile = files[input2.changes.length + index];
-      const current2 = currentFile ? tooltipSchema.parse(currentFile.value) : null;
-      if (current2 && current2.hash !== change.hash)
-        throw new HttpError(502, "Stored tooltip hash mismatch");
-      const projection = { base: stored.base, current: current2, proposed };
-      const activation = activate(projection);
-      let english = activation.ok ? activation.tooltip.text.en : proposed.text.en;
-      if (!activation.ok) {
-        const choices = {};
-        for (const field of activation.fields)
-          if (field !== "$exists" || stored.base !== null && current2 === null)
-            choices[field] = "upcoming";
-        for (let pass = 0; pass < 2; pass++) {
-          const resolved = resolveActivation({ ...projection, choices });
-          if (resolved.ok) {
-            english = resolved.tooltip?.text.en;
-            break;
-          }
-          for (const field of resolved.missing) choices[field] = "upcoming";
-        }
+      const english = upcomingOf({ base: stored.base, proposed }, current2).tooltip.text.en;
+      const seenText = { ...stored.proposed, text: { ...stored.proposed.text } };
+      if (shown.text.en) seenText.text.en = shown.text.en;
+      const newest = [english, proposed.text.en, shown.text.en].sort(
+        (a, b) => Date.parse(b?.updatedAt ?? "") - Date.parse(a?.updatedAt ?? "")
+      )[0];
+      const edited = change.base.text.en;
+      for (const lang of languages2) {
+        const entry = proposed.text[lang];
+        if (lang === "en" || !entry || !changed.includes(`text.${lang}`)) continue;
+        let seen = shown.text[lang];
+        if (seen && english && !isMarkupOnly(seen.text, entry.text) && Date.parse(seen.sourceUpdatedAt ?? "") > Date.parse(english.updatedAt))
+          seen = {
+            ...seen,
+            sourceUpdatedAt: translationStateOf(shown, lang).state === "outdated" ? new Date(Date.parse(english.updatedAt) - 1).toISOString() : english.updatedAt
+          };
+        if (seen) seenText.text[lang] = seen;
+        if (seen && keepsTranslationRevision(shown, lang, entry.text, english))
+          proposed.text[lang] = { ...seen, text: entry.text };
+        else if (english?.text === proposed.text.en?.text && entry.sourceUpdatedAt === proposed.text.en?.updatedAt)
+          proposed.text[lang] = { ...entry, sourceUpdatedAt: english?.updatedAt };
+        else if (newest && edited && edited.text !== proposed.text.en?.text && entry.sourceUpdatedAt === edited.updatedAt && Date.parse(edited.updatedAt) > Date.parse(newest.updatedAt))
+          proposed.text[lang] = {
+            ...entry,
+            sourceUpdatedAt: new Date(Date.parse(newest.updatedAt) - 1).toISOString()
+          };
       }
-      checkTranslationStamps(stored.proposed, proposed, english ?? proposed.text.en);
+      checkTranslationStamps(seenText, proposed, newest);
+      const replaced = rebased ? replacedNumberFields(proposed, stored.proposed) : [];
+      if (replaced.length) {
+        conflicts.push({
+          ...change,
+          ...ignoreCopyTimes(change.base, head2, change.next),
+          head: head2,
+          fields: replaced
+        });
+        continue;
+      }
       refuseUnlowerable(proposed, pin, "saved", stored.proposed);
       const member = batchMemberSchema.parse({
         ...stored,
@@ -36569,6 +36665,26 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
       for (const lang of languages2)
         if (lang !== "en" && merged.text[lang]?.text !== head?.text[lang]?.text)
           refreshNumberFallbacks(merged, lang);
+      if (rebased && head && sides) {
+        const fields2 = replacedNumberFields(merged, head);
+        if (fields2.length) {
+          conflicts.push({
+            ...change,
+            base: sides.base,
+            next,
+            head,
+            fields: fields2,
+            ...revisionHistory && { headCommit: revisionHistory.headCommit }
+          });
+          continue;
+        }
+        for (const lang of languages2) {
+          const entry = merged.text[lang];
+          const before = head.text[lang];
+          if (lang !== "en" && entry && before && !change.translationRevisions?.[lang] && keepsTranslationRevision(head, lang, entry.text, merged.text.en))
+            merged.text[lang] = { ...before, text: entry.text };
+        }
+      }
       const revisions = await verifyTranslationRevisions(
         change,
         head,
@@ -41958,12 +42074,12 @@ var Publisher = class _Publisher {
     };
   }
   /**
-   * compose() for one member (C1-C4), with the stamps of English and the Bungie snapshot taken
+   * compose() for one member (C1-C4), with the stamps of the texts and the Bungie snapshot taken
    * from activation: when current already holds the batch's content for such a field, merge3's
    * stamped rule keeps current's stamps in RECORD, so live takes them too and equals a manual
    * publish of the activated tooltip (CONSUMER OUTPUT byte identity). Content always comes from
    * the proposal (a clean activation has the proposal's content in every non-translation changed
-   * field); translations take the upcoming entry, then source stamps are bounded against final
+   * field, and its text of every changed translation); source stamps are bounded against final
    * English exactly as in activation. `current` is the
    * saved tooltip at the snapshot the claim validated (S, equal to S' outside schedule/).
    */
@@ -41977,7 +42093,7 @@ var Publisher = class _Publisher {
     let tooltip = result.tooltip;
     if (activation.ok) {
       for (const field of result.changed)
-        if (field === "text.en" || field === "bungieSnapshot")
+        if (field.startsWith("text.") || field === "bungieSnapshot")
           tooltip = withField(tooltip, activation.tooltip, field);
     }
     return { ...result, tooltip: boundTranslationSources(tooltip) };

@@ -2054,7 +2054,7 @@ describe('scheduled batches (simulator)', () => {
   });
 });
 
-it('S4: bound source after publisher adopts convergent current English stamps', async () => {
+it('S4: a translation of the same words follows the English stamps that current keeps', async () => {
   const f = await setup();
   const source = '2030-03-17T12:00:00.000Z';
   const proposed = tip({
@@ -2072,9 +2072,7 @@ it('S4: bound source after publisher adopts convergent current English stamps', 
   assertPublished(f);
   const live = f.read<Tooltip>('live/tooltips/123.json')!;
   expect(live.text.en).toEqual(current.text.en);
-  expect(Date.parse(live.text.de!.sourceUpdatedAt!)).toBeLessThan(
-    Date.parse(live.text.en!.updatedAt),
-  );
+  expect(live.text.de!.sourceUpdatedAt).toBe(live.text.en!.updatedAt);
   expect(f.read<Tooltip>('tooltips/123.json')!.text.de).toEqual(live.text.de);
 });
 

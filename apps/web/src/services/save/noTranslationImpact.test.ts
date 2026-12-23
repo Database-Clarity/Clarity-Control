@@ -513,7 +513,7 @@ describe('EXPORT-FALLBACK-VALIDATION: the live English fallback is validated', (
   });
 });
 
-describe('stampEnglish (batch rebase): the Worker revision rule, translations untouched', () => {
+describe('stampEnglish (batch rebase): the Worker revision rule', () => {
   const current = saved;
   const upcoming = (text: string, at: number) => ({
     ...saved,
@@ -525,6 +525,10 @@ describe('stampEnglish (batch rebase): the Worker revision rule, translations un
     const older = stampEnglish(current, upcoming('Upcoming', T0 - DAY), 'e', iso(NOW));
     expect(older.text.en).toEqual({ text: 'Upcoming', updatedAt: iso(NOW), updatedBy: 'e' });
     expect(older.text.de).toBe(saved.text.de);
+    // A translation of the restamped English follows it.
+    const own = upcoming('Upcoming', T0 - DAY);
+    own.text.de = { ...saved.text.de!, sourceUpdatedAt: iso(T0 - DAY) };
+    expect(stampEnglish(current, own, 'e', iso(NOW)).text.de?.sourceUpdatedAt).toBe(iso(NOW));
     const behind = stampEnglish(current, upcoming('Upcoming', T0 - DAY), 'e', iso(T0 - 2 * DAY));
     expect(behind.text.en?.updatedAt).toBe(iso(T0 + 1));
     const same = stampEnglish(current, upcoming('English one', T0 + DAY), 'e', iso(NOW));

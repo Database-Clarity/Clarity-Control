@@ -1328,6 +1328,29 @@ describe('No translation impact (TR3)', () => {
       200,
     );
   });
+  it('saves a new translation with English that somebody else saved in the same words', async () => {
+    const theirs = translated('original, fixed', '2026-10-20T00:00:00Z');
+    fixture.moveData({ 'tooltips/123.json': theirs });
+    const mine = translated('original, fixed', '2026-10-21T00:00:00Z');
+    mine.text.de = {
+      text: 'Deutsch neu',
+      updatedAt: '2026-10-21T00:00:00Z',
+      updatedBy: 'carol',
+      sourceUpdatedAt: '2026-10-21T00:00:00Z',
+    };
+    const response = await fixture.request('/save', 'POST', change(translated(), mine), 3);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      tooltips: [
+        {
+          text: {
+            en: theirs.text.en,
+            de: { ...mine.text.de, sourceUpdatedAt: '2026-10-20T00:00:00Z' },
+          },
+        },
+      ],
+    });
+  });
   // Triage 1: translation stamps (O1) and future English revisions (O2).
   it('O1 R5: a reworded English cannot mark an unchanged translation current', async () => {
     const next = translated('original, fixed', '2026-10-20T00:00:00Z');

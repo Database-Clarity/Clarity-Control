@@ -148,6 +148,19 @@ export function refuseUnlowerable(
   refuseUnlowerableDelimited(tooltip, pin === undefined || current, action);
 }
 
+/**
+ * After a merge, the translations of this save whose number tokens do not fit the newer English
+ * (it lost the number). Their editor still sees the older English, so a refusal would name an
+ * error they cannot see: it is a conflict, which brings them the newer English.
+ */
+export function replacedNumberFields(merged: Tooltip, head: Tooltip): string[] {
+  if (merged.hash === showcaseTooltipHash) return [];
+  const langs = validateNumberTooltip(merged, head)
+    .map(({ lang }) => lang)
+    .filter((lang) => lang !== 'en' && merged.text[lang]?.text !== head.text[lang]?.text);
+  return [...new Set(langs)].map((lang) => `text.${lang}`);
+}
+
 /** The first language of `tooltip` holding a tagged span, with it. */
 function firstTag(tooltip: Tooltip) {
   for (const [lang, entry] of Object.entries(tooltip.text) as [Lang, { text: string }][]) {

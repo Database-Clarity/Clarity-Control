@@ -1123,10 +1123,11 @@ const MemberRow = memo(function MemberRow({
   const { member, current, stale } = view;
   const item = data ? itemFor(member.hash, data) : undefined;
   const draft = batch.status === 'draft';
-  const needed = useMemo(
-    () => (stale.length ? decisionFields(member.base, current, member.proposed) : []),
-    [stale, member, current],
-  );
+  const [extra, setExtra] = useState<string[]>([]);
+  const needed = useMemo(() => {
+    const now = stale.length ? decisionFields(member.base, current, member.proposed) : [];
+    return [...new Set([...now, ...extra])];
+  }, [stale, member, current, extra]);
   const missing = needed.filter((field) => !choices[field]);
 
   async function write(action: () => Promise<unknown>) {
@@ -1151,7 +1152,11 @@ const MemberRow = memo(function MemberRow({
         proposed: member.proposed,
         choices,
       });
-      if (!result.ok) throw new Error(`Choose for ${fieldList(result.missing)} first.`);
+      if (!result.ok) {
+        // An answer can open a question about a translation whose numbers it changes.
+        setExtra(result.missing);
+        throw new Error(result.reason ?? `Choose for ${fieldList(result.missing)} first.`);
+      }
       if (!result.tooltip)
         throw new Error('Nothing left to publish: remove this tooltip from the batch instead.');
       try {

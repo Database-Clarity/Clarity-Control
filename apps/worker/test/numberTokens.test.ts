@@ -194,6 +194,37 @@ it.each(['// #{=1}', '/* #{=1} */'])(
   },
 );
 
+it('asks about a translation whose number the English lost in the meantime', async () => {
+  const base = translated('Schaden 5.');
+  install(base);
+  expect((await save(base, englishEdit(base, 'No damage.'))).status).toBe(200);
+  const response = await save(base, translationEdit(base), 4);
+  expect(response.status).toBe(409);
+  const [conflict] = (await response.json()).conflicts;
+  expect(conflict).toMatchObject({ fields: ['text.de'], head: saved() });
+  // On the newer English, which the editor then shows, the token is an error to correct.
+  expect((await save(saved(), translationEdit(saved()), 4)).status).toBe(422);
+  expect((await save(saved(), translationEdit(saved(), 'Kein Schaden.'), 4)).status).toBe(200);
+});
+
+it('keeps the age of a translation that is only marked up next to the newer English', async () => {
+  const base = translated('<solar/>Glut #{=1}.');
+  install(base);
+  expect((await save(base, englishEdit(base, 'Scorch for 6.'))).status).toBe(200);
+  const head = structuredClone(saved());
+  // Next to the older English the number changes too, so the browser stamps a new translation.
+  const next = englishEdit(base, 'Scorch for 6.', '2026-10-03T00:00:00Z');
+  next.text.de = {
+    text: '<solar Glut /> #{=1}.',
+    updatedAt: '2026-10-03T00:00:00Z',
+    updatedBy: 'bob',
+    sourceUpdatedAt: '2026-10-03T00:00:00Z',
+  };
+  expect((await save(base, next, 1)).status).toBe(200);
+  expect(saved().text.en).toEqual(head.text.en);
+  expect(saved().text.de).toEqual({ ...head.text.de!, text: '<solar Glut /> #{=1}.' });
+});
+
 it('prunes unreferenced retired numbers on the next English save', async () => {
   const base = translated();
   install(base);

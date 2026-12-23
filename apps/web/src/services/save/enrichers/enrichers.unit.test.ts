@@ -33,6 +33,23 @@ const now = '2026-10-27T13:00:00.000Z';
 
 afterEach(() => vi.useRealTimers());
 
+it('markup alone keeps a revision when the draft still has the number map of older English', () => {
+  const numbers = { ids: [2, 1], next: 3, retired: {} };
+  const saved: Tooltip = {
+    ...before,
+    text: {
+      en: { ...en, text: 'Deals 12 damage\nDeals 32 more', numbers },
+      fr: { ...fr, text: '<solar/>Feu #{=1}' },
+    },
+  };
+  const english = { ...en, text: saved.text.en!.text };
+  const next = {
+    ...saved,
+    text: { en: english, fr: { ...fr, text: '<solar Feu /> #{=1}' } },
+  };
+  expect(stampRevisions(saved, next, 'current', now).text.fr).toEqual(next.text.fr);
+});
+
 describe('save enrichers', () => {
   it('stamps changed English, leaving every translation byte-for-byte unchanged', async () => {
     vi.useFakeTimers().setSystemTime(new Date(now));
@@ -339,6 +356,19 @@ it('changed resolved values, wording, and unknown tokens cannot masquerade as ma
     updatedAt: nextDate,
     sourceUpdatedAt: nextDate,
   });
+});
+
+it('markup alone keeps the age of a translation whose number the same save changes', () => {
+  const before = structuredClone(tooltip);
+  before.text.de = {
+    ...before.text.de!,
+    text: '<solar/>Glut: #{=1} Schaden.',
+    sourceUpdatedAt: '2026-10-01T00:00:00.000Z',
+  };
+  const next = structuredClone(before);
+  next.text.en!.text = 'Deals 6 damage.';
+  next.text.de!.text = '<solar Glut />: #{=1} Schaden.';
+  expect(stampRevisions(before, next, 'current', nextDate).text.de).toEqual(next.text.de);
 });
 
 it('conversion inside comments follows the same resolved-byte revision rule', () => {

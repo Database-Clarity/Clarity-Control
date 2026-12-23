@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findConflictBlocks, resolveConflictMarkers, type Tooltip } from '@clarity/core';
+import { findConflictBlocks, merge3, resolveConflictMarkers, type Tooltip } from '@clarity/core';
 import type { Change, SaveConflict } from '../../services/api';
 import type { Drafts } from '../../services/draftStorage';
 import { rebaseConflict, reconcileDrafts, theirsLabel } from './rebase';
@@ -27,6 +27,34 @@ const conflict = (base: Tooltip, head: Tooltip, next: Tooltip, fields: string[])
   fields,
 });
 
+it('asks only about the English when a number carried into the German I edited', () => {
+  const at = (minute: number) => `2026-11-01T00:0${minute}:00.000Z`;
+  const de = (text: string, minute: number, by = 'z') => ({
+    text,
+    updatedAt: at(minute),
+    updatedBy: by,
+    sourceUpdatedAt: at(minute),
+  });
+  const en = (text: string, minute: number, by: string) => ({
+    text,
+    updatedAt: at(minute),
+    updatedBy: by,
+  });
+  const of = (english: ReturnType<typeof en>, german: ReturnType<typeof de>): Tooltip => ({
+    hash: 10,
+    associated: [],
+    text: { en: english, de: german },
+  });
+  const base = of(en('Deals 10 damage', 0, 'z'), de('Macht #{=1} Schaden', 0));
+  const head = of(en('Deals 12 damage', 1, 'A'), de('Macht #{=1} Schaden', 1));
+  const next = of(en('Now deals 10 damage', 2, 'B'), de('Macht jetzt #{=1} Schaden', 2, 'B'));
+  const server = merge3(base, head, next);
+  const fields = server.ok ? [] : server.conflicts.map(({ field }) => field);
+  expect(fields).toEqual(['text.en']);
+  const rebased = rebaseConflict(conflict(base, head, next, fields))!;
+  expect(rebased).toMatchObject({ markerLanguages: ['en'], markers: 1, rows: [] });
+  expect(rebased.next.text.de?.text).toBe('Macht jetzt #{=1} Schaden');
+});
 
 describe('rebaseConflict', () => {
   const base = tooltip('top\nshared\nbottom');
