@@ -265,6 +265,40 @@ it('sends the opposite step after an answer was lost', async () => {
   expect(rejectedDrafts()).toEqual({});
 });
 
+it.each(['{', undefined])(
+  'never sends a removal when an answer and then the shown list are lost (%s)',
+  async (broken) => {
+    for (const between of [() => {}, () => rejectDraftUpdate(2, day(20))]) {
+      use(device());
+      accounts = {};
+      loseAnswer();
+      rejectDraftUpdate(1, day(20));
+      await syncRejectedDrafts();
+      if (broken) storage.set(v1, broken);
+      else storage.delete(v1);
+      api.mockClear();
+      between();
+      await syncRejectedDrafts();
+      expect(sent().flatMap(({ remove }) => Object.keys(remove))).toEqual([]);
+      expect(accounts[1]).toMatchObject({ 1: day(20) });
+      expect(rejectedDrafts()).toEqual(accounts[1]);
+    }
+  },
+);
+
+it('keeps a Ctrl+Z that does not fit into the first batch after an answer was lost', async () => {
+  loseAnswer();
+  rejectDraftUpdate(5000, day(20));
+  await syncRejectedDrafts();
+  expect(accounts[1]).toEqual({ 5000: day(20) });
+  // Offline: taken back, and more entries than one batch holds.
+  const many = Object.fromEntries(Array.from({ length: 700 }, (_, i) => [i + 1, day(20)]));
+  storage.set(v1, JSON.stringify(many));
+  await syncRejectedDrafts();
+  expect(accounts[1]).toEqual(many);
+  expect(rejectedDrafts()).toEqual(many);
+});
+
 it('sends a redo after the answer to Ctrl+Z was lost, and says nothing twice', async () => {
   rejectDraftUpdate(1, day(20));
   await syncRejectedDrafts();

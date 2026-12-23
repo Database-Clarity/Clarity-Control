@@ -50,15 +50,22 @@ function subscribe(notify: () => void) {
   };
 }
 
-/** The list as shown. A lost or damaged one is no wish to take everything back. */
+/**
+ * The list as shown. A lost or damaged one is no wish to take anything back: it falls back to the
+ * account's list with what was sent and not answered yet.
+ */
 const shownList = (account: string) =>
-  parse(readRaw(rejectedKey(account))) ?? parse(readRaw(syncedKey(account))) ?? {};
+  parse(readRaw(rejectedKey(account))) ?? {
+    ...parse(readRaw(syncedKey(account))),
+    ...parse(readRaw(sentKey(account))),
+  };
 
 let last: { raw: string; value: RejectedDrafts } = { raw: '', value: {} };
 /** The current account's rejections; the same object until they change. */
 export function rejectedDrafts(): RejectedDrafts {
   const account = scope();
-  const raw = `${account} ${readRaw(rejectedKey(account)) ?? readRaw(syncedKey(account))}`;
+  const kept = readRaw(rejectedKey(account));
+  const raw = `${account} ${kept ?? `${readRaw(syncedKey(account))} ${readRaw(sentKey(account))}`}`;
   if (raw !== last.raw) last = { raw, value: shownList(account) };
   return last.value;
 }
@@ -161,12 +168,16 @@ async function exchange(account: string): Promise<void> {
     const { rejected } = replySchema.parse(await response.json());
     // What was decided here during the request stays on top of the account's list.
     const waiting = difference(withChange(synced, sent), shown());
-    // The shown list first: if only one is stored, nothing reads as taken back.
-    localStorage.setItem(rejectedKey(account), JSON.stringify(withChange(rejected, waiting)));
-    localStorage.setItem(syncedKey(account), JSON.stringify(rejected));
     const left = Object.fromEntries(
       Object.entries(unanswered).filter(([hash]) => !sent.add[hash] && !sent.remove[hash]),
     );
+    // Taken back here, and not in this batch: the account's list must not bring them back.
+    const now = shown();
+    const undone = Object.fromEntries(Object.entries(left).filter(([hash]) => !now[hash]));
+    const merged = withChange(withChange(rejected, { add: {}, remove: undone }), waiting);
+    // The shown list first: if only one is stored, nothing reads as taken back.
+    localStorage.setItem(rejectedKey(account), JSON.stringify(merged));
+    localStorage.setItem(syncedKey(account), JSON.stringify(rejected));
     if (size(sent)) localStorage.setItem(sentKey(account), JSON.stringify(left));
     window.dispatchEvent(new Event(changed));
     if (!size(waiting) && !Object.keys(left).length) return;
