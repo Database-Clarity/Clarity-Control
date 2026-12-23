@@ -11,7 +11,8 @@ import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useCompendiumStore } from '../compendium/store';
-import { resetSandboxPerkText } from '../manifest/manifestText';
+import { loadSandboxPerkText, resetSandboxPerkText } from '../manifest/manifestText';
+import { loadManifestStats } from '../manifest/manifestStats';
 import { setEditorDraftFetch, type EditorDraft } from '../../services/editorDrafts';
 import { hunksOf, keepHunks, undoHunks } from '../ai/hunks';
 import { useAiHunks } from '../ai/hunkStore';
@@ -140,6 +141,11 @@ afterEach(() => {
 });
 
 async function mount(path: string) {
+  // The page starts both bundled-text loads (sandbox perks and manifest stats) on mount. Let them
+  // settle before rendering, so a slow lazy chunk cannot finish during a later test and replace
+  // the perk text a test set with resetSandboxPerkText.
+  await loadSandboxPerkText();
+  await loadManifestStats();
   const router = createMemoryRouter([{ path: '/t/:hash', element: <TooltipPage /> }], {
     initialEntries: [path],
   });
