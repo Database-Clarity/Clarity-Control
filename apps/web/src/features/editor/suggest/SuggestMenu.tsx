@@ -55,6 +55,8 @@ interface Placement {
   left: number;
   top: number;
   maxHeight: number;
+  /** The most it may be wide: the editor's own width, where that is enough for it. */
+  maxWidth: number | null;
   /** The menu sits over the caret line's top edge instead of under it. */
   above: boolean;
 }
@@ -66,7 +68,7 @@ const tallest = 340;
 /** The least height the menu is ever given. */
 const least = 120;
 
-function place(view: EditorView, context: SuggestContext, width: number): Placement | null {
+function place(view: EditorView, context: SuggestContext, natural: number): Placement | null {
   const anchor = view.coordsAtPos(context.kind === 'selection' ? context.to : context.from);
   // The visible area, which the on-screen keyboard shortens (the layout viewport does not).
   const viewport = window.visualViewport;
@@ -97,6 +99,11 @@ function place(view: EditorView, context: SuggestContext, width: number): Placem
   const useBelow =
     below >= 240 || (below >= first - gap - chrome && (below >= least || above < least));
   const space = Math.max(least, Math.min(useBelow ? below : above, tallest));
+  // A column a little narrower than the menu narrows it; a phone's menu keeps the page's width.
+  const column = scroller.right - scroller.left;
+  const narrows =
+    column < natural && column >= natural * 0.75 && !window.matchMedia?.(phoneQuery).matches;
+  const width = narrows ? column : natural;
   // The page's width without its scrollbar; the menu stays inside the editor's column where the
   // column is wide enough for it, so it does not cover the pane beside the text.
   const pageRight = document.documentElement.clientWidth - edge;
@@ -106,6 +113,7 @@ function place(view: EditorView, context: SuggestContext, width: number): Placem
     // Above the line the menu hangs from this edge (translateY(-100%) in the stylesheet).
     top: useBelow ? anchor.bottom + gap : top - gap,
     maxHeight: space,
+    maxWidth: narrows ? column : null,
     above: !useBelow,
   };
 }
@@ -223,12 +231,10 @@ export function SuggestMenu({
 
   useLayoutEffect(() => {
     const measure = () => {
-      // Before the menu exists, its width as the stylesheet sets it (34rem, at most the page less
-      // its edges), so the first placement already fits at any UI scale.
+      // Its width as the stylesheet sets it (34rem, at most the page less its edges), so the first
+      // placement already fits at any UI scale.
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      const width =
-        surface.current?.offsetWidth ||
-        Math.min(34 * rem, document.documentElement.clientWidth - 2 * edge);
+      const width = Math.min(34 * rem, document.documentElement.clientWidth - 2 * edge);
       setPlacement(place(view, context, width));
     };
     measure();
@@ -401,6 +407,7 @@ export function SuggestMenu({
     '--menu-left': `${placement.left}px`,
     '--menu-top': `${placement.top}px`,
     '--menu-max': `${placement.maxHeight}px`,
+    ...(placement.maxWidth && { maxWidth: `${placement.maxWidth}px` }),
   } as CSSProperties;
   const last = rows[rows.length - 1]!;
   // The lines on screen sit in normal flow below one spacer that stands for everything above
