@@ -755,7 +755,8 @@ const symbolPopover = StateField.define<{ key: string; tooltip: Tooltip } | null
         clip: dockedBarHeight() === 0,
         create: (view: EditorView) => ({
           dom: popoverDom(view, popover),
-          ...(pinned && { getCoords: (pos: number) => logicalLineBox(view, pos) }),
+          // In a text too short for it, it keeps its height: squeezed, its words would run out of it.
+          ...(pinned && { getCoords: (pos: number) => logicalLineBox(view, pos), resize: false }),
         }),
       },
     };
