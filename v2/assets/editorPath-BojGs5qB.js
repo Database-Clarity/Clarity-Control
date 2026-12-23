@@ -1,0 +1,1 @@
+import{d as i}from"./catalog-BOCFJ2HC.js";function e(t,a,r){const o=i(t,a),n=[...r?[`lang=${r}`]:[],...o===t?[]:[`variant=${t}`]];return`/t/${o}${n.length?`?${n.join("&")}`:""}`}function p(t,a,r){if(t!=="drift"&&t!=="lost-text"&&t!=="review"&&t!=="reports")return a;const o=t==="lost-text"||t==="reports";return a.map(n=>({...n,path:e(n.hash,r,o?n.lang:void 0)}))}export{e,p as w};
