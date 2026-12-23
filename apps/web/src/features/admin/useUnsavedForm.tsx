@@ -15,6 +15,10 @@ export function useUnsavedForm(what: string | null, report?: (what: string | nul
     report?.(what);
     return () => report?.(null);
   }, [what, report]);
+  // Saved while the question was open: nothing is left to ask about.
+  useEffect(() => {
+    if (!what) setAsking(null);
+  }, [what]);
   // Only after the dialog has closed and given focus back, so a form that opens now keeps focus.
   useEffect(() => {
     if (!agreed) return;
@@ -23,7 +27,7 @@ export function useUnsavedForm(what: string | null, report?: (what: string | nul
   }, [agreed]);
   return {
     ask: (then: () => void) => (what ? setAsking({ then }) : then()),
-    dialog: asking && (
+    dialog: asking && what && (
       <Dialog
         title="Discard unsaved changes?"
         onClose={() => setAsking(null)}

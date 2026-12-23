@@ -460,11 +460,12 @@ function PersonRow({
               aria-label={`Edit ${access.login}`}
               aria-haspopup="dialog"
               aria-expanded={open}
+              disabled={busy}
               onClick={() => onOpen(!open)}
             >
               <PhoneSummary access={access} manages={manages} state={stateText} />
             </button>
-            {anchor && (
+            {anchor && !busy && (
               <Popover
                 label={`Edit ${access.login}`}
                 anchorElement={anchor}
@@ -511,19 +512,30 @@ function PersonRow({
       <span role="cell">{manages}</span>
       <span role="cell" className={styles.rowEnd}>
         {stateText && <span className={styles.rowState}>{stateText}</span>}
-        {undo ?? (
-          <Popover
-            label={`Edit ${access.login}`}
-            triggerLabel={`Edit ${access.login}`}
-            trigger="Edit"
-            className={styles.edit}
-            width={400}
-            open={open}
-            onOpenChange={onOpen}
-          >
-            {editor}
-          </Popover>
-        )}
+        {undo ??
+          (busy ? (
+            // A save on its way replaces the draft with what was stored: no edits until it ends.
+            <button
+              type="button"
+              className={styles.edit}
+              aria-label={`Edit ${access.login}`}
+              disabled
+            >
+              Edit
+            </button>
+          ) : (
+            <Popover
+              label={`Edit ${access.login}`}
+              triggerLabel={`Edit ${access.login}`}
+              trigger="Edit"
+              className={styles.edit}
+              width={400}
+              open={open}
+              onOpenChange={onOpen}
+            >
+              {editor}
+            </Popover>
+          ))}
       </span>
     </div>
   );

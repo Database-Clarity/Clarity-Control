@@ -87,6 +87,11 @@ export function SnippetWords({
   const [outdated, setOutdated] = useState<ReadonlySet<string>>(new Set());
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<EnglishSnippet | null>(null);
+  /**
+   * The translation the open form started from: its save is compared with this one, never with a
+   * newer one the list has got since (after removing another row's words).
+   */
+  const [opened, setOpened] = useState<SnippetTranslation | null>(null);
   const [draft, setDraft] = useState<SnippetDraft>({ label: '', keywords: '', template: '' });
   const [errors, setErrors] = useState<SnippetErrors>({});
   const [checked, setChecked] = useState(false);
@@ -98,7 +103,7 @@ export function SnippetWords({
   } | null>(null);
 
   const { ask, dialog } = useUnsavedForm(
-    editing && !sameDraft(draft, draftOf(translations[editing.id] ?? editing))
+    editing && !sameDraft(draft, draftOf(opened ?? editing))
       ? `unsaved changes to the ${languageLabel(lang)} words for “${editing.label}”`
       : null,
     onUnsaved,
@@ -153,8 +158,10 @@ export function SnippetWords({
   }, [reload]);
 
   function start(snippet: EnglishSnippet) {
+    const current = translations[snippet.id] ?? null;
     setEditing(snippet);
-    setDraft(draftOf(translations[snippet.id] ?? snippet));
+    setOpened(current);
+    setDraft(draftOf(current ?? snippet));
     setErrors({});
     setChecked(false);
     setNotice(null);
@@ -162,6 +169,7 @@ export function SnippetWords({
 
   async function write(
     snippet: EnglishSnippet,
+    base: SnippetTranslation | null,
     next: SnippetTranslation | null,
     done: string,
     /** Focus after a refused write: Save, or the remove confirm. */
@@ -172,7 +180,7 @@ export function SnippetWords({
     try {
       const saved = await saveSnippetTranslation(lang, {
         id: snippet.id,
-        base: translations[snippet.id] ?? null,
+        base,
         next,
       });
       setTranslations(saved.translations);
@@ -204,6 +212,7 @@ export function SnippetWords({
     if (Object.keys(found).length) return;
     await write(
       editing,
+      opened,
       {
         label: draft.label.trim(),
         keywords: draft.keywords.trim(),
@@ -362,6 +371,7 @@ export function SnippetWords({
                                 onClick={() =>
                                   void write(
                                     snippet,
+                                    current,
                                     null,
                                     `Removed the ${languageLabel(lang)} words for “${snippet.label}”.`,
                                     '[data-confirm]',

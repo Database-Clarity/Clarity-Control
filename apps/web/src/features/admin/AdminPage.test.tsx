@@ -30,6 +30,7 @@ vi.mock('../../services/snippets', async (original) => ({
   getSnippetTranslations: vi.fn(),
   getLocalizedSnippets: vi.fn(),
   saveSnippetTranslation: vi.fn(),
+  saveTeamSnippet: vi.fn(),
 }));
 vi.mock('../editor/suggest/custom', async (original) => ({
   ...(await original<typeof import('../editor/suggest/custom')>()),
@@ -414,15 +415,26 @@ describe('Unsaved work in Management', () => {
         'team:refill': { label: 'Nachladen', keywords: '', template: 'x', enHash: '0'.repeat(64) },
       },
     });
-    vi.mocked(snippetsApi.saveSnippetTranslation).mockResolvedValue({ translations: {} });
+    vi.mocked(snippetsApi.saveSnippetTranslation).mockResolvedValue({
+      translations: {
+        'team:note': { label: 'Theirs', keywords: '', template: '// x', enHash: '0'.repeat(64) },
+      },
+    });
     await mount('/management/snippets');
     await choose('Words', 'de');
     await click('Translate Editor note');
     await type(field('Label'), 'Notiz');
     await click('Remove the German words for Refills');
     await click('Remove translation');
-    expect(snippetsApi.saveSnippetTranslation).toHaveBeenCalled();
     expect(field('Label').value).toBe('Notiz');
+    // The removal also brought words somebody else saved here: the save still names what the form
+    // was opened on, so the server refuses it instead of losing theirs.
+    await click('Save translation');
+    await vi.waitFor(() => expect(snippetsApi.saveSnippetTranslation).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(snippetsApi.saveSnippetTranslation).mock.lastCall![1]).toMatchObject({
+      id: 'team:note',
+      base: null,
+    });
   });
 
   it('searching snippets keeps the form in edit, says why Edit is grey, and counts one snippet', async () => {
@@ -454,6 +466,44 @@ describe('Unsaved work in Management', () => {
     await act(async () => useAuthStore.setState({ loading: true }));
     await act(async () => useAuthStore.setState({ loading: false }));
     expect(field('Text').value).toBe('// changed');
+  });
+
+  it('takes no permission edits while a save is on its way', async () => {
+    let refuse!: () => void;
+    vi.mocked(permissionsApi.putPermissions).mockReturnValue(
+      new Promise((_, reject) => (refuse = () => reject(new Error('Offline')))),
+    );
+    await mount('/management/team');
+    await click('Edit ed');
+    await click('Trial editor');
+    // Saved from the keyboard with the editor still open.
+    await click('Save permissions');
+    expect(named('Trial editor')).toBeUndefined();
+    expect((named('Edit gerda') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => refuse());
+    expect((named('Edit gerda') as HTMLButtonElement).disabled).toBe(false);
+    expect(status()).toBe('1 unsaved change');
+  });
+
+  it('closes the question when the form is saved meanwhile', async () => {
+    let done!: () => void;
+    vi.mocked(snippetsApi.saveTeamSnippet).mockReturnValue(
+      new Promise((resolve) => {
+        done = () =>
+          resolve({ team: { v: 1, snippets: [] } } as unknown as Awaited<
+            ReturnType<typeof snippetsApi.saveTeamSnippet>
+          >);
+      }),
+    );
+    await mount('/management/snippets');
+    await click('Edit Editor note');
+    await type(field('Text'), '// changed');
+    await click('Save changes');
+    await choose('Words', 'de');
+    expect(dialog()).not.toBeNull();
+    await act(async () => done());
+    expect(dialog()).toBeNull();
+    expect(document.querySelector('textarea')).toBeNull();
   });
 
   it('Discard asks in place, and Cancel keeps every permission change', async () => {
