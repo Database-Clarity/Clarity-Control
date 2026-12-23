@@ -28,8 +28,6 @@ type CurrentResult = { accepted: Set<DraftKey> } & (
 
 /** A large save this review queued without hearing what became of it: Retry asks first. */
 const unanswered = new WeakMap<SaveReview, { stageId: string; receiptId: string }>();
-/** The same for a save sent in one go. */
-const unheard = new WeakSet<SaveReview>();
 
 export function saveRemainder(review: SaveReview, accepted: ReadonlySet<DraftKey>): SaveReview {
   return {
@@ -93,15 +91,15 @@ const contentOf = ({ next, translationRevisions = {} }: Drafts[string]) =>
 /**
  * Why `changes` of an open review cannot be saved now: one of its drafts was changed or discarded
  * since, in another tab, and the review would save what the person gave up there. Once the save is
- * `running`, only a discard counts: a newer edit stays as a draft on the saved text. A save that
- * went out without an answer may have landed, which clears its drafts, so its Retry goes on.
+ * `running`, only a discard counts: a newer edit stays as a draft on the saved text. A large save
+ * without an answer may have landed, which clears its drafts: its Retry asks about that first.
  */
 export function outdatedReview(
   review: SaveReview,
   changes: readonly Change[],
   running = false,
 ): string | undefined {
-  if (unanswered.has(review) || unheard.has(review)) return;
+  if (unanswered.has(review)) return;
   const { drafts } = useDraftStore.getState();
   const outdated = changes.some((change) => {
     const key = changeKey(change);
@@ -215,9 +213,7 @@ export async function saveCurrent({
       };
       const beforeWrite = () => {
         const stop = stopped(chunk);
-        if (!stop) return;
-        sent = false;
-        throw new Error(stop.kind === 'failed' ? stop.error : 'The save review closed');
+        if (stop) throw new Error(stop.kind === 'failed' ? stop.error : 'The save review closed');
       };
       const proceeding = () =>
         !accountChanged() &&
@@ -226,12 +222,9 @@ export async function saveCurrent({
         !useDraftStore.getState().external;
       let wroteReceipt = false;
       let queued = false;
-      /** The request that saves went out. */
-      let sent = false;
       const attempt = async (): Promise<SaveResult | CurrentResult> => {
         wroteReceipt = false;
         queued = false;
-        sent = false;
         // A rename it already landed would otherwise come back as a conflict with itself.
         const asked = earlier;
         earlier = undefined;
@@ -289,19 +282,14 @@ export async function saveCurrent({
                   await writeSaveReceipt(owner, receipt.id, { ...receipt, tooltips });
                   wroteReceipt = true;
                 }
-                sent = true;
               })
-            : ((sent = true), save(chunk, message, noTranslationImpact));
+            : save(chunk, message, noTranslationImpact);
       };
       let result: SaveResult | CurrentResult;
       for (;;) {
         try {
           result = await attempt();
-          unheard.delete(review);
         } catch (error) {
-          if (error instanceof SaveRefusal || error instanceof UnauthorizedError)
-            unheard.delete(review);
-          else if (sent) unheard.add(review);
           // The refusal is shown now: a later visit must not report it again.
           if (
             (error instanceof SaveRefusal ||

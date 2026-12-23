@@ -8,7 +8,7 @@ import type { Tooltip } from '@clarity/core';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { createDraftStore, useDraftStore } from '../../stores/drafts';
-import type { Change } from '../api';
+import { SaveRefusal, type Change } from '../api';
 import { createIndexedDbStorage } from '../draftStorage';
 import { editorData, tooltip } from './fixtures.testSupport';
 import { openDraftSaveReview } from './openReview';
@@ -136,31 +136,31 @@ it('saves although the other tab changed another tooltip, or stored the same tex
   expect(here().drafts[790]!.next.text.en!.text).toBe('Third');
 });
 
-it('lets Retry go on after a lost answer, although the drafts are gone by then', async () => {
+it('lets Retry send the same drafts again after a lost answer', async () => {
   mocks.save.mockRejectedValueOnce(new TypeError('Failed to fetch'));
   await save();
   expect(host.textContent).toContain('Could not reach');
-  // The save had landed, and the other tab found that out first.
-  other.getState().discard(123);
-  other.getState().discard(789);
+  other.getState().edit(third, 'en', 'Third', 'alice');
   await settle();
-  expect(here().drafts).toEqual({});
   await save();
   expect(sent()).toEqual([
     [123, 789],
     [123, 789],
   ]);
-  expect(host.textContent).not.toContain(outdated);
+  expect(Object.keys(here().drafts)).toEqual(['790']);
 });
 
-it('checks a Retry after the server refused the save', async () => {
-  const { SaveRefusal } = await import('../api');
-  mocks.save.mockRejectedValueOnce(new SaveRefusal(789, 'Not today.'));
+it.each([
+  ['the server refused a row', new SaveRefusal(789, 'Not today.')],
+  ['the server failed', new Error('API HTTP 503: Try again.')],
+  ['the answer was lost', new TypeError('Failed to fetch')],
+])('does not let Retry save a discarded draft after %s', async (_why, error) => {
+  mocks.save.mockRejectedValueOnce(error);
   await save();
-  expect(host.textContent).toContain('Not today');
   other.getState().discard(123);
   await settle();
   await save();
   expect(sent()).toHaveLength(1);
   expect(host.textContent).toContain(outdated);
+  expect(Object.keys(here().drafts)).toEqual(['789']);
 });
