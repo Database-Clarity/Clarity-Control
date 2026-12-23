@@ -40879,7 +40879,10 @@ var Publisher = class _Publisher {
           tree[`live/tooltips/${e.hash}.json`] = e.tooltipBlob;
         }
         const perks = this.livePerks(atomicLive?.candidate);
-        tree["live/pushed.json"] = this.git.writeBlob(json6(this.ownMarkers(pushed, perks)));
+        const kept = this.ownMarkers(pushed, perks);
+        const joined = this.read(tree, aliasGroupsPath)?.joined ?? {};
+        for (const hash2 of Object.keys(joined)) if (perks && !perks[hash2]) delete kept[hash2];
+        tree["live/pushed.json"] = this.git.writeBlob(json6(kept));
       }
       let duplicatePath;
       if (tree[p.request] && tree[p.request] !== blob) {
