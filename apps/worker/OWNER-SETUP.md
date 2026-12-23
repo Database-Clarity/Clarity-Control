@@ -46,8 +46,9 @@ After setup, use the [owner acceptance checklist](OWNER-ACCEPTANCE.md).
 6. Leave **Setup URL** blank. Under **Webhook**, uncheck **Active**: this Worker
    does not receive webhooks.
 7. Expand **Repository permissions**. Set **Contents** and **Actions** to **Read and write**.
-   Actions access is used only to refresh Compendium data and the item list, read refresh status, and read
-   the data repository's pipeline runs before the Worker retries a stuck publish or save.
+   Actions access is used only to refresh Compendium data and the item list, read refresh status, read
+   the data repository's pipeline runs before the Worker retries a stuck publish or save, and
+   start its app file build again after a failure (`main.yml` on `converter`).
    **Metadata: Read-only** is automatically required by GitHub. Leave **all
    other repository permissions**, all organization permissions, and all account
    permissions at **No access**. Do not request Administration,

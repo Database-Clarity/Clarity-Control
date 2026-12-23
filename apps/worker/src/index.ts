@@ -35,6 +35,7 @@ import { reports, purgeReports } from './reports.js';
 import { batchesRoute, isBatchPath, refuseWhenOff } from './schedule/routes.js';
 import { minuteCron, scheduleTick } from './schedule/lifecycle.js';
 import { switches } from './schedule/store.js';
+import { outputsMinute, outputsRoute, retryOutputs } from './outputs.js';
 import { userWorklists } from './worklists.js';
 import { personalSnippetsRoute, teamSnippetsRoute } from './snippets.js';
 import { localizedSnippetsRoute } from './localizedSnippets.js';
@@ -80,6 +81,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   }
   if (['GET', 'POST'].includes(request.method) && path === '/generator/refresh')
     return itemListRoute(request, github, user);
+  if (request.method === 'GET' && path === '/outputs/status') return outputsRoute(github, user);
   if (['GET', 'POST'].includes(request.method) && path === '/compendium/agent-guidance')
     return agentGuidance(request, github, user);
   if (request.method === 'GET' && path === '/me') {
@@ -180,13 +182,19 @@ async function route(request: Request, env: Env): Promise<Response> {
 
 const worker: {
   fetch(request: Request, env: Env, context: Context): Promise<Response>;
-  scheduled(event: { cron?: string }, env: Env, context: Context): void;
+  scheduled(event: { cron?: string; scheduledTime?: number }, env: Env, context: Context): void;
 } = {
   // Dispatch by trigger: the per-minute trigger (gate G1, phase P5) only drives scheduled
-  // batches; every other trigger runs the hourly purges, the item list check, and the Compendium.
+  // batches, and once an hour looks for app files that did not build; every other trigger runs the
+  // hourly purges, the item list check, and the Compendium.
   scheduled(event, env, context) {
-    if (event?.cron === minuteCron) context.waitUntil(scheduleTick(env));
-    else {
+    if (event?.cron === minuteCron) {
+      const tick = scheduleTick(env);
+      context.waitUntil(tick);
+      // After that minute's work has settled, so the CPU limit can only cut this off.
+      if (new Date(event.scheduledTime ?? Date.now()).getUTCMinutes() === outputsMinute)
+        context.waitUntil(Promise.allSettled([tick]).then(() => retryOutputs(env)));
+    } else {
       // The same hourly trigger drops proposal archive rows past 180 days (S6).
       const purges = [purgeReports(env), purgeAiProposals(env)];
       for (const purge of purges) context.waitUntil(purge);

@@ -69,6 +69,7 @@ const routes: (Route & { public?: true })[] = [
   { method: 'GET', path: '/compendium/refresh/status' },
   { method: 'GET', path: '/generator/refresh' },
   { method: 'POST', path: '/generator/refresh' },
+  { method: 'GET', path: '/outputs/status' },
   { method: 'GET', path: '/compendium/agent-guidance' },
   { method: 'POST', path: '/compendium/agent-guidance', body: { document: 'x', revision: null } },
   { method: 'GET', path: '/me' },

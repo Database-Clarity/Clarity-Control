@@ -256,8 +256,14 @@
     line-clamp: 2;
   }
 
-  .activity button {
+  .activity button,
+  .activityAction a {
     min-height: var(--tap);
+  }
+
+  .activityAction a {
+    display: flex;
+    align-items: center;
   }
 }
 

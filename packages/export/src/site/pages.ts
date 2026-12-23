@@ -3,7 +3,9 @@
 // through the cached public host. The dry-run harness uses a local folder instead (`--pages-sim`).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { retryPauseMs } from './util.js';
 
 export type SiteState =
   | { zeroDeployments: true; deployment: null }
@@ -14,6 +16,7 @@ type ApiDeployment = { id?: string; url?: string };
 async function api<T>(path: string, token: string): Promise<T> {
   let last: unknown;
   for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt) await wait(retryPauseMs * attempt);
     try {
       const response = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
         headers: { authorization: `Bearer ${token}` },

@@ -1,8 +1,9 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { isTerminal } from '../../services/publisher/opStore';
 import { publishDriver } from './publisher';
 import { usePublishState } from './publishDriver';
 import { describeOp, foreignWaiting, groupPublishes } from './publishStatus';
+import { describeFailure, useOutputFailures } from './outputFailures';
 import { exactDate, formatDate } from '../../services/format/date';
 import { useSyncedSettings } from '../../stores/settings';
 import type { Bundle } from '../../services/bundle';
@@ -19,22 +20,51 @@ function useNow(running: boolean): number {
   return Date.now();
 }
 
+/** A line's text. One that needs attention opens to its full reason (touch and keys have no hover). */
+function LineText({
+  title,
+  attention,
+  children,
+}: {
+  title: string;
+  attention: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const toggle = () => setOpen((current) => !current);
+  return (
+    <span
+      className={styles.activityText}
+      title={title}
+      {...(attention
+        ? {
+            role: 'button',
+            tabIndex: 0,
+            'aria-expanded': open,
+            'data-open': open || undefined,
+            onClick: toggle,
+            onKeyDown: (event: KeyboardEvent) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              toggle();
+            },
+          }
+        : {})}
+    >
+      {children}
+    </span>
+  );
+}
+
 /**
  * One dense line per publish this account started (newest last), plus one line for requests other
- * editors have queued that nobody has picked up. Rendered only for editors/maintainers with the
- * publisher flag on. Lines keep a fixed grid (chip | text | action) so a status change never
+ * editors have queued that nobody has picked up, and for maintainers one per reason app files did
+ * not build. Rendered only for editors/maintainers with the publisher flag on. Lines keep a fixed grid (chip | text | action) so a status change never
  * moves anything: long reasons clamp and carry the full text in the tooltip.
  */
 export function PublishActivity({ queue }: { queue: Bundle['publishQueue'] }) {
   const { ops, notes, storageError } = usePublishState();
-  // Lines whose full reason is open (touch and keyboard have no hover title).
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const toggle = (opId: string) =>
-    setOpen((current) => {
-      const next = new Set(current);
-      if (!next.delete(opId)) next.add(opId);
-      return next;
-    });
+  const failures = useOutputFailures();
   const running = ops.some((op) => !isTerminal(op.status)) || Boolean(queue?.length);
   const now = useNow(running);
   const settings = useSyncedSettings();
@@ -43,12 +73,39 @@ export function PublishActivity({ queue }: { queue: Bundle['publishQueue'] }) {
   const exact = (ms: number) => exactDate(ms, { ...settings, timeDisplay: 'datetime' });
   const own = new Set(ops.map((op) => op.opId));
   const others = foreignWaiting(queue, own, now);
-  if (!ops.length && !others && !storageError) return null;
+  if (!ops.length && !others && !storageError && !failures.length) return null;
   return (
     <section className={styles.activity} aria-label="Publish activity">
       {storageError && <p role="alert">{storageError}</p>}
       {/* Polite: "Publishing, safe to close" and each outcome are announced as they change. */}
       <ul aria-live="polite">
+        {failures.map((failure) => {
+          const { lead, detail } = describeFailure(failure, exact);
+          return (
+            <li
+              key={`${failure.scope} ${failure.retry} ${failure.reason}`}
+              data-tone="bad"
+              data-status="outputs"
+            >
+              <span className={styles.activityChip}>Failed</span>
+              <LineText title={`${lead} ${detail}`} attention>
+                <b>{lead}</b> {detail}
+              </LineText>
+              <span className={styles.activityAction}>
+                {failure.runUrl && (
+                  <a
+                    href={failure.runUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`See the run: ${lead}`}
+                  >
+                    See run
+                  </a>
+                )}
+              </span>
+            </li>
+          );
+        })}
         {groupPublishes(ops, now).map(({ op, members, liveCount, checking }) => {
           const pending = members.find((member) => member.status === 'pending');
           const active = pending ?? members.find((member) => member.status === 'created');
@@ -60,26 +117,12 @@ export function PublishActivity({ queue }: { queue: Bundle['publishQueue'] }) {
           return (
             <li key={op.opId} data-tone={view.tone} data-status={op.status}>
               <span className={styles.activityChip}>{view.chip}</span>
-              <span
-                className={styles.activityText}
+              <LineText
                 title={`${view.lead} (${startedAt}) — ${view.detail}`}
-                {...(view.tone === 'warn' || view.tone === 'bad'
-                  ? {
-                      role: 'button',
-                      tabIndex: 0,
-                      'aria-expanded': open.has(op.opId),
-                      'data-open': open.has(op.opId) || undefined,
-                      onClick: () => toggle(op.opId),
-                      onKeyDown: (event: KeyboardEvent) => {
-                        if (event.key !== 'Enter' && event.key !== ' ') return;
-                        event.preventDefault();
-                        toggle(op.opId);
-                      },
-                    }
-                  : {})}
+                attention={view.tone === 'warn' || view.tone === 'bad'}
               >
                 <b>{view.lead}</b> {view.detail}
-              </span>
+              </LineText>
               <span className={styles.activityAction}>
                 {view.waiting && pending && (
                   <button

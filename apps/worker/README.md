@@ -33,6 +33,7 @@ Worker may share a sign-in host: a page there could read a sign-in code.
 | `GET /compendium/refresh/status`          | Editor/maintainer token. `?includeHistory=1` checks recent run attempts for the latest successful completion. | `{ run: { id, status, conclusion, created_at, html_url } \| null, successfulCheckAt: string \| null }` |
 | `GET /generator/refresh`                  | Maintainer token. Compares Bungie's live version with the item list's.   | `{ state, checkedAt, reason?, runUrl?, retryAt? }`; `state` is `current`, `running`, `waiting`, `failed`, or `bungie-unavailable` |
 | `POST /generator/refresh`                 | Maintainer token. Also starts the generator when the list is behind and no run is active. | Same as the GET                                                                     |
+| `GET /outputs/status`                     | Maintainer token. The app files that are behind the published data or failed to build. | `{ failures: [{ scope, files, since, reason, runUrl, retry }] }`; empty when every file is built |
 | `GET /permissions`                        | Maintainer token                                                         | `{ revision, permissions: { users: { [githubId]: { login, role, languages? } } } }` |
 | `PUT /permissions`                        | `{ revision, permissions }`; maintainer only. 409 if `revision` is stale | `{ commit, revision, permissions }`                                                 |
 | `GET /history/:hash?page=1`               | Authorized member token                                                  | `{ page, commits: [{ commit, author, date, message }] }`, 30 per page               |
@@ -40,6 +41,13 @@ Worker may share a sign-in host: a page there could read a sign-in code.
 | `GET /history/:hash?live=1`               | Authorized member token                                                  | `{ pushedHash: string \| null, tooltip: Tooltip \| null }`                          |
 | `GET /settings`                           | Authorized member token                                                  | `{ settings: SyncedSettings \| null, revision, unreadable }`                        |
 | `PUT /settings`                           | `{ settings, revision: string \| null }`, at most 4096 bytes             | `{ settings, revision }`; 409 `{ error, settings, revision }`                       |
+
+At minute 37 of each hour the minute trigger, once its own work has settled, also looks for app files
+that are behind the published data (`src/outputs.ts`). With no run queued or active it starts
+converter's `main.yml`, which builds only what is published already: at most once an hour and three
+times per change (a publish or a config save), counted from GitHub's run history. It waits while
+Bungie is down, and builds the old files again only when a build of the newest publish passed its check
+and then failed. A failed check is logged and stops nothing else.
 
 Glossaries are limited to 1,000 terms and 256 KiB of UTF-8 JSON. A save that
 shrinks an existing file over the byte limit is still allowed.
