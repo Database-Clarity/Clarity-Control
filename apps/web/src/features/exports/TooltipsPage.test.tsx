@@ -13,13 +13,13 @@ vi.mock('./useSite', () => {
     published: async () => {
       if (failures.left-- > 0) throw new Error('The preview stopped.');
       return {
-      variables: '',
-      titles: '',
-      texts: {
-        '3703856239': 'Published sandbox text.',
-        [showcaseTooltipHash]: 'Stale sample text.',
-      },
-      types: {},
+        variables: '',
+        titles: '',
+        texts: {
+          '3703856239': 'Published sandbox text.',
+          [showcaseTooltipHash]: 'Stale sample text.',
+        },
+        types: {},
       };
     },
     sandboxNames: async () => ({
