@@ -144,7 +144,7 @@ async function history(seed: number) {
     w.save(hash, written(cells));
     note(`save ${hash} ${JSON.stringify(written(cells))}`);
   };
-  const saveShared = (name: Shared, langs: readonly Language[], uses = true) => {
+  const saveShared = (name: Shared, langs: readonly Language[], uses = true, id?: string) => {
     w.pass(1);
     const cells = Object.fromEntries(
       langs.map((lang) => [lang, {
@@ -156,10 +156,15 @@ async function history(seed: number) {
         blocks: [], version: 0,
       } satisfies Cell]),
     );
-    const draft = edited(sharedDrafts.get(name), cells);
+    const draft = edited(id ? undefined : sharedDrafts.get(name), cells);
     delete draft.removed;
     sharedDrafts.set(name, draft);
-    w.text(ids[name], written(cells));
+    if (id) {
+      w.fresh(ids[name], id, written(cells));
+      ids[name] = id;
+      note(`a new text has the name of ${name}`);
+      cover('new text with the name of a removed one');
+    } else w.text(ids[name], written(cells));
     note(`shared ${name} ${JSON.stringify(written(cells))}`);
   };
 
@@ -187,12 +192,22 @@ async function history(seed: number) {
       }
     if (/"replaced"|removedAt|"kept"|translationAge/.test(stableStringify(live))) fail('a record is in the live file');
   };
+  /** In English for another reason, so nobody refused the name. The same with the rule off. */
+  const early = new Set<number>();
   const checkReview = (pages: readonly (readonly [string, readonly string[]])[], from: State) => {
     for (const [what, shown] of pages) {
       const [hash, lang] = what.split(' ');
       // A translation that was never published has no page yet.
       if (!from.tooltips.get(Number(hash))?.cells[lang as Language]) continue;
+      // Review shows the raw text of a tooltip that went out with a name that is not out itself.
+      if (early.has(Number(hash))) continue;
       check(`Review ${what}`, shown.join(' '), pageOf(from, Number(hash), lang as Language));
+    }
+  };
+  const recordEarly = (tooltips: ReadonlyMap<number, Source>) => {
+    for (const [hash, { cells }] of tooltips) {
+      early.delete(hash);
+      if (languages.some((lang) => allUses(cells[lang]).some((use) => 'shared' in use && called[use.shared] !== outNames[use.shared]))) early.add(hash);
     }
   };
   type Attempt = Omit<Publish, 'at' | 'alias' | 'saved'>;
@@ -250,6 +265,7 @@ async function history(seed: number) {
       if (wanted.length) fail(`published, but wanted a refusal: ${JSON.stringify(wanted)}`);
       state = all.next;
       for (const name of attempt.shared.keys()) outNames[name] = called[name];
+      recordEarly(attempt.tooltips);
       return true;
     }
     cover('refusal');
@@ -273,6 +289,7 @@ async function history(seed: number) {
       const some = publish(state, { ...rest, at, alias, saved });
       const wanted = known(some.refusals);
       for (const name of rest.shared.keys()) outNames[name] = called[name];
+      recordEarly(rest.tooltips);
       if (wanted.length) fail(`published in part, but wanted a refusal: ${JSON.stringify(wanted)}`);
       cover('publish in part');
       state = some.next;
@@ -320,7 +337,10 @@ async function history(seed: number) {
         sharedDrafts.get(name)!.removed = true;
         w.text(ids[name], null);
         note(`remove ${name}`);
-      } else saveShared(name, removed ? languages : pick<readonly Language[]>([['en'], ['de'], ['fr'], ['en', 'de']]));
+      } else if (removed && !state.shared.has(name) && called[name] === outNames[name] && chance(0.5))
+        // Somebody writes a new text instead, sometimes without every language.
+        saveShared(name, languages.filter((lang) => lang === 'en' || chance(0.6)), true, `g_fixture${9000 + ++sequence}`);
+      else saveShared(name, removed ? languages : pick<readonly Language[]>([['en'], ['de'], ['fr'], ['en', 'de']]));
       dirty.add(name);
     }
     if (chance(0.25)) {
@@ -344,7 +364,9 @@ async function history(seed: number) {
     if (!renamed && chance(0.15)) {
       const name = pick(names);
       const held = stuck.some(({ uses }) => uses.some((use) => 'shared' in use && use.shared === name));
-      if (!sharedDrafts.get(name)!.removed && !held) {
+      // A new text only takes the place of the removed one while it has its name.
+      const taking = !state.shared.has(name) && ids[name] !== w.idOf(name);
+      if (!sharedDrafts.get(name)!.removed && !held && !taking) {
         // An export can have the name of a variable or a title.
         const to = name === 'Barrier' && chance(0.5) ? pick([called.Beta, called.Note]) : `${name}N${++sequence}`;
         if (to !== called.Barrier) {

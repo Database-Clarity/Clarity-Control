@@ -99,19 +99,21 @@ class View {
     const kept = this.lines.find(({ source, only }) => source === name && (!only || only === lang))?.kept[lang];
     return kept && { words: [kept.word], uses: kept.uses };
   }
-  /** The lines that these uses read, themselves or through what they read. */
-  reads(uses: readonly Use[], lang: Language, raw = false, found = new Set<string>()): Set<string> {
+  /** The lines that these uses read, themselves or through what they read (`through` can end a path). */
+  reads(
+    uses: readonly Use[], lang: Language, raw = false, found = new Set<string>(), through: (hash: number) => boolean = () => true,
+  ): Set<string> {
     for (const use of uses) {
       if ('shared' in use) {
         found.add(use.shared);
-        this.reads(this.sharedText(use.shared, lang)?.uses ?? [], lang, raw, found);
+        this.reads(this.sharedText(use.shared, lang)?.uses ?? [], lang, raw, found, through);
         continue;
       }
-      const text = raw ? this.cell(use.from, lang) : this.text(use.from, lang);
-      if (use.name === 'main') this.reads(allUses(text), lang, raw, found);
+      const text = !through(use.from) ? undefined : raw ? this.cell(use.from, lang) : this.text(use.from, lang);
+      if (use.name === 'main') this.reads(allUses(text), lang, raw, found, through);
       else {
         found.add(`${this.number(use.from)}/${use.name}`);
-        this.reads(blockOf(text, use.name)?.uses ?? [], lang, raw, found);
+        this.reads(blockOf(text, use.name)?.uses ?? [], lang, raw, found, through);
       }
     }
     return found;
@@ -259,8 +261,9 @@ export function publish(state: State, { at, tooltips, shared, languages, alias, 
     tooltips: [...view.tooltips.keys()].filter(
       (hash) => view.cell(hash, lang) && shows(hash) && view.tooltipReads(hash, lang).has(key),
     ),
+    // A tooltip that is in English has no words in this language to pass on to a shared text.
     shared: [...view.shared].flatMap(([name, { cells }]) =>
-      name !== key && cells[lang] && view.reads(cells[lang].uses, lang).has(key) ? [name] : [],
+      name !== key && cells[lang] && view.reads(cells[lang].uses, lang, false, undefined, (hash) => shows(view.number(hash))).has(key) ? [name] : [],
     ),
   });
   const touched = (line: Pending, lang: Language) => {

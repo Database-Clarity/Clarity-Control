@@ -506,13 +506,17 @@ function linesAfter(
   selected: ReadonlySet<number> | undefined,
   at: number,
 ): RemovedLine[] {
-  const saved = new Map((bundle.globals?.entries ?? []).map((entry) => [entry.id, entry]));
-  /** English has the line again, so its removal is over. */
+  const back = (bundle.globals?.entries ?? []).filter(
+    ({ id, tombstone, definitions }) =>
+      !tombstone && definitions.en && selected?.has(globalKey(id)),
+  );
+  /** English has the line again, so its removal is over. Another text can have taken its name. */
   const restored = (line: RemovedLine) => {
     if (line.kind === 'tooltip')
       return !!selected?.has(line.hash) && definesLine(bundle.tooltips[line.hash], line);
-    const entry = saved.get(line.id);
-    return !!selected?.has(globalKey(line.id)) && !entry?.tombstone && !!entry?.definitions.en;
+    return back.some(
+      ({ id, kind, name }) => id === line.id || (kind === line.kind && name === line.name),
+    );
   };
   const lines = removed.filter((line) => !restored(line));
   const tooOld = (id: string, lang: Lang) => {

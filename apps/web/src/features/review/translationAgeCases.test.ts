@@ -419,6 +419,16 @@ describe('a new name and a removal of the same shared text', () => {
     await w.done([143]);
     expect(w.page(143, 'de')).toBe('deBeta deM2');
   });
+  it.each([['de', 'deM2 deNew'], ['only English', 'enM']])('a new text with the name of a removed one ends the old one (%s)', async (lang, page) => {
+    const w = await start(reader, shared);
+    w.text('Beta', null);
+    await w.done([], beta);
+    w.pass(day);
+    w.fresh('Beta', 'g_fixture9000', { en: 'enNew', ...(lang === 'de' && { de: 'deNew' }) });
+    w.save(143, { de: 'deM2 #Beta' });
+    await w.done([143], beta);
+    expect(w.page(143, 'de')).toBe(page);
+  });
   it('Review does not take a saved text of a removed one for what is out', async () => {
     const w = await start({ 143: { en: 'enM', de: 'deM' } }, { Barrier: { en: 'enBar' } });
     w.text('Barrier', { de: 'deBar' });

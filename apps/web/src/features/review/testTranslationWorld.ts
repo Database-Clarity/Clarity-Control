@@ -323,6 +323,19 @@ export async function world({ on = true, note = false } = {}) {
       if (next !== doc) f.change({ [key]: next });
     }
   };
+  /** A new shared text with the kind and the name of a removed one. */
+  const fresh = (removed: string, id: string, texts: Texts) => {
+    const old = f.read(pathOf(removed)) as GlobalRecord;
+    const stamp = { updatedAt: iso(at), updatedBy: 'alice' };
+    f.change({
+      [`globals/entries/${id}.json`]: {
+        version: 1, id, kind: old.kind, name: old.name, revision: `r${++sequence}`, nameHistory: [],
+        definitions: Object.fromEntries(Object.entries(texts).map(([lang, body]) => [
+          lang, { body, revision: `r${sequence}${lang}`, ...stamp, ...(lang !== 'en' && { sourceUpdatedAt: iso(at) }) },
+        ])),
+      },
+    });
+  };
   /** Remove a shared text in one translation only. */
   const drop = (name: string, lang: 'de' | 'fr') => {
     const path = pathOf(name);
@@ -359,7 +372,7 @@ export async function world({ on = true, note = false } = {}) {
   const idOf = (name: string) =>
     f.saved.entries.find((entry: GlobalRecord) => entry.name === name)?.id;
   return {
-    ...f, save, text, rename, drop, idOf, batch, reviewed, stored, waiting, live, pending, editorData, review, publish, translate, done, refused, page, kept, alias, shared,
+    ...f, save, text, rename, drop, fresh, idOf, batch, reviewed, stored, waiting, live, pending, editorData, review, publish, translate, done, refused, page, kept, alias, shared,
     pass: (time: number) => (at += time),
     time: () => at,
   };
