@@ -755,8 +755,10 @@ const symbolPopover = StateField.define<{ key: string; tooltip: Tooltip } | null
         clip: dockedBarHeight() === 0,
         create: (view: EditorView) => ({
           dom: popoverDom(view, popover),
-          // In a text too short for it, it keeps its height: squeezed, its words would run out of it.
-          ...(pinned && { getCoords: (pos: number) => logicalLineBox(view, pos), resize: false }),
+          ...(pinned && { getCoords: (pos: number) => logicalLineBox(view, pos) }),
+          // In a text too short for it, one with buttons (pinned, or tapped on a touch screen)
+          // keeps its height: squeezed, its words and buttons would run out of it.
+          ...((pinned || nativeTouchSelection()) && { resize: false }),
         }),
       },
     };
@@ -1043,7 +1045,13 @@ function confirmGroup(view: EditorView): boolean {
   const pair = selectedPair(view.state);
   if (!pair || pair.iconFrom !== asked.icon) return false;
   if (!asked.refusal) return groupPair(view, pair, true);
-  view.dispatch({ selection: { anchor: pair.iconTo }, scrollIntoView: true });
+  // A mouse resting on the icon waits for its next move, or the icon's name would take the place of
+  // the reason that was just answered.
+  view.dispatch({
+    selection: { anchor: pair.iconTo },
+    effects: setHoverPaused.of(true),
+    scrollIntoView: true,
+  });
   return true;
 }
 

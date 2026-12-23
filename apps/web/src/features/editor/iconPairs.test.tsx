@@ -244,6 +244,18 @@ describe('in the editor', () => {
     expect(popover()?.querySelector('.cm-symbol-ask')).toBeFalsy();
   });
 
+  it("Enter after a refusal leaves no popover with the icon's name under a resting mouse", () => {
+    const view = mount('Gain <void/>Breach now.\nDeals ${2 damage.');
+    act(() => {
+      host.querySelector('.cm-symbol')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    act(() => view.dispatch({ selection: { anchor: 5, head: 5 + '<void/>'.length } }));
+    act(() => popoverButton('Group with icon')!.click());
+    expect(popover()?.textContent).toContain(insertionMessages['tag-unclosed']);
+    key(view, { key: 'Enter' });
+    expect(popover()).toBeNull();
+  });
+
   it.each(['caret', 'raw'])('Enter after a refusal keeps the icon in the %s view', (mode) => {
     if (mode === 'caret') useSettingsStore.getState().update({ symbolReveal: 'caret' });
     const doc = 'Gain <void/>Breach now.\nDeals ${2 damage.';
