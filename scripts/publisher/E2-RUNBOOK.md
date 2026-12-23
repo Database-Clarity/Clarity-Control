@@ -60,6 +60,12 @@ every joined perk is out of its group ("Remove from group", enhanced versions fi
    joined rows into pointers. Read the join's CPU time in the Worker logs.
 5. Before a rollback: every grouped perk with its own live row has a main entry that was published.
 
+For base/enhanced pairs and set bonuses on production (publisher version 3), first install the engine
+built with `--production-publish-holds` on `converter`, then the production publisher, then deploy
+the Worker with `LIVE_BRANCH` `converter`. Until all three agree, those rows are refused and nothing
+is written. `bundle.json` then has `setBonusesReleased: true`, which lets Review select set bonuses.
+Going back to TEST installs this same runtime with `--target=test`, so the version is not lowered.
+
 For schedule preparation (version 1), install the verified runtime and serialized workflow first,
 reconcile legacy in-flight operations, and never install a lower publisher version. Only then
 deploy compatible Worker and web builds and enable asynchronous admission with owner approval.
