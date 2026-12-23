@@ -27,7 +27,7 @@ import {
   markedIssues,
 } from './links';
 import { drawnMarkup, findTags, symbolExtensions, toggleRaw } from './symbols';
-import { leaveStop, setStops, stopsExtension } from './suggest/stops';
+import { leaveStop, setStops, stopsExtension, visibleStops } from './suggest/stops';
 import { tagDeletion } from './tagDelete';
 import type { SymbolReveal } from '../../stores/settings';
 
@@ -245,7 +245,7 @@ describe('the fields', () => {
       effects: setStops.of({
         ranges: [
           { from: 5, to: 6 },
-          { from: at, to: at + 4, fields: { target: true } },
+          { from: at, to: at + 4, fields: { target: '#Guide' } },
         ],
         end,
       }),
@@ -255,6 +255,40 @@ describe('the fields', () => {
     expect(leaveStop(view)).toBe(true);
     expect(openLinkOf(view.state)).toBeNull();
     expect(view.state.selection.main).toMatchObject({ from: end, to: end });
+  });
+
+  it('stepping back to filled fields shows their values, and empty ones stay empty', () => {
+    const view = editor('A <link Text [https://example.com] /> for X');
+    const stops = [
+      { from: 0, to: 1 },
+      { from: 8, to: 12 },
+      { from: 14, to: 33 },
+      { from: 42, to: 43 },
+    ];
+    view.dispatch({
+      selection: { anchor: 0, head: 1 },
+      effects: setStops.of({ ranges: visibleStops(view.state, stops, ''), end: 43 }),
+    });
+    key(view, { key: 'Tab' });
+    expect(openLinkOf(view.state)).toMatchObject({
+      focus: 'text',
+      blank: { text: true, target: true },
+    });
+    writeLinkField(view, 'text', 'the guide');
+    expect(leaveStop(view)).toBe(true);
+    key(view, { key: 'Tab', shiftKey: true });
+    expect(openLinkOf(view.state)).toMatchObject({
+      focus: 'text',
+      blank: { text: false, target: true },
+    });
+    writeLinkField(view, 'target', '#{Guide}');
+    expect(leaveStop(view)).toBe(true);
+    key(view, { key: 'Tab', shiftKey: true });
+    expect(openLinkOf(view.state)).toMatchObject({
+      focus: 'text',
+      blank: { text: false, target: false },
+    });
+    expect(text(view)).toBe('A <link the guide [#{Guide}] /> for X');
   });
 
   it('replacing the selected text of a new link leaves a caret behind it', () => {

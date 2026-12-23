@@ -82,8 +82,11 @@ function stillOpen(value: OpenLink, tr: Transaction): OpenLink | null {
 export const openLinkOf = (state: EditorState) => state.field(linkFields, false) ?? null;
 
 /** Opens the fields of the link at a position, in the transaction that also moves there. */
-export const openLinkEffect = (pos: number, blank: Blank = {}) =>
-  open.of({ pos, blank, focus: blank.text ? 'text' : blank.target ? 'target' : null });
+export const openLinkEffect = (
+  pos: number,
+  blank: Blank = {},
+  focus: LinkFieldName | null = blank.text ? 'text' : blank.target ? 'target' : null,
+) => open.of({ pos, blank, focus });
 
 /** Closes the fields, in the transaction that also moves away. */
 export const closeLinkEffect = close.of(null);
