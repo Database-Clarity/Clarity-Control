@@ -40,6 +40,12 @@ grouping") while a grouped perk has its own live row and its main entry was neve
 publish or ungroup those first. If that main entry is already published, a version 1 publisher
 turns the waiting perk's row into a pointer with any publish.
 
+Publisher version 3 may publish base/enhanced pairs and armor set bonuses to production
+(`converter`). It does so only when the converter engine installed there was built with
+`--production-publish-holds` (`productionPublishHolds` in `.exports/capabilities.json`). TEST is
+unchanged: version 1 publishes base/enhanced pairs there, and set bonuses stay held. The Worker
+refuses both kinds for production until the installed PIN is version 3.
+
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the
 latest confirmed pair, its receipt and request blob OIDs,

@@ -1,10 +1,30 @@
+import { pinVersion } from './publisherVersion.js';
+
 export const exportEnginePath = '.exports/engine.mjs';
 export const exportEnginePinPath = '.exports/PIN';
 export const exportEngineCapabilitiesPath = '.exports/capabilities.json';
 export const enhancedSymbolPublisherCapability = 'enhancedSymbolV1';
-export const testNativeBaseEnhancedCapability = 'testNativeBaseEnhancedV1';
 export const isNativeBaseEnhancedTestTarget = (repo: string, branch: string) =>
   repo === 'Database-Clarity/Live-Clarity-Database' && branch === 'converter-v2-test';
+export const isProductionPublishTarget = (repo: string, branch: string) =>
+  repo === 'Database-Clarity/Live-Clarity-Database' && branch === 'converter';
+
+export type PublishHoldsRelease = 'production' | 'test';
+
+/**
+ * Which target the installed publisher may publish held rows to: base/enhanced pairs on both, and
+ * set bonuses on production only. The target's converter engine must allow the same.
+ */
+export function publishHoldsRelease(
+  pin: unknown,
+  repo: string,
+  branch: string,
+): PublishHoldsRelease | undefined {
+  const version = pinVersion(pin);
+  if (isProductionPublishTarget(repo, branch)) return version >= 3 ? 'production' : undefined;
+  if (isNativeBaseEnhancedTestTarget(repo, branch)) return version >= 1 ? 'test' : undefined;
+}
+
 export const missingEnhancedEngineCapability =
   'The target converter is missing the native enhanced symbol engine capability. Install the compatible engine before publishing.';
 export const missingDormantAssociationsEngineCapability =
@@ -56,6 +76,17 @@ export function engineSupportsNativeBaseEnhanced(
   return engineSupports(record, engineOid, pinOid, 'nativeBaseEnhanced');
 }
 
+export function engineSupportsProductionPublishHolds(
+  record: string | undefined,
+  engineOid: string | undefined,
+  pinOid: string | undefined,
+): boolean {
+  return (
+    engineSupportsNativeBaseEnhanced(record, engineOid, pinOid) &&
+    engineSupports(record, engineOid, pinOid, 'productionPublishHolds')
+  );
+}
+
 export function engineSupportsEnhancedOriginVariant(
   record: string | undefined,
   engineOid: string | undefined,
@@ -77,7 +108,11 @@ function engineSupports(
   engineOid: string | undefined,
   pinOid: string | undefined,
   feature:
-    'enhancedSymbol' | 'nativeBaseEnhanced' | 'enhancedOriginVariant' | 'dormantAssociations',
+    | 'enhancedSymbol'
+    | 'nativeBaseEnhanced'
+    | 'productionPublishHolds'
+    | 'enhancedOriginVariant'
+    | 'dormantAssociations',
 ): boolean {
   if (!record || record.length > 1024) return false;
   let capability: Record<string, unknown>;

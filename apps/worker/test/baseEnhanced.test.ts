@@ -8,7 +8,7 @@ import {
 import { blobOid, Fixture, makePrivateKey, tooltip } from './fixture.js';
 import { GitHub } from '../src/github.js';
 import { publish } from '../src/publish.js';
-import { refuseBaseEnhanced, testNativeAdmission } from '../src/baseEnhanced.js';
+import { publicationHoldsAdmission, refuseBaseEnhanced } from '../src/baseEnhanced.js';
 
 // The legacy /push-live exporter (switch OFF) under test; the checked-in switch is ON since
 // PUB-ENABLE, and these paths stay for the publisher rollback.
@@ -131,7 +131,7 @@ it('admits native import text only for the bound TEST engine and publisher versi
     const github = new GitHub(f.env);
     return refuseBaseEnhanced(github, f.dataHead, [123], {}, [], undefined, {
       moves: {},
-      testNativeBaseEnhanced: testNativeAdmission(github, dataPin),
+      testNativeBaseEnhanced: publicationHoldsAdmission(github, dataPin).native,
     });
   };
   await expect(check({})).rejects.toThrow(baseEnhancedPublishMessage);
@@ -141,6 +141,26 @@ it('admits native import text only for the bound TEST engine and publisher versi
   f.moveLive({ [exportEnginePath]: engine });
   f.env.LIVE_BRANCH = 'converter';
   await expect(check(publisher)).rejects.toThrow(baseEnhancedPublishMessage);
+  const productionPin = { publisherVersion: 3 };
+  await expect(check({ publisherVersion: 2 })).rejects.toThrow(baseEnhancedPublishMessage);
+  await expect(check(productionPin)).rejects.toThrow(baseEnhancedPublishMessage);
+  const setBonusesReleased = () =>
+    publicationHoldsAdmission(new GitHub(f.env), productionPin).setBonuses();
+  await expect(setBonusesReleased()).resolves.toBe(false);
+  f.moveLive({
+    [exportEngineCapabilitiesPath]: {
+      version: 1,
+      nativeBaseEnhanced: true,
+      productionPublishHolds: true,
+      engineOid: blobOid(engine),
+      pinOid: blobOid(pin),
+    },
+  });
+  await expect(check(productionPin)).resolves.toHaveProperty('size', 2);
+  await expect(setBonusesReleased()).resolves.toBe(true);
+  await expect(check(publisher)).rejects.toThrow(baseEnhancedPublishMessage);
+  f.env.LIVE_BRANCH = 'converter-v2-test';
+  await expect(setBonusesReleased()).resolves.toBe(false);
 });
 it('terminates cycles and missing imports without changing pair-free output', async () => {
   f.moveData({

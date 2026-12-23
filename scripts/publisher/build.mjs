@@ -145,8 +145,11 @@ if (!runtime.includes('splitEnhancedPair('))
   throw new Error('Publisher runtime lacks enhanced-pair publication checks; refusing its PIN');
 if (!runtime.includes('uploadStampHashes(') || !runtime.includes('aliasUploadStampV1'))
   throw new Error('Publisher runtime lacks alias-only upload stamp checks; refusing its PIN');
-if (!runtime.includes('testNativeBaseEnhancedAt(') || !runtime.includes('testNativeBaseEnhancedV1'))
-  throw new Error('Publisher runtime lacks TEST native base/enhanced checks; refusing its PIN');
+for (const marker of ['publishHoldsAt(', 'testNativeBaseEnhancedV1', 'isProductionPublishTarget('])
+  if (!runtime.includes(marker))
+    throw new Error(
+      `Publisher runtime lacks publication hold checks (${marker}); refusing its PIN`,
+    );
 if (!runtime.includes('referenceUploadStampV1'))
   throw new Error('Publisher runtime lacks reference-only upload stamp checks; refusing its PIN');
 if (!runtime.includes('projectShowcase(') || !runtime.includes('editableShowcaseV1'))

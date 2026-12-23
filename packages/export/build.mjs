@@ -50,6 +50,9 @@ if (install) {
   const generatorSha = option('generator-sha');
   if (!/^[0-9a-f]{40}$/.test(generatorSha ?? ''))
     throw new Error('--generator-sha <40-hex> is required');
+  const testNative = args.includes('--test-native-base-enhanced');
+  const productionHolds = args.includes('--production-publish-holds');
+  if (testNative && productionHolds) throw new Error('Choose a single native publication target');
   const status = execFileSync('git', ['status', '--porcelain', '--', '.', '../core'], {
     cwd: here('.'),
   }).toString();
@@ -76,7 +79,8 @@ if (install) {
       version: 1,
       enhancedSymbol: true,
       enhancedOriginVariant: true,
-      ...(args.includes('--test-native-base-enhanced') ? { nativeBaseEnhanced: true } : {}),
+      ...(testNative || productionHolds ? { nativeBaseEnhanced: true } : {}),
+      ...(productionHolds ? { productionPublishHolds: true } : {}),
       dormantAssociations: true,
       engineOid: gitOid('engine.mjs'),
       pinOid: gitOid('PIN'),

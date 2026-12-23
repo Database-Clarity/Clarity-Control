@@ -4,6 +4,7 @@ import {
   enhancedPublishPairs,
   isTextlessDescription,
   markupImports,
+  publishHoldsRelease,
   pinVersion,
   resolveAlias,
   splitComposedEnhancedPair,
@@ -96,13 +97,14 @@ interface Clearing {
   testNativeBaseEnhanced?: () => Promise<boolean>;
 }
 
-export function testNativeAdmission(github: GitHub, pin: unknown) {
-  const current = pinVersion(pin) >= 1;
+export function publicationHoldsAdmission(github: GitHub, pin: unknown) {
+  const { GITHUB_OWNER, GITHUB_REPO, LIVE_BRANCH } = github.env;
+  const release = publishHoldsRelease(pin, `${GITHUB_OWNER}/${GITHUB_REPO}`, LIVE_BRANCH);
   let verified: Promise<boolean> | undefined;
-  return () =>
-    (verified ??= current
-        ? github.supportsTestNativeBaseEnhanced()
-        : Promise.resolve(false));
+  const native = () =>
+    (verified ??= release ? github.supportsNativePublication(release) : Promise.resolve(false));
+  const setBonuses = () => (release === 'production' ? native() : Promise.resolve(false));
+  return { native, setBonuses };
 }
 
 /** Fail closed, at one immutable data commit, before signing or writing consumer input.

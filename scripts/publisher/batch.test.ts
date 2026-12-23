@@ -38,7 +38,6 @@ import {
   currentSaveStagePaths,
   currentSaveStagingCapability,
   stableStringify,
-  testNativeBaseEnhancedCapability,
   type PublishPayload,
   type Tooltip,
 } from '../../packages/core/src/index.js';
@@ -584,12 +583,9 @@ describe.each(['simulator', 'remote'] as const)('%s: scheduled batch core path',
     async (bound) => {
       const f = await setup(transport);
       f.options.repo = 'Database-Clarity/Live-Clarity-Database';
-      const publisher = f.read<{ capabilities: string[] }>('.publisher/PIN')!;
+      const publisher = f.read<object>('.publisher/PIN')!;
       f.change(D, {
-        '.publisher/PIN': {
-          ...publisher,
-          capabilities: [...publisher.capabilities, testNativeBaseEnhancedCapability],
-        },
+        '.publisher/PIN': { ...publisher, publisherVersion: 1 },
       });
       const base = f.git.head(L)!;
       const engineOid = f.git.writeBlob('export const engine = true;');
@@ -1969,7 +1965,7 @@ describe('scheduled batches (simulator)', () => {
     expect(g.receipts()).toHaveLength(0);
   });
 
-  it('the bundled runtime (lazy batch schema import) drains a batch and declares version 2', async () => {
+  it('the bundled runtime (lazy batch schema import) drains a batch and declares version 3', async () => {
     const dist = mkdtempSync(join(tmpdir(), 'batch-dist-'));
     roots.push(dist);
     execFileSync(process.execPath, ['scripts/publisher/build.mjs'], {
@@ -1978,7 +1974,7 @@ describe('scheduled batches (simulator)', () => {
       env: { ...process.env, PUBLISHER_DIST: dist },
     });
     const pin = JSON.parse(readFileSync(join(dist, 'PIN'), 'utf8'));
-    expect(pin.publisherVersion).toBe(2);
+    expect(pin.publisherVersion).toBe(3);
     // The runtime still reads these names; the live install a7b4f31bb declares exactly these.
     expect(pin.capabilities).toEqual([
       'elementTags',

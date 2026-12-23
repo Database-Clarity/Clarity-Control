@@ -1480,7 +1480,7 @@ export function bundleInPlaceReview(
     let refusal: string | undefined;
     let renameOnly = false;
     try {
-      testNativeBaseEnhanced ??= pub.testNativeBaseEnhancedAt(tree, live);
+      testNativeBaseEnhanced ??= !!pub.publishHoldsAt(tree, live);
       review ??= new ReviewRun(pub, tree, input, { published, saved }, testNativeBaseEnhanced);
       const plan = planInPlaceRelease(
         pub,

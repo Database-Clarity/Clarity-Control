@@ -9,8 +9,9 @@
  *
  * 1: everything up to the editable showcase and reference upload stamps (the names below).
  * 2: a grouped perk keeps its published row until its main entry publishes (joined perks).
+ * 3: base/enhanced pairs and set bonuses may publish to production, with an engine that allows it.
  */
-export const publisherVersion = 2;
+export const publisherVersion = 3;
 
 /**
  * The names version 1 declares. PINs built before the version (such as the live install a7b4f31bb, runtime

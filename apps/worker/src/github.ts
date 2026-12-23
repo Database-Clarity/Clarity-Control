@@ -4,7 +4,8 @@ import {
   engineSupportsEnhancedSymbol,
   engineSupportsEnhancedOriginVariant,
   engineSupportsNativeBaseEnhanced,
-  isNativeBaseEnhancedTestTarget,
+  engineSupportsProductionPublishHolds,
+  type PublishHoldsRelease,
   exportEngineCapabilitiesPath,
   exportEnginePath,
   exportEnginePinPath,
@@ -1174,18 +1175,20 @@ export class GitHub {
     );
   }
 
-  async supportsTestNativeBaseEnhanced(): Promise<boolean> {
-    const { GITHUB_OWNER, GITHUB_REPO, LIVE_BRANCH } = this.env;
-    if (!isNativeBaseEnhancedTestTarget(`${GITHUB_OWNER}/${GITHUB_REPO}`, LIVE_BRANCH))
-      return false;
+  async supportsNativePublication(release: PublishHoldsRelease): Promise<boolean> {
+    const { LIVE_BRANCH } = this.env;
     const oids = [exportEnginePath, exportEnginePinPath];
     const target = await this.snapshotTarget([exportEngineCapabilitiesPath, ...oids], oids, [], {
       maxResponseBytes: 8 * 1024,
       branch: LIVE_BRANCH,
-      oversized: () => new HttpError(422, 'The TEST converter capabilities record is too large.'),
+      oversized: () => new HttpError(422, 'The converter capabilities record is too large.'),
     });
     const record = snapshotBlob.safeParse(target.o0).data?.object;
-    return engineSupportsNativeBaseEnhanced(
+    const supports =
+      release === 'production'
+        ? engineSupportsProductionPublishHolds
+        : engineSupportsNativeBaseEnhanced;
+    return supports(
       record?.isTruncated ? undefined : (record?.text ?? undefined),
       snapshotOid.safeParse(target.o1).data?.object.oid,
       snapshotOid.safeParse(target.o2).data?.object.oid,

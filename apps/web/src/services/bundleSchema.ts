@@ -32,6 +32,7 @@ const fileSchema = z.object({
   compendiumLinks: z.record(tooltipKey, z.unknown()).optional(),
   permissions: permissionsSchema,
   pushed: pushedSchema,
+  setBonusesReleased: z.literal(true).optional().catch(undefined),
   /** Accepted groups and archived tooltip removals belong to the same sourceCommit. */
   aliasGroups: aliasGroupsSchema.optional(),
   /** Maintainer moves fail closed: a malformed file must not silently restore exports. */

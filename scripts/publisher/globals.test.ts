@@ -16,7 +16,6 @@ import {
   exportEnginePinPath,
   legacyEnhancedArrowGlobalId,
   stableStringify,
-  testNativeBaseEnhancedCapability,
   translationBeforeDigest,
   translationEnglishDigest,
   translationExpectedDigest,
@@ -431,7 +430,7 @@ describe('in-place shared text publication', () => {
 
   it.each([
     'verified TEST',
-    'no publisher capability',
+    'no publisher version',
     'no engine record',
     'mismatched engine',
     'mismatched engine PIN',
@@ -440,8 +439,7 @@ describe('in-place shared text publication', () => {
     const f = await inPlaceFixture();
     const doc = tooltip(142, 'Duration: {{10 seconds}{11 seconds}}.');
     const pin = f.read('.publisher/PIN');
-    if (target !== 'no publisher capability')
-      pin.capabilities.push(testNativeBaseEnhancedCapability);
+    if (target !== 'no publisher version') pin.publisherVersion = 2;
     const destination = target === 'production' ? 'converter' : 'converter-v2-test';
     const store = f.read('globals/live/converter-v2-test.json');
     f.change({
@@ -3246,7 +3244,7 @@ describe('globals of a staged save', () => {
     )!.globalsPending;
     const liveHead = f.pub.head(f.options.liveBranch);
     const input = f.pub.read<LegacyInput>(f.git.tree(liveHead), 'liveDescriptions.json')!;
-    const native = f.pub.testNativeBaseEnhancedAt(tree, liveHead);
+    const native = !!f.pub.publishHoldsAt(tree, liveHead);
     const full = (row: GlobalsPending[number]) => {
       try {
         const plan = planInPlaceRelease(

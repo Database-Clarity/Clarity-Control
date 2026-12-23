@@ -202,7 +202,7 @@ async function ordinaryParity() {
     repo: payload.repo,
     liveBranch: payload.liveBranch,
   } as Options);
-  const testNativeBaseEnhanced = source.testNativeBaseEnhancedAt(sourceTree(), receipt.liveParent);
+  const testNativeBaseEnhanced = !!source.publishHoldsAt(sourceTree(), receipt.liveParent);
   const moves =
     payload.kind === 'push'
       ? source.movesWithDerived(sourceTree(), tooltips)

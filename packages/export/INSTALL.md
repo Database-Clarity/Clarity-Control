@@ -126,11 +126,16 @@ Prepare the ordinary seven-file engine installation first. After the TEST engine
 gates pass, a separately approved TEST release can build the same source with
 `--test-native-base-enhanced`. This adds `nativeBaseEnhanced: true` to the capability record
 bound to the engine and PIN blobs. The TEST target must also have
-`testNativeBaseEnhancedV1` in its installed publisher PIN.
+a publisher of version 1 or later installed.
 
 The release applies to `Database-Clarity/Live-Clarity-Database` on `converter-v2-test`.
 Keep production held through G5. During rollback, pause intake before changing the
 capability and keep an engine compatible with the stored input.
+
+For the separately approved production release, build with `--production-publish-holds`
+instead. Install the resulting engine and bound capabilities before enabling the
+publisher (version 3) and switching the Worker to `converter`.
+The production attestation is for signed native and armor set bonus publication.
 
 ## References awaiting published text
 

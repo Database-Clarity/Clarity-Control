@@ -1,9 +1,9 @@
 import {
   refuseBaseEnhanced,
   refuseUnpairedEnhancedPublish,
-  testNativeAdmission,
+  publicationHoldsAdmission,
 } from './baseEnhanced.js';
-import { refuseHeldSetBonuses } from './setBonusHold.js';
+import { checkSetBonusAdmission } from './setBonusHold.js';
 import { publisherPinPath, refuseUnlowerable } from './elementTags.js';
 import { loadAliases } from './catalog.js';
 import {
@@ -388,11 +388,12 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
         (hash) => !isMovedInactive(resolveAlias(hash, aliases), moves),
       );
       const removals = new Map<number, string>();
+      const admission = publicationHoldsAdmission(github, pin);
       const checked = active.length
         ? await refuseBaseEnhanced(github, snapshot.head, active, aliases, [], scope, {
             moves,
             removals,
-            testNativeBaseEnhanced: testNativeAdmission(github, pin),
+            testNativeBaseEnhanced: admission.native,
             projectDormantAssociations: pinVersion(pin) >= 1,
           })
         : new Map<number, Tooltip>();
@@ -404,8 +405,9 @@ export async function publish(request: Request, github: GitHub, user: Identity) 
       // export it unlowered.
       for (const document of checked.values())
         refuseUnlowerable(document, { value: pin }, 'published');
-      refuseHeldSetBonuses(
+      await checkSetBonusAdmission(
         active.flatMap((hash) => checked.get(resolveAlias(hash, aliases)) ?? []),
+        admission.setBonuses,
       );
       if (switches.scheduled()) refuseActivationConflicts(snapshot.trees[0], value.hashes, aliases);
       for (const hash of value.hashes) {

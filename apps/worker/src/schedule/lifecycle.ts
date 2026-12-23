@@ -25,7 +25,7 @@ import {
 import {
   refuseBaseEnhanced,
   refuseUnpairedEnhancedPublish,
-  testNativeAdmission,
+  publicationHoldsAdmission,
 } from '../baseEnhanced.js';
 import { loadAliases } from '../catalog.js';
 import { refuseUnlowerable } from '../elementTags.js';
@@ -43,7 +43,7 @@ import {
 } from '../sandboxPointers.js';
 import { storedInactiveMoves } from '../inactiveMoves.js';
 import { inactiveMovesPath, isMovedInactive, pinVersion } from '@clarity/core';
-import { refuseHeldSetBonuses } from '../setBonusHold.js';
+import { checkSetBonusAdmission } from '../setBonusHold.js';
 import type { Env, Identity } from '../types.js';
 import {
   appendEvent,
@@ -224,6 +224,7 @@ export async function scheduleBatch(
         pendingMoves.push({ hash, reason: unreviewedInactiveMessage });
     if (pendingMoves.length) refuseMembers(unreviewedInactiveMessage, pendingMoves);
     const active = composed.filter((tooltip) => !isMovedInactive(tooltip.hash, moves));
+    const admission = publicationHoldsAdmission(github, state.pin);
     const checked = active.length
       ? await refuseBaseEnhanced(
           github,
@@ -234,7 +235,7 @@ export async function scheduleBatch(
           scope,
           {
             moves,
-            testNativeBaseEnhanced: testNativeAdmission(github, state.pin),
+            testNativeBaseEnhanced: admission.native,
             projectDormantAssociations: pinVersion(state.pin) >= 1,
           },
         )
@@ -242,7 +243,7 @@ export async function scheduleBatch(
     aliases = scope?.aliases ?? aliases;
     for (const document of checked.values())
       refuseUnlowerable(document, { value: state.pin }, 'published');
-    refuseHeldSetBonuses(active);
+    await checkSetBonusAdmission(active, admission.setBonuses);
 
     const at = new Date(now).toISOString();
     const intent = {

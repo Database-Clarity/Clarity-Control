@@ -44,7 +44,6 @@ import {
   exportEngineCapabilitiesPath,
   missingEnhancedEngineCapability,
   missingEnhancedOriginEngineCapability,
-  testNativeBaseEnhancedCapability,
   translationPublishCapability,
   translationPublishIntentDigest,
   type TranslationPublishPayload,
@@ -3296,6 +3295,7 @@ export function registerPublisherContractTests(
   }
 
   async function setup(liveBranch = 'converter-v2-test') {
+    const liveRef = `refs/heads/${liveBranch}`;
     const keys = sharedKeys;
     const publicKey = sharedPublicKey;
     const options: Options = {
@@ -3380,7 +3380,7 @@ export function registerPublisherContractTests(
         result: { status: string };
       }>(t, paths(id).log)!;
       expect(log.result.status, JSON.stringify(log.result)).toMatch(/done|unchanged/);
-      expect(git.ancestor(log.liveCommit, git.head(L)!)).toBe(true);
+      expect(git.ancestor(log.liveCommit, git.head(liveRef)!)).toBe(true);
       const receipt = pub.receipt(log.candidateCommit, id)!;
       expect(receipt.opId).toBe(id);
       for (const e of receipt.entries) {
@@ -3388,7 +3388,7 @@ export function registerPublisherContractTests(
         expect(pub.read<Record<string, string>>(t, 'live/pushed.json')![e.hash]).toBe(e.digest);
       }
       const introduced = git
-        .history(git.head(L)!)
+        .history(git.head(liveRef)!)
         .filter(
           (c, i, all) =>
             git.tree(c)[paths(id).receipt] && (!i || !git.tree(all[i - 1])[paths(id).receipt]),
@@ -3629,78 +3629,167 @@ export function registerPublisherContractTests(
         f.git.tree(f.git.head(D)!),
         paths(id).log,
       )!.result;
-    it('publishes signed native base/enhanced only with a bound TEST release', async () => {
-      const f = await setup();
+    it.each(['converter-v2-test', 'converter'])(
+      'publishes native markup only with a bound release on %s',
+      async (branch) => {
+        const liveRef = `refs/heads/${branch}`;
+        const f = await setup(branch);
+        const production = branch === 'converter';
+        const release = production ? 'production' : 'test';
+        f.options.repo = 'Database-Clarity/Live-Clarity-Database';
+        const installed = f.pub.read<object>(f.git.tree(f.git.head(D)!), '.publisher/PIN')!;
+        const version = (publisherVersion: number) =>
+          f.git.tree(f.change(D, { '.publisher/PIN': { ...installed, publisherVersion } }));
+        const source = version(production ? 2 : 0);
+        const active = version(production ? 3 : 1);
+        const oldLive = f.git.head(liveRef)!;
+        const tree = f.git.tree(oldLive);
+        const engineOid = f.git.writeBlob('export const engine = true;');
+        const pinOid = f.git.writeBlob('a'.repeat(40) + '\n');
+        const withCapability = (engine: string, released = production) =>
+          f.git.commit(
+            oldLive,
+            {
+              ...tree,
+              [exportEnginePath]: engine,
+              [exportEnginePinPath]: pinOid,
+              [exportEngineCapabilitiesPath]: f.git.writeBlob(
+                JSON.stringify({
+                  version: 1,
+                  nativeBaseEnhanced: true,
+                  ...(released && { productionPublishHolds: true }),
+                  engineOid,
+                  pinOid,
+                }),
+              ),
+            },
+            'Install native engine capability',
+          );
+        const parent = withCapability(engineOid);
+        expect(f.pub.publishHoldsAt(source, parent)).toBeUndefined();
+        expect(f.pub.publishHoldsAt(active, oldLive)).toBeUndefined();
+        expect(
+          f.pub.publishHoldsAt(active, withCapability(f.git.writeBlob('other engine'))),
+        ).toBeUndefined();
+        expect(
+          new Publisher(f.git, {
+            ...f.options,
+            liveBranch: production ? 'converter-v2-test' : 'converter',
+          }).publishHoldsAt(active, parent),
+        ).toBe(production ? 'test' : undefined);
+        expect(
+          new Publisher(f.git, { ...f.options, repo: 'test/local' }).publishHoldsAt(active, parent),
+        ).toBeUndefined();
+        if (production)
+          expect(f.pub.publishHoldsAt(active, withCapability(engineOid, false))).toBeUndefined();
+        expect(f.pub.publishHoldsAt(active, parent)).toBe(release);
+        f.git.cas(liveRef, oldLive, parent);
+        const texts: Record<number, string> = {
+          123: 'Duration: {{10 seconds}{11 seconds}}.',
+          124: 'import main from 123',
+        };
+        if (production) texts[125] = 'Set bonus example.';
+        const expected = await rows(f, texts);
+        f.options.facts[123].type = 'Weapon Trait';
+        f.options.facts[124].type = 'Weapon Trait Enhanced';
+        if (production) f.options.facts[125].type = 'Armor Set Bonus';
+        await f.request(A, production ? [123, 124, 125] : [123, 124], expected, whole);
+        await f.pub.operation(A);
+        f.assertDone();
+        const committed = f.git.head(liveRef)!;
+        const receipt = f.pub.receipt(committed, A)!;
+        const mismatched = withCapability(f.git.writeBlob('rolled-back engine'));
+        expect(() => f.pub.merge(mismatched, receipt)).toThrow(baseEnhancedPublishMessage);
+        const result = f.pub.read<LegacyInput>(f.git.tree(committed), 'liveDescriptions.json')!;
+        for (const preset of legacyPresets) {
+          const converted = JSON.parse(new TextDecoder().decode(buildLegacy(result, preset)));
+          expect(JSON.stringify(converted[123].descriptions.en)).toContain('10 seconds');
+          expect(JSON.stringify(converted[123].descriptions.en)).not.toContain('11 seconds');
+          expect(JSON.stringify(converted[124].descriptions.en)).toContain('11 seconds');
+          expect(JSON.stringify(converted[124].descriptions.en)).not.toContain('10 seconds');
+          if (production) {
+            if (preset === 'dim' || preset === 'lightGG')
+              expect(converted[125]).not.toHaveProperty('type');
+            else expect(converted[125].type).toBe('Armor Set Bonus');
+            expect(JSON.stringify(converted[125].descriptions.en)).toContain('Set bonus example.');
+          }
+        }
+      },
+    );
+    it('refuses production set bonuses without a bound release, including receipt replay', async () => {
+      const f = await setup('converter');
       f.options.repo = 'Database-Clarity/Live-Clarity-Database';
-      const installed = f.pub.read<{ capabilities: string[] }>(
-        f.git.tree(f.git.head(D)!),
-        '.publisher/PIN',
-      )!;
+      const ref = 'refs/heads/converter';
       const source = f.git.tree(f.git.head(D)!);
-      const active = f.git.tree(
-        f.change(D, {
-          '.publisher/PIN': {
-            ...installed,
-            capabilities: [...installed.capabilities, testNativeBaseEnhancedCapability],
-          },
-        }),
-      );
-      const oldLive = f.git.head(L)!;
-      const tree = f.git.tree(oldLive);
-      const engineOid = f.git.writeBlob('export const engine = true;');
-      const pinOid = f.git.writeBlob('a'.repeat(40) + '\n');
-      const bound = { version: 1, nativeBaseEnhanced: true, engineOid, pinOid };
-      const withCapability = (engine: string) =>
+      const publisherPin = f.pub.read<object>(source, '.publisher/PIN')!;
+      f.change(D, { '.publisher/PIN': { ...publisherPin, publisherVersion: 3 } });
+      const expected = await rows(f, { 125: 'Reviewed armor bonus.' });
+      f.options.facts[125].type = 'Armor Set Bonus';
+      const engineOid = f.git.writeBlob('set-bonus fixture engine');
+      const pinOid = f.git.writeBlob('c'.repeat(40) + '\n');
+      const install = (at: string, released: boolean) =>
         f.git.commit(
-          oldLive,
+          at,
           {
-            ...tree,
-            [exportEnginePath]: engine,
+            ...f.git.tree(at),
+            [exportEnginePath]: engineOid,
             [exportEnginePinPath]: pinOid,
-            [exportEngineCapabilitiesPath]: f.git.writeBlob(JSON.stringify(bound)),
+            [exportEngineCapabilitiesPath]: f.git.writeBlob(
+              JSON.stringify({
+                version: 1,
+                nativeBaseEnhanced: true,
+                ...(released && { productionPublishHolds: true }),
+                engineOid,
+                pinOid,
+              }),
+            ),
           },
-          'TEST native engine capability',
+          'Install fixture set-bonus engine',
         );
-      const parent = withCapability(engineOid);
-      expect(f.pub.testNativeBaseEnhancedAt(source, parent)).toBe(false);
-      expect(f.pub.testNativeBaseEnhancedAt(active, oldLive)).toBe(false);
-      expect(
-        f.pub.testNativeBaseEnhancedAt(active, withCapability(f.git.writeBlob('other engine'))),
-      ).toBe(false);
-      expect(
-        new Publisher(f.git, { ...f.options, liveBranch: 'converter' }).testNativeBaseEnhancedAt(
-          active,
-          parent,
-        ),
-      ).toBe(false);
-      expect(
-        new Publisher(f.git, { ...f.options, repo: 'test/local' }).testNativeBaseEnhancedAt(
-          active,
-          parent,
-        ),
-      ).toBe(false);
-      f.git.cas(L, oldLive, parent);
-      const expected = await rows(f, {
-        123: 'Duration: {{10 seconds}{11 seconds}}.',
-        124: 'import main from 123',
-      });
-      f.options.facts[123].type = 'Weapon Trait';
-      f.options.facts[124].type = 'Weapon Trait Enhanced';
-      await f.request(A, [123, 124], expected, whole);
+      const original = f.git.head(ref)!;
+      const held = install(original, false);
+      f.git.cas(ref, original, held);
+      await f.request(A, [125], expected);
       await f.pub.operation(A);
-      f.assertDone();
-      const committed = f.git.head(L)!;
-      const receipt = f.pub.receipt(committed, A)!;
-      const mismatched = withCapability(f.git.writeBlob('rolled-back engine'));
-      expect(() => f.pub.merge(mismatched, receipt)).toThrow(baseEnhancedPublishMessage);
-      const result = f.pub.read<LegacyInput>(f.git.tree(committed), 'liveDescriptions.json')!;
-      for (const preset of legacyPresets) {
-        const converted = JSON.parse(new TextDecoder().decode(buildLegacy(result, preset)));
-        expect(JSON.stringify(converted[123].descriptions.en)).toContain('10 seconds');
-        expect(JSON.stringify(converted[123].descriptions.en)).not.toContain('11 seconds');
-        expect(JSON.stringify(converted[124].descriptions.en)).toContain('11 seconds');
-        expect(JSON.stringify(converted[124].descriptions.en)).not.toContain('10 seconds');
-      }
+      expect(log(f, A).result).toMatchObject({ status: 'rejected', error: setBonusHoldMessage });
+      expect(f.git.head(ref)).toBe(held);
+      expect(f.pub.receipt(held, A)).toBeUndefined();
+
+      const released = install(held, true);
+      f.git.cas(ref, held, released);
+      await f.request(B, [125], expected);
+      const interruptRecord = vi
+        .spyOn(f.pub, 'record')
+        .mockImplementationOnce(async (_opId, receipt, candidate) => {
+          if (!receipt || !candidate) throw new Error('Expected a publish candidate');
+          expect(() => f.pub.merge(held, receipt)).toThrow(setBonusHoldMessage);
+          // Model an already-landed, unrecorded receipt from a publisher that lacked the guard.
+          const downgraded = install(released, false);
+          f.git.cas(ref, released, downgraded);
+          const observed = f.git.commit(
+            downgraded,
+            {
+              ...f.git.tree(downgraded),
+              'liveDescriptions.json': f.git.tree(candidate)['liveDescriptions.json'],
+              [paths(B).receipt]: f.git.writeBlob(encode({ ...receipt, liveParent: downgraded })),
+            },
+            'Land a receipt before RECORD with the hold still closed',
+          );
+          f.git.cas(ref, downgraded, observed);
+          throw new Error('Interrupted after LIVE landed');
+        });
+      await expect(f.pub.operation(B)).rejects.toThrow('Interrupted after LIVE landed');
+      interruptRecord.mockRestore();
+      const landed = f.git.head(ref)!;
+      const data = f.git.head(D)!;
+      await expect(f.pub.operation(B)).rejects.toMatchObject({
+        message: 'Publication already landed. Operator required to finish RECORD.',
+        cause: expect.objectContaining({ message: expect.stringContaining(setBonusHoldMessage) }),
+      });
+      expect(f.git.head(ref)).toBe(landed);
+      expect(f.git.head(D)).toBe(data);
+      expect(f.git.tree(data)[paths(B).log]).toBeUndefined();
+      expect(f.git.tree(data)[paths(B).request]).toBeDefined();
     });
     it.each([true, false])(
       'stamps a row only for its non-reference changes (reference rule=%s)',
