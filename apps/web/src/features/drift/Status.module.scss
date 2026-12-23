@@ -35,6 +35,10 @@
     font-size: 0.9375rem;
     font-weight: 600;
     line-height: 1.75rem;
+    // The phone header names the page.
+    @include theme.mobile {
+      display: none;
+    }
   }
   p {
     margin: 0;

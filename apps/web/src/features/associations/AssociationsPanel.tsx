@@ -95,16 +95,12 @@ export function AssociationsPanel({
           if (!next) setAddingTo(null);
         }}
         summary={
-          suggesting ? (
-            <span className={styles.summary}>
-              <span className={styles.names}>{names.join(' · ')}</span>
-              {suggested.length > 0 && (
-                <span className={styles.count}>{suggested.length} suggested</span>
-              )}
-            </span>
-          ) : (
-            names.join(' · ')
-          )
+          <span className={styles.summary}>
+            <span className={styles.names}>{names.join(' · ')}</span>
+            {suggested.length > 0 && (
+              <span className={styles.count}>{suggested.length} suggested</span>
+            )}
+          </span>
         }
         actions={
           editable && (
@@ -152,22 +148,25 @@ export function AssociationsPanel({
                     </select>
                     <button
                       type="button"
+                      data-glyph="↑"
                       aria-label={`Move ${entry?.name ?? target} up`}
                       disabled={index === 0}
                       onClick={() => change((entries) => moveAssociation(entries, index, -1))}
                     >
-                      Up
+                      <span className={styles.word}>Up</span>
                     </button>
                     <button
                       type="button"
+                      data-glyph="↓"
                       aria-label={`Move ${entry?.name ?? target} down`}
                       disabled={index === tooltip.associated.length - 1}
                       onClick={() => change((entries) => moveAssociation(entries, index, 1))}
                     >
-                      Down
+                      <span className={styles.word}>Down</span>
                     </button>
                     <button
                       type="button"
+                      data-glyph="✕"
                       aria-label={`Remove ${entry?.name ?? target}`}
                       onClick={() => {
                         change((entries) => entries.filter((entry) => entry.hash !== authoredHash));
@@ -176,7 +175,7 @@ export function AssociationsPanel({
                           dismissKeyword(data, hash, target);
                       }}
                     >
-                      Remove
+                      <span className={styles.word}>Remove</span>
                     </button>
                   </span>
                 ) : (

@@ -115,6 +115,8 @@ export interface ReceiptState {
   name: string;
   lang: string;
   notes: number;
+  /** An overall note was sent too. */
+  overall?: boolean;
   viewed: number;
   owner: number;
   /** Base or Enhanced, for entries stored in both versions. */
@@ -1012,6 +1014,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         name: render.item.name,
         lang: render.seenLang,
         notes: draft.notes.length,
+        overall: Boolean(draft.overall.trim()),
         viewed,
         owner: render.item.owner,
         version,

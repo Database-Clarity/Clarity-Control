@@ -16,6 +16,7 @@ import { useDraftStore } from '../../stores/drafts';
 import { useSaveState } from '../../services/save/state';
 import { replaceDraft } from '../../services/save/drafts';
 import { errorMessage } from '../../services/http';
+import { languageLabel } from '../../languageLabels';
 import { When } from '../../ui/When';
 import type { LostRestore } from '../queue/sources';
 import { lostItem } from '../queue/lostRows';
@@ -27,6 +28,12 @@ import { DiffView } from '../history/DiffView';
 import { FinderIcon } from '../navigation/FinderIcon';
 
 const parsed = artifactSchema.safeParse(artifact);
+const classes = {
+  human: ['Human', 'someone wrote it, and it differs from the game’s own description'],
+  unclear: ['Unclear', 'it is not certain that someone wrote it'],
+  'manifest-copy': ['Manifest copy', 'the same as the game’s own description'],
+  placeholder: ['Placeholder', 'only comments or imports'],
+} as const;
 /**
  * Row checkboxes shown at once on an ordinary open (more rows than a tall screen shows); the rest
  * join a batch per frame after the first paint. Hundreds of native checkboxes made the list open a
@@ -134,7 +141,7 @@ export function LostTextPage() {
     return (
       <article className={styles.page}>
         <h1 className={styles.title}>Lost text</h1>
-        <p role="alert">Checker data is missing or invalid; regenerate lost-text.json.</p>
+        <p role="alert">The list of lost text could not be read.</p>
       </article>
     );
   const result = parsed.data;
@@ -188,8 +195,7 @@ export function LostTextPage() {
       </header>
       {result.sourceCommit !== data.bundle.sourceCommit && (
         <p role="status">
-          Checker data is from {result.sourceCommit.slice(0, 12)}; regenerate. Historical records
-          remain viewable.
+          This list was made from older saved text. Text cleared since then may be missing from it.
         </p>
       )}
       {(error || progress.error) && <p role="alert">{error || progress.error}</p>}
@@ -216,16 +222,11 @@ export function LostTextPage() {
             <select value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
               <option value="">Possibly authored — human and unclear</option>
               <option value="all">All classes — including copies and placeholders</option>
-              <option value="human">
-                Human — authorship evidence, differs from available manifest
-              </option>
-              <option value="unclear">
-                Unclear — authorship or manifest evidence is inconclusive
-              </option>
-              <option value="manifest-copy">
-                Manifest copy — matches an available manifest description
-              </option>
-              <option value="placeholder">Placeholder — only comments or import directives</option>
+              {Object.entries(classes).map(([value, [label, meaning]]) => (
+                <option key={value} value={value}>
+                  {label} — {meaning}
+                </option>
+              ))}
             </select>
           </label>
           <label className={styles.check}>
@@ -279,7 +280,7 @@ export function LostTextPage() {
                     <input
                       type="checkbox"
                       checked={picked.has(key)}
-                      aria-label={`Select ${name}, ${r.lang}`}
+                      aria-label={`Select ${name}, ${languageLabel(r.lang)}`}
                       onChange={(event) => {
                         const on = event.target.checked;
                         setPicked((old) => {
@@ -309,7 +310,7 @@ export function LostTextPage() {
                   <span>
                     <strong>{name}</strong>
                     <span className={styles.meta}>
-                      {r.lang} · {r.classification} · {r.hash}
+                      {languageLabel(r.lang)} · {classes[r.classification][0]} · {r.hash}
                     </span>
                   </span>
                 </button>
@@ -328,10 +329,10 @@ export function LostTextPage() {
               Back to list
             </button>
             <h2>
-              {data.items[selected.hash]?.name ?? selected.name} · {selected.lang}
+              {data.items[selected.hash]?.name ?? selected.name} · {languageLabel(selected.lang)}
             </h2>
             <p>
-              {selected.classification}: {selected.reason}
+              {classes[selected.classification].join(': ')}.
             </p>
             <p>
               Cleared <When nowrap value={selected.clearingDate} /> by {selected.clearingAuthor}.{' '}

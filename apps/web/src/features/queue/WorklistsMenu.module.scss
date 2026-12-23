@@ -3,6 +3,12 @@
   @include controls.button;
   white-space: nowrap;
 }
+.icon {
+  display: block;
+  flex: none;
+  width: calc(var(--hdr, 2rem) / 2);
+  height: calc(var(--hdr, 2rem) / 2);
+}
 .content {
   display: flex;
   flex-direction: column;

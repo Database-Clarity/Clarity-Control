@@ -150,10 +150,10 @@ it('dismisses locally and can show dismissed records again', () => {
   render('/lost-text?item=1885400500:en');
   click('Dismiss');
   expect(localStorage.getItem('clarity-lost-text:v1:1')).toContain('1885400500:en');
-  expect(container.textContent).not.toContain('en · human');
+  expect(container.textContent).not.toContain('English · Human');
   const input = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[0];
   act(() => input.click());
-  expect(container.textContent).toContain('en · human');
+  expect(container.textContent).toContain('English · Human');
 });
 
 it('compares a bookmarked record with its restored saved text', () => {
@@ -192,7 +192,7 @@ it('shows staleness, empty and storage-error states', () => {
     throw new Error('blocked');
   });
   render();
-  expect(container.textContent).toContain('regenerate');
+  expect(container.textContent).toContain('made from older saved text');
   expect(container.textContent).toContain('No blank tooltips with earlier authored text found.');
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('could not be loaded');
 });
@@ -229,7 +229,7 @@ it('explains classes, action consequences and dates before taking an action', ()
   expect(container.querySelector('time')?.style.whiteSpace).toBe('nowrap');
   expect(container.querySelector('time')?.title).toBe('2023-02-12T20:12:46+01:00');
   expect(container.textContent).toContain(
-    'Unclear — authorship or manifest evidence is inconclusive',
+    'Unclear — it is not certain that someone wrote it',
   );
   expect(
     container.querySelectorAll('input[type="checkbox"]:not([aria-label^="Select "])'),
