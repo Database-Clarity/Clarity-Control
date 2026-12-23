@@ -156,6 +156,25 @@ it('dismisses locally and can show dismissed records again', () => {
   expect(container.textContent).toContain('English · Human');
 });
 
+it('shows the linked numbers of the saved text beside a lost text', () => {
+  const at = { updatedBy: 'editor', updatedAt: '2026-01-02T00:00:00Z' };
+  const saved = {
+    hash: 3,
+    associated: [],
+    text: {
+      en: { text: 'Damage 1.25.', ...at },
+      de: { text: 'Schaden #{=1} und 7.5.', ...at },
+    },
+  };
+  useDataStore.setState(({ data }) => ({
+    data: { ...data!, bundle: { ...data!.bundle, tooltips: { 3: saved } } },
+  }));
+  render('/lost-text?item=3:de');
+  expect(container.querySelector('[data-diff-view]')?.textContent).toContain(
+    'Schaden 1,25 und 7,5.',
+  );
+});
+
 it('compares a bookmarked record with its restored saved text', () => {
   useDataStore.setState(({ data }) => ({
     data: {

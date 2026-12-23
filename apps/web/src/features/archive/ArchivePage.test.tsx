@@ -407,6 +407,32 @@ it('drops the picker destination and consent when the archived item changes (bro
   expect(replaceBox()!.checked).toBe(false);
   expect(button('Confirm association as drafts').disabled).toBe(true);
 });
+it('shows the linked numbers of the archived text and of the destination', async () => {
+  const cell = (text: string) => ({ text, updatedAt: time, updatedBy: 'old' });
+  const old: Tooltip = {
+    ...archived,
+    text: { en: cell('Damage 9.5.'), de: cell('Schaden #{=1} und 4.5.') },
+  };
+  const target: Tooltip = {
+    hash: 10,
+    text: { en: cell('Damage 1.25.'), de: cell('Schaden #{=1} und 7.5.') },
+    associated: [],
+  };
+  useDataStore.setState({
+    data: { ...data, bundle: { ...data.bundle, tooltips: { [old.hash]: old, 10: target } } },
+  });
+  await render(`/archive?item=${old.hash}`);
+  await act(async () => button('Associate with new item').click());
+  await search('Current');
+  await act(async () => button('Current (10)').click());
+  const texts = [...host.querySelectorAll('[data-diff-view]')].map((entry) => entry.textContent);
+  const panes = host.querySelector('[aria-label="Associate with new item"]')!.textContent!;
+  for (const text of ['Schaden 9,5 und 4,5.', 'Schaden 1,25 und 7,5.']) {
+    expect(texts.join('')).toContain(text);
+    // Once in its pane, and once in the comparison.
+    expect(panes.split(text)).toHaveLength(3);
+  }
+});
 it('replaces failed images with a neutral accessible glyph', async () => {
   await act(async () => root.render(<ArchiveIcon icon="/missing.png" />));
   await act(async () => host.querySelector('img')!.dispatchEvent(new Event('error')));

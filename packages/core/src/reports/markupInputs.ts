@@ -32,7 +32,9 @@ export async function reportMarkupInputs(
   const globals = await Promise.all(globalHashes.map(read));
   const imports: Record<number, string> = {};
   globalHashes.forEach((hash, index) => (imports[hash] = globals[index]));
-  let pending = [...new Set(dependencies(text))].filter((hash) => !(hash in imports));
+  // A linked number that cannot be written shows the English text, so its imports are needed too.
+  const shown = english && text.includes('#{=') ? `${text}\n${english.text}` : text;
+  let pending = [...new Set(dependencies(shown))].filter((hash) => !(hash in imports));
   for (let pass = 0; pass < 5 && pending.length; pass++) {
     const files = await Promise.all(pending.map(read));
     const next: number[] = [];

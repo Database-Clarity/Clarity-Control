@@ -196,7 +196,8 @@ export function LaneDetail({
               />
             )
           ) : (
-            // Judged by its saved text while a blocked row has no comparison.
+            // Judged by its saved text while a blocked row has no comparison. The row holds only
+            // its own language, so linked numbers read the saved tooltip's English.
             (entry.unpublishable || published?.status !== 'loading') &&
             entry.tooltip.text[lang] && (
               <PlainText
@@ -204,7 +205,7 @@ export function LaneDetail({
                 lang={lang}
                 hash={hash}
                 side="live"
-                version={entry.tooltip}
+                version={data?.bundle.tooltips[hash]}
               />
             )
           )}

@@ -258,7 +258,12 @@ describe('loadReportRender', () => {
     const linked: Record<number, unknown> = {
       120: file('Deals 4.5 damage.', own),
       121: file('Shared 2.25.', 'Geteilt #{=1}.'),
-      122: file('Deals 4.5 damage.', own, '2026-01-01T00:00:00Z'),
+      // Only the English imports the shared text.
+      122: file(
+        'import main from 121\nDeals 4.5 damage.',
+        'Verursacht #{=1} Schaden und 7.5.',
+        '2026-01-01T00:00:00Z',
+      ),
     };
     vi.stubGlobal('fetch', async (url: string) => {
       const hash = Number(/tooltips\/(\d+)\.json$/.exec(url)?.[1]);
@@ -270,7 +275,7 @@ describe('loadReportRender', () => {
       (await loadReportRender(hash, 'de', { ...catalog, items }))!.display;
     expect(await shown(120)).toBe('Geteilt 2,25.\nVerursacht 4,5 Schaden und 7,5.');
     // An old translation with a linked number shows its English, as the editor preview does.
-    expect(await shown(122)).toBe('Deals 4.5 damage.');
+    expect(await shown(122)).toBe('Geteilt 2.25.\nDeals 4.5 damage.');
   });
   it('follows imports for overrides and falls back to English', async () => {
     stubFetch();

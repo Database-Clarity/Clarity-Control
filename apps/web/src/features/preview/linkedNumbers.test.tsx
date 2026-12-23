@@ -125,6 +125,21 @@ describe('comparisons show each version with its own English numbers', () => {
     expect(text).toContain('Schaden 9,5 und 7,5.');
   });
 
+  it("a translator's row that has no comparison", async () => {
+    const lane = { lang: 'de', hash: 100, key: 'de:100', saved: after.text.de };
+    // The row itself holds only its language; the saved tooltip has the English.
+    const own = { ...after, text: { de: after.text.de } };
+    const text = await shown(
+      <LaneDetail
+        {...props}
+        published={{ status: 'missing' }}
+        entry={{ ...review, tooltip: own, lane, unpublishable: 'x' } as unknown as Lane['entry']}
+        classification={undefined}
+      />,
+    );
+    expect(text).toContain('Schaden 1,25 und 7,5.');
+  });
+
   it('Review text without a comparison', async () => {
     const text = await shown(
       <ReviewDetail
