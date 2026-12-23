@@ -525,6 +525,82 @@ describe('Review → Batches', () => {
     await view.unmount();
   });
 
+  it('closes "Cancel batch?" with Escape and changes nothing', async () => {
+    const batch = await seed();
+    const view = await mount('maintainer');
+    await view.settle(() => Boolean(view.button('Cancel batch…')));
+    await view.click('Cancel batch…');
+    expect(view.button('Keep batch')).toBeTruthy();
+    await act(async () =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+    expect(view.button('Keep batch')).toBeUndefined();
+    expect(view.button('Cancel batch…')).toBeTruthy();
+    expect(fixture.batches.get(batch.id)).toMatchObject({ status: 'draft', revision: 2 });
+    await view.unmount();
+  });
+
+  it('shows a Compendium choice as its row and text, never as raw data', async () => {
+    const link = (text: string) => ({
+      gid: '1662574278',
+      rowKey: 'Edge',
+      section: 'Enhanced Weapon Traits',
+      snapshot: { plain: text, runs: [{ text }] },
+      snapshotAt: '2026-11-13T12:00:00.000Z',
+    });
+    const { batch } = await call('/batches', { name: 'Links' });
+    await call(`/batches/${batch.id}/save`, {
+      revision: batch.revision,
+      changes: [
+        {
+          hash: 10,
+          base: current[10],
+          next: {
+            ...current[10],
+            compendium: link('Batch cell'),
+            custom: { name: 'A', categoryId: 'x' },
+          },
+        },
+      ],
+    });
+    const theirs = {
+      ...current[10],
+      compendium: link('Current cell'),
+      custom: { name: 'B', categoryId: 'x' },
+    };
+    fixture.setCurrent(10, theirs);
+    const view = await mount('maintainer');
+    await setCurrent(10, theirs);
+    await view.settle(() => Boolean(view.host.querySelector('[data-stale-block]')));
+    const block = view.host.querySelector<HTMLElement>('[data-stale-block]')!.textContent!;
+    for (const words of ['Compendium link', 'row Edge', 'Batch cell', 'Current cell', 'A (', 'B ('])
+      expect(block).toContain(words);
+    expect(block).not.toMatch(/[{}"]|gid|1662574278/);
+    await view.unmount();
+  });
+
+  it('drops a refused schedule only when every listed tooltip was rebased or removed', async () => {
+    const { failureSettled } = await import('./model');
+    const reason = 'Current changed under this batch; rebase the listed tooltips';
+    const event = (action: string, hashes?: number[]) => ({ action, hashes });
+    const settled = (events: unknown[], reasons: { hash?: number; reason: string }[]) =>
+      failureSettled({ events } as never, [10, 11], reasons);
+    const failed = event('preparation_failed');
+    const both = [10, 11].map((hash) => ({ hash, reason }));
+    expect(settled([event('rebase', [10, 11]), failed], both)).toBe(false);
+    expect(settled([failed, event('rebase', [10])], both)).toBe(false);
+    expect(settled([failed, event('rebase', [10]), event('rebase', [11])], both)).toBe(true);
+    expect(settled([event('rebase', [10, 11])], both)).toBe(false);
+    expect(settled([failed, event('rebase', [10])], [])).toBe(false);
+    expect(settled([failed, event('rebase', [10])], [{ reason }])).toBe(false);
+    // A rebase does not publish saved changes, and a removed tooltip can be back in the batch.
+    expect(settled([failed, event('rebase', [10])], [{ hash: 10, reason: 'Not published' }])).toBe(
+      false,
+    );
+    expect(settled([failed, event('remove', [10])], [{ hash: 10, reason }])).toBe(false);
+    expect(settled([failed, event('remove', [12])], [{ hash: 12, reason: 'Any' }])).toBe(true);
+  });
+
   it('confirms Publish now for the revision shown, and drops the confirmation when it moves (code review round 2)', async () => {
     const batch = await seed();
     const view = await mount('maintainer');
@@ -894,7 +970,7 @@ describe('Review → Batches: prepared requests (scheduling off the Worker)', ()
     const view = await mount('maintainer');
     const row = () => view.host.querySelector('[data-preparation] li');
     await view.settle(() => Boolean(row()));
-    expect(row()?.textContent).toContain('Rampage (10) English, compendium');
+    expect(row()?.textContent).toContain('Rampage (10) English, Compendium link');
     expect(row()?.textContent).toContain('Review → Saved before scheduling again');
     expect(row()?.querySelector('a')?.getAttribute('href')).toBe('/t/10');
     expect(view.button('Unschedule')).toBeDefined();
@@ -930,7 +1006,7 @@ describe('Review → Batches: prepared requests (scheduling off the Worker)', ()
         return;
       }
       await view.settle(() => Boolean(view.button(include)));
-      expect(view.text()).toContain('Rampage (10) English, compendium');
+      expect(view.text()).toContain('Rampage (10) English, Compendium link');
       await view.click(include);
       expect(view.text()).toContain('The saved changes listed in the batch will be included.');
       await view.click('Cancel');
@@ -974,11 +1050,14 @@ describe('Review → Batches: prepared requests (scheduling off the Worker)', ()
     await view.click('Retry');
     await view.settle(() => view.text().includes('attempt 2'));
     expect(view.detail()?.dataset.status).toBe('preparing');
+    expect(view.text()).toContain('preparation requested again');
     expect(posts(fixture).filter((path) => path.endsWith('/retry'))).toHaveLength(1);
     fixture.completeRequest(requestId);
     await view.click('Refresh');
     await view.settle(() => view.detail()?.dataset.status === 'scheduled');
     expect(view.host.querySelector('[data-preparation]')).toBeNull();
+    // The line about the request goes once the request has settled.
+    expect(view.text()).not.toContain('preparation requested again');
     expect(view.button('Reschedule…')).toBeDefined();
     await view.unmount();
   });

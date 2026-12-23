@@ -162,6 +162,7 @@ export function orderBatches(entries: readonly IndexEntry[]): IndexEntry[] {
 /** "English", "German", "associations", "existence"... */
 export function fieldLabel(field: string): string {
   if (field === existsField) return 'existence';
+  if (field === '$base') return 'saved version';
   if (field.startsWith('text.')) {
     const lang = field.slice(5);
     return (languages as readonly string[]).includes(lang) ? languageLabel(lang as Lang) : field;
@@ -169,10 +170,45 @@ export function fieldLabel(field: string): string {
   if (field === 'associated') return 'associations';
   if (field === 'custom') return 'custom name';
   if (field === 'bungieSnapshot') return 'Bungie text';
+  if (field === 'compendium') return 'Compendium link';
+  if (field === 'archive') return 'archive note';
+  if (field === 'legacy') return 'old editor record';
   return field;
 }
 
 export const fieldList = (fields: readonly string[]) => fields.map(fieldLabel).join(', ');
+
+const staleReason = 'Current changed under this batch; rebase the listed tooltips';
+
+/** Every tooltip rebased or removed since the stored failure (its event is the newest failure). */
+export function fixedSinceFailure(batch: Batch): { rebased: Set<number>; removed: Set<number> } {
+  const failed = batch.events.map(({ action }) => action).lastIndexOf('preparation_failed');
+  const since = failed < 0 ? [] : batch.events.slice(failed + 1);
+  const of = (action: string) =>
+    new Set(since.filter((event) => event.action === action).flatMap(({ hashes }) => hashes ?? []));
+  return { rebased: of('rebase'), removed: of('remove') };
+}
+
+/**
+ * True once every tooltip the failure lists was rebased (a stale one) or taken out of the batch.
+ * Any other reason, or one without a tooltip, stays until the next successful preparation.
+ */
+export function failureSettled(
+  batch: Batch,
+  members: readonly number[],
+  reasons: readonly { hash?: number; reason: string }[],
+): boolean {
+  const { rebased, removed } = fixedSinceFailure(batch);
+  return (
+    reasons.length > 0 &&
+    reasons.every(
+      ({ hash, reason }) =>
+        hash !== undefined &&
+        ((reason === staleReason && rebased.has(hash)) ||
+          (removed.has(hash) && !members.includes(hash))),
+    )
+  );
+}
 
 const eventWords: Record<Batch['events'][number]['action'], string> = {
   create: 'created the batch',
