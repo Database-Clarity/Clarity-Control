@@ -202,14 +202,11 @@ export async function saveBatchDrafts(batchId: string): Promise<string> {
             continue;
           // The revision the author actually read, even if the batch moved meanwhile. English that
           // was never saved has none: the translation is just outdated.
-          if (entry.sourceUpdatedAt && text[lang] && newest)
-            text[lang] = {
-              ...text[lang]!,
-              sourceUpdatedAt:
-                Date.parse(entry.sourceUpdatedAt) > newest
-                  ? new Date(newest - 1).toISOString()
-                  : entry.sourceUpdatedAt,
-            };
+          const read = Date.parse(entry.sourceUpdatedAt ?? '');
+          const sourceUpdatedAt =
+            read > newest ? new Date(newest - 1).toISOString() : entry.sourceUpdatedAt;
+          if (sourceUpdatedAt && text[lang] && newest)
+            text[lang] = { ...text[lang]!, sourceUpdatedAt };
         }
         return { ...change, next: { ...change.next, text } };
       });
