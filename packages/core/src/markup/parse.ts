@@ -47,9 +47,9 @@ export function parseMarkup(
 function parseOrdinary(text: string, globals: MarkupGlobals, indexed = false): ParsedMarkup {
   const input = globals.numberInput;
   const numberIssues: MarkupDiagnostic[] = [];
-  // Preparation writes the numbers of every translation as the export does, tokens or not. A
-  // translation that is published as its English keeps English numbers.
-  if (input) globals = { ...globals, lang: input.fallback ? 'en' : (globals.lang ?? input.lang) };
+  // Preparation writes the numbers of every translation as the export does, tokens or not. The
+  // numbers follow the words that are shown: an old translation keeps those of its language.
+  if (input) globals = { ...globals, lang: globals.lang ?? input.lang };
   if (input && text.includes('#{=')) {
     if (input.issue) numberIssues.push({ severity: 'error', message: input.issue });
     const tokens = numberTokens(text);

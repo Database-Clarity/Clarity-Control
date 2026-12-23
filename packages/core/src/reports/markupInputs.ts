@@ -7,7 +7,7 @@ import type { Tooltip } from '../schemas.js';
 
 /**
  * Collect the pinned global and imported text that a report rendition reads. Numbers are the
- * preview's: tokens show the file's own English, and an old translation has English numbers.
+ * preview's: tokens show the file's own English.
  */
 export async function reportMarkupInputs(
   file: Tooltip | undefined,

@@ -416,10 +416,11 @@ export function TextChange({
   );
   const previous = useMemo(
     () =>
-      !raw && data?.bundle.globalsPending && hash >= 0
+      // English beside a translation has its own numbers.
+      !raw && ((data?.bundle.globalsPending && hash >= 0) || previousLanguage !== currentLanguage)
         ? reviewGlobals(data, previousLanguage, hash, 'live')
         : undefined,
-    [raw, data, previousLanguage, hash],
+    [raw, data, previousLanguage, currentLanguage, hash],
   );
   return (
     <div className={styles.diffBody}>

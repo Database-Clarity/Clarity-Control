@@ -8,8 +8,6 @@ import {
   numberSlots,
   parseMarkup,
   type Lang,
-  type MarkupLine,
-  type MarkupSpan,
   type Tooltip,
 } from '@clarity/core';
 import { buildLegacy, type LegacyInput } from '@clarity/export';
@@ -18,6 +16,7 @@ import { type EditorData, useDataStore } from '../../stores/data';
 import { diagnosticGlobals } from '../editor/diagnosticWorker';
 import { diffGlobals } from '../history/DiffView';
 import { ReadingTooltip } from './ReadingTooltip';
+import { texts } from './testTexts';
 import { MarkupSnippet, TooltipPreview } from './TooltipPreview';
 
 const at = '2026-12-01T00:00:00.000Z';
@@ -39,26 +38,6 @@ const dataOf = (tooltips: Tooltip[]) =>
     categories: [],
     bundle: { tooltips: Object.fromEntries(tooltips.map((entry) => [entry.hash, entry])) },
   }) as unknown as EditorData;
-
-/** Every text a render or a published description holds, titles and tables included, in order. */
-function texts(value: unknown): string {
-  if (Array.isArray(value)) return value.map(texts).join('');
-  if (typeof value !== 'object' || value === null) return '';
-  const part = value as Partial<
-    MarkupLine & MarkupSpan & { rowContent: unknown; cellContent: unknown }
-  >;
-  return [
-    part.text ?? '',
-    part.link ?? '',
-    part.title,
-    part.linesContent,
-    part.table,
-    part.rowContent,
-    part.cellContent,
-  ]
-    .map((entry) => (typeof entry === 'string' ? entry : texts(entry)))
-    .join('');
-}
 
 function published(tooltips: Tooltip[], lang: Lang) {
   const facts = Object.fromEntries(
@@ -110,7 +89,7 @@ describe('the preview writes the numbers of the published file', () => {
       else expect(shown).not.toMatch(/\d,\d(?!\d\d)/);
     });
 
-  it('keeps English numbers in English, and in a translation published as its English', () => {
+  it('keeps English numbers in English, and German ones in an old text that shows German', () => {
     const source = [...library('de'), tooltip(100, english, 'de', german)];
     expect(preview(source, 'en')).toBe(published(source, 'en'));
     expect(preview(source, 'en')).toContain('4.5% for 1,234.5 of 4.5 seconds');
@@ -118,7 +97,10 @@ describe('the preview writes the numbers of the published file', () => {
     for (const text of [german, tokenized(german)]) {
       const stale = [...library('de'), tooltip(100, english, 'de', text, old)];
       expect(published(stale, 'de')).toContain('Damage 4.5% for 1,234.5');
-      expect(preview(stale, 'de')).toContain('4.5% for 1,234.5');
+      // The words decide: a linked number shows the English text.
+      expect(preview(stale, 'de')).toContain(
+        text === german ? 'Schaden 4,5% for 1234,5' : 'Damage 4.5% for 1,234.5',
+      );
     }
   });
 });

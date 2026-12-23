@@ -312,7 +312,7 @@ describe('reports local D1', () => {
 
   it.each([
     ['a current translation', '2026-12-01T00:00:00Z', 'Schaden 4.5.', 'Schaden 4,5.', '4,5'],
-    ['an old translation', '2026-01-01T00:00:00Z', 'Schaden 4.5.', 'Schaden 4.5.', '4.5'],
+    ['an old translation', '2026-01-01T00:00:00Z', 'Schaden 4.5.', 'Schaden 4,5.', '4,5'],
     [
       'a linked number',
       '2026-12-01T00:00:00Z',
@@ -355,8 +355,7 @@ describe('reports local D1', () => {
         const note = { ...input.notes[0], anchor, source: { viewed_hash: 123, variant: 'base' } };
         return (await call('/reports', 'POST', { ...input, rev, notes: [note] })).status;
       };
-      const other = exact === '4,5' ? '4.5' : '4,5';
-      expect(await send(shown.replace(exact, other), other)).toBe(422);
+      expect(await send(shown.replace(exact, '4.5'), '4.5')).toBe(422);
       expect(await send(shown, exact)).toBe(201);
     },
   );

@@ -54,8 +54,8 @@ export function previewNumberGlobals(
 
 /**
  * What one version of a tooltip reads `text` with in a reading pane or a comparison: the preview's
- * numbers from that version's own English. An old translation keeps its own words there, with its
- * numbers as published. Without an English number to show, a token stays as it is.
+ * numbers from that version's own English. An old translation keeps its own words there. Without an
+ * English number to show, a token stays as it is.
  */
 export function versionNumberGlobals(
   version: Tooltip | null | undefined,
@@ -63,11 +63,9 @@ export function versionNumberGlobals(
   text: string,
   globals: MarkupGlobals,
 ): MarkupGlobals {
-  if (lang === 'en' || !version?.text.en) return globals;
-  const own = usesEnglishFallback(version, lang) ? { ...globals, lang: 'en' as const } : globals;
-  if (!text.includes('#{=')) return own;
+  if (lang === 'en' || !version?.text.en || !text.includes('#{=')) return globals;
   const input = previewNumberGlobals(version, lang, globals).numberInput!;
-  return input.issue ? own : { ...own, numberInput: { ...input, fallback: false } };
+  return input.issue ? globals : { ...globals, numberInput: { ...input, fallback: false } };
 }
 
 function resolvedImport(tooltip: Tooltip, lang: Lang, text: string, live = false): string {

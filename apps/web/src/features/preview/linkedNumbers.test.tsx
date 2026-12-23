@@ -166,7 +166,7 @@ describe('comparisons show each version with its own English numbers', () => {
     const old = tooltip('Damage 9.5.', 'Alt #{=1} und 4.5.', long);
     const both = await shown(diff(old, after));
     expect(both).toContain('Alt');
-    expect(both).toContain('9.5');
+    expect(both).toContain('9,5');
     expect(both).toContain('1,25');
   });
 });
@@ -203,7 +203,7 @@ describe('reading panes show linked numbers', () => {
     const old = tooltip('Damage 9.5.', 'Alt #{=1} und 4.5.', long);
     const text = old.text.de!.text;
     expect(await shown(<ReadingTooltip text={text} lang="de" version={old} />)).toContain(
-      'Alt 9.5 und 4.5.',
+      'Alt 9,5 und 4,5.',
     );
     expect(await shown(<ReadingTooltip text={text} lang="de" />)).toContain('Alt #{=1} und 4,5.');
   });
