@@ -242,7 +242,8 @@ async function ordinaryParity() {
           ageScope({ documents: tooltips, aliases, moves }, receipt.inPlace!.age.at),
       );
       if (
-        stableStringify(release.age?.lines) !== stableStringify(receipt.inPlace!.age?.removedLines)
+        stableStringify(release.age?.lines ?? null) !==
+        stableStringify(receipt.inPlace!.age?.removedLines ?? null)
       )
         throw new Error('Receipt removed lines differ from the request');
       if (

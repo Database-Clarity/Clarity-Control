@@ -5927,7 +5927,7 @@ export function registerPublisherContractTests(
     expect(perks['701']).toEqual({ hash: 701, aliasOf: 123, aliasKind: 'sandbox' });
     expect(perks).toHaveProperty('123');
   });
-  it.skipIf(transport !== 'simulator').each(['absent', 'picks', 'groups'] as const)(
+  it.skipIf(transport !== 'simulator').each(['absent', 'picks', 'groups', 'translation age'] as const)(
     'parity verifies %s config at the receipt snapshot and matches the live bytes',
     async (mode) => {
       const f = mode === 'groups' ? await aliasSetup() : await setup();
@@ -5941,6 +5941,11 @@ export function registerPublisherContractTests(
             },
           },
         });
+      }
+      if (mode === 'translation age') {
+        const path = 'config/globals-in-place.json';
+        const fence = f.pub.read<object>(f.git.tree(f.git.head(D)!), path)!;
+        f.change(D, { [path]: { ...fence, translationAge: true } });
       }
       await f.request(A, [123], {
         123: await publishableHash(f.tooltip, f.pub.aliasesAt(f.git.tree(f.git.head(D)!))),
