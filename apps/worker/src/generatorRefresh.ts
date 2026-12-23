@@ -19,9 +19,13 @@ const manifestSchema = z.object({ Response: z.object({ version: z.string().min(1
 const coverageSchema = z.object({ manifestVersion: z.string().min(1) });
 const runsSchema = z.array(runSchema);
 
-/** What the Bungie drift page shows. `waiting`: the next hourly check makes the first try. */
+/**
+ * What the Bungie drift page shows. `waiting`: the next hourly check starts a run, or the one at
+ * `retryAt` when the last run worked and Bungie has updated again since.
+ */
 export type ItemListState =
-  | { state: 'current' | 'running' | 'waiting' | 'bungie-unavailable' }
+  | { state: 'current' | 'running' | 'bungie-unavailable' }
+  | { state: 'waiting'; retryAt?: string }
   | { state: 'failed'; reason: string; runUrl: string; retryAt: string };
 
 /**
@@ -91,17 +95,20 @@ async function checkItemList(
         Date.parse(last.created_at) + retryHours[Math.min(tries.length, 3) - 1]! * hour - slackMs,
         fourth ? Date.parse(fourth.created_at) + day : 0,
       );
-      if (!start || now < due)
+      if (!start || now < due) {
+        // The first hourly check from then on.
+        const retryAt = new Date(Math.ceil(Math.max(due, now) / hour) * hour).toISOString();
+        if (last.conclusion === 'success') return { state: 'waiting', retryAt };
         return {
           state: 'failed',
           reason:
-            last.conclusion === 'success'
-              ? 'run brought no new version'
-              : `run ended as "${last.conclusion ?? last.status}"`,
+            last.status === 'completed'
+              ? `run ended as "${last.conclusion}"`
+              : 'run has not started',
           runUrl: last.html_url,
-          // The first hourly check from then on.
-          retryAt: new Date(Math.ceil(Math.max(due, now) / hour) * hour).toISOString(),
+          retryAt,
         };
+      }
     } else if (!start) return { state: 'waiting' };
   }
   if (start === 'due' && (await running())) return { state: 'running' };

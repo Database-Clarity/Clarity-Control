@@ -168,13 +168,17 @@ it.each([
       started.push(n);
       runs[0] = { ...runs[0]!, status: 'completed', conclusion };
     }
-    // The page shows the failure all the time, and the next try it names is the one that happens.
+    // The page shows it all the time, and the next try it names is the one that happens.
     const shown = await state();
-    expect(shown).toMatchObject({
-      state: 'failed',
-      reason: conclusion === 'success' ? 'run brought no new version' : 'run ended as "failure"',
-      runUrl: 'https://github.com/test-org/generator/actions/runs/7',
-    });
+    expect(shown).toMatchObject(
+      conclusion === 'success'
+        ? { state: 'waiting' }
+        : {
+            state: 'failed',
+            reason: 'run ended as "failure"',
+            runUrl: 'https://github.com/test-org/generator/actions/runs/7',
+          },
+    );
     expect(Date.parse(shown.retryAt)).toBeGreaterThan(Date.now());
   }
   expect(started.slice(0, 4)).toEqual([0, 1, 4, 10]);
@@ -195,6 +199,20 @@ it('still counts four tries behind ten newer pushes, and a maintainer can start 
   expect(await state()).toMatchObject({ state: 'failed', retryAt: '2026-12-21T06:00:00.000Z' });
   expect(await state('POST')).toMatchObject({ state: 'running' });
   expect(dispatches).toHaveLength(1);
+});
+
+it('waits for the next check when Bungie updates again after a run that worked', async () => {
+  runs = [run(T0 - 2 * hour, 'success'), run(T0 - 3 * hour, 'success')];
+  expect(await state()).toEqual({
+    state: 'waiting',
+    retryAt: '2026-12-20T15:00:00.000Z',
+    checkedAt: new Date(T0).toISOString(),
+  });
+});
+
+it('says that a run stuck in the queue has not started', async () => {
+  runs = [{ ...run(T0 - 2 * hour, null), status: 'queued' }];
+  expect(await state()).toMatchObject({ state: 'failed', reason: 'run has not started' });
 });
 
 it('starts at once when Bungie rolls back to a version from days ago', async () => {
