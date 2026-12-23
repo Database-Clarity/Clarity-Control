@@ -83,7 +83,7 @@ export function useQueueDone(queue: WorkQueue | undefined): (item: QueueItem) =>
 
 /**
  * Which items of a Drafts run hold their stored draft in the text, unsaved, with nothing left to
- * Keep or Undo. Renders again only when an answer changes.
+ * Keep or Reject. Renders again only when an answer changes.
  */
 export function useQueueKept(queue: WorkQueue): (item: QueueItem) => boolean {
   const undecided = useAiHunks((state) => state.counts);
