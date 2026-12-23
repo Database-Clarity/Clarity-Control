@@ -29192,6 +29192,11 @@ ${kept[lang]}
   }
   return { ...tooltip, text };
 }
+var returnedNames = (lines2, entries) => lines2.flatMap((line) => {
+  if (line.kind === "tooltip") return [];
+  const entry = entries.find(({ id }) => id === line.id);
+  return entry && !entry.tombstone && entry.definitions.en && entry.name !== line.name ? [{ kind: line.kind, from: line.name, to: entry.name }] : [];
+});
 function withKeptDefinitions(definitions, lines2) {
   const shared = lines2.filter((line) => line.kind !== "tooltip");
   if (!shared.length) return definitions;
@@ -29201,10 +29206,12 @@ function withKeptDefinitions(definitions, lines2) {
     titles: Object.assign(/* @__PURE__ */ Object.create(null), definitions.titles)
   };
   for (const line of shared) {
-    if (result[line.kind][line.name]?.en) continue;
-    result[line.kind][line.name] = Object.fromEntries(
-      Object.entries(line.kept).map(([lang, body2]) => [lang, { body: body2 }])
-    );
+    const own2 = result[line.kind][line.name];
+    result[line.kind][line.name] = {
+      ...Object.fromEntries(Object.entries(line.kept).map(([lang, body2]) => [lang, { body: body2 }])),
+      // Only one language loses its text: English and the others stay as they are.
+      ...own2?.en && own2
+    };
   }
   return result;
 }
@@ -29320,7 +29327,7 @@ function lineReaders(view, lines2, langs) {
         const body2 = entry[lang]?.body;
         const self = lines2.find((line) => line.kind === kind2 && line.name === name2);
         if (!body2 || self && !entry.en) continue;
-        for (const key of find.shared(body2)) add(key).shared.push(name2);
+        for (const key of find.shared(body2)) add(key).shared.push(`${kind2}/${name2}`);
       }
   }
   return result;
@@ -34652,7 +34659,13 @@ function planLines(input2) {
   });
   const chosen = /* @__PURE__ */ new Set([...drafts.keys(), ...gone]);
   const changed2 = new Set(selected.map(({ id }) => id));
-  const changedNames = new Set(selected.flatMap(({ id, name: name2 }) => [name2, previous.get(id)?.name]));
+  const changedNames = new Set(
+    selected.flatMap(({ id, kind: kind2, name: name2 }) => [
+      `${kind2}/${name2}`,
+      `${kind2}/${previous.get(id)?.name}`
+    ])
+  );
+  const nameOf = (shared) => shared.slice(shared.indexOf("/") + 1);
   const uses = (found) => !!found && found.tooltips.length + found.shared.length > 0;
   const touched = (line, lang) => {
     if (line.kind === "tooltip" ? drafts.has(line.hash) : changed2.has(line.id)) return true;
@@ -34749,7 +34762,7 @@ function planLines(input2) {
       const tooltips = readers2.tooltips.filter(
         (hash2) => line.kind !== "tooltip" || hash2 !== line.hash
       );
-      const names = [...tooltips.map((hash2) => `tooltip ${label(hash2)}`), ...readers2.shared];
+      const names = [...tooltips.map((hash2) => `tooltip ${label(hash2)}`), ...readers2.shared.map(nameOf)];
       if (!names.length) continue;
       const list = names.slice(0, 5).join(", ") + (names.length > 5 ? `, and ${names.length - 5} more` : "");
       const language = lang === "en" ? "" : ` in ${lang}`;
@@ -34797,7 +34810,7 @@ function planLines(input2) {
           );
         const shared = next?.shared.find((name2) => !old?.shared.includes(name2));
         if (shared !== void 0)
-          plan.sharedIssue ??= `${shared}${lang === "en" ? "" : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`;
+          plan.sharedIssue ??= `${nameOf(shared)}${lang === "en" ? "" : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`;
       }
   }
   const refill = /* @__PURE__ */ new Set();
@@ -34816,6 +34829,13 @@ function planLines(input2) {
     const record3 = { ...line };
     delete record3.origin;
     delete record3.others;
+    if (line.kind === "tooltip")
+      record3.kept = Object.fromEntries(
+        Object.entries(line.kept).map(([lang, body2]) => {
+          const document = scoped.includes(lang) && drafts.get(line.hash) || published.get(line.hash);
+          return [lang, exportsOf(document?.text[lang]?.text)[line.name] ?? body2];
+        })
+      );
     plan.lines.push(record3);
   }
   plan.refill = [...refill];
@@ -35137,8 +35157,9 @@ function releaseOptions(published, saved, held = []) {
     variables: /* @__PURE__ */ new Set(),
     titles: /* @__PURE__ */ new Set()
   };
+  const names = new Map(published.entries.map(({ id, name: name2 }) => [id, name2]));
   for (const entry of saved.entries)
-    if (!entry.tombstone && !Object.hasOwn(definitions[entry.kind] ?? {}, entry.name))
+    if ((!entry.tombstone || (names.get(entry.id) ?? entry.name) !== entry.name) && !Object.hasOwn(definitions[entry.kind] ?? {}, entry.name))
       unavailable[entry.kind].add(entry.name);
   for (const line of held)
     if (line.kind !== "tooltip" && !Object.hasOwn(definitions[line.kind] ?? {}, line.name))
@@ -35188,10 +35209,10 @@ function assertScheduledGlobalNames(documents, plan) {
       }
   }
 }
-function renamesOf(published, selected) {
+function renamesOf(published, selected, kept = false) {
   return selected.flatMap((entry) => {
     const previous = published.entries.find(({ id }) => id === entry.id);
-    return previous && !previous.tombstone && previous.name !== entry.name && !entry.tombstone ? [{ kind: entry.kind, from: previous.name, to: entry.name }] : [];
+    return previous && !previous.tombstone && previous.name !== entry.name && (kept || !entry.tombstone) ? [{ kind: entry.kind, from: previous.name, to: entry.name }] : [];
   });
 }
 function rewriteEntries(entries, renames) {
@@ -35528,7 +35549,9 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
     );
     if (issue2) throw new Error(issue2);
   }
-  const renames = renamesOf(published.store, selected);
+  const removed = scope ? removedLinesAt(pub, tree) : [];
+  const returned = returnedNames(removed, selected);
+  const renames = [...renamesOf(published.store, selected, !!scope), ...returned];
   const changedVariables = /* @__PURE__ */ new Set();
   const changedTitles = /* @__PURE__ */ new Set();
   for (const entry of selected) {
@@ -35700,9 +35723,17 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
     before: { definitions: globalsInPlaceDefinitions(before.entries) },
     after: options,
     selected,
-    previous,
+    previous: renames.length ? new Map(beforeEntries.map((entry) => [entry.id, entry])) : previous,
     current: next.entries,
     documents: () => updatedDocs,
+    source: (hash2) => rewritten.get(hash2),
+    lines: removed.map((line) => ({
+      ...line,
+      name: returned.find(({ kind: kind2, from }) => kind2 === line.kind && from === line.name)?.to ?? line.name,
+      kept: Object.fromEntries(
+        Object.entries(line.kept).map(([lang, body2]) => [lang, rewriteGlobalRenames(body2, renames)])
+      )
+    })),
     secondaries: review?.secondaries,
     testNativeBaseEnhanced
   });
@@ -35748,7 +35779,7 @@ function releaseLines(pub, tree, live, scope, input2) {
     live,
     scope,
     lines: stored,
-    source: (hash2) => live.perks[hash2] ? read(hash2) : void 0,
+    source: (hash2) => live.perks[hash2] ? input2.source?.(hash2) ?? read(hash2) : void 0,
     historical: () => input2.secondaries ?? historicalSecondaries(pub, tree, live)
   });
   const refill = !plan.refill.length ? [] : [
@@ -36009,9 +36040,13 @@ function inPlacePublishError(error62, pub, tree, live, plan) {
       `${globalName} was removed in English. Remove it from the text.`
     );
   const { published, saved } = inPlaceStores(pub, tree);
-  const entry = saved.entries.find(
-    (entry2) => !entry2.tombstone && entry2.kind === kind2 && entry2.name === globalName
-  );
+  const named = saved.entries.filter((entry2) => entry2.kind === kind2 && entry2.name === globalName);
+  const entry = named.find(({ tombstone }) => !tombstone);
+  if (!entry && named.length)
+    return String(error62).replace(
+      dependency.message,
+      `${globalName} was removed in English. Remove it from the text.`
+    );
   const previous = entry && published.store.entries.find(({ id }) => id === entry.id);
   if (!entry || !previous || previous.tombstone || previous.name === entry.name)
     return String(error62);
@@ -36218,7 +36253,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
     )
   }) : /* @__PURE__ */ new Map();
   const idsOf = (names) => published.store.entries.flatMap(
-    ({ id, name: name2, tombstone }) => !tombstone && names.includes(name2) ? [id] : []
+    ({ id, kind: kind2, name: name2, tombstone }) => !tombstone && names.includes(`${kind2}/${name2}`) ? [id] : []
   );
   return {
     globalsPending,
