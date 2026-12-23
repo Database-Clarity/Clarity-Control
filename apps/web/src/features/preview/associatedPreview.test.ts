@@ -306,3 +306,47 @@ test('typing leaves associated previews alone while their own text and membershi
     useDraftStore.setState(original);
   }
 });
+
+test("an enhanced version without associations of its own shows its base's", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const data = editorData();
+  for (const [hash, name] of [
+    [500, 'Rapid Hit'],
+    [501, 'Rapid Hit Enhanced'],
+    [502, 'Weaken'],
+    [503, 'Radiant'],
+  ] as const)
+    data.items[hash] = { ...data.items[123], hash, name };
+  data.bundle.tooltips[500] = {
+    hash: 500,
+    associated: [{ hash: 502, kind: 'key-context' }],
+    text: { en: english },
+  };
+  data.bundle.tooltips[501] = { hash: 501, associated: [], text: { en: english } };
+  shared.data = data;
+  const lines = (tooltipHash: number) => {
+    const host = document.createElement('div');
+    host.innerHTML = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        {},
+        createElement(TooltipPreview, {
+          text: 'Text',
+          lang: 'en',
+          name: 'Rapid Hit',
+          tooltipHash,
+          identityHash: 500,
+          globals: { variables: '', titles: '' },
+        }),
+      ),
+    );
+    return [...host.querySelectorAll('[aria-label="Associated tooltip previews"] ul')].map(
+      (group) => group.textContent,
+    );
+  };
+  expect(lines(500)).toEqual(['Builds on:Weaken']);
+  expect(lines(501)).toEqual(['Builds on:Weaken']);
+  // Its own list wins, as it does in the text it is saved with.
+  data.bundle.tooltips[501].associated.push({ hash: 503, kind: 'related' });
+  expect(lines(501)).toEqual(['References:Radiant']);
+});

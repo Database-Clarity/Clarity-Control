@@ -21,7 +21,7 @@ import {
 import { insertionMessages, insertionRejection, type Rejection } from '../markupInsertion';
 import { checkedNameTag, checkedWrap, isElementName, tagSelection } from '../elementTags';
 import { askGroup, groupChange, pairAt } from '../iconPairs';
-import { linkEdit } from '../linkFields';
+import { linkEdit, rememberPlaceholders } from '../linkFields';
 import { tagInsertionRefusal } from '../tagOracle';
 import { recentSuggestions, rememberSuggestion } from './recent';
 import {
@@ -36,6 +36,7 @@ import {
   type SuggestItem,
   unavailableReasons,
 } from './source';
+import { endComposition, isTyping } from '../selectedText';
 import { setStops, stopEffects, stopsExtension, visibleStops } from './stops';
 import { askSaveSnippet, snippetLang } from './custom';
 
@@ -141,9 +142,7 @@ function derive(
 
 /** True when this transaction just typed one of the characters that opens the menu. */
 function typedTrigger(transaction: Transaction): boolean {
-  if (!transaction.docChanged || !transaction.isUserEvent('input.type')) return false;
-  if (transaction.isUserEvent('input.type.compose')) return false;
-  if (transaction.isUserEvent(linkEdit)) return false;
+  if (!isTyping(transaction) || transaction.isUserEvent(linkEdit)) return false;
   let typed = false;
   transaction.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
     if (inserted.length === 1 && typedTriggers.has(inserted.sliceString(0))) typed = true;
@@ -282,6 +281,7 @@ export function insertItem(
   item: SuggestItem,
   target: InsertionTarget,
 ): Rejection | null {
+  endComposition(view);
   if (item.saveSnippet) {
     const { from, to } = view.state.selection.main;
     view.dispatch({ effects: closeEffect.of(null) });
@@ -375,11 +375,9 @@ export function insertItem(
   const change = { from: item.from, to: item.to, insert: item.insert };
   const changes = blankAt === undefined ? change : [{ from: blankAt, insert: '\n' }, change];
   const inserted = view.state.update({ changes, filter: false }).state;
-  const stops = visibleStops(
-    inserted,
-    item.stops.map((stop) => ({ from: start + stop.from, to: start + stop.to })),
-    target.typed ? '' : view.state.sliceDoc(item.from, item.to),
-  );
+  const fields = item.stops.map((stop) => ({ from: start + stop.from, to: start + stop.to }));
+  const kept = target.typed ? '' : view.state.sliceDoc(item.from, item.to);
+  const stops = visibleStops(inserted, fields, kept);
   const end = start + item.insert.length;
   const keep = target.keepSelection;
   const first = stops[0];
@@ -393,6 +391,7 @@ export function insertItem(
     effects: [
       closeEffect.of(null),
       setStops.of({ ranges: keep ? [] : stops, end }),
+      rememberPlaceholders(inserted, fields, kept),
       ...(keep ? [] : stopEffects(inserted, first)),
     ],
     annotations: [Transaction.userEvent.of('input.complete'), isolateHistory.of('full')],

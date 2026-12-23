@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { EditorView } from '@codemirror/view';
 import type { MarkupGlobals } from '@clarity/core';
 import { Popover } from '../../../ui/Popover';
-import { focusOnOpen } from '../../../ui/focus';
+import { focusOnOpen, isCoarsePointer } from '../../../ui/focus';
 import { fuzzyScore } from '../suggest/source';
 import type { UsageCorpus } from '../suggest/usage';
 import { stickyChromeBottom } from './dock';
@@ -194,7 +194,10 @@ function AllList({
             </span>
           </>
         ) : (
-          <span>Hover for details · Enter inserts the first match</span>
+          <span>
+            {isCoarsePointer() ? 'Tap to insert' : 'Hover for details'} · Enter inserts the first
+            match
+          </span>
         )}
       </p>
     </div>

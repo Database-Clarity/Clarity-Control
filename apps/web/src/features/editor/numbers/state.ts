@@ -29,6 +29,7 @@ import {
   writeVariable,
   type Lang,
 } from '@clarity/core';
+import { endComposition } from '../selectedText';
 import {
   isStructureLine,
   scopedLines,
@@ -356,6 +357,7 @@ export function insertNumber(
     !numbersAllowed(view.state, convert?.from, convert?.to)
   )
     return false;
+  endComposition(view);
   const base = view.state;
   const plan = insertion(base, id, convert?.from, convert?.to);
   const candidates =

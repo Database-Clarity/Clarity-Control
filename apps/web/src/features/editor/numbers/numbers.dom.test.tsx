@@ -391,6 +391,26 @@ it('inserts transitive local variables with the formula in one undo and without 
 });
 
 
+it('ends the word an on-screen keyboard composes before a number takes its place', () => {
+  const view = editor('Value 5.', 'Word');
+  const seen: unknown[] = [];
+  const context = {};
+  let attached: unknown = context;
+  Object.defineProperty(view.contentDOM, 'editContext', {
+    configurable: true,
+    get: () => attached,
+    set: (value) => {
+      attached = value;
+      seen.push([value, text(view)]);
+    },
+  });
+  Object.defineProperty(view, 'compositionStarted', { value: true });
+  insertNumber(view, 1, { from: 0, to: 4 });
+  expect(seen).toEqual([[null, 'Word'], [context, 'Word']]);
+  expect(text(view)).toBe('#{=1}');
+});
+
+
 it('inserts source clicks at the end before caret placement and then retains selections', () => {
   const view = editor('Value 5.', 'Word');
   expect(insertSourceNumber(view, 1)).toBe(true);

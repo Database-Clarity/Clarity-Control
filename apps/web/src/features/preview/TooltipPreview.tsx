@@ -162,7 +162,12 @@ export function TooltipPreview({
         </details>
       )}
       {tooltipHash !== undefined && (
-        <AssociatedTooltips hash={tooltipHash} lang={lang} globals={globals} />
+        <AssociatedTooltips
+          hash={tooltipHash}
+          baseHash={identityHash}
+          lang={lang}
+          globals={globals}
+        />
       )}
     </section>
   );
@@ -325,17 +330,23 @@ const PreviewHeader = memo(function PreviewHeader(
 
 function AssociatedTooltips({
   hash,
+  baseHash = hash,
   lang,
   globals,
 }: {
   hash: number;
+  /** The tooltip an enhanced version belongs to: without associations of its own, its base's show. */
+  baseHash?: number;
   lang: Lang;
   globals: MarkupGlobals;
 }) {
   const data = useDataStore((state) => state.data);
-  const membership = useDraftStore(
-    (state) => (state.drafts[hash]?.next ?? data?.bundle.tooltips[hash])?.associated,
-  );
+  const membership = useDraftStore((state) => {
+    const listOf = (hash: number) =>
+      (state.drafts[hash]?.next ?? data?.bundle.tooltips[hash])?.associated;
+    const own = listOf(hash);
+    return own?.length ? own : listOf(baseHash);
+  });
   const targets = useMemo(() => {
     const entries = new Map<number, 'key-context' | 'related'>();
     if (data)
