@@ -322,15 +322,17 @@ async function mountDelayedReview(review = withList()) {
 
 async function typeSearch(letter: string) {
   const input = host.querySelector<HTMLInputElement>('input[type=search]')!;
+  const typed = input.value + letter;
   input.focus();
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
       input,
-      input.value + letter,
+      typed,
     );
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  // The field shows the address's query, so the letters stand once the navigation is through.
+  await waitFor(() => expect(input.value).toBe(typed));
   return input;
 }
 

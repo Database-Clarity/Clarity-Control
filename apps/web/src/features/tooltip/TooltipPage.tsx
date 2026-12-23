@@ -1007,7 +1007,7 @@ function TooltipWorkspace({
     if (!draftable || draft.hash !== activeHash) return false;
     const editor = activeEditor();
     if (isDraftUpdate(draft)) {
-      // As Draft with AI: changes against the text as it is now, each one to keep or undo.
+      // As Draft with AI: changes against the text as it is now, each one to keep or reject.
       if (draft.basedOn !== savedEnglish || !editor || hunksOf(editor.state).hunks.length)
         return false;
       const { model, english, styleGuideSha, createdAt, mismatchNote, references } = draft;

@@ -285,7 +285,7 @@ export function DraftSlot({ hash }: { hash: number }) {
  * "Load draft…": a draft written from this tooltip's Compendium match (or its in-game description),
  * previewed in a popover with its source; Load puts it in the editor as an ordinary unsaved edit
  * (undo, Discard, and Save work as for typed text; nothing is saved here). A draft for a tooltip
- * with text loads as changes to keep or undo, whose own header control then takes over.
+ * with text loads as changes to keep or reject, whose own header control then takes over.
  */
 export function DraftLoader({
   draft,
