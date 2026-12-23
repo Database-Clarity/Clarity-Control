@@ -227,6 +227,21 @@ async function history(seed: number) {
    */
   const known = (refusals: ReturnType<typeof publish>['refusals']) =>
     refusals.filter(({ name }) => !(name in called) || called[name as Shared] === outNames[name as Shared]);
+  /**
+   * A text in English that has the name of a removed one is complete again when another text gets
+   * that name. It comes back when something else fills its page, so the page says if it did.
+   */
+  const comeBack = ({ next, idle }: ReturnType<typeof publish>, shared: Iterable<Shared>) => {
+    if (![...shared].some((name) => taking.has(name))) return;
+    const { perks } = w.live();
+    for (const id of idle) {
+      const [hash, lang] = id.split(' ') as [string, Language];
+      const row = perks[Number(hash)]!;
+      if (!('editor' in row) || row.editor[lang]!.englishFallback) continue;
+      next.shown.add(id);
+      cover('back with a taken name');
+    }
+  };
   const settle = (attempt: Attempt, result: Result) => {
     const said = [
       result.error,
@@ -282,6 +297,7 @@ async function history(seed: number) {
     if (!said) {
       const wanted = known(all.refusals);
       if (wanted.length) fail(`published, but wanted a refusal: ${JSON.stringify(wanted)}`);
+      comeBack(all, attempt.shared.keys());
       state = all.next;
       for (const name of attempt.shared.keys()) {
         outNames[name] = called[name];
@@ -309,6 +325,7 @@ async function history(seed: number) {
         shared: new Map([...attempt.shared].filter(([name]) => !out.has(ids[name]))),
       };
       const some = publish(state, { ...rest, at, alias, saved, taking });
+      comeBack(some, rest.shared.keys());
       for (const name of rest.shared.keys()) {
         outNames[name] = called[name];
         if (taking.delete(name)) cover('name of a removed one taken');
