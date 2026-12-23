@@ -23295,6 +23295,33 @@ var init_fields = __esm({
   }
 });
 
+// packages/core/src/compendium/copyTime.ts
+function ignoreCopyTimes(base, head, next) {
+  if (sameLink(base.compendium, head.compendium)) return { base, next };
+  const [before, theirs, mine] = [base, head, next].map(
+    ({ compendium }) => compendiumContent(compendium)
+  );
+  const copyOf = (tooltip, { compendium }) => {
+    const copy = { ...tooltip };
+    if (compendium) copy.compendium = compendium;
+    else delete copy.compendium;
+    return copy;
+  };
+  return {
+    base: sameLink(before, theirs) ? copyOf(base, head) : base,
+    next: sameLink(mine, theirs) ? copyOf(next, head) : sameLink(mine, before) ? copyOf(next, base) : next
+  };
+}
+var compendiumContent, sameLink;
+var init_copyTime = __esm({
+  "packages/core/src/compendium/copyTime.ts"() {
+    "use strict";
+    init_contentHash();
+    compendiumContent = (link) => link ? { ...link, snapshotAt: void 0 } : void 0;
+    sameLink = (a, b) => stableStringify(a ?? null) === stableStringify(b ?? null);
+  }
+});
+
 // packages/core/src/numbers/carry.ts
 function changedNumberSlots(before, after) {
   const alignment = alignSlots(before, after);
@@ -23605,7 +23632,8 @@ function activate({ base, current: current2, proposed }) {
   const changed = changedFields(base, proposed);
   if (base === null !== (current2 === null)) return { ok: false, fields: [existsField], changed };
   const empty2 = { hash: proposed.hash, text: {}, associated: [] };
-  const result = mergeChanged(base ?? empty2, current2 ?? empty2, proposed, changed);
+  const sides = mergeSides(base, current2, proposed);
+  const result = mergeChanged(sides.base ?? empty2, current2 ?? empty2, sides.next, changed);
   if (!result.ok)
     return {
       ok: false,
@@ -23647,8 +23675,9 @@ function resolveActivation({
     };
   }
   if (choices[existsField]) throw new Error("No existence choice applies here");
-  const from = base ?? { hash: proposed.hash, text: {}, associated: [] };
-  const result = mergeChanged(from, current2 ?? from, proposed, changed, choices);
+  const sides = mergeSides(base, current2, proposed);
+  const from = sides.base ?? { hash: proposed.hash, text: {}, associated: [] };
+  const result = mergeChanged(from, current2 ?? from, sides.next, changed, choices);
   if (!result.ok)
     return {
       ok: false,
@@ -23657,10 +23686,11 @@ function resolveActivation({
     };
   return { ok: true, tooltip: result.merged };
 }
-var existsField;
+var existsField, mergeSides;
 var init_activate = __esm({
   "packages/core/src/schedule/activate.ts"() {
     "use strict";
+    init_copyTime();
     init_merge3();
     init_map();
     init_contentHash();
@@ -23668,6 +23698,7 @@ var init_activate = __esm({
     init_stamps();
     init_fields();
     existsField = "$exists";
+    mergeSides = (base, current2, proposed) => base && current2 ? ignoreCopyTimes(base, current2, proposed) : { base, next: proposed };
   }
 });
 
@@ -30154,26 +30185,8 @@ init_types();
 init_aliases();
 init_categoryKeys();
 
-// packages/core/src/compendium/copyTime.ts
-init_contentHash();
-var compendiumContent = (link) => link ? { ...link, snapshotAt: void 0 } : void 0;
-var sameLink = (a, b) => stableStringify(a ?? null) === stableStringify(b ?? null);
-function ignoreCopyTimes(base, head, next) {
-  if (sameLink(base.compendium, head.compendium)) return { base, next };
-  const [before, theirs, mine] = [base, head, next].map(
-    ({ compendium }) => compendiumContent(compendium)
-  );
-  const copyOf = (tooltip, { compendium }) => {
-    const copy = { ...tooltip };
-    if (compendium) copy.compendium = compendium;
-    else delete copy.compendium;
-    return copy;
-  };
-  return {
-    base: sameLink(before, theirs) ? copyOf(base, head) : base,
-    next: sameLink(mine, theirs) ? copyOf(next, head) : sameLink(mine, before) ? copyOf(next, base) : next
-  };
-}
+// packages/core/src/compendium/index.ts
+init_copyTime();
 
 // packages/core/src/compendium/guidance.ts
 init_zod();
@@ -36946,6 +36959,21 @@ var saveInput = external_exports.object({
   message: external_exports.string().trim().min(1).max(500),
   draftStaging: draftStagingInputSchema.optional()
 }).strict();
+function clashReason(fields) {
+  const again = (text) => `Copy your text from the draft, discard the draft, make the change again on ${text}, and save it to the batch.`;
+  if (fields.includes("$base"))
+    return {
+      reason: `This tooltip was saved again after your edit began. ${again("the saved text")}`
+    };
+  if (fields.includes("$exists"))
+    return {
+      reason: `This tooltip was added or removed after your edit began. ${again("the tooltip as it is now")}`
+    };
+  return {
+    fields,
+    reason: `The batch already has another change here. ${again("the batch's text")}`
+  };
+}
 function reject(message2) {
   throw new PreparationRejected(message2);
 }
@@ -37038,7 +37066,10 @@ var SchedulePreparer = class {
       throw error62;
     }
     if (result.conflicts.length)
-      throw new ProposalRejected("Conflicting batch save", result.conflicts);
+      throw new ProposalRejected(
+        "These edits clash with newer changes, so none of them was saved",
+        result.conflicts.map(({ hash: hash2, fields }) => ({ hash: hash2, ...clashReason(fields) }))
+      );
     return result;
   }
   batches(tree) {
@@ -37235,6 +37266,7 @@ var SchedulePreparer = class {
         preparedRequestId: ready,
         contentRevision: batch.contentRevision + Number(contentChanged),
         scheduledContentRevision: scheduled ? batch.contentRevision : null,
+        ...this.settlesFailure(tree, batch.lastPreparationFailure, scheduled) ? { lastPreparationFailure: null } : {},
         ...staging?.finish ? { draftStaging: void 0 } : {}
       },
       {
@@ -37261,6 +37293,23 @@ var SchedulePreparer = class {
       })
     );
     this.refreshDue(tree);
+  }
+  /**
+   * Whether this success settles the stored failure. A scheduled result passed the complete
+   * publication check. A draft save did not, so it settles only a refused draft save: a schedule
+   * that was refused keeps its failure until the batch schedules.
+   */
+  settlesFailure(tree, failure3, scheduled) {
+    if (!failure3 || scheduled) return Boolean(failure3);
+    try {
+      const request = scheduleRequestSchema.parse(
+        this.pub.read(tree, scheduleIntentPaths.request(failure3.requestId))
+      );
+      const intent = scheduleIntentSchema.parse(JSON.parse(request.envelope.payload));
+      return intent.kind === "save" && intent.returnStatus === "draft";
+    } catch {
+      return false;
+    }
   }
   /** due is only a trigger: derive it from the authoritative states after materialization. */
   refreshDue(tree) {
