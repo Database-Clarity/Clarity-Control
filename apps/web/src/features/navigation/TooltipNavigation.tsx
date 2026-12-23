@@ -1309,6 +1309,8 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     if (!row) return;
     if (selection) {
       selection.onSelect(row.hash);
+      // The last match is taken: the search is done. Others left keep it.
+      if (rows.every((entry) => entry.hash === row.hash)) setQuery('');
       // Desktop returns to the search; a touch screen keeps the keyboard down after a choice.
       focusOnOpen(field.current, undefined, { preventScroll: true });
       return;

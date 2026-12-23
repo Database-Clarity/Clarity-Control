@@ -41,7 +41,11 @@ export function AssociationsPanel({
   const user = useAuthStore((state) => state.user);
   const saving = useSaveState((state) => state.inFlight);
   const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
+  // The tooltip an add was opened for. Reset while rendering: the list leaves in the same commit
+  // that brings the next tooltip, so no tap on it can add to that one.
+  const [addingTo, setAddingTo] = useState<number | null>(null);
+  if (addingTo !== null && addingTo !== hash) setAddingTo(null);
+  const adding = addingTo === hash;
   const addButton = useRef<HTMLButtonElement>(null);
   const tooltip = data ? (draft?.next ?? tooltipFor(hash, data)) : undefined;
   const membership = tooltip?.associated.map(({ hash }) => hash).join(',') ?? '';
@@ -88,7 +92,7 @@ export function AssociationsPanel({
         onOpenChange={(next) => {
           setOpen(next);
           // Collapsing ends an add, so expanding again shows the list without the picker.
-          if (!next) setAdding(false);
+          if (!next) setAddingTo(null);
         }}
         summary={
           suggesting ? (
@@ -111,7 +115,7 @@ export function AssociationsPanel({
               aria-expanded={showPicker}
               onClick={() => {
                 setOpen(true);
-                setAdding(!showPicker);
+                setAddingTo(showPicker ? null : hash);
               }}
             >
               Add
@@ -244,7 +248,7 @@ export function AssociationsPanel({
               );
             }}
             onDismiss={() => {
-              setAdding(false);
+              setAddingTo(null);
               addButton.current?.focus();
             }}
           />
