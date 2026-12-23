@@ -1190,6 +1190,7 @@ function TooltipWorkspace({
       )}
       <h1 className={styles.srOnly}>{heading}</h1>
       <VariantWorkspace
+        tooltip={hash}
         header={header}
         initialPanel={readOnly ? 'preview' : undefined}
         visit={compendiumVisit(routeState, work, phone)}

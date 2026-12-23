@@ -1249,6 +1249,61 @@ describe('translate mode right pane', () => {
     expect(workspace.getAttribute('data-view')).toBe('source');
     expect(compendiumRenders).toBe(0);
   });
+  it('keeps the scroll position of each phone tab, for one tooltip', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 700px)',
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    width = 390;
+    let at = 0;
+    vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => at);
+    vi.stubGlobal('scrollTo', (_x: number, y: number) => (at = y));
+    // The page's own header takes 32px above the tabs.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => ({ width: 390, left: 0, top: 32 - at }) as DOMRect,
+    );
+    const show = (tooltip: number) =>
+      act(() =>
+        root.render(
+          <VariantWorkspace
+            tooltip={tooltip}
+            editor={<div>Editor</div>}
+            preview={<div>Preview</div>}
+            compendium={<div>Sheet</div>}
+          />,
+        ),
+      );
+    const open = (name: string) =>
+      act(() =>
+        [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+          .find((button) => button.textContent === name)!
+          .click(),
+      );
+    show(1);
+    at = 400;
+    open('Preview');
+    // Its top: the tabs stay where they are, right below the header.
+    expect(at).toBe(32);
+    at = 150;
+    open('Compendium');
+    expect(at).toBe(32);
+    open('Editor');
+    expect(at).toBe(400);
+    open('Preview');
+    expect(at).toBe(150);
+    // Another tooltip starts over; the editor scrolls its own text to the top.
+    show(2);
+    expect(at).toBe(32);
+    at = 90;
+    open('Editor');
+    expect(at).toBe(32);
+    at = 10;
+    // Nothing above the tabs was scrolled away yet: it stays in view.
+    open('Compendium');
+    expect(at).toBe(10);
+  });
   it('does no hidden Compendium work on a phone', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(max-width: 700px)',

@@ -37,6 +37,8 @@ const panels: { id: Panel; label: string; toggle: boolean }[] = [
 ];
 
 interface VariantWorkspaceProps {
+  /** The tooltip shown: a phone keeps each tab's scroll position until it changes. */
+  tooltip?: number;
   /** The 28px pane header above the editor (language, draft, read-only, override actions). */
   header?: ReactNode;
   /** Present only when editing a non-English language: the English text the translation follows. */
@@ -91,6 +93,7 @@ const reportsBadge = (count: number | null | undefined) =>
  * the Compendium only while it is the open view.
  */
 export function VariantWorkspace({
+  tooltip,
   header,
   source,
   editor,
@@ -123,6 +126,8 @@ export function VariantWorkspace({
     paired && (visiting || rememberedPane === 'compendium') ? 'compendium' : 'source';
   /** Opening English or the Compendium, in any mode, is the pick the split pane remembers. */
   const open = (id: Panel) => {
+    // Before the switch: a shorter view would cut the position off.
+    if (phone) scrolls.current[activePanel] = window.scrollY;
     setActive(id);
     setVisiting(false);
     if (hasReports) setReportsOpen(id === 'reports');
@@ -130,6 +135,9 @@ export function VariantWorkspace({
       remember({ translatePane: id === 'source' ? 'english' : 'compendium' });
   };
   const side = useRef<HTMLDivElement>(null);
+  // Phones: the page scrolls for every tab, so each one's position is kept here.
+  const strip = useRef<HTMLDivElement>(null);
+  const scrolls = useRef<Partial<Record<Panel, number>>>({});
   const visitId = visit?.id;
   const visitView = visit?.view;
   useLayoutEffect(() => {
@@ -238,6 +246,24 @@ export function VariantWorkspace({
   useEffect(() => {
     if (activePanel !== active) setActive(activePanel);
   }, [activePanel, active]);
+  const scrolled = useRef({ tooltip, activePanel });
+  useLayoutEffect(() => {
+    const before = scrolled.current;
+    scrolled.current = { tooltip, activePanel };
+    const stepped = before.tooltip !== tooltip;
+    if (stepped) scrolls.current = {};
+    if (!phone || (!stepped && before.activePanel === activePanel)) return;
+    // The editor brings another tooltip's text to its top itself (entryTopScroll).
+    if (stepped && activePanel === 'translation') return;
+    const root = container.current;
+    if (!root || !strip.current) return;
+    // A tab not opened yet starts at its top: where the strip just meets the header, or wherever
+    // the page is above that.
+    const sticky = parseFloat(getComputedStyle(strip.current).top) || 0;
+    const top = root.getBoundingClientRect().top + window.scrollY - sticky;
+    const to = scrolls.current[activePanel] ?? Math.min(window.scrollY, Math.max(0, top));
+    if (to !== window.scrollY) window.scrollTo(0, to);
+  }, [tooltip, activePanel, phone, container]);
   function onKeyDown(event: KeyboardEvent) {
     const index = visiblePanels.findIndex((panel) => panel.id === activePanel);
     const target =
@@ -294,7 +320,13 @@ export function VariantWorkspace({
       data-mode={mode}
       data-view={activePanel}
     >
-      <div role="tablist" aria-label="Tooltip panels" className={styles.tabs} onKeyDown={onKeyDown}>
+      <div
+        role="tablist"
+        aria-label="Tooltip panels"
+        ref={strip}
+        className={styles.tabs}
+        onKeyDown={onKeyDown}
+      >
         {visiblePanels.map(({ id, label }) => (
           <button
             key={id}
