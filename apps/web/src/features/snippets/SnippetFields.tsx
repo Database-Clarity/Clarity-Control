@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import { snippetContentSchema } from '../../../../../packages/core/src/customSnippets';
 import { focusOnOpen } from '../../ui/focus';
+import { InlineAlert } from '../../ui/InlineAlert';
 import styles from './Snippets.module.scss';
 
 // The character count reads the same in every browser locale ("1,234 of 2,000").
@@ -34,8 +35,9 @@ export const deletedMessage =
 
 export interface SnippetNotice {
   text: string;
-  kind: 'done' | 'conflict' | 'error';
-  /** The version saved somewhere else, shown under the text. */
+  /** changed: what Reload found out about the open form, said in the form (ChangedNotice). */
+  kind: 'done' | 'conflict' | 'error' | 'changed';
+  /** The version saved somewhere else. */
   current?: SnippetDraft;
 }
 
@@ -55,19 +57,25 @@ export function afterReload(
     notice:
       sameDraft(current, opened) || sameDraft(current, draft)
         ? null
-        : { text: changedMessage, kind: 'error', current },
+        : { text: changedMessage, kind: 'changed', current },
   };
 }
 
-export function CurrentVersion({ snippet }: { snippet: SnippetDraft }) {
+/** Beside the words of the open form, where the person decides between the two. */
+export function ChangedNotice({ notice }: { notice: SnippetNotice | null }) {
+  if (notice?.kind !== 'changed') return null;
+  const { label, keywords, template } = notice.current ?? blankSnippet;
   return (
-    <span className={styles.current}>
-      {[snippet.label, snippet.keywords, snippet.template].filter(Boolean).map((text, index) => (
-        <code key={index} className={styles.english}>
-          {text}
-        </code>
-      ))}
-    </span>
+    <InlineAlert>
+      {notice.text}
+      <span className={styles.current}>
+        {[label, keywords, template].filter(Boolean).map((text, index) => (
+          <code key={index} className={styles.english}>
+            {text}
+          </code>
+        ))}
+      </span>
+    </InlineAlert>
   );
 }
 

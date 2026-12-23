@@ -28,7 +28,7 @@ import { usePersonalSnippets } from './MySnippets';
 import {
   afterReload,
   blankSnippet as blank,
-  CurrentVersion,
+  ChangedNotice,
   deletedMessage,
   draftOf,
   SnippetFields,
@@ -282,6 +282,7 @@ function TeamList({
             if (checked) setErrors(snippetErrors(next, others(editing)));
           }}
         />
+        <ChangedNotice notice={notice} />
         <div className={styles.actions}>
           <button type="submit" data-primary data-save disabled={busy}>
             {busy && !notice ? 'Saving…' : editing === 'new' ? 'Save snippet' : 'Save changes'}
@@ -292,7 +293,7 @@ function TeamList({
             onClick={() => {
               setFocus(editing === 'new' ? '[data-new]' : `[data-edit="${editing.id}"]`);
               setEditing(null);
-              if (notice?.current) setNotice(null);
+              if (notice?.kind === 'changed') setNotice(null);
             }}
           >
             Cancel
@@ -401,6 +402,7 @@ function TeamList({
         </button>
       </div>
       {notice &&
+        notice.kind !== 'changed' &&
         (notice.kind === 'done' ? (
           <p className={styles.notice} role="status">
             {notice.text}
@@ -411,7 +413,6 @@ function TeamList({
             onRetry={notice.kind === 'conflict' ? () => void reload() : undefined}
           >
             {plainError(notice.text)}
-            {notice.current && <CurrentVersion snippet={notice.current} />}
           </InlineAlert>
         ))}
       {loadError && (

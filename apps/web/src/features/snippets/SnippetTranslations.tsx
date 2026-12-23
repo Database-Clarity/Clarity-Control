@@ -18,7 +18,7 @@ import {
 import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
 import {
   afterReload,
-  CurrentVersion,
+  ChangedNotice,
   deletedMessage,
   draftOf,
   sameDraft,
@@ -173,7 +173,7 @@ export function SnippetWords({
           ? null
           : {
               text: 'The English changed somewhere else. The form shows it as it is now.',
-              kind: 'error',
+              kind: 'changed',
             }),
     );
   }
@@ -299,6 +299,7 @@ export function SnippetWords({
         words: tags, fields, references, names, and line breaks stay as in English.
       </p>
       {notice &&
+        notice.kind !== 'changed' &&
         (notice.kind === 'done' ? (
           <p className={styles.notice} role="status">
             {notice.text}
@@ -309,7 +310,6 @@ export function SnippetWords({
             onRetry={notice.kind === 'conflict' ? () => void reload() : undefined}
           >
             {plainError(notice.text)}
-            {notice.current && <CurrentVersion snippet={notice.current} />}
           </InlineAlert>
         ))}
       {loadError && (
@@ -361,6 +361,7 @@ export function SnippetWords({
                           if (checked) setErrors(translationErrors(snippet, next));
                         }}
                       />
+                      <ChangedNotice notice={notice} />
                       <div className={styles.actions}>
                         <button type="submit" data-primary data-save disabled={busy}>
                           {busy && !notice ? 'Saving…' : 'Save translation'}
@@ -370,7 +371,7 @@ export function SnippetWords({
                           disabled={busy}
                           onClick={() => {
                             setEditing(null);
-                            if (notice?.current) setNotice(null);
+                            if (notice?.kind === 'changed') setNotice(null);
                             setFocus(`[data-edit="${snippet.id}"]`);
                           }}
                         >

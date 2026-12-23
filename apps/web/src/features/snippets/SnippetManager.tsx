@@ -5,7 +5,7 @@ import { enhancedSnippetNote, snippetScope } from '../editor/suggest/custom';
 import {
   afterReload,
   blankSnippet as blank,
-  CurrentVersion,
+  ChangedNotice,
   deletedMessage,
   draftOf,
   SnippetFields,
@@ -202,6 +202,7 @@ export function SnippetManager({
           if (checked) setErrors(snippetErrors(next, others(editing)));
         }}
       />
+      <ChangedNotice notice={notice} />
       <div className={styles.actions}>
         <button type="submit" data-primary data-save disabled={busy}>
           {busy && !notice ? 'Saving…' : editing === 'new' ? 'Save snippet' : 'Save changes'}
@@ -212,7 +213,7 @@ export function SnippetManager({
           onClick={() => {
             back(editing);
             setEditing(null);
-            if (notice?.current) setNotice(null);
+            if (notice?.kind === 'changed') setNotice(null);
           }}
         >
           Cancel
@@ -240,6 +241,7 @@ export function SnippetManager({
         {actions}
       </div>
       {notice &&
+        notice.kind !== 'changed' &&
         (notice.kind === 'done' ? (
           <p className={styles.notice} role="status">
             {notice.text}
@@ -250,7 +252,6 @@ export function SnippetManager({
             onRetry={notice.kind === 'conflict' ? () => void reload() : undefined}
           >
             {plainError(notice.text)}
-            {notice.current && <CurrentVersion snippet={notice.current} />}
           </InlineAlert>
         ))}
       {missing && <InlineAlert>{deletedMessage}</InlineAlert>}
