@@ -245,7 +245,9 @@ describe('the drafts in two open tabs', () => {
     );
     const stops = conflicts.map((store) => store.getState().start());
     const edit = (tab: Store, name: string) =>
-      tab.getState().updateDraft(tooltip(10, 'Saved', custom('Old')), (next) => ({ ...next, ...custom(name) }));
+      tab
+        .getState()
+        .updateDraft(tooltip(10, 'Saved', custom('Old')), (next) => ({ ...next, ...custom(name) }));
     edit(tabs[0]!, 'Name A');
     edit(tabs[1]!, 'Name B');
     await settle();
@@ -264,9 +266,16 @@ describe('the drafts in two open tabs', () => {
 
   it('asks before another tab’s change replaces a conflict that is open here', async () => {
     const marked = '<<<<<<< mine\nA\n=======\nB\n>>>>>>> theirs';
-    const { tabs, settle } = await open(2, { 10: { base: tooltip(10), next: tooltip(10, marked) } });
+    const { tabs, settle } = await open(2, {
+      10: { base: tooltip(10), next: tooltip(10, marked) },
+    });
     const [a, b] = tabs as [Store, Store];
-    const conflicts = createConflictStore({ drafts: a, storage: memoryStorage, applyHead() {}, applyGlobal() {} });
+    const conflicts = createConflictStore({
+      drafts: a,
+      storage: memoryStorage,
+      applyHead() {},
+      applyGlobal() {},
+    });
     const stop = conflicts.getState().start();
     b.getState().edit(tooltip(20), 'en', 'Other tooltip', 'bob');
     await settle();
@@ -338,7 +347,12 @@ async function runOrder(seed: number) {
     const id = ids++;
     const store = createDraftStore(shared.storage(id));
     const stop = withConflicts
-      ? createConflictStore({ drafts: store, storage: () => local, applyHead() {}, applyGlobal() {} })
+      ? createConflictStore({
+          drafts: store,
+          storage: () => local,
+          applyHead() {},
+          applyGlobal() {},
+        })
           .getState()
           .start()
       : () => {};
@@ -350,7 +364,10 @@ async function runOrder(seed: number) {
     // What one tab asked for happens in order; between tabs any order is possible.
     if (!waiting.length) return;
     const { tab } = waiting[next(waiting.length)]!;
-    const [first] = waiting.splice(waiting.findIndex((entry) => entry.tab === tab), 1);
+    const [first] = waiting.splice(
+      waiting.findIndex((entry) => entry.tab === tab),
+      1,
+    );
     first!.run();
     await idle();
   };
@@ -373,7 +390,9 @@ async function runOrder(seed: number) {
     const state = tab.store.getState();
     if (state.owner !== account || !state.hydrated) return;
     const before = server.get(Number(hash))!.text.en!.text;
-    const added = marksIn(textOf(submitted[hash])).filter((mark) => !marksIn(before).includes(mark));
+    const added = marksIn(textOf(submitted[hash])).filter(
+      (mark) => !marksIn(before).includes(mark),
+    );
     const text = [before, ...added].join('\n');
     const sent = submitted[hash]!.next;
     const saved = text === sent.text.en!.text ? sent : tooltip(Number(hash), text);
@@ -408,8 +427,17 @@ async function runOrder(seed: number) {
       if (state.hydrated && state.drafts[hash] && !state.external) discard(tab, hash);
     } else if (action === 18) {
       if (tab.saving) finishSave(tab);
-      else if (state.drafts[hash] && !state.external && !state.error && !Object.keys(markersIn(state.drafts[hash].next)).length)
-        tab.saving = { hash: String(hash), submitted: { [hash]: state.drafts[hash] }, account: state.owner! };
+      else if (
+        state.drafts[hash] &&
+        !state.external &&
+        !state.error &&
+        !Object.keys(markersIn(state.drafts[hash].next)).length
+      )
+        tab.saving = {
+          hash: String(hash),
+          submitted: { [hash]: state.drafts[hash] },
+          account: state.owner!,
+        };
     } else if (action === 19) {
       shared.control.fail = shared.control.fail ? undefined : new Error('The disk is full');
       log.push(`disk ${shared.control.fail ? 'full' : 'free'}`);
@@ -419,7 +447,8 @@ async function runOrder(seed: number) {
       void state.activate(account);
     } else if (action === 21) {
       // The browser asks before it leaves a page with drafts that are not stored.
-      const warned = state.pending > 0 || state.error !== null || state.previousAccountError !== null;
+      const warned =
+        state.pending > 0 || state.error !== null || state.previousAccountError !== null;
       if (warned && next(3)) continue;
       log.push(`${tab.id} reload page${warned ? ', warned' : ''}`);
       if (warned)
@@ -436,7 +465,8 @@ async function runOrder(seed: number) {
         }
       tab.stop();
       closed.add(tab.id);
-      for (let i = waiting.length - 1; i >= 0; i--) if (waiting[i]!.tab === tab.id) waiting.splice(i, 1);
+      for (let i = waiting.length - 1; i >= 0; i--)
+        if (waiting[i]!.tab === tab.id) waiting.splice(i, 1);
       tabs[index] = start(state.owner ?? '7');
     } else if (action === 22) {
       if (state.external) answer(tab, next(2) === 0);
@@ -480,7 +510,12 @@ async function runOrder(seed: number) {
     for (const mark of set) {
       const gone = ended.has(mark) || dropped.has(mark) || answered.has(key);
       if (!gone) expect(stored, failure(`${mark} was lost`)).toContain(mark);
-      if (ended.has(mark) && !answered.has(key) && !base.includes(mark) && !(alive && saved.includes(mark)))
+      if (
+        ended.has(mark) &&
+        !answered.has(key) &&
+        !base.includes(mark) &&
+        !(alive && saved.includes(mark))
+      )
         expect(stored, failure(`${mark} came back`)).not.toContain(mark);
     }
   }
@@ -490,7 +525,8 @@ async function runOrder(seed: number) {
 describe('any order of events in two and three tabs', () => {
   it(`loses no edit and brings none back (${orders} orders)`, async () => {
     let asked = 0;
-    for (let seed = firstOrder; seed < firstOrder + orders; seed++) asked += (await runOrder(seed)).asked;
+    for (let seed = firstOrder; seed < firstOrder + orders; seed++)
+      asked += (await runOrder(seed)).asked;
     // The orders do reach the question, and most tooltips never need it.
     expect(asked).toBeGreaterThan(orders / 20);
   }, 60_000);

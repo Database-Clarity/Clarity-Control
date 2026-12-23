@@ -241,10 +241,15 @@ export function useShellNotices(): ShellNotice[] {
       level: 'warning',
       text: `${count(rowCount, 'conflict')} ${rowCount === 1 ? 'needs' : 'need'} your choice before saving. ${rowCount === 1 ? 'It is' : 'They are'} listed under the preview.`,
       dismissible: false,
-      actions: [{ label: 'Open', onClick: () => {
+      actions: [
+        {
+          label: 'Open',
+          onClick: () => {
             const { hash, global } = rowConflicts[0]!;
             navigate(global ? `/globals/${global}` : tooltipPath(hash, ''));
-          }, }],
+          },
+        },
+      ],
     });
   notices.push(...draftNotices);
   if (batchStore) notices.push(...batchNotices);

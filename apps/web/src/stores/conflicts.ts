@@ -448,7 +448,10 @@ export function createConflictStore(deps: ConflictDeps) {
             // A question that is already open keeps its other fields.
             const fields = merged.conflicts.map(({ field }) => field);
             const from = (tooltip: Tooltip, source: Tooltip) =>
-              fields.reduce((out, field) => setField(out, field, fieldValue(source, field)), tooltip);
+              fields.reduce(
+                (out, field) => setField(out, field, fieldValue(source, field)),
+                tooltip,
+              );
             const rows = fields.filter((field) => !isTextField(field));
             opened[key] = {
               ...session,

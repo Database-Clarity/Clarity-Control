@@ -30,7 +30,15 @@ it('shows the question whenever the editor of a batch says to answer it', async 
   let notices: ReturnType<typeof useShellNotices> = [];
   function Probe() {
     notices = useShellNotices();
-    reason = useBatchEditing(destination, undefined, undefined, true, false, false, () => {})?.reason;
+    reason = useBatchEditing(
+      destination,
+      undefined,
+      undefined,
+      true,
+      false,
+      false,
+      () => {},
+    )?.reason;
     return null;
   }
   const root = createRoot(document.createElement('div'));
@@ -45,10 +53,13 @@ it('shows the question whenever the editor of a batch says to answer it', async 
       ),
     );
     // The batch code loads on its own.
-    await vi.waitFor(async () => {
-      await act(async () => {});
-      expect(reason).toContain('loading the batch listing');
-    }, { timeout: 15_000 });
+    await vi.waitFor(
+      async () => {
+        await act(async () => {});
+        expect(reason).toContain('loading the batch listing');
+      },
+      { timeout: 15_000 },
+    );
     const batchNotice = () => notices.find(({ id }) => id === 'batch-drafts-other-tab');
 
     // Another tab stores its version of the same batch draft first.

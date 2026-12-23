@@ -169,7 +169,8 @@ const sameBytes = (a: Drafts[string] | undefined, b: Drafts[string] | undefined)
   a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /** The keys whose drafts differ. */
-const changedKeys = (a: Drafts, b: Drafts, same: typeof sameDraft) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => !same(a[key], b[key]));
+const changedKeys = (a: Drafts, b: Drafts, same: typeof sameDraft) =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => !same(a[key], b[key]));
 
 /** What one account's bucket does not hold yet. */
 interface Unsaved {
@@ -334,8 +335,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
           const next = canRetry
             ? 'Keep this tab open and retry.'
             : 'Copy the text you changed here to a safe place, then reload the page.';
-          unsaved.get(account.owner)!.error =
-            `Drafts are NOT safely stored: ${reason}. ${next}`;
+          unsaved.get(account.owner)!.error = `Drafts are NOT safely stored: ${reason}. ${next}`;
           if (left(account)) reportLeft(account, reason);
           else set({ error: unsaved.get(account.owner)!.error, canRetry });
           return;
@@ -456,10 +456,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         if (next === owner) return get().hydrate();
         const { error, external } = get();
         if (error && unsaved.has(owner))
-          reportLeft(
-            here(),
-            external ? sameTooltip : error.replace(/\.+$/, ''),
-          );
+          reportLeft(here(), external ? sameTooltip : error.replace(/\.+$/, ''));
         owner = next;
         generation++;
         target = bucket(next);
