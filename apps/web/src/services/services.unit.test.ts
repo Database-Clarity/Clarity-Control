@@ -578,7 +578,7 @@ describe('draft storage channel (real IndexedDB, real BroadcastChannel)', () => 
     expect(store.getState().error).toBeNull();
   });
 
-  it('a second tab writing the same bucket flags the first', async () => {
+  it('brings a write of a second tab to the first', async () => {
     const first = createDraftStore(createIndexedDbStorage('tooltips:channel-c', 'tab-d'));
     const second = createDraftStore(createIndexedDbStorage('tooltips:channel-c', 'tab-e'));
     await first.getState().hydrate();
@@ -586,7 +586,8 @@ describe('draft storage channel (real IndexedDB, real BroadcastChannel)', () => 
     second.getState().edit(base, 'en', 'from the second tab', 'bob');
     await second.getState().flush();
     await settle();
-    expect(first.getState().external).toBe(true);
+    expect(first.getState().drafts).toEqual(second.getState().drafts);
+    expect(first.getState().external).toBe(false);
     expect(second.getState().external).toBe(false);
   });
 });

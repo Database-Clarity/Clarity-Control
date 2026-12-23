@@ -1,6 +1,7 @@
 import {
   globalAggregateKind,
   globalReferenceSpans,
+  stableStringify,
   translationStateOf,
   type Lang,
 } from '@clarity/core';
@@ -9,7 +10,7 @@ import { changeKey, draftKey, type DraftKey } from '../draftKeys';
 import { errorMessage } from '../http';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import { writeSaveReceipt } from '../draftStorage';
+import { writeSaveReceipt, type Drafts } from '../draftStorage';
 import { newOpId } from '../publisher/ulid';
 import { acceptSaved } from './drafts';
 import { fitsSaveRequest, jsonBytes, planSaveParts, saveRequestLimits } from './requestSize';
@@ -79,6 +80,37 @@ const needsPublisher = ({ global, base, next }: Change) =>
     base.custom?.name !== next.custom?.name ||
     (!!base.text.en && !next.text.en));
 
+const stamps = new Set(['updatedAt', 'updatedBy', 'sourceUpdatedAt', 'snapshotAt']);
+/** What a draft holds, whoever wrote it and whenever. */
+const contentOf = ({ next, translationRevisions = {} }: Drafts[string]) =>
+  stableStringify([
+    JSON.parse(JSON.stringify(next, (key, value) => (stamps.has(key) ? undefined : value))),
+    translationRevisions,
+  ]);
+
+/**
+ * Why `changes` of an open review cannot be saved now: one of its drafts was changed or discarded
+ * since, in another tab, and the review would save what the person gave up there. Once the save is
+ * `running`, only a discard counts: a newer edit stays as a draft on the saved text. A large save
+ * without an answer may have landed, which clears its drafts: its Retry asks about that first.
+ */
+export function outdatedReview(
+  review: SaveReview,
+  changes: readonly Change[],
+  running = false,
+): string | undefined {
+  if (unanswered.has(review)) return;
+  const { drafts } = useDraftStore.getState();
+  const outdated = changes.some((change) => {
+    const key = changeKey(change);
+    const sent = review.submitted[key];
+    const now = drafts[key];
+    return sent && (!now || (!running && now !== sent && contentOf(now) !== contentOf(sent)));
+  });
+  if (outdated)
+    return 'A draft in this review was changed or discarded in another tab. Close this review, then open it again';
+}
+
 export async function saveCurrent({
   prepared,
   review,
@@ -129,6 +161,8 @@ export async function saveCurrent({
     if (!sameSession()) return fail('Your login changed. Close this review and check your role');
     if (useDraftStore.getState().external)
       return fail('Another tab changed your drafts. Choose Reload or Keep mine first');
+    const outdated = outdatedReview(review, chunk, true);
+    if (outdated) return fail(outdated);
     const current = useDataStore.getState().data;
     if (hasRecoveryOnlyDraft(chunk, review.submitted, current))
       return fail(recoveryOnlySaveMessage);

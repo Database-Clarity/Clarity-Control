@@ -5,6 +5,7 @@ import {
   globalIdSchema,
   globalRecordSchema,
   hashSchema,
+  merge3,
   tooltipSchema,
   type GlobalRecord,
   type Tooltip,
@@ -13,6 +14,7 @@ import type { Change, SaveConflict } from '../services/api';
 import {
   changeKey,
   draftKey,
+  isGlobalKey,
   newGlobalBase,
   newGlobalId,
   type DraftKey,
@@ -20,12 +22,22 @@ import {
 import { withSavedGlobals } from '../services/globalDrafts';
 import { replaceDraftAt } from '../services/save/drafts';
 import { fieldValue, setField } from '../features/conflicts/reducer';
-import { rebaseConflict } from '../features/conflicts/rebase';
+import {
+  commonStart,
+  isTextField,
+  rebaseConflict,
+  reconcileDrafts,
+} from '../features/conflicts/rebase';
 import { markersIn, openConflicts, type ConflictSummary } from '../features/conflicts/summary';
 import { useDataStore } from './data';
 import { useDraftStore } from './drafts';
 import { rememberSaved, rememberSavedGlobal } from './savedOverlay';
-import { retainedRevisions, type Drafts } from '../services/draftStorage';
+import {
+  pendingDraft,
+  retainedRevisions,
+  sameDraftContent,
+  type Drafts,
+} from '../services/draftStorage';
 
 /**
  * Save conflicts being resolved inline. The text lives in the drafts themselves (marker blocks
@@ -65,6 +77,8 @@ export interface BeginResult {
   globals?: number;
   merged: number;
   rows: number;
+  /** How many of `tooltips` have another draft now than the save sent, and stay as they are. */
+  otherTab?: number;
 }
 
 export interface ConflictDeps {
@@ -82,12 +96,27 @@ export interface ConflictDeps {
 export interface ConflictState {
   scope: string | null;
   sessions: Record<DraftKey, ConflictSession>;
-  /** Rebases the drafts of a rejected save on the server's versions and opens the resolution. */
-  begin(conflicts: SaveConflict[], kept?: Change[], serverAt?: number): BeginResult;
+  /**
+   * Rebases the drafts of a rejected save on the server's versions and opens the resolution.
+   * `submitted`: the drafts that save sent, none for a change that never was one (Drift's Mark
+   * reviewed). One that is different by now, here or in another tab, stays as it is, and the next
+   * save compares it again.
+   */
+  begin(
+    conflicts: SaveConflict[],
+    kept?: Change[],
+    serverAt?: number,
+    submitted?: Drafts,
+  ): BeginResult;
   /** Answers a row. Returns the draft's new key when keeping mine moved it to another global. */
   choose(key: DraftKey, field: string, choice: RowChoice): DraftKey | undefined;
   /** Merges in what another tab stored for the same account (after Reload). */
   refresh(): void;
+  /**
+   * Answers "another tab changed the same tooltips" with Reload: merges both versions, with a
+   * marker block or a row to choose for every part both changed.
+   */
+  reload(): Promise<void>;
   /** Open conflicts of every tooltip, in hash order. */
   open(): ConflictSummary[];
   start(): () => void;
@@ -152,6 +181,12 @@ export function createConflictStore(deps: ConflictDeps) {
     const observedDrafts = new Set<DraftKey>();
     // Only unpersisted local edits survive a refresh when their key is absent from storage.
     const dirtySessions = new Set<DraftKey>();
+    /** Conflicts that were opened or worked on in this tab, not only brought in from another. */
+    const workedOn = new Set<DraftKey>();
+    /** Opens what Reload could not merge, as soon as the merged drafts are here. */
+    let openMerged: (() => void) | undefined;
+    /** The last `previousAccountError` about choices that are not stored. */
+    let choicesError: string | null = null;
     const parked = new Map<
       string,
       {
@@ -177,6 +212,17 @@ export function createConflictStore(deps: ConflictDeps) {
         dirty.delete(hash);
       }
     }
+    /** The browser warns while an account's choices are not stored, and no longer. */
+    function choicesStored() {
+      if (parked.size || dirtySessions.size || !choicesError) return;
+      if (deps.drafts.getState().previousAccountError === choicesError)
+        deps.drafts.setState({ previousAccountError: null });
+      choicesError = null;
+    }
+    function reportChoices(reason: string | null | undefined) {
+      choicesError = `Conflict choices for your previous account were NOT stored. ${reason ?? ''} Keep this tab open, sign back in to that account, and retry draft storage.`;
+      deps.drafts.setState({ previousAccountError: choicesError });
+    }
     function persist() {
       const { scope } = get();
       if (scope === null) return;
@@ -198,6 +244,7 @@ export function createConflictStore(deps: ConflictDeps) {
           // Keep failed local edits in memory, including through a refresh.
         }
       }
+      choicesStored();
     }
     function commit(sessions: Record<DraftKey, ConflictSession>) {
       const previous = get().sessions;
@@ -209,6 +256,17 @@ export function createConflictStore(deps: ConflictDeps) {
     }
     const unresolvedRows = (session: ConflictSession) =>
       Object.values(session.rows).filter((choice) => choice === null).length;
+    /** Forgets a conflict that is over, and remembers one that is worked on `here`. */
+    function noteConflict(key: DraftKey, here: boolean) {
+      const draft = deps.drafts.getState().drafts[key];
+      const session = get().sessions[key];
+      const open =
+        !!draft &&
+        ((!!session && unresolvedRows(session) > 0) ||
+          Object.keys(markersIn(draft.next)).length > 0);
+      if (!open) workedOn.delete(key);
+      else if (here) workedOn.add(key);
+    }
     /** Drops sessions whose conflict is over: no marker blocks, no open rows, or no draft left. */
     function prune(only?: DraftKey) {
       const { sessions } = get();
@@ -280,10 +338,22 @@ export function createConflictStore(deps: ConflictDeps) {
     return {
       scope: null,
       sessions: {},
-      begin(conflicts, kept = [], serverAt) {
+      begin(rejected, kept = [], serverAt, submitted) {
         const sessions = { ...get().sessions };
         const result: BeginResult = { markers: 0, tooltips: 0, merged: 0, rows: 0 };
         const drafts = deps.drafts.getState();
+        const asSent = (change: { hash: number; global?: string }) => {
+          const sent = submitted?.[changeKey(change)];
+          const now = drafts.drafts[changeKey(change)];
+          return !submitted || (sent ? !!now && sameDraftContent(now, sent) : !now);
+        };
+        const conflicts = rejected.filter(asSent);
+        const otherTab = rejected.length - conflicts.length;
+        if (otherTab) {
+          result.otherTab = result.tooltips = otherTab;
+          const globals = rejected.filter((row) => row.global && !asSent(row)).length;
+          if (globals) result.globals = globals;
+        }
         for (const conflict of conflicts) {
           const { hash, head, base, next } = conflict;
           const key = changeKey(conflict);
@@ -339,7 +409,7 @@ export function createConflictStore(deps: ConflictDeps) {
         for (const change of kept) {
           const current = deps.drafts.getState();
           const key = changeKey(change);
-          if (current.drafts[key]) continue;
+          if (current.drafts[key] || !asSent(change)) continue;
           // A new tooltip has no server ancestor. Keep its complete snapshot as a draft;
           // openDraftSaveReview restores the null API base from its absence in saved data.
           deps.drafts.setState({
@@ -357,6 +427,7 @@ export function createConflictStore(deps: ConflictDeps) {
           current.retry();
         }
         commit(sessions);
+        for (const conflict of conflicts) noteConflict(changeKey(conflict), true);
         prune();
         return result;
       },
@@ -411,11 +482,70 @@ export function createConflictStore(deps: ConflictDeps) {
           ...get().sessions,
           [key]: { ...current, rows: { ...current.rows, [field]: choice } },
         });
+        noteConflict(key, true);
         prune();
         return moved;
       },
       refresh() {
         refreshSessions();
+      },
+      async reload() {
+        const openRows = (ancestor: Drafts, mine: Drafts, theirs: Drafts) => {
+          const opened: Record<DraftKey, ConflictSession> = {};
+          for (const id of Object.keys(mine)) {
+            const drafts = [ancestor[id], mine[id], theirs[id]];
+            // A link whose copy is still loading cannot be compared: reconcileDrafts picks one.
+            const pending = drafts.some((draft) => draft && pendingDraft(draft));
+            const [first, here, there] = drafts.map((draft) =>
+              draft && pending
+                ? {
+                    ...draft,
+                    base: { ...draft.base, compendium: undefined },
+                    next: { ...draft.next, compendium: undefined },
+                  }
+                : draft,
+            );
+            if (!here || !there || sameDraftContent(here, there)) continue;
+            const { origin: base, theirs: other, mine: next } = commonStart(first, here, there);
+            const merged = merge3(base, other, next);
+            if (merged.ok) continue;
+            const key = draftKey(id);
+            const { hash } = next;
+            const session = get().sessions[key] ?? {
+              hash,
+              ...(isGlobalKey(key) && { global: key, entry: null }),
+              base,
+              head: other,
+              mine: next,
+              rows: {},
+            };
+            // Deleted on the server meanwhile: that question comes first.
+            if (!session.head) continue;
+            // A question that is already open keeps its other fields.
+            const fields = merged.conflicts.map(({ field }) => field);
+            const from = (tooltip: Tooltip, source: Tooltip) =>
+              fields.reduce(
+                (out, field) => setField(out, field, fieldValue(source, field)),
+                tooltip,
+              );
+            const rows = fields.filter((field) => !isTextField(field));
+            opened[key] = {
+              ...session,
+              base: from(session.base ?? base, base),
+              head: from(session.head, other),
+              mine: from(session.mine, next),
+              rows: { ...session.rows, ...Object.fromEntries(rows.map((field) => [field, null])) },
+            };
+          }
+          for (const id of Object.keys(opened)) observedDrafts.add(draftKey(id));
+          commit({ ...get().sessions, ...opened });
+          for (const id of Object.keys(opened)) noteConflict(draftKey(id), true);
+        };
+        await deps.drafts.getState().reloadFromStorage((ancestor, mine, theirs) => {
+          const merged = reconcileDrafts(ancestor, mine, theirs);
+          openMerged = () => openRows(ancestor, mine, theirs);
+          return merged;
+        });
       },
       open() {
         return openConflicts(deps.drafts.getState().drafts, rowCounts(get().sessions));
@@ -425,11 +555,19 @@ export function createConflictStore(deps: ConflictDeps) {
         const stopStored = deps.drafts.getState().onStored((owner, drafts) => {
           const account = owner ?? 'signed-out';
           const pending = parked.get(account);
+          if (!pending) return;
           // Older writes cannot publish a session whose draft was changed again meanwhile.
-          if (!pending || pending.drafts !== drafts) return;
+          for (const key of pending.dirty) {
+            const [then, now] = [pending.drafts[key], drafts[key]];
+            if (then !== now && !(then && now && sameDraftContent(then, now))) return;
+          }
           publish(account, pending.sessions, pending.dirty);
           parked.delete(account);
+          choicesStored();
         });
+        // A conflict a person works on here is not resolved or dropped from another tab without
+        // asking. One that only came in from there follows it.
+        const stopAsking = deps.drafts.getState().askAbout((key) => workedOn.has(draftKey(key)));
         const observe = (
           state: ReturnType<typeof deps.drafts.getState>,
           previous?: ReturnType<typeof deps.drafts.getState>,
@@ -448,15 +586,14 @@ export function createConflictStore(deps: ConflictDeps) {
             scope = null;
             observedDrafts.clear();
             dirtySessions.clear();
+            workedOn.clear();
             set({ scope: null, sessions: {} });
-            if (failedPrevious)
-              deps.drafts.setState({
-                previousAccountError: `Conflict choices for your previous account were NOT stored. ${previous?.error ?? ''} Keep this tab open, sign back in to that account, and retry draft storage.`,
-              });
+            if (failedPrevious) reportChoices(previous?.error);
             return;
           }
           // Hydrated owners include the signed-out bucket, so this cannot be null.
           const account = owner!;
+          let here = false;
           if (owner !== scope) {
             scope = account;
             observedDrafts.clear();
@@ -480,6 +617,7 @@ export function createConflictStore(deps: ConflictDeps) {
           ) {
             // A local edit/discard can finish even an imported session. A storage reload
             // must instead prove freshness through its read start time above.
+            here = true;
             for (const hash of Object.keys(get().sessions))
               if (state.drafts[hash] !== previous.drafts[hash]) observedDrafts.add(draftKey(hash));
           }
@@ -489,18 +627,21 @@ export function createConflictStore(deps: ConflictDeps) {
               state.readStartedAt !== previous.readStartedAt)
           )
             get().refresh();
+          openMerged?.();
+          openMerged = undefined;
+          if (previous && state.drafts !== previous.drafts)
+            for (const key of new Set([...Object.keys(state.drafts), ...workedOn].map(String)))
+              if (state.drafts[key] !== previous.drafts[key]) noteConflict(draftKey(key), here);
           prune();
           persist();
-          if (failedPrevious)
-            deps.drafts.setState({
-              previousAccountError: `Conflict choices for your previous account were NOT stored. ${previous?.error ?? ''} Keep this tab open, sign back in to that account, and retry draft storage.`,
-            });
+          if (failedPrevious) reportChoices(previous?.error);
         };
         observe(deps.drafts.getState());
         const stopDrafts = deps.drafts.subscribe(observe);
         return () => {
           stopDrafts();
           stopStored();
+          stopAsking();
         };
       },
     };
@@ -570,11 +711,9 @@ export function useOpenConflicts(): ConflictSummary[] {
 }
 
 /**
- * Another tab changed this account's drafts while conflicts are open here: everything that would
- * write or save pauses until the user answers Reload or Keep mine.
+ * This tab and another one changed the same tooltips: everything that would write or save pauses
+ * until the user answers Reload or Keep mine.
  */
 export function usePausedForOtherTab(): boolean {
-  const external = useDraftStore((state) => state.external);
-  const open = useOpenConflicts().length > 0;
-  return external && open;
+  return useDraftStore((state) => state.external);
 }
