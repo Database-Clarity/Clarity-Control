@@ -35,7 +35,7 @@ import { languages } from '../../packages/core/src/languages.js';
 import { definesLine } from '../../packages/core/src/removedLines.js';
 import { tooltipSchema, type Tooltip } from '../../packages/core/src/schemas.js';
 import { stableStringify } from '../../packages/core/src/contentHash.js';
-import { exportLegacy } from '../../packages/core/src/exportLegacy.js';
+import { exportLegacy, usesEnglishFallback } from '../../packages/core/src/exportLegacy.js';
 import { resolveAlias, type Aliases } from '../../packages/core/src/aliases.js';
 import type { GlobalImpactSnapshot } from '../../packages/core/src/globals/impactModel.js';
 import {
@@ -604,6 +604,26 @@ export class GlobalsPublisher {
       ({ before, entry }) =>
         entry.tombstone || (before?.definitions.en && !entry.definitions.en),
     );
+    // Row 4 of the removed-line table: one language loses its text while that language still uses it.
+    for (const { before: old, entry } of age ? changed : []) {
+      if (!old || withdrawn.some((plan) => plan.entry === entry)) continue;
+      for (const lang of languages) {
+        if (!old.definitions[lang] || entry.definitions[lang]) continue;
+        const readers = Object.values(documents).filter(
+          (document) => document.hash > 3 && !usesEnglishFallback(document, lang, this.options.now()),
+        );
+        const used = withdrawalIssue(
+          entry,
+          old,
+          after,
+          after,
+          readers,
+          liveGlobalsInput(this.publisher, live),
+          lang,
+        );
+        if (used) throw refuse(entry.id, used.replace(/\.$/, ` in ${lang}.`));
+      }
+    }
     if (withdrawn.length) {
       const liveInput = liveGlobalsInput(this.publisher, live);
       const tooltips = (sides: readonly Record<string, Tooltip>[]) =>

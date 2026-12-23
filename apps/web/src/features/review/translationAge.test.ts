@@ -17,14 +17,14 @@ import {
   type Tooltip,
   type TranslationPublishPayload,
   type TranslationPublishRow,
-} from '../../packages/core/src/index.js';
-import { globalKey, publishedCell, publishedGlobals } from '../../apps/web/src/features/review/globalsPending.js';
-import { bundleSchema } from '../../apps/web/src/services/bundleSchema.js';
-import type { EditorData } from '../../apps/web/src/stores/data.js';
-import { buildLegacy, type LegacyInput } from '../../packages/export/src/legacy.js';
-import { paths } from './publisher.js';
-import { bundleTranslations } from './translations.js';
-import { A, L, encode, formatV2Text, inPlaceFixture, now, tooltip } from './testInPlace.js';
+} from '@clarity/core';
+import { globalKey, publishedCell, publishedGlobals } from './globalsPending';
+import { bundleSchema } from '../../services/bundleSchema';
+import type { EditorData } from '../../stores/data';
+import { buildLegacy, type LegacyInput } from '../../../../../packages/export/src/legacy.js';
+import { paths } from '../../../../../scripts/publisher/publisher.js';
+import { bundleTranslations } from '../../../../../scripts/publisher/translations.js';
+import { A, L, encode, formatV2Text, inPlaceFixture, now, tooltip } from '../../../../../scripts/publisher/testInPlace.js';
 
 /**
  * The removed-line table and the translation age rule, through real signed publishes and both

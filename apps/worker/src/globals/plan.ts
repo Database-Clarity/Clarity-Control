@@ -197,6 +197,8 @@ export function planGlobalChange(
       !stored ||
       renamed ||
       (langs.includes('en') && !entry.definitions.en) ||
+      // Only the Action can tell whether that language still uses it.
+      (!!age && langs.some((lang) => !entry.definitions[lang])) ||
       // Only the Action can tell whether English has the line again.
       !!newLines({ before: stored, entry: checked.data }, age?.lines ?? [], aliases ?? {}).length,
   };

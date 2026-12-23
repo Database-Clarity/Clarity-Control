@@ -36,6 +36,7 @@ import {
   inactiveRemovalHash,
 } from '../../packages/core/src/inactiveMoves.js';
 import { publishableHash } from '../../packages/core/src/publishableHash.js';
+import { removedLinesPath } from '../../packages/core/src/removedLines.js';
 import type { Tooltip } from '../../packages/core/src/schemas.js';
 import {
   batchSchema,
@@ -2339,7 +2340,11 @@ async function saveGlobals(
     tree[path] ? { sha: tree[path], value: f.read(path) } : null,
   );
   try {
-    const plan = await planDirectGlobals(globals, files, access, access.login, head, {});
+    const age = tree[globalsInPlacePath] &&
+      f.read(globalsInPlacePath).translationAge && {
+        lines: tree[removedLinesPath] ? f.read(removedLinesPath).lines : [],
+      };
+    const plan = await planDirectGlobals(globals, files, access, access.login, head, {}, age);
     if ('conflicts' in plan) return plan.conflicts;
     f.change(plan.files);
     return 'direct';
@@ -2359,6 +2364,65 @@ const body = (text: string, lang: 'de' | 'en' = 'en') => (next: Tooltip) => {
   next.text[lang] = { ...cell(text), updatedAt: new Date(now).toISOString() };
 };
 const removed = (next: Tooltip) => removedGlobalDocument(next, new Date(now).toISOString());
+
+describe('a staged save with the translation age rule', () => {
+  const setup = async (on = true) => {
+    const f = await inPlaceFixture();
+    if (on)
+      f.change({ [globalsInPlacePath]: { ...f.read(globalsInPlacePath), translationAge: true } });
+    // The saved and the published reader: #Beta in German only.
+    const reader = {
+      ...tooltip(141, 'Plain'),
+      text: { en: cell('Plain'), de: { ...cell('#Beta'), sourceUpdatedAt: cell('').updatedAt } },
+    };
+    f.change({ 'tooltips/141.json': reader, 'live/tooltips/141.json': reader });
+    return f;
+  };
+  const german = (next: Tooltip) => {
+    delete next.text.de;
+  };
+
+  it('removes a shared text that only a translation still uses', async () => {
+    const f = await setup();
+    expect(await saveGlobal(f, f.entry.id, removed)).toBe('staged');
+    await expect(saveGlobal(await setup(false), f.entry.id, removed)).rejects.toThrow(
+      'Tooltip 141 still uses Beta.',
+    );
+  });
+
+  it('refuses a removed translation while that language still uses it', async () => {
+    const f = await setup();
+    await expect(saveGlobal(f, f.entry.id, german)).rejects.toThrow(
+      'Tooltip 141 still uses Beta in de.',
+    );
+    f.change({ 'tooltips/141.json': tooltip(141, 'Plain #Beta') });
+    expect(await saveGlobal(f, f.entry.id, german)).toBe('staged');
+    // The older rule: tooltips that use it show English.
+    const older = await setup(false);
+    expect(await saveGlobal(older, older.entry.id, german)).toBe('direct');
+  });
+
+  it('refuses a new use of a removed line in a shared text', async () => {
+    const f = await setup();
+    const uses = (name: string) => {
+      f.change({
+        [removedLinesPath]: {
+          version: 1,
+          destination: f.options.liveBranch,
+          lines: [
+            { kind: 'variables', id: 'g_gone0000', name, removedAt: new Date(now).toISOString(), kept: { de: '7' } },
+          ],
+        },
+      });
+      return saveGlobal(f, f.entry.id, body(`#${name}`, 'de'));
+    };
+    await expect(uses('Gone')).rejects.toThrow(
+      'Beta (de) uses Gone, which was removed in English. Remove it from the text.',
+    );
+    // English has a shared text with that name again.
+    expect(await uses('Alpha')).toBe('staged');
+  });
+});
 
 describe('in-place atomic landing fences', () => {
   const sibling = '01K95H00000000000000000002';
