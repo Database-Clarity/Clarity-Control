@@ -76,7 +76,7 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
     sourceSha: '174360cb739d0af422cf58b9f2522ea5ed34dda9',
     sha256: 'fabcb486241f841b44b4f8b5fabb576e585a27003f5a5c14785ac0df70fa7552',
     verifierSha256: 'd960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f',
-    publisherVersion: 3,
+    publisherVersion: 4,
     capabilities: [
       'elementTags',
       'sandboxPointers',
@@ -520,6 +520,7 @@ describe('install.mjs', () => {
       { capabilities: publisherVersion1Capabilities },
       { publisherVersion: 2 },
       { publisherVersion: 3 },
+      { publisherVersion: 4 },
     ]) {
       const same = install('.', false, '--plan', installed);
       expect(same.status, same.stderr).toBe(0);
@@ -527,9 +528,9 @@ describe('install.mjs', () => {
     }
     const older = install('.', false, '--plan', ['schedulePreparationV1', 'globalsRelease']);
     expect(older.status, older.stderr).toBe(0);
-    const downgrade = install('.', false, '--plan', { publisherVersion: 4 });
+    const downgrade = install('.', false, '--plan', { publisherVersion: 5 });
     expect(downgrade.status).not.toBe(0);
-    expect(downgrade.stderr).toContain('cannot lower the installed publisher version 4 to 3');
+    expect(downgrade.stderr).toContain('cannot lower the installed publisher version 5 to 4');
     expect(downgrade.stderr).not.toContain('Lowering');
     // Neither a version nor names, or a present but invalid version: no readable floor.
     const flag = ['--allow-capability-drop'];
@@ -570,10 +571,10 @@ describe('install.mjs', () => {
     expect(dropped.stderr).not.toContain('Lowering');
   });
   it('lowers the installed version only with --allow-capability-drop, and says so', () => {
-    const newer = { publisherVersion: 4 };
+    const newer = { publisherVersion: 5 };
     const refused = install('.', false, '--apply-local', newer);
     expect(refused.status).not.toBe(0);
-    expect(refused.stderr).toContain('cannot lower the installed publisher version 4 to 3');
+    expect(refused.stderr).toContain('cannot lower the installed publisher version 5 to 4');
     const flag = ['--allow-capability-drop'];
     const plan = install('.', false, '--plan', newer, undefined, undefined, undefined, flag);
     expect(plan.status, plan.stderr).toBe(0);
@@ -589,9 +590,9 @@ describe('install.mjs', () => {
       flag,
     );
     expect(applied.status, applied.stderr).toBe(0);
-    expect(applied.stderr).toContain('Lowering the installed publisher version 4 to 3\n');
+    expect(applied.stderr).toContain('Lowering the installed publisher version 5 to 4\n');
     const pin = JSON.parse(readFileSync(join(applied.target, '.publisher/PIN'), 'utf8'));
-    expect(pin.publisherVersion).toBe(3);
+    expect(pin.publisherVersion).toBe(4);
     const kept = install(
       '.',
       false,

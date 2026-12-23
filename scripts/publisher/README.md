@@ -46,6 +46,16 @@ Publisher version 3 may publish base/enhanced pairs and armor set bonuses to pro
 unchanged: version 1 publishes base/enhanced pairs there, and set bonuses stay held. The Worker
 refuses both kinds for production until the installed PIN is version 3.
 
+Publisher version 4 knows the translation age rule. The rule is on where
+`config/globals-in-place.json` of the data branch has `"translationAge": true`; only that file
+counts, and no code writes the field. A tooltip published then goes to English in a language where
+its own text, a shared text, or an imported line is missing, or is a translation whose English first
+changed more than 90 days before the publish. `live/removed-lines.json` keeps the translated lines
+that English has removed while published tooltips still use them. An older publisher stops at the
+unknown field, and the Worker refuses to publish until the installed PIN is version 4. Without the
+field nothing changes, and version 3 stays enough. To switch the rule off, take the field out
+again; version 4 has to stay once a text holds `replaced`, because older versions refuse it.
+
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the
 latest confirmed pair, its receipt and request blob OIDs,
