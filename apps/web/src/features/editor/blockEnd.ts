@@ -7,8 +7,9 @@ export const blockEndMessage =
 
 /**
  * Text after the `)` of an enhanced block: the converter ends a block only at a `)` alone on its
- * line, so the block stays open: a base version shows its text, or loses what stands before the next
- * block. `fix` puts the text on a line of its own. A block that still ends before the next one starts is read as written: no issue.
+ * line, so the block stays open: a base version shows its text, or loses what stands before the
+ * next block. `fix` puts the text on a line of its own. A block that still ends before the next one
+ * starts is read as written: no issue.
  */
 export function blockEndIssues(text: string): ValidationIssue[] {
   if (!/^\)[^\n]/m.test(text)) return [];

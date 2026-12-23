@@ -57,6 +57,12 @@ async function open(text = 'Saved') {
         hunks.recordDecisions([id], decision, 'Corrected');
         count(left);
       }),
+    /** Another tab stores its list; this one hears of it. */
+    elsewhere: (entries: string[]) =>
+      run(async () => {
+        localStorage.setItem('clarity-kept-drafts:v1', JSON.stringify(entries));
+        window.dispatchEvent(new StorageEvent('storage', { key: 'clarity-kept-drafts:v1' }));
+      }),
     set: (state: object) => run(async () => useDraftStore.setState(state)),
   };
 }
@@ -115,4 +121,21 @@ it("keeps an account's answer through an account switch, and shows it to no othe
   await page.set({ drafts: drafts('Corrected'), hydrated: true });
   expect(page.kept()).toBe(false);
   expect((await open('Corrected')).kept()).toBe(true);
+});
+
+it('shows a correction kept in another tab', async () => {
+  const page = await open('Corrected');
+  expect(page.kept()).toBe(false);
+  await page.elsewhere(['ann:10']);
+  expect(page.kept()).toBe(true);
+});
+
+it('drops what another tab kept once it is discarded and loaded again here', async () => {
+  const page = await open('Corrected');
+  // The other tab's entry, before this tab has heard of it.
+  localStorage.setItem('clarity-kept-drafts:v1', JSON.stringify(['ann:10', 'ann:11']));
+  await page.set({ drafts: {} });
+  await page.load();
+  expect(JSON.parse(localStorage.getItem('clarity-kept-drafts:v1')!)).toEqual(['ann:11']);
+  expect((await open('Corrected')).kept()).toBe(false);
 });

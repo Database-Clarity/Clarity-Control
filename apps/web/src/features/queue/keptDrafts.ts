@@ -26,9 +26,9 @@ export const useKeptDrafts = create<{ kept: ReadonlySet<string> }>(() => ({ kept
 
 function mark(hash: string, isKept: boolean) {
   const key = keptKey(useDraftStore.getState().owner, hash);
-  if (useKeptDrafts.getState().kept.has(key) === isKept) return;
-  // Read again: another tab may have decided others since.
+  // Read again: another tab may have decided this one, or others, since.
   const kept = new Set(read());
+  if (kept.has(key) === isKept && useKeptDrafts.getState().kept.has(key) === isKept) return;
   if (isKept) kept.add(key);
   else kept.delete(key);
   try {
@@ -38,6 +38,12 @@ function mark(hash: string, isKept: boolean) {
   }
   useKeptDrafts.setState({ kept });
 }
+
+// Decided, saved, or discarded in another tab of this browser.
+if (typeof window !== 'undefined')
+  window.addEventListener('storage', ({ key }) => {
+    if (key === storageKey || key === null) useKeptDrafts.setState({ kept: read() });
+  });
 
 useAiHunks.subscribe(({ sessions }, previous) => {
   if (sessions === previous.sessions) return;
