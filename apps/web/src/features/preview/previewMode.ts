@@ -14,20 +14,3 @@ export function effectiveMode(
 ): PreviewMode {
   return hasEnhanced ? (chosen ?? defaultMode(phone)) : 'base';
 }
-
-/**
- * The variants whose current text a visible preview shows, i.e. what counts as previewed in any
- * view. A derived Enhanced is the base text read as the enhanced type, an override is its own text.
- * Compare lays the selected enhanced version over the base, so it shows both: an edit to either is
- * in front of the reader (a derived Enhanced has no text of its own, so Compare shows the base).
- */
-export function previewedHashes(
-  mode: PreviewMode,
-  base: number,
-  enhanced: { hash: number; derived: boolean } | undefined,
-): number[] {
-  if (mode === 'base') return [base];
-  if (!enhanced) return mode === 'compare' ? [base] : [];
-  const own = enhanced.derived ? base : enhanced.hash;
-  return mode === 'enhanced' ? [own] : [...new Set([base, own])];
-}

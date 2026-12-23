@@ -15,7 +15,7 @@ export function FinderMarkGroup({
   hash: number;
   group: string;
   all: boolean;
-  choose(hash: number, scope?: string | null): boolean;
+  choose(hash: number, scope?: string | null): void;
 }) {
   if (grouped?.grouping !== 'mark') return null;
   return (

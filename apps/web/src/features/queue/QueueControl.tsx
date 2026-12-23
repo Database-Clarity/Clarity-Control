@@ -13,7 +13,6 @@ import {
   type ReactNode,
 } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { usePreviewReviewStore } from '../../stores/previewReview';
 import { useDraftStore } from '../../stores/drafts';
 import { workspaceShortcutsBlocked } from '../../ui/interaction';
 import { Popover } from '../../ui/Popover';
@@ -136,7 +135,7 @@ function ActiveControl({
   const isDone = useQueueDone(queue);
   const isKept = useQueueKept(queue);
   const list = queueLabel(queue);
-  const { pathname, key: entry } = useLocation();
+  const { key: entry } = useLocation();
   const phone = useMedia(phoneQuery);
   const source = queueSources[queue.source];
   // A worklist gesture (Shift+wheel, the finder's arrows) shows its newest item with the header
@@ -190,10 +189,9 @@ function ActiveControl({
     const onClick = (event: MouseEvent) => {
       if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
         return;
-      // The finder's own order for a jump: ask the guard, then let the editor and header paint
-      // before the preview and the side pane. A refused step changes nothing.
-      if (!usePreviewReviewStore.getState().leaveBlocked(pathname, to!.split('?')[0]!))
-        pulseStepping();
+      // The finder's own order for a jump: the editor and header paint before the preview and the
+      // side pane.
+      pulseStepping();
     };
     return to ? (
       <Link

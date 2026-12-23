@@ -9,7 +9,7 @@ import { collectPageErrors, knownDefectSummary } from './known-defects.mjs';
 
 // Overhaul P2 step 4 in the real shell on synthetic data: the editor status bar (24px, 52px on a
 // phone), the character-warning and markup-help panels that open UPWARD over the text without
-// moving it, the light editor, the not-previewed notice with Show preview, and the interface scale
+// moving it, the light editor, Show preview while the preview is hidden, and the interface scale
 // (85 / 100 / 150 %). Both themes at 390 / 768 / 1280: zero horizontal overflow, nothing clipped,
 // no wrapping inside controls.
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -334,7 +334,7 @@ try {
     await context.close();
   }
 
-  // Unpreviewed edits (desktop): hide the preview, edit, and the bar says so and offers it.
+  // Hide the preview (desktop) and edit: the bar says it is hidden and offers it.
   for (const theme of ['dark', 'light']) {
     const { context, page, errors } = await open(theme, { width: 1280, height: 800 });
     const hide = page.getByRole('button', { name: /Collapse preview|Hide preview/ }).first();
@@ -343,14 +343,13 @@ try {
     await page.keyboard.insertText(' changed');
     const status = page.locator('[data-editor-status]');
     await page.waitForFunction(() =>
-      document.querySelector('[data-editor-status]')?.textContent.includes('not previewed'),
+      document.querySelector('[data-editor-status]')?.textContent.includes('Preview hidden'),
     );
     const before = await metrics(page);
-    assert.match(await status.innerText(), /1 not previewed/);
-    await page.screenshot({ path: `${shots}/${theme}-not-previewed-1280.png` });
+    await page.screenshot({ path: `${shots}/${theme}-preview-hidden-1280.png` });
     await status.getByRole('button', { name: /Show preview/ }).click();
     await page.waitForFunction(
-      () => !document.querySelector('[data-editor-status]')?.textContent.includes('not previewed'),
+      () => !document.querySelector('[data-editor-status]')?.textContent.includes('Preview hidden'),
     );
     assert.equal(
       (await metrics(page)).line,

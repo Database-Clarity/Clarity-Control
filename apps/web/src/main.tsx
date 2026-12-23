@@ -47,7 +47,7 @@ watchSystemTheme(() => useSettingsStore.getState().device.theme);
 // A touch device's keyboard covers part of the page: sheets and lists fit above it (--app-h).
 trackKeyboardInset();
 
-// A data router: the preview leave guard needs `useBlocker`, which the declarative router lacks.
+// A data router: the leave guard needs `useBlocker`, which the declarative router lacks.
 const router = createHashRouter(routes);
 
 // Fetch the selected route alongside workspace data, even while Layout shows its

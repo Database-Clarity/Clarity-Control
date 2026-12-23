@@ -9,7 +9,6 @@ import { Layout } from './Layout';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import { usePreviewReviewStore } from '../../stores/previewReview';
 import { useSettingsStore } from '../../stores/settings';
 import { registerWorkspaceShortcutOwner } from '../../ui/interaction';
 
@@ -29,18 +28,7 @@ vi.mock('../compendium/CompendiumBadge', () => ({
 }));
 vi.mock('../editor', () => ({ ClarityEditor: () => <textarea aria-label="Editor" /> }));
 vi.mock('../preview', () => ({
-  PreviewColumn: ({
-    baseText,
-    acknowledgement,
-  }: {
-    baseText: string;
-    acknowledgement?: ReactNode;
-  }) => (
-    <>
-      <div data-preview>{baseText}</div>
-      {acknowledgement}
-    </>
-  ),
+  PreviewColumn: ({ baseText }: { baseText: string }) => <div data-preview>{baseText}</div>,
 }));
 vi.mock('../compendium/CompendiumPanel', () => ({
   CompendiumPanel: () => <div data-compendium />,
@@ -139,7 +127,6 @@ beforeEach(() => {
     activate: async () => {},
   });
   useAuthStore.setState({ user: null, loading: false });
-  usePreviewReviewStore.setState({ scope: null, entries: {}, prompt: null, host: null });
   useSettingsStore.getState().setPane('editor:left', null);
   width = 1366;
   Object.defineProperty(window, 'matchMedia', {
@@ -222,33 +209,12 @@ describe('the preview column', () => {
     expect(aside()?.hasAttribute('hidden')).toBe(true);
   });
 
-  it('records a change as unreviewed only while collapsed, and counts it on the column toggle (the editor status bar says it too)', async () => {
+  it('says nothing about an edit made while collapsed', async () => {
     await mount();
-    // Expanded: the preview renders each edit, so nothing stays unreviewed.
-    await act(async () => useDraftStore.setState({ drafts: draftOf('a') }));
-    expect(usePreviewReviewStore.getState().unreviewed(100)).toEqual([]);
     await act(async () => toggle().click());
     await act(async () => useDraftStore.setState({ drafts: draftOf('ab') }));
-    expect(usePreviewReviewStore.getState().unreviewed(100)).toEqual([100]);
-    expect(toggle().getAttribute('aria-label')).toContain('1 change not reviewed');
-    // Showing the preview clears it.
-    await act(async () => usePreviewReviewStore.getState().host?.show());
-    expect(usePreviewReviewStore.getState().unreviewed(100)).toEqual([]);
-  });
-
-  it('acknowledges an edit only after that text has committed in the preview', async () => {
-    await mount();
-    const seen: (string | null | undefined)[] = [];
-    const unsubscribe = usePreviewReviewStore.subscribe((state, previous) => {
-      if ((state.entries[100]?.reviewed ?? 0) > (previous.entries[100]?.reviewed ?? 0))
-        seen.push(host.querySelector('[data-preview]')?.textContent);
-    });
-    try {
-      await act(async () => useDraftStore.setState({ drafts: draftOf('changed text') }));
-      expect(seen).toEqual(['changed text']);
-    } finally {
-      unsubscribe();
-    }
+    expect(toggle().getAttribute('aria-label')).toBe('Show preview column');
+    expect(toggle().textContent).toBe('›');
   });
 
   it('starts collapsed in compact windows without saving that as a choice', async () => {
@@ -261,12 +227,11 @@ describe('the preview column', () => {
     expect(useSettingsStore.getState().device.panes['editor:left']).toBeUndefined();
   });
 
-  it('has no column, divider or guard host on a phone: the preview stays a view of the page', async () => {
+  it('has no column or divider on a phone: the preview stays a view of the page', async () => {
     width = 390;
     await mount();
     expect(aside()).toBeNull();
     expect(host.querySelector('[role="separator"]')).toBeNull();
-    expect(usePreviewReviewStore.getState().host).toBeNull();
     expect(host.querySelectorAll('[data-preview]')).toHaveLength(1);
     expect(host.querySelector('#main-content [data-preview]')).not.toBeNull();
     expect(host.querySelector('#main-content [data-history]')).not.toBeNull();

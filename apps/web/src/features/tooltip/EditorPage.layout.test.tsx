@@ -43,7 +43,6 @@ vi.mock('../preview', () => ({
     baseText,
     name,
     enhanced,
-    acknowledgement,
     hash,
     onDocumentPaint,
   }: PreviewColumnProps) {
@@ -56,7 +55,6 @@ vi.mock('../preview', () => ({
         { 'data-preview': name, 'data-enhanced': enhanced.map((view) => view.name).join('|') },
         baseText,
       ),
-      acknowledgement,
     );
   }),
 }));

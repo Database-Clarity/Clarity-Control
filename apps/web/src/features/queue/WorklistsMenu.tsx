@@ -7,7 +7,6 @@ import { useAuthStore } from '../../stores/auth';
 import { errorMessage } from '../../services/httpError';
 import { useCompendiumStore } from '../compendium/store';
 import { useSharedDecisionSnapshot } from '../compendium/sharedDecisions';
-import { usePreviewReviewStore } from '../../stores/previewReview';
 import {
   loadWorklist,
   syncWorklists,
@@ -25,7 +24,6 @@ import {
   type DraftGroup,
 } from './savedSources';
 import { startQueue } from './start';
-import { queueSources } from './sources';
 import { useRejectedDrafts } from '../ai/rejectedDrafts';
 import type { QueueItem } from './model';
 import type {
@@ -288,12 +286,6 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
       setError('Every entry is unavailable. Remove unavailable entries or choose another list.');
       return;
     }
-    if (
-      !usePreviewReviewStore
-        .getState()
-        .requestLeave(location.pathname, queueSources[source].path(first).split('?')[0]!)
-    )
-      return;
     const target = startQueue({
       source,
       scope: 'shown',
@@ -330,9 +322,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
       )}
       {canSeeWorklist(user, 'trial-changes') && (
         <TrialChangeWorklists
-          onOpen={(group) =>
-            void run(group.items, 'trial-changes', { login: group.login })
-          }
+          onOpen={(group) => void run(group.items, 'trial-changes', { login: group.login })}
         />
       )}
       {!user && <p>Sign in to create and sync saved worklists.</p>}

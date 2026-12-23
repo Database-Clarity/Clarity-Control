@@ -12,14 +12,12 @@ import {
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../stores/auth';
-import { usePreviewReviewStore } from '../../stores/previewReview';
 import type { WorklistEntry } from '../../../../../packages/core/src/worklists';
 import { FinderSheetCloseContext } from '../navigation/FinderSheetContext';
 import { afterPaint } from '../navigation/FinderIcon';
 import { DraftWorklistsPanel, WorklistPicker } from './WorklistsMenu';
 import type { DraftGroup } from './savedSources';
 import { startQueue } from './start';
-import { queueSources } from './sources';
 import styles from './FinderWorklists.module.scss';
 
 interface Selection {
@@ -299,12 +297,6 @@ function FinderDrafts({ onCancel }: { onCancel(): void }) {
   function open({ id, items, updates }: DraftGroup) {
     setStatus('');
     try {
-      if (
-        !usePreviewReviewStore
-          .getState()
-          .requestLeave(location.pathname, queueSources.drafts.path(items[0]!).split('?')[0]!)
-      )
-        return;
       const target = startQueue({
         source: 'drafts',
         scope: 'shown',

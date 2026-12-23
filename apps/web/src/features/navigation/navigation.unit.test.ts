@@ -630,7 +630,7 @@ it('cancels a queued step when an overlay opens before paint, retaining the last
     cancel: vi.fn(),
     allow: () => allowed,
   };
-  const stepping = createStepping(navigate, undefined, frames);
+  const stepping = createStepping(navigate, frames);
   stepping.step('/t/10', '/t/11');
   paint!();
   stepping.step('/t/11', '/t/12');
@@ -657,7 +657,7 @@ it('lands only the final wheel target in a frame and preserves the gesture back 
     },
     cancel: vi.fn(),
   };
-  const stepping = createStepping(navigate, undefined, frames);
+  const stepping = createStepping(navigate, frames);
   for (let hash = 10; hash < 310; hash++) stepping.step(`/t/${hash}`, `/t/${hash + 1}`);
   expect(navigate).not.toHaveBeenCalled();
   expect(stepping.target).toBe('/t/310');
@@ -671,10 +671,9 @@ it('lands only the final wheel target in a frame and preserves the gesture back 
 });
 
 
-it('cancels queued navigation on Back and refuses a frame after the edit epoch changes', () => {
+it('cancels queued navigation on Back', () => {
   vi.useFakeTimers();
   let paint: (() => void) | undefined;
-  let epoch = 0;
   const navigate = vi.fn();
   const frames = {
     request: (run: () => void) => {
@@ -683,13 +682,7 @@ it('cancels queued navigation on Back and refuses a frame after the edit epoch c
     },
     cancel: vi.fn(),
   };
-  const guard = { allow: () => true, epoch: () => epoch, authorized: (run: () => void) => run() };
-  const stepping = createStepping(navigate, guard, frames);
-  stepping.step('/t/10', '/t/11');
-  epoch++;
-  paint!();
-  expect(navigate).not.toHaveBeenCalled();
-  expect(stepping.target).toBeUndefined();
+  const stepping = createStepping(navigate, frames);
   stepping.step('/t/10', '/t/12');
   stepping.cancel();
   expect(frames.cancel).toHaveBeenCalledWith(1);
