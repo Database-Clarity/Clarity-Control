@@ -472,7 +472,7 @@ function linesAfter(
       definitions: withKeptDefinitions(publishedDefinitions(bundle).live, lines),
     },
     past.map((line) => ({ ...line, text: line.kept })),
-    languages,
+    languages.filter((lang) => past.some(({ kept }) => lang in kept)),
   );
   const chosenNames = new Set(
     (bundle.globalsPending ?? []).flatMap(({ id, name, previousName }) =>
