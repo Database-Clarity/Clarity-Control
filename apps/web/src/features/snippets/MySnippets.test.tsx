@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import * as api from '../../services/snippets';
+import type { User } from '../../services/api';
+import { useAuthStore } from '../../stores/auth';
+import { MySnippets } from './MySnippets';
+
+vi.mock('../../services/snippets', async (original) => ({
+  ...(await original<typeof api>()),
+  getPersonalSnippets: vi.fn(),
+  savePersonalSnippet: vi.fn(),
+}));
+vi.mock('../editor/suggest/custom', async (original) => ({
+  ...(await original<typeof import('../editor/suggest/custom')>()),
+  invalidateSnippetCatalogue: vi.fn(),
+}));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+let host: HTMLDivElement;
+let root: Root;
+const mine = { id: 'me:1', label: 'Mine', template: 'Text one' };
+const stored = (...snippets: (typeof mine)[]) =>
+  vi.mocked(api.getPersonalSnippets).mockResolvedValue({
+    snippets: snippets.map((snippet) => ({ snippet, revision: 'r1' })),
+  } as unknown as Awaited<ReturnType<typeof api.getPersonalSnippets>>);
+const signIn = (id: number) =>
+  useAuthStore.setState({ user: { id, login: `u${id}`, role: 'editor' } as User });
+/** Settings mounts its content on opening and drops it on closing. */
+const open = () =>
+  act(async () => {
+    root = createRoot(host);
+    root.render(<MySnippets />);
+  });
+const close = () => act(async () => root.unmount());
+const button = (name: string) =>
+  [...host.querySelectorAll('button')].find(
+    (item) => item.getAttribute('aria-label') === name || item.textContent === name,
+  );
+const click = (name: string) => act(async () => button(name)!.click());
+const area = () => host.querySelector('textarea');
+const write = (value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      area(),
+      value,
+    );
+    area()!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  signIn(1);
+  stored(mine);
+  host = document.createElement('div');
+  document.body.append(host);
+  await open();
+});
+afterEach(async () => {
+  if (button('Cancel')) await click('Cancel');
+  await close();
+  host.remove();
+});
+
+it('keeps a half-written snippet while Settings is closed, for the same account only', async () => {
+  await click('New snippet');
+  await write('Half written');
+  await close();
+  await open();
+  expect(area()?.value).toBe('Half written');
+  // Reopening Settings does not jump into the form.
+  expect(host.contains(document.activeElement)).toBe(false);
+  await close();
+  signIn(2);
+  await open();
+  expect(area()).toBeNull();
+  await close();
+  signIn(1);
+  await open();
+  expect(area()).toBeNull();
+});
+it('forgets the text after Cancel or a save', async () => {
+  await click('New snippet');
+  await write('Half written');
+  await click('Cancel');
+  await close();
+  await open();
+  expect(area()).toBeNull();
+  await click('Edit Mine');
+  await write('Text two');
+  vi.mocked(api.savePersonalSnippet).mockResolvedValue({
+    snippet: { ...mine, template: 'Text two' },
+    revision: 'r2',
+  } as Awaited<ReturnType<typeof api.savePersonalSnippet>>);
+  await click('Save changes');
+  await close();
+  await open();
+  expect(area()).toBeNull();
+});
+it('forgets the text when Settings closes while it is being saved', async () => {
+  let done!: () => void;
+  vi.mocked(api.savePersonalSnippet).mockReturnValue(
+    new Promise((resolve) => {
+      done = () =>
+        resolve({ snippet: { ...mine, template: 'Text two' }, revision: 'r2' } as Awaited<
+          ReturnType<typeof api.savePersonalSnippet>
+        >);
+    }),
+  );
+  await click('Edit Mine');
+  await write('Text two');
+  await click('Save changes');
+  await close();
+  await act(async () => done());
+  await open();
+  expect(area()).toBeNull();
+});
+it('never saves kept text over a snippet that changed or went meanwhile', async () => {
+  for (const meanwhile of [[{ ...mine, template: 'Elsewhere' }], []]) {
+    stored(mine);
+    await close();
+    await open();
+    await click('Edit Mine');
+    await write('My text');
+    await close();
+    stored(...meanwhile);
+    await open();
+    expect(area()?.value).toBe('My text');
+    await click('Save changes');
+    expect(api.savePersonalSnippet).not.toHaveBeenCalled();
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('changed somewhere else');
+    expect(area()?.value).toBe('My text');
+    await click('Cancel');
+  }
+});
+it('asks before another snippet or a new one drops the text', async () => {
+  stored(mine, { id: 'me:2', label: 'Other', template: 'Other text' });
+  await close();
+  await open();
+  await click('Edit Mine');
+  await write('My text');
+  for (const other of ['Edit Other', 'New snippet']) {
+    await click(other);
+    expect(host.querySelector('dialog')).not.toBeNull();
+    await click('Keep editingEnter');
+    expect(area()?.value).toBe('My text');
+  }
+  await click('Edit Other');
+  await click('Discard changes');
+  expect(area()?.value).toBe('Other text');
+});

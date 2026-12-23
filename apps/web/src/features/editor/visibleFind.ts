@@ -10,6 +10,7 @@ import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { drawnAt, replaceDrawn } from './tagDelete';
 import { rawMode, toggleRaw } from './symbols';
+import { symbolCharacter as symbol, visibleText, type VisibleText } from './visibleText';
 
 /**
  * Find and replace in the normal view work on what the author sees (owner 2026-12-22): the search
@@ -17,7 +18,6 @@ import { rawMode, toggleRaw } from './symbols';
  * in the document. A symbol counts as one character of its own, so words on both sides of it are not
  * one phrase. In the markup view the document itself is searched, as CodeMirror does it.
  */
-const symbol = '\uFFFC';
 
 interface Match {
   from: number;
@@ -39,14 +39,11 @@ interface Finder {
   ): void;
 }
 
-interface Visible {
+interface Visible extends Omit<VisibleText, 'text'> {
   /** The state with no code shown at the caret: what replacing is decided on. */
   drawn: EditorState;
   /** The visible text as a document of its own. */
   text: EditorState;
-  toDoc<T extends { from: number; to: number }>(match: T): T;
-  /** How much of the visible text is before a document position. */
-  toText(pos: number): number;
 }
 
 const known = new WeakMap<EditorState, Visible>();
@@ -61,57 +58,8 @@ function visible(state: EditorState): Visible | null {
     filter: false,
   }).state;
   const { doc } = drawn;
-  // Runs of visible text: where each starts in the visible text and in the document.
-  const runs: { at: number; from: number; to: number; length: number }[] = [];
-  let text = '';
-  const add = (from: number, to: number, shown: string) => {
-    if (!shown) return;
-    runs.push({ at: text.length, from, to, length: shown.length });
-    text += shown;
-  };
-  let pos = 0;
-  for (const span of drawnAt(drawn, 0, doc.length).sort((a, b) => a.from - b.from || b.to - a.to)) {
-    if (span.from < pos) continue;
-    add(pos, span.from, doc.sliceString(pos, span.from));
-    if (span.widget) add(span.from, span.to, symbol);
-    pos = span.to;
-  }
-  add(pos, doc.length, doc.sliceString(pos));
-  /** The last run that starts at or before `value`. */
-  const runAt = (key: 'at' | 'from', value: number) => {
-    let low = 0;
-    let high = runs.length - 1;
-    while (low < high) {
-      const mid = (low + high + 1) >> 1;
-      if (runs[mid]![key] <= value) low = mid;
-      else high = mid - 1;
-    }
-    return runs[low];
-  };
-  const start = (at: number) => {
-    const run = runAt('at', at);
-    return !run || at >= text.length ? doc.length : run.from + at - run.at;
-  };
-  const end = (at: number) => {
-    const run = runAt('at', at - 1)!;
-    return at === run.at + run.length ? run.to : run.from + at - run.at;
-  };
-  const result: Visible = {
-    drawn,
-    text: EditorState.create({ doc: text }),
-    toDoc(match) {
-      if (match.to > match.from) return { ...match, from: start(match.from), to: end(match.to) };
-      // A line's start (`^`) is before a tag that opens there.
-      const opens = !match.from || text[match.from - 1] === '\n';
-      const at = !opens ? start(match.from) : match.from && end(match.from);
-      return { ...match, from: at, to: at };
-    },
-    toText(at) {
-      const run = runAt('from', at);
-      if (!run || at < run.from) return 0;
-      return run.at + (at >= run.to ? run.length : Math.min(at - run.from, run.length - 1));
-    },
-  };
+  const found = visibleText(doc.toString(), drawnAt(drawn, 0, doc.length));
+  const result: Visible = { ...found, drawn, text: EditorState.create({ doc: found.text }) };
   known.set(state, result);
   return result;
 }

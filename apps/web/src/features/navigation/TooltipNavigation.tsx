@@ -561,7 +561,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   /** A declaration's route: by stable ID once the globals catalogue knows it (globals on). */
   const declarationPath = (definition: GlobalDefinition, search: string) => {
     const id = globalsEnabled
-      ? definition.id ?? globalIdOf(globalIdentities, definition.kind, definition.name)
+      ? (definition.id ?? globalIdOf(globalIdentities, definition.kind, definition.name))
       : undefined;
     const lang = new URLSearchParams(search).get('lang');
     return id
@@ -612,7 +612,14 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const baseFound = useMemo(
     () =>
       query.trim()
-        ? navigationGroups(data, query, globalDefinitions, false, !selecting && canFindShowcase, targets)
+        ? navigationGroups(
+            data,
+            query,
+            globalDefinitions,
+            false,
+            !selecting && canFindShowcase,
+            targets,
+          )
         : baseGroups,
     [data, baseGroups, query, globalDefinitions, selecting, canFindShowcase, targets],
   );
@@ -688,9 +695,10 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   groupedRef.current = grouped;
   // A category without groups lists its items as entries of no group.
   const plain = useMemo(() => {
-    const list: Entry[] = selecting || grouped
-      ? []
-      : items.map((item) => ({ hash: item.hash, group: item.global?.name ?? '' }));
+    const list: Entry[] =
+      selecting || grouped
+        ? []
+        : items.map((item) => ({ hash: item.hash, group: item.global?.name ?? '' }));
     return { list, index: new Map(list.map((entry, i) => [keyOf(entry), i])) };
   }, [grouped, items, selecting]);
   /** The scope and group of a route: from `?g=`, else the item's first owner. */
@@ -996,7 +1004,8 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     place.group,
     excluded,
   ]);
-  const currentItem = hash === showcaseTooltipHash && !canFindShowcase ? undefined : itemFor(hash, data);
+  const currentItem =
+    hash === showcaseTooltipHash && !canFindShowcase ? undefined : itemFor(hash, data);
   const currentLabel = selectedGlobal?.name ?? (currentItem ? listName(currentItem, data) : '');
   const currentIcon =
     !open && !selectedCategory?.id.startsWith('globals-') && currentItem
@@ -1568,9 +1577,11 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       )}
       {!rows.length && (
         <p className={styles.empty}>
-          {trimmed
-            ? `No tooltips match “${trimmed}”${scopeName ? ` in ${scopeName}` : ''}.`
-            : 'No tooltips available.'}
+          <span>
+            {trimmed
+              ? `No tooltips match “${trimmed}”${scopeName ? ` in ${scopeName}` : ''}.`
+              : 'No tooltips available.'}
+          </span>
           {widenGroups && (
             <>
               {' '}
@@ -1841,7 +1852,11 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     >
       <FinderField
         icon={selecting ? undefined : currentIcon}
-        indicator={selecting ? undefined : <FinderDraftIndicator hash={hash} global={selectedGlobal?.id} data={data} />}
+        indicator={
+          selecting ? undefined : (
+            <FinderDraftIndicator hash={hash} global={selectedGlobal?.id} data={data} />
+          )
+        }
         fieldRef={field}
         aria-label={selecting ? 'Search associated tooltips' : 'Tooltip'}
         aria-expanded={open}

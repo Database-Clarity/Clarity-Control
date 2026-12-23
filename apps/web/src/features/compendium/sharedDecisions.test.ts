@@ -264,7 +264,7 @@ it(
 );
 
 it(
-  'waits for another save of the marks, and says why they cannot be read',
+  'waits for another save of the marks, and says when they cannot be loaded',
   { timeout: 20_000 },
   async () => {
     useMarksStore.setState({ saving: true, writable: false });
@@ -278,7 +278,7 @@ it(
     api.mockImplementation(async () => Response.json({ marks: {} }));
     useSharedSaves.getState().set([2], 'no-match');
     await settled();
-    expect(useSharedSaves.getState().error).toContain('marks this page cannot read');
+    expect(useSharedSaves.getState().error).toContain('The marks could not be loaded.');
   },
 );
 

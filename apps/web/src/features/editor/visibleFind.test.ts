@@ -5,6 +5,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findWidgetExtension, findWidgetPanel } from './findWidget';
+import { FindIndex } from './globalFind/index';
 import { findTags, symbolExtensions, toggleRaw } from './symbols';
 import { numberExtension, numberHost } from './numbers/state';
 import { numberSource } from './numbers/model';
@@ -231,6 +232,33 @@ const codes = () =>
     (tag) => text().slice(tag.from, tag.openTo) + text().slice(tag.closeFrom, tag.to),
   );
 
+/** Where the search over all entries finds `find` in `doc`, and where the open search does. */
+function everywhere(doc: string, find: string) {
+  const index = new FindIndex();
+  index.update([
+    { hash: 1, name: '', categoryId: '', category: '', lang: 'de', text: doc },
+  ]);
+  return index
+    .query({ search: find, caseSensitive: false, wholeWord: false, raw: false })
+    .results.map(({ from, to }) => [from, to]);
+}
+function here() {
+  const cursor = getSearchQuery(view.state).getCursor(view.state);
+  const found: number[][] = [];
+  for (let next = cursor.next(); !next.done; next = cursor.next())
+    found.push([next.value.from, next.value.to]);
+  return found;
+}
+
+it('This entry and All find the same places in a translation with numbers', () => {
+  const text = 'Gain #{=1} arc, <arc Arc damage /> #{=2}, <title Arc [Arc title] />, and <broken arc>.';
+  open(text);
+  for (const find of ['arc', '1', '#', 'title', '/>', 'gain', 'damage']) {
+    type('search', find);
+    expect(everywhere(text, find), find).toEqual(here());
+  }
+});
+
 describe('Replace all on random tooltips', () => {
   const words = [
     'arc',
@@ -280,6 +308,7 @@ describe('Replace all on random tooltips', () => {
       type('replace', 'Qz');
       const shown = seen.toLowerCase().split(find.toLowerCase()).length - 1;
       expect(count(), before).toBe(shown ? `? of ${shown}` : 'No results');
+      expect(everywhere(before, find), before).toEqual(here());
       press('replaceAll');
       const after = text();
       view.dom.parentElement!.remove();

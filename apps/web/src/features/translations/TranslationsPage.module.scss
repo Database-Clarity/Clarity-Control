@@ -530,6 +530,23 @@
     @include controls.button;
     margin-inline-start: 0.5rem;
   }
+  // "Clear filters" is a link on every page.
+  .clearFilters {
+    padding: 0;
+    font: inherit;
+    color: var(--link);
+    background: none;
+    border: 0;
+    text-decoration: underline;
+    cursor: pointer;
+    white-space: nowrap;
+    &:focus-visible {
+      @include controls.focus-ring;
+    }
+    @include theme.mobile-or-coarse {
+      min-height: var(--tap);
+    }
+  }
 }
 
 .sort select {

@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { CustomSnippet } from '../../../../../packages/core/src/customSnippets';
-import { getPersonalSnippets, savePersonalSnippet } from '../../services/snippets';
+import {
+  getPersonalSnippets,
+  savePersonalSnippet,
+  SnippetConflictError,
+} from '../../services/snippets';
+import { useAuthStore } from '../../stores/auth';
 import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
-import { saveError } from './SnippetFields';
-import { SnippetManager } from './SnippetManager';
+import { draftOf, sameDraft, saveError } from './SnippetFields';
+import { SnippetManager, type OpenSnippet } from './SnippetManager';
 
 export interface PersonalEntry {
   snippet: CustomSnippet;
@@ -36,17 +41,29 @@ export function usePersonalSnippets(enabled: boolean) {
   return { entries, setEntries, status, reload };
 }
 
+/** The form Settings was closed on, kept for this visit and for the account that typed it. */
+let left: { by: string | number | undefined; form: OpenSnippet } | null = null;
+
 /**
  * Settings → Snippets: your own snippets (every editor role; account-scoped, never shared).
  * Saved ones show in Ctrl+Space and the typed menu marked "Mine".
  */
 export function MySnippets() {
   const { entries, setEntries, status, reload } = usePersonalSnippets(true);
+  const by = useAuthStore((state) => state.user?.id);
+  const keep = useCallback(
+    (form: OpenSnippet | null) => {
+      left = form && { by, form };
+    },
+    [by],
+  );
   async function save(current: CustomSnippet | null, next: CustomSnippet | null) {
     const id = (next ?? current)!.id;
-    const revision = current
-      ? (entries?.find((entry) => entry.snippet.id === current.id)?.revision ?? null)
-      : null;
+    const entry = current && entries?.find((item) => item.snippet.id === current.id);
+    // A form kept while Settings was closed may be older than the list loaded since.
+    if (current && !(entry && sameDraft(draftOf(entry.snippet), draftOf(current))))
+      throw new SnippetConflictError(entry?.snippet ?? null);
+    const revision = entry?.revision ?? null;
     const saved = await savePersonalSnippet(id, next, revision);
     setEntries((list) => {
       const rest = (list ?? []).filter((entry) => entry.snippet.id !== id);
@@ -64,6 +81,7 @@ export function MySnippets() {
   }
   return (
     <SnippetManager
+      key={by}
       name="Your snippets"
       snippets={entries?.map((entry) => entry.snippet) ?? null}
       limit={50}
@@ -71,6 +89,8 @@ export function MySnippets() {
       onReload={reload}
       save={save}
       newId={() => `me:${crypto.randomUUID()}`}
+      unfinished={left && left.by === by ? left.form : null}
+      onUnfinished={keep}
     />
   );
 }

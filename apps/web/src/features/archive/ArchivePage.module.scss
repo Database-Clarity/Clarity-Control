@@ -1,4 +1,5 @@
 @use '../../ui/controls';
+@use '../../data/variables' as theme;
 
 // The app's dense list-page look (Management, Translations): one title line, page text at the
 // list size, and the shared controls. The rules reach only the Archive's own parts, never the
@@ -67,6 +68,10 @@
   font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.75rem;
+  // The phone header names the page.
+  @include theme.mobile {
+    display: none;
+  }
 }
 
 // Labels and their fields on one line, the field a gap after the label text.

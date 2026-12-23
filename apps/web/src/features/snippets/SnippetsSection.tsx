@@ -23,11 +23,15 @@ import {
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
 import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
+import { useUnsavedForm } from '../admin/useUnsavedForm';
 import { usePersonalSnippets } from './MySnippets';
 import {
+  blankSnippet as blank,
+  draftOf,
   SnippetFields,
   saveError,
   snippetErrors,
+  unsavedSnippet,
   type SnippetDraft,
   type SnippetErrors,
 } from './SnippetFields';
@@ -36,7 +40,6 @@ import { SnippetWords, type SnippetCounts } from './SnippetTranslations';
 import styles from './Snippets.module.scss';
 
 const teamId = () => `team:${crypto.randomUUID()}`;
-const blank: SnippetDraft = { label: '', keywords: '', template: '' };
 /** Inserted text on one line: line breaks as a return mark, fields as their defaults' markup. */
 export const oneLine = (template: string) => template.replace(/\r?\n/g, ' ⏎ ');
 
@@ -44,10 +47,17 @@ export const oneLine = (template: string) => template.replace(/\r?\n/g, ' ⏎ ')
  * Management → Snippets: every snippet in one list. Team snippets are edited in place (Delete
  * inside the editor). "Words" shows another language's words for team snippets and fixed tags.
  */
-export function SnippetsSection() {
+export function SnippetsSection({
+  onUnsaved,
+}: {
+  /** Hears of an open form's unsaved edits, in words (null: none). */
+  onUnsaved?(what: string | null): void;
+}) {
   const [lang, setLang] = useState<Lang>('en');
   const [query, setQuery] = useState('');
   const [counts, setCounts] = useState<SnippetCounts | null>(null);
+  const [unsaved, setUnsaved] = useState<string | null>(null);
+  const { ask, dialog } = useUnsavedForm(unsaved, onUnsaved);
   const onCounts = useCallback((next: SnippetCounts | null) => setCounts(next), []);
   const tools = (
     <>
@@ -62,8 +72,12 @@ export function SnippetsSection() {
         aria-label="Words"
         value={lang}
         onChange={(event) => {
-          setLang(event.target.value as Lang);
-          setCounts(null);
+          const next = event.target.value as Lang;
+          // A form holds one language's words, so another language drops them.
+          ask(() => {
+            setLang(next);
+            setCounts(null);
+          });
         }}
       >
         {languages.map((value) => (
@@ -81,19 +95,35 @@ export function SnippetsSection() {
   );
   return (
     <section className={styles.section} aria-label="Snippets">
+      {dialog}
       {lang === 'en' ? (
-        <TeamList query={query} tools={tools} />
+        <TeamList query={query} tools={tools} onUnsaved={setUnsaved} />
       ) : (
         <>
           <div className={styles.sectionTools}>{tools}</div>
-          <SnippetWords key={lang} lang={lang} query={query} onCounts={onCounts} showScope />
+          <SnippetWords
+            key={lang}
+            lang={lang}
+            query={query}
+            onCounts={onCounts}
+            onUnsaved={setUnsaved}
+            showScope
+          />
         </>
       )}
     </section>
   );
 }
 
-function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
+function TeamList({
+  query,
+  tools,
+  onUnsaved,
+}: {
+  query: string;
+  tools: ReactNode;
+  onUnsaved(what: string | null): void;
+}) {
   const [team, setTeam] = useState<CustomSnippet[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<CustomSnippet | 'new' | null>(null);
@@ -107,6 +137,7 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
     kind: 'done' | 'conflict' | 'error';
   } | null>(null);
   const [source, setSource] = useState('');
+  const { ask, dialog } = useUnsavedForm(unsavedSnippet(editing, draft), onUnsaved);
   const mine = usePersonalSnippets(true);
   const root = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<string | null>(null);
@@ -166,11 +197,7 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
     list.filter((snippet) => except === 'new' || snippet.id !== except?.id).map((s) => s.label);
   function start(target: CustomSnippet | 'new') {
     setEditing(target);
-    setDraft(
-      target === 'new'
-        ? blank
-        : { label: target.label, keywords: target.keywords ?? '', template: target.template },
-    );
+    setDraft(target === 'new' ? blank : draftOf(target));
     setErrors({});
     setChecked(false);
     setDeleting(false);
@@ -202,13 +229,21 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
   const needle = query.trim().toLowerCase();
   const hit = (label: string, template: string, keywords = '') =>
     !needle || [label, template, keywords].some((text) => text.toLowerCase().includes(needle));
-  const shownTeam = list.filter((snippet) =>
-    hit(snippet.label, snippet.template, snippet.keywords),
+  // The one being edited stays, whatever the search says.
+  const shownTeam = list.filter(
+    (snippet) =>
+      (editing && editing !== 'new' && editing.id === snippet.id) ||
+      hit(snippet.label, snippet.template, snippet.keywords),
   );
 
   const form = editing && (
     <li className={styles.editRow}>
-      <form className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
+      <form
+        className={styles.form}
+        tabIndex={-1}
+        onSubmit={(event) => void submit(event)}
+        noValidate
+      >
         <SnippetFields
           draft={draft}
           errors={errors}
@@ -278,6 +313,7 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
 
   return (
     <div ref={root} className={styles.manager}>
+      {dialog}
       <div className={styles.toolbar}>
         <span className={styles.sectionTools}>{tools}</span>
         {team && missingSeeds.length > 0 && (
@@ -329,7 +365,7 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
           type="button"
           data-new
           disabled={busy || !team || editing === 'new'}
-          onClick={() => start('new')}
+          onClick={() => ask(() => start('new'))}
         >
           New snippet
         </button>
@@ -350,7 +386,9 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
       {loadError && <InlineAlert onRetry={reload}>{plainError(loadError)}</InlineAlert>}
       <ul className={styles.table} aria-label="Snippets">
         <li className={styles.tableHead} aria-hidden="true">
-          <span>Label · {shownTeam.length} snippets</span>
+          <span>
+            Label · {shownTeam.length} {shownTeam.length === 1 ? 'snippet' : 'snippets'}
+          </span>
           <span>Inserted text</span>
           <span>Search words</span>
           <span />
@@ -375,6 +413,7 @@ function TeamList({ query, tools }: { query: string; tools: ReactNode }) {
                   data-edit={snippet.id}
                   aria-label={`Edit ${snippet.label}`}
                   disabled={busy || !!editing}
+                  title={editing ? 'Save or cancel the open snippet first' : undefined}
                   onClick={() => start(snippet)}
                 >
                   Edit

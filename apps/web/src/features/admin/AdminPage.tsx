@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import type { Permissions } from '@clarity/core';
 import type { AiGrants } from '@clarity/core/aiAccess';
@@ -7,6 +7,8 @@ import { apiUrl } from '../../services/api';
 import { errorMessage } from '../../services/http';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
+import { Popover } from '../../ui/Popover';
+import { scaledPx } from '../../ui/scale';
 import {
   getPermissions,
   putPermissions,
@@ -15,12 +17,12 @@ import {
   type LoadedPermissions,
 } from '../../services/permissions';
 import { useAuthStore } from '../../stores/auth';
-import { setUnsavedWork } from '../../stores/leaveGuard';
+import { setUnsavedWork, type UnsavedWork } from '../../stores/leaveGuard';
 import { MarkTypes } from '../marks/MarkTypes';
 import { WorklistsManager } from '../queue/WorklistsMenu';
 import { SnippetsSection } from '../snippets/SnippetsSection';
 import { ManagementHeader, sectionOf } from './ManagementHeader';
-import { aiGrants, changeCount } from './permissions';
+import { aiGrants, changeCount, keepEdits, type Edited } from './permissions';
 import { TeamSection } from './TeamSection';
 import { WorklistsSection } from './WorklistsSection';
 import styles from './Admin.module.scss';
@@ -51,6 +53,10 @@ export function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  /** An open Marks or Snippets form's unsaved edits, in words; null when there are none. */
+  const [formWork, setFormWork] = useState<string | null>(null);
+  /** The edits a reload after a save conflict puts back where nobody else changed the same. */
+  const kept = useRef<{ base: Edited; mine: Edited } | null>(null);
   const permitted = user?.role === 'maintainer';
   useEffect(() => {
     if (!permitted || !apiUrl) return;
@@ -60,10 +66,19 @@ export function AdminPage() {
     void getPermissions(controller.signal)
       .then((value: LoadedPermissions) => {
         if (controller.signal.aborted) return;
-        setConfig(value.permissions);
+        const theirs: Edited = { permissions: value.permissions, grants: value.ai?.users };
+        const { edited, dropped } = kept.current
+          ? keepEdits(kept.current.base, kept.current.mine, theirs)
+          : { edited: theirs, dropped: [] };
+        kept.current = null;
+        setConfig(edited.permissions);
         setOriginal(value.permissions);
         setRevision(value.revision);
-        setGrants(value.ai?.users);
+        setGrants(edited.grants);
+        if (dropped.length)
+          setError(
+            `Someone else also changed ${new Intl.ListFormat('en').format(dropped)}. Your changes there were dropped.`,
+          );
         setLoadedGrants(value.ai);
         setStale(false);
       })
@@ -86,13 +101,23 @@ export function AdminPage() {
         )
       : 0;
   // Leaving Management with unsaved permission edits asks first (owner 2026-11-30); its own
-  // sections keep the draft. A tab close or reload gets the browser's prompt.
+  // sections keep that draft, but an open Marks or Snippets form only stays in its section. A tab
+  // close or reload gets the browser's prompt.
   useEffect(() => {
-    if (!changes) return;
-    setUnsavedWork({
-      what: `${changes} unsaved permission ${changes === 1 ? 'change' : 'changes'}`,
-      keeps: (pathname) => /^\/management(\/(team|marks|snippets|worklists))?\/?$/.test(pathname),
-    });
+    const permissionWork = changes
+      ? `${changes} unsaved permission ${changes === 1 ? 'change' : 'changes'}`
+      : null;
+    if (!permissionWork && !formWork) return;
+    const work: UnsavedWork = {
+      what: '',
+      keeps: (pathname) => {
+        const inside = /^\/management(?:\/(team|marks|snippets|worklists))?\/?$/.exec(pathname);
+        // The prompt names only what this way out would lose.
+        work.what = [!inside && permissionWork, formWork].filter(Boolean).join(' and ');
+        return !!inside && (!formWork || sectionOf(inside[1]) === section);
+      },
+    };
+    setUnsavedWork(work);
     const beforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
@@ -102,10 +127,12 @@ export function AdminPage() {
       setUnsavedWork(null);
       window.removeEventListener('beforeunload', beforeUnload);
     };
-  }, [changes]);
+  }, [changes, formWork, section]);
 
-  const loadingSkeleton = useSkeletonVisible(authLoading, 'Checking maintainer access...', true);
-  if (authLoading || loadingSkeleton)
+  // Reading the same sign-in again keeps the page, with whatever is being typed in it.
+  const checking = authLoading && !user;
+  const loadingSkeleton = useSkeletonVisible(checking, 'Checking maintainer access...', true);
+  if (checking || loadingSkeleton)
     return (
       <LoadingSkeleton
         label="Checking maintainer access..."
@@ -164,19 +191,51 @@ export function AdminPage() {
             ? `${changes} unsaved ${changes === 1 ? 'change' : 'changes'}`
             : 'No unsaved changes'}
       </span>
-      <button
-        type="button"
-        className={styles.button}
-        disabled={!changes || busy}
-        onClick={() => {
-          setConfig(original);
-          setGrants(loadedGrants?.users);
-          setError(null);
-          setNotice('Unsaved permission changes discarded.');
-        }}
-      >
-        Discard
-      </button>
+      {!changes || busy ? (
+        <button type="button" className={styles.button} disabled>
+          Discard
+        </button>
+      ) : (
+        // Asks in place, on two lines, like a tooltip's Discard (owner 2026-11-20).
+        <Popover
+          label="Discard permission changes"
+          trigger="Discard"
+          className={styles.button}
+          contain
+          width={scaledPx(320)}
+        >
+          {(close) => (
+            <div className={styles.discardAsk}>
+              <span>
+                Discard {changes} permission {changes === 1 ? 'change' : 'changes'}?
+              </span>
+              <div className={styles.editorActions}>
+                <button
+                  type="button"
+                  className={styles.remove}
+                  onClick={() => {
+                    close(false);
+                    setConfig(original);
+                    setGrants(loadedGrants?.users);
+                    setError(null);
+                    setNotice('Unsaved permission changes discarded.');
+                  }}
+                >
+                  Discard changes
+                </button>
+                <button
+                  type="button"
+                  className={styles.button}
+                  data-autofocus
+                  onClick={() => close()}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </Popover>
+      )}
       <button
         type="button"
         className={styles.primary}
@@ -227,10 +286,18 @@ export function AdminPage() {
           )}
           {stale && (
             <InlineAlert
-              onRetry={() => setReload((value) => value + 1)}
+              onRetry={() => {
+                if (config && original)
+                  kept.current = {
+                    base: { permissions: original, grants: loadedGrants?.users },
+                    mine: { permissions: config, grants },
+                  };
+                setReload((value) => value + 1);
+              }}
               retryLabel="Reload permissions"
             >
-              {permissionsChangedMessage}
+              Another maintainer saved permissions first. Reload permissions to get theirs: your
+              edits stay, except where they changed the same person or worklist.
             </InlineAlert>
           )}
           <SkeletonBoundary
@@ -260,8 +327,8 @@ export function AdminPage() {
           <WorklistsManager />
         </section>
       )}
-      {section === 'marks' && <MarkTypes />}
-      {section === 'snippets' && <SnippetsSection />}
+      {section === 'marks' && <MarkTypes onUnsaved={setFormWork} />}
+      {section === 'snippets' && <SnippetsSection onUnsaved={setFormWork} />}
     </article>
   );
 }

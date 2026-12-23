@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { globalNameIssue, type GlobalKind, type Lang } from '@clarity/core';
 import { languageLabel } from '../../languageLabels';
 import { Popover } from '../../ui/Popover';
@@ -12,6 +12,8 @@ const titles = {
 };
 export type GlobalAction = keyof typeof titles;
 
+export const emptyGlobal = { name: '', kind: 'variables' as GlobalKind, body: '' };
+
 /** Create, rename, and remove: each one changes a draft, saved with everything else. */
 export function GlobalActions({
   className,
@@ -24,6 +26,8 @@ export function GlobalActions({
   kind: currentKind,
   lang,
   nameTaken,
+  created,
+  onCreatedChange,
   onCreate,
   onRename,
   onRemove,
@@ -41,6 +45,9 @@ export function GlobalActions({
   lang: Lang;
   /** `renaming` leaves the open global out: it may keep its name. */
   nameTaken(kind: GlobalKind, name: string, renaming: boolean): boolean;
+  /** What is typed for a new global: it stays when the menu closes; Cancel and Create clear it. */
+  created: typeof emptyGlobal;
+  onCreatedChange(value: typeof emptyGlobal): void;
   onCreate(kind: GlobalKind, name: string, body: string): void;
   onRename(name: string): void;
   onRemove(): void;
@@ -51,13 +58,15 @@ export function GlobalActions({
   useLayoutEffect(() => {
     if (action) cancel.current?.focus();
   }, [action]);
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<GlobalKind>('variables');
-  const [body, setBody] = useState('');
+  // On a phone this stands in Editor tools: when those close, it is gone and no longer open.
+  useEffect(() => () => onOpenChange(false), [onOpenChange]);
+  const [renamed, setRenamed] = useState('');
   const [issue, setIssue] = useState('');
   const available = (Object.keys(titles) as GlobalAction[]).filter((value) => allowed[value]);
   if (!available.length) return null;
   const naming = action === 'create' || action === 'rename';
+  const { kind, body } = created;
+  const name = action === 'create' ? created.name : renamed;
   const label = action ? titles[action] : 'Global actions';
   const explanation: Record<GlobalAction, string> = {
     create: `Create a definition in ${languageLabel(lang)}. Tooltips can use it at once, and it is saved with them.`,
@@ -72,8 +81,10 @@ export function GlobalActions({
   };
   const submit = () => {
     if (!naming) return action === 'remove' ? onRemove() : onRemoveLanguage();
-    if (action === 'create') onCreate(kind, name, body);
-    else onRename(name);
+    if (action === 'create') {
+      onCreatedChange(emptyGlobal);
+      onCreate(kind, name, body);
+    } else onRename(name);
   };
   return (
     <Popover
@@ -96,8 +107,7 @@ export function GlobalActions({
               <button
                 key={value}
                 onClick={() => {
-                  setName(value === 'rename' ? current : '');
-                  setBody('');
+                  if (value === 'rename') setRenamed(current);
                   setIssue('');
                   setAction(value);
                 }}
@@ -116,7 +126,8 @@ export function GlobalActions({
               const problem =
                 naming && target
                   ? (globalNameIssue(target, name) ??
-                    (nameTaken(target, name, action === 'rename') && `Another global is already named ${name}`))
+                    (nameTaken(target, name, action === 'rename') &&
+                      `Another global is already named ${name}`))
                   : undefined;
               if (problem) {
                 setIssue(`${problem}.`);
@@ -134,7 +145,9 @@ export function GlobalActions({
                   required
                   value={name}
                   onChange={(e) => {
-                    setName(e.target.value);
+                    const next = e.target.value;
+                    if (action === 'create') onCreatedChange({ ...created, name: next });
+                    else setRenamed(next);
                     setIssue('');
                   }}
                 />
@@ -144,7 +157,12 @@ export function GlobalActions({
               <>
                 <label>
                   Kind{' '}
-                  <select value={kind} onChange={(e) => setKind(e.target.value as GlobalKind)}>
+                  <select
+                    value={kind}
+                    onChange={(e) =>
+                      onCreatedChange({ ...created, kind: e.target.value as GlobalKind })
+                    }
+                  >
                     <option value="variables">Variable</option>
                     <option value="titles">Title</option>
                     <option value="exports">Export</option>
@@ -152,14 +170,25 @@ export function GlobalActions({
                 </label>
                 <label>
                   Definition body{' '}
-                  <textarea value={body} onChange={(e) => setBody(e.target.value)} />
+                  <textarea
+                    value={body}
+                    onChange={(e) => onCreatedChange({ ...created, body: e.target.value })}
+                  />
                 </label>
               </>
             )}
             <p>{explanation[action]}</p>
             {issue && <p role="alert">{issue}</p>}
             <div className={styles.toolbar}>
-              <button type="button" ref={cancel} data-autofocus onClick={() => close()}>
+              <button
+                type="button"
+                ref={cancel}
+                data-autofocus
+                onClick={() => {
+                  if (action === 'create') onCreatedChange(emptyGlobal);
+                  close();
+                }}
+              >
                 Cancel
               </button>
               <button disabled={disabled}>{label}</button>
