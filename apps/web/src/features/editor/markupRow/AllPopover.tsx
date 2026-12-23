@@ -157,6 +157,8 @@ function AllList({
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
+            // The text takes the focus now: the same key must not type a line break into it.
+            event.preventDefault();
             const first = groups[0]?.entries[0];
             if (first) insert(first);
           }

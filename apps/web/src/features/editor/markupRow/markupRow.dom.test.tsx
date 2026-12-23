@@ -1499,6 +1499,15 @@ describe('the markup row', () => {
     act(() => void undo(view));
     expect(view.state.doc.toString()).toBe(`Gain ${tag} now`);
     expect(pressed()).toBe(id === 'icon:solar' ? null : 'true');
+    act(() => void redo(view));
+    expect(view.state.doc.toString()).toBe('Gain Scorch now');
+    const { from, to } = view.state.selection.main;
+    // Undo left the caret after an element's tag, so Redo leaves a caret there too.
+    expect(view.state.sliceDoc(from, to)).toBe(id === 'icon:solar' ? '' : 'Scorch');
+    expect(to).toBe(11);
+    if (id === 'icon:solar') return;
+    click(entryButton(id));
+    expect(view.state.doc.toString()).toBe(`Gain ${tag} now`);
   });
 
   it('takes back a tag that took in the icon before it, and one made without a selection', () => {
@@ -1516,6 +1525,21 @@ describe('the markup row', () => {
       expect(view.state.doc.toString()).toBe('Gain <solar/>Scorch');
       expect(view.state.selection.main).toMatchObject({ anchor: 5, head: 5 });
     }
+  });
+
+  it('Enter in the filter of All removes the tag and types nothing', () => {
+    const view = mount('Gain <bold Scorch />');
+    act(() => view.dispatch({ selection: { anchor: 13 } }));
+    click([...host.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent?.trim() === 'All')!);
+    const filter = document.body.querySelector<HTMLInputElement>('[data-all-popover] input')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(filter, 'bold text');
+      filter.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    act(() => void filter.dispatchEvent(enter));
+    expect(enter.defaultPrevented).toBe(true);
+    expect(view.state.doc.toString()).toBe('Gain Scorch');
   });
 
   it('leaves the tags of a press on several lines alone', () => {

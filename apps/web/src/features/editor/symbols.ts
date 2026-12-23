@@ -275,8 +275,19 @@ export function rememberMadeTag(view: EditorView, before: EditorState, name: str
 export function switchOffTag(view: EditorView, tag: TagRange) {
   const made = view.state.field(madeTag, false);
   if (!made) return untag(view, tag);
+  // The selected words stay out of the change, so Undo and Redo keep them selected.
+  const { from, to } = made.selection.main;
+  const [before, words, after] = [
+    made.text.slice(0, from - tag.from),
+    made.text.slice(from - tag.from, to - tag.from),
+    made.text.slice(to - tag.from),
+  ];
+  const at = view.state.sliceDoc(tag.openTo, tag.to).indexOf(words) + tag.openTo;
   view.dispatch({
-    changes: { from: tag.from, to: tag.to, insert: made.text },
+    changes: [
+      { from: tag.from, to: at, insert: before },
+      { from: at + words.length, to: tag.to, insert: after },
+    ],
     selection: made.selection,
     annotations: isolateHistory.of('full'),
   });
