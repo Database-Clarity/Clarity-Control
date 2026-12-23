@@ -38,13 +38,21 @@ const editorTop = (page) =>
     const rect = line?.getBoundingClientRect();
     return rect ? { top: Math.round(rect.top), left: Math.round(rect.left) } : null;
   });
+/** The preview's text comes in after the page: until then it shows placeholder lines. */
+const previewLoaded = (page) =>
+  page.locator('#shell-left [class*="_description_"]:not(:has([aria-busy="true"]))').waitFor();
 const noOverflow = async (page, label) => {
   const overflow = await page.evaluate(() => ({
     page: document.documentElement.scrollWidth - window.innerWidth,
     wide: [...document.querySelectorAll('body *')]
       .filter((el) => {
         const r = el.getBoundingClientRect();
-        return r.width > 0 && r.right > window.innerWidth + 1 && !el.closest('[hidden]');
+        if (!(r.width > 0 && r.right > window.innerWidth + 1) || el.closest('[hidden]'))
+          return false;
+        // What a row that scrolls sideways (the markup bar) holds past its own edge is reachable.
+        for (let box = el.parentElement; box; box = box.parentElement)
+          if (/auto|scroll/.test(getComputedStyle(box).overflowX)) return false;
+        return true;
       })
       .slice(0, 5)
       .map((el) => `${el.tagName}.${String(el.className).slice(0, 40)}`),
@@ -173,15 +181,17 @@ try {
     // The preview's own colours hold 4.5:1 on its surface in this theme.
     {
       const { context, page } = await open(theme, { width: 1280, height: 800 });
+      await previewLoaded(page);
       const worst = await previewContrast(page);
       assert.ok(worst && worst.ratio >= 4.5, `${theme}: preview contrast ${JSON.stringify(worst)}`);
       await context.close();
     }
 
-    // Symbols: one box size everywhere; the light theme draws the artwork's alpha as a mask over a
+    // Symbols: one box size (ammo is wider); the light theme draws the artwork's alpha as a mask over a
     // token fill, dark draws the artwork itself.
     {
       const { context, page } = await open(theme, { width: 1280, height: 800 });
+      await previewLoaded(page);
       const symbols = await page.evaluate(() =>
         [...document.querySelectorAll('[class*="_preview_"] span, [class*="_preview_"] div')]
           .map((el) => {
@@ -203,10 +213,15 @@ try {
           .filter(Boolean),
       );
       assert.ok(symbols.length >= 14, `symbols rendered (${symbols.length})`);
+      const ammo = ['primary', 'special', 'heavy'];
       assert.deepEqual(
-        [...new Set(symbols.map((s) => `${s.width}x${s.height}`))],
-        ['12px x 12px'.replace(' x ', 'x')],
-        'every symbol has the same width and height',
+        symbols
+          .filter(
+            (s) => s.height !== '12px' || s.width !== (ammo.includes(s.name) ? '16px' : '12px'),
+          )
+          .map((s) => `${s.name} ${s.width} x ${s.height}`),
+        [],
+        'every symbol has the same box, and the wide ammo artwork its own width',
       );
       for (const symbol of symbols.filter((s) => !['hunter', 'titan', 'warlock'].includes(s.name)))
         assert.deepEqual(
@@ -345,7 +360,8 @@ try {
       await page.locator('[data-notice-strip]').waitFor();
       for (const button of await page.locator('[data-notice-strip] button').all()) {
         const box = await button.boundingBox();
-        assert.ok(box.height >= 44, `phone notice target ${box.width}x${box.height}`);
+        // The compact touch size, 36 px (DESIGN.md, section 5).
+        assert.ok(box.height >= 36, `phone notice target ${box.width}x${box.height}`);
       }
       await noOverflow(page, 'phone notices');
       await page.screenshot({ path: out('phone-notices') });
