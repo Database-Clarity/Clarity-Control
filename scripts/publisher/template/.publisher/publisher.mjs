@@ -25535,6 +25535,22 @@ init_baseEnhanced();
 init_categoryKeys();
 init_braces();
 init_languages();
+
+// packages/core/src/englishFallback.ts
+init_map();
+var translationMaxAge = 90 * 24 * 60 * 60 * 1e3;
+function usesEnglishFallback(tooltip, language) {
+  const english = tooltip.text.en;
+  const translation = tooltip.text[language];
+  return Boolean(
+    language !== "en" && english && english.text.trim() !== "" && translation && (translation.sourceUpdatedAt !== void 0 && Date.parse(english.updatedAt) - Date.parse(translation.sourceUpdatedAt) > translationMaxAge || translation.text.includes("#{=") && numberTokens(translation.text).some((token2) => {
+      const retired2 = token2.id === void 0 ? void 0 : english.numbers?.retired[token2.id];
+      return retired2 === null || typeof retired2 === "object" && retired2.fallback.includes(language);
+    }))
+  );
+}
+
+// packages/core/src/exportLegacy.ts
 init_schemas3();
 init_aliases();
 init_associations();
@@ -27324,17 +27340,6 @@ function exportFacts(facts) {
     ...facts.itemHash === void 0 ? {} : { itemHash: facts.itemHash },
     ...facts.itemName === void 0 ? {} : { itemName: facts.itemName }
   };
-}
-var translationMaxAge = 90 * 24 * 60 * 60 * 1e3;
-function usesEnglishFallback(tooltip, language) {
-  const english = tooltip.text.en;
-  const translation = tooltip.text[language];
-  return Boolean(
-    language !== "en" && english && english.text.trim() !== "" && translation && (translation.sourceUpdatedAt !== void 0 && Date.parse(english.updatedAt) - Date.parse(translation.sourceUpdatedAt) > translationMaxAge || translation.text.includes("#{=") && numberTokens(translation.text).some((token2) => {
-      const retired2 = token2.id === void 0 ? void 0 : english.numbers?.retired[token2.id];
-      return retired2 === null || typeof retired2 === "object" && retired2.fallback.includes(language);
-    }))
-  );
 }
 function isLegacyAliasStub(entry) {
   return "aliasOf" in entry;
