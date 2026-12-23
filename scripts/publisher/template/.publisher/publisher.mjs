@@ -35738,6 +35738,18 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
     testNativeBaseEnhanced
   });
   if (lines2?.issue) throw new Error(lines2.issue);
+  if (lines2)
+    for (const { kind: kind2, to } of renames) {
+      const line = removed.find((line2) => line2.kind === kind2 && line2.name === to);
+      const reader2 = line && keptReader(line, removed, lines2.age, liveDocs, previous, selected);
+      if (reader2) {
+        const [by, lang] = reader2;
+        const name2 = typeof by === "number" ? `Tooltip ${live.perks[by]?.name || by}` : by;
+        throw new Error(
+          `${name2} (${lang}) still uses ${to}, which was removed in English. Choose a different name, or publish that translation without it.`
+        );
+      }
+    }
   const source2 = (hash2) => {
     const row = live.perks[hash2];
     const document = publishedDocs.get(row && "aliasOf" in row ? row.aliasOf : hash2);
@@ -35770,6 +35782,23 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
     rewritten,
     ...lines2 && { age: lines2.age }
   };
+}
+function keptReader({ kind: kind2, name: name2, kept }, removed, { lines: lines2, scope }, documents, previous, selected) {
+  if (kind2 === "tooltip") return;
+  const keeps = (...texts) => texts.every((text = "") => globalReferenceSpans(text, kind2).some((use) => use.name === name2));
+  for (const lang of Object.keys(kept)) {
+    for (const before of documents) {
+      if (scope.removed?.includes(before.hash)) continue;
+      const after = scope.documents.find(({ hash: hash2 }) => hash2 === before.hash) ?? before;
+      const text = (document, own2) => withRemovedLines(document, own2).text[lang]?.text;
+      if (keeps(text(before, removed), text(after, lines2))) return [before.hash, lang];
+    }
+    const body2 = (id, entry, own2) => (entry?.tombstone ? void 0 : entry?.definitions[lang]?.body) ?? own2.find((line) => line.kind !== "tooltip" && line.id === id)?.kept[lang];
+    for (const [id, before] of previous) {
+      const after = selected.find((entry) => entry.id === id) ?? before;
+      if (keeps(body2(id, before, removed), body2(id, after, lines2))) return [before.name, lang];
+    }
+  }
 }
 function releaseLines(pub, tree, live, scope, input2) {
   const stored = input2.lines ?? removedLinesAt(pub, tree);
