@@ -20639,7 +20639,7 @@ var init_baseEnhanced = __esm({
     init_categoryKeys();
     enhancedMarkupType = "Weapon Trait Enhanced";
     baseEnhancedMessage = "Use {{base}{enhanced}} with two nonempty inline arms on one line; pairs cannot nest.";
-    baseEnhancedPublishMessage = "Base/enhanced markup needs the new converter; it can be pushed after cut-over";
+    baseEnhancedPublishMessage = "Base/enhanced markup cannot be published now: the installed converter or publisher does not allow it";
     unfinishedBaseEnhanced = (text) => scanBaseEnhanced(text).issues;
   }
 });
@@ -25554,7 +25554,6 @@ init_braces();
 init_numberSlots();
 init_freeze();
 init_map();
-init_numberFormat();
 init_elementTags();
 init_lines();
 init_prepare();
@@ -25565,10 +25564,10 @@ function parseMarkup(text, globals2 = { variables: "", titles: "" }, options) {
   return parseOrdinary(text, globals2);
 }
 function parseOrdinary(text, globals2, indexed = false) {
-  const numbered2 = !!globals2.numberInput && text.includes("#{=");
+  const input2 = globals2.numberInput;
   const numberIssues = [];
-  if (numbered2) {
-    const input2 = globals2.numberInput;
+  if (input2) globals2 = { ...globals2, lang: input2.fallback ? "en" : globals2.lang ?? input2.lang };
+  if (input2 && text.includes("#{=")) {
     if (input2.issue) numberIssues.push({ severity: "error", message: input2.issue });
     const tokens = numberTokens(text);
     if (input2.fallback || tokens.some((token2) => token2.id !== void 0 && input2.values.get(token2.id) === null))
@@ -25601,12 +25600,11 @@ function parseOrdinary(text, globals2, indexed = false) {
     if (marked2 !== source2) tagged = true;
     return lowerDelimitedMarkup(marked2);
   };
-  const tinted = parseWith(text, globals2, mark, numbered2, indexed);
+  const tinted = parseWith(text, globals2, mark, indexed);
   const parsed = tagged ? parseWith(
     text,
     globals2,
     (source2) => lowerDelimitedMarkup(lowerElementTags(lowerExoticMarkup(clean(source2)))),
-    numbered2,
     indexed
   ) : tinted;
   const lines2 = tagged && JSON.stringify(untinted(tinted.lines)) === JSON.stringify(untinted(parsed.lines)) ? tinted.lines : parsed.lines;
@@ -25737,7 +25735,7 @@ function untinted(lines2) {
     }
   }));
 }
-function parseWith(text, globals2, lower2, numbered2 = false, indexed = false) {
+function parseWith(text, globals2, lower2, indexed = false) {
   const diagnostics = [];
   text = lower2(text);
   globals2 = {
@@ -25748,8 +25746,6 @@ function parseWith(text, globals2, lower2, numbered2 = false, indexed = false) {
       imports: new Proxy(globals2.imports, {
         get(target, key, receiver) {
           const value2 = Reflect.get(target, key, receiver);
-          if (typeof key === "string" && globals2.numberInput?.hasImportedNumbers?.(key))
-            numbered2 = true;
           return typeof value2 === "string" ? lower2(value2) : value2;
         }
       })
@@ -25757,7 +25753,6 @@ function parseWith(text, globals2, lower2, numbered2 = false, indexed = false) {
   };
   const prepared = prepareMarkup(text, globals2, diagnostics);
   const tidy = (text2) => indexed ? normalizeMarkupWhitespace(text2.replace(/\uE100w[a-zA-Z0-9]+\uE101\uE100\uE101/g, "")) : text2;
-  const format = (text2) => numbered2 && globals2.lang === void 0 ? formatNumbers(text2, globals2.numberInput?.lang) : text2;
   const titleBodies = prepared.nativeTitles ? Object.entries(prepared.titles).map(
     ([name2, content]) => prepared.nativeTitles[name2] ? prepareNativeTitle(prepared.nativeTitles[name2], globals2) : prepareMarkup(content, globals2, []).text
   ) : Object.values(prepared.titles).map((content) => prepareMarkup(content, globals2, []).text);
@@ -25776,10 +25771,10 @@ function parseWith(text, globals2, lower2, numbered2 = false, indexed = false) {
         diagnostics.push({ severity: "warning", message: `Unknown variable ${variable}.` });
       }
     }
-    titles[name2] = parseLines(format(tidy(body2)), {}, globals2);
+    titles[name2] = parseLines(tidy(body2), {}, globals2);
   }
   return {
-    lines: parseLines(format(tidy(prepared.text)), titles, globals2),
+    lines: parseLines(tidy(prepared.text), titles, globals2),
     diagnostics
   };
 }
@@ -30766,7 +30761,7 @@ init_categoryKeys();
 // packages/core/src/setBonus.ts
 var setBonusCategoryId = "armor-set-bonus";
 var setBonusLegacyType = "Armor Set Bonus";
-var setBonusHoldMessage = "Set bonuses need the new converter; they can be pushed after cut-over";
+var setBonusHoldMessage = "Set bonuses cannot be published now: the installed converter or publisher does not allow it";
 var isSetBonusType = (type) => type === setBonusCategoryId || type === setBonusLegacyType;
 var isHeldSetBonus = (tooltip, facts) => isSetBonusType(facts ? facts.type : tooltip.custom?.categoryId);
 
@@ -31888,7 +31883,6 @@ function libraryDrafts(tooltips, drafts) {
 
 // apps/web/src/services/tooltipImports.ts
 var numberInputs = /* @__PURE__ */ new Map();
-var numberedImports = /* @__PURE__ */ new WeakMap();
 var numberGlobals = /* @__PURE__ */ new WeakMap();
 function previewNumberGlobals(tooltip, lang, globals2) {
   if (lang === "en" || !tooltip?.text.en) return globals2;
@@ -31920,8 +31914,7 @@ function previewNumberGlobals(tooltip, lang, globals2) {
         // Only the deferred parser reads this; constructing editor globals never scans a draft.
         get fallback() {
           return usesEnglishFallback(tooltip, lang);
-        },
-        hasImportedNumbers: (hash2) => !!globals2.imports && !!numberedImports.get(globals2.imports)?.(hash2)
+        }
       }
     };
     byLanguage.set(lang, result);
@@ -31995,10 +31988,6 @@ function tooltipImports(tooltips, drafts, lang, aliases, options) {
         }
       }
     );
-    numberedImports.set(
-      proxy2,
-      (key) => lang !== "en" && !!tooltipAt2(key)?.text[lang]?.text.includes("#{=")
-    );
     return proxy2;
   }
   let byAliases = savedImports.get(tooltips);
@@ -32066,15 +32055,11 @@ function tooltipImports(tooltips, drafts, lang, aliases, options) {
       }
     }
   );
-  numberedImports.set(
-    proxy,
-    (key) => lang !== "en" && !!tooltipAt(key)?.text[lang]?.text.includes("#{=")
-  );
   return proxy;
 }
 function importGlobals(data, source2, lang) {
   const imports = tooltipImports(data?.bundle.tooltips ?? {}, source2, lang, data?.aliases ?? {});
-  return { variables: imports[2] ?? "", titles: imports[3] ?? "", imports };
+  return { variables: imports[2] ?? "", titles: imports[3] ?? "", imports, lang };
 }
 
 // apps/web/src/features/navigation/canonicalHash.ts
