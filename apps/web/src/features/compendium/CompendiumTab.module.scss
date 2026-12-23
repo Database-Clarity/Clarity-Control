@@ -1,4 +1,5 @@
 // The Compendium tab: a dense review workspace (header line, detail, one action bar).
+@use '../../data/variables' as theme;
 @use '../../ui/controls';
 @use '../../ui/stepper';
 
@@ -591,6 +592,11 @@ p.muted {
 
   a {
     color: var(--link);
+    @include theme.mobile-or-coarse {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--tap);
+    }
   }
 }
 
