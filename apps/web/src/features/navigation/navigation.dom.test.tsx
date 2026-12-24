@@ -22,7 +22,7 @@ import { setUnsavedWork } from '../../stores/leaveGuard';
 import { ShellOverlay } from './ShellOverlay';
 import { ShellSlot, ShellSlotHost, ShellSlotsProvider } from './ShellSlots';
 import { picker } from './finderPicker.testUtils';
-import { beginSteppingFrame, disposeSteppingActivity, holdSteppingKey, publishSteppingTarget, pulseStepping, recordSteppingWorkspaceWork, useSteppingActivity } from './steppingActivity';
+import { beginSteppingFrame, disposeSteppingActivity, holdSteppingKey, publishSteppingTarget, pulseStepping, recordSteppingWorkspaceWork, settleStepping, useSteppingActivity } from './steppingActivity';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TooltipPreview } from '../preview/TooltipPreview';
 import { editorName, exoticPiece, listName, navigationGroups, sharesAllOwners } from './catalog';
@@ -1912,6 +1912,31 @@ describe('physical navigation key holds', () => {
 });
 
 
+it('pauses the panels with the first document of a gesture, until the gesture ends', () => {
+  vi.useFakeTimers();
+  const paused = () => useSteppingActivity.getState().documentStepping;
+  try {
+    pulseStepping();
+    const finish = beginSteppingFrame();
+    // The header's frame: the panels still belong to the entry they show.
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
+    expect(paused()).toBe(false);
+    finish();
+    vi.advanceTimersByTime(39);
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
+    expect(paused()).toBe(true);
+    // A next notch whose document waits again does not wake them in between.
+    pulseStepping();
+    useSteppingActivity.setState({ deferWorkspace: true });
+    beginSteppingFrame()();
+    expect(paused()).toBe(true);
+    settleStepping();
+    expect(paused()).toBe(false);
+  } finally {
+    disposeSteppingActivity();
+    vi.useRealTimers();
+  }
+});
 it.each([false, true])('disposes pending activity and quiet work (held: %s)', (held) => {
   vi.useFakeTimers();
   const land = vi.fn();
@@ -1926,6 +1951,7 @@ it.each([false, true])('disposes pending activity and quiet work (held: %s)', (h
   expect(useSteppingActivity.getState()).toEqual({
     active: false,
     deferWorkspace: false,
+    documentStepping: false,
     target: undefined,
   });
   window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowDown' }));

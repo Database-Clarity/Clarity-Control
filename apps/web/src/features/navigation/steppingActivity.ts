@@ -2,14 +2,27 @@ import { create } from 'zustand';
 import { flushSync } from 'react-dom';
 
 /** Lower-priority sheet/history work waits while editor and preview step live. */
-export const useSteppingActivity = create<{
+interface SteppingActivity {
   active: boolean;
   deferWorkspace: boolean;
+  /**
+   * True from the first document a gesture shows until the gesture ends. The panels around the
+   * text pause with that document: before it, they still belong to the entry they show.
+   */
+  documentStepping: boolean;
   target?: string;
-}>(() => ({
+}
+export const useSteppingActivity = create<SteppingActivity>(() => ({
   active: false,
   deferWorkspace: false,
+  documentStepping: false,
 }));
+function setActivity(next: Partial<Pick<SteppingActivity, 'active' | 'deferWorkspace'>>) {
+  useSteppingActivity.setState((state) => {
+    const { active, deferWorkspace } = { ...state, ...next };
+    return { ...next, documentStepping: active && (state.documentStepping || !deferWorkspace) };
+  });
+}
 let previousFrameWork = 0;
 let workspaceWork = 0;
 let lastInputAt = -Infinity;
@@ -118,7 +131,7 @@ function catchUp() {
     return;
   }
   const started = performance.now();
-  flushSync(() => useSteppingActivity.setState({ deferWorkspace: false }));
+  flushSync(() => setActivity({ deferWorkspace: false }));
   previousFrameWork = performance.now() - started;
 }
 
@@ -170,7 +183,7 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
       if (activityFrame !== frame) return;
       activityFrame = undefined;
       if (!burst) return;
-      if (!useSteppingActivity.getState().active) useSteppingActivity.setState({ active: true });
+      if (!useSteppingActivity.getState().active) setActivity({ active: true });
       if (useSteppingActivity.getState().deferWorkspace) catchUp();
     });
     activityFrame = frame;
@@ -192,7 +205,7 @@ export function settleStepping() {
   const land = landLatest;
   landLatest = undefined;
   resumeLatest = undefined;
-  useSteppingActivity.setState({ active: false, deferWorkspace: false });
+  setActivity({ active: false, deferWorkspace: false });
   land?.();
   clearSteppingTarget();
 }
@@ -206,10 +219,7 @@ export function beginSteppingFrame() {
     inputPending() ||
     ((previousFrameWork > 16 || workspaceWork > 16 || fastInput) &&
       started - lastInputAt < admissionGap());
-  useSteppingActivity.setState({
-    active: true,
-    deferWorkspace,
-  });
+  setActivity({ active: true, deferWorkspace });
   const first = firstFrame;
   return () => {
     firstFrame = false;
@@ -277,5 +287,6 @@ export function disposeSteppingActivity() {
   previousFrameWork = workspaceWork = 0;
   lastInputAt = -Infinity;
   fastInput = firstFrame = false;
-  useSteppingActivity.setState({ active: false, deferWorkspace: false, target: undefined });
+  setActivity({ active: false, deferWorkspace: false });
+  useSteppingActivity.setState({ target: undefined });
 }
