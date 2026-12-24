@@ -626,6 +626,43 @@ describe('Unsaved work in Management', () => {
     expect(alerts()).toContain('Neu was not added. Offline');
   });
 
+  it('asks before leaving while a person is still being looked up', async () => {
+    let found!: (account: { id: number; login: string }) => void;
+    let fail!: () => void;
+    vi.mocked(permissionsApi.resolveGitHubLogin).mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          found = resolve;
+          fail = () => reject(new Error('Offline'));
+        }),
+    );
+    await mount('/management/team');
+    const add = async () => {
+      await click('Add person');
+      const login = document.querySelector<HTMLInputElement>('input[aria-label="GitHub login"]')!;
+      await type(login, 'Neu');
+      await click('Trial editor');
+      await act(async () => login.form!.requestSubmit());
+    };
+    await add();
+    expect(unloadAsks()).toBe(true);
+    await click('Translations');
+    expect(dialog()?.textContent).toContain('1 unsaved permission change');
+    expect(path()).toBe('/management/team');
+    // Nobody was found: nothing is left to lose.
+    await act(async () => fail());
+    expect(dialog()).toBeNull();
+    expect(unloadAsks()).toBe(false);
+    await click('Add person');
+    await add();
+    await click('Translations');
+    // The answer comes under the question, which stays: the person is a change now.
+    await act(async () => found({ id: 9, login: 'Neu' }));
+    expect(dialog()?.textContent).toContain('1 unsaved permission change');
+    await click('Stay');
+    expect(people()).toContain('Neu');
+  });
+
   it('signing out asks before it drops a form or permission changes', async () => {
     const signOut = vi.fn(() => useAuthStore.setState({ user: null }));
     await mount('/management/team');
