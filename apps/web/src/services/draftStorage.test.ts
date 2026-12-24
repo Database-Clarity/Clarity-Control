@@ -223,7 +223,7 @@ it('writes drafts without turning any into text, and still sees every change of 
 
   // One word, one field, one draft more, one less: none is ever written over.
   const last = { ...drafts, 10: draft(10, 'Edited again') };
-  const { 59: _gone, ...fewer } = last;
+  const fewer = Object.fromEntries(Object.entries(last).slice(1));
   for (const theirs of [
     { ...last, 59: draft(59, 'draft') },
     { ...last, 59: { ...draft(59), changedAt: '2026-12-01T00:00:00Z' } },
