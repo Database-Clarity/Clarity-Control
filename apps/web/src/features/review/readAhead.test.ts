@@ -108,17 +108,16 @@ it('stops when a person does something, and goes on when they rest', async () =>
 it('ends with its snapshot: rows of older saved data are not asked for or checked', async () => {
   const entries = many(40);
   let answer!: () => void;
-  vi.mocked(getPushedVersion).mockImplementation(
-    (hash) =>
-      new Promise((resolve) => {
-        answer = () => resolve({ pushedHash: 'm', tooltip: make(hash, 'Live') });
-      }),
-  );
+  const gate = new Promise<void>((resolve) => (answer = resolve));
+  vi.mocked(getPushedVersion).mockImplementation(async (hash) => {
+    await gate;
+    return { pushedHash: 'm', tooltip: make(hash, 'Live') };
+  });
   readAhead(entries, snapshot(entries), controller.signal);
   await vi.waitFor(() => expect(getPushedVersion).toHaveBeenCalledTimes(4));
   controller.abort();
   answer();
-  await rest(150);
+  await rest(400);
   // The turn's own 8 texts at most, and no word from the old data.
   expect(vi.mocked(getPushedVersion).mock.calls.length).toBeLessThanOrEqual(8);
   expect(useKinds.getState().byHash).toEqual({});

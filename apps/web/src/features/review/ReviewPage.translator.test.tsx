@@ -30,6 +30,7 @@ import { publishedOf } from './globalRows';
 import { laneEntries } from './lanes';
 import { loadPublished, publishedRows, resetPublished, usePublished } from './published';
 import { useReviewQueue } from './queueStore';
+import { readAhead } from './readAhead';
 import { ReviewPage } from './ReviewPage';
 import { useReviewSession } from './session';
 
@@ -1058,27 +1059,43 @@ it('sends nothing while another sign-in is settling', async () => {
   expect(usePublishState.getState().ops).toHaveLength(1);
 });
 
-it('folds a translation on a migration leftover, and lists it while anything else waits too', async () => {
-  // Current has aliases that the live marker of 10 and 40 does not name yet.
-  vi.mocked(loadGenerator).mockResolvedValue({
-    ...(await loadGenerator()),
-    aliases: { 11: { to: 10, kind: 'frame' }, 41: { to: 40, kind: 'frame' } },
-  });
-  bundle.translationPublish!.only = { tooltips: [30], globals: [] };
-  bundle.tooltips[40] = { ...saved[40]!, associated: [{ hash: 10, kind: 'related' as const }] };
-  let release = () => {};
-  historyGate = (hash) => (hash === 10 ? new Promise((done) => (release = done)) : undefined);
-  await signIn(editor);
-  await mount();
-  // Nothing leaves the list before it is proved, and one slow answer holds up no other row.
-  expect(rowKeys()).toEqual(['10', '20', '40']);
-  await waitFor(() => expect(usePublished.getState().byHash[40]?.status).toBe('ready'));
-  expect(rowKeys()).toEqual(['10', '20', '40']);
-  release();
-  // 40 also has an association: it stays.
-  await waitFor(() => expect(rowKeys()).toEqual(['20', '40']));
-  expect(host.textContent).toContain('2 translations hidden: translators publish them.');
-});
+it.each([
+  ['', false],
+  [', also when reading ahead gets the same answer', true],
+])(
+  'folds a translation on a migration leftover, and lists it while anything else waits too%s',
+  async (_, ahead) => {
+    // Current has aliases that the live marker of 10 and 40 does not name yet.
+    vi.mocked(loadGenerator).mockResolvedValue({
+      ...(await loadGenerator()),
+      aliases: { 11: { to: 10, kind: 'frame' }, 41: { to: 40, kind: 'frame' } },
+    });
+    bundle.translationPublish!.only = { tooltips: [30], globals: [] };
+    bundle.tooltips[40] = { ...saved[40]!, associated: [{ hash: 10, kind: 'related' as const }] };
+    let release = () => {};
+    historyGate = (hash) => (hash === 10 ? new Promise((done) => (release = done)) : undefined);
+    await signIn(editor);
+    const { load } = useDataStore.getState();
+    if (ahead) {
+      await load();
+      const data = useDataStore.getState().data!;
+      // The page opens on the list that is being read ahead.
+      useDataStore.setState({ load: async () => {} });
+      readAhead((await prepareReviewQueue(data))!, data, new AbortController().signal);
+      await waitFor(() => expect(usePublished.getState().byHash[10]?.status).toBe('loading'));
+    }
+    await mount();
+    useDataStore.setState({ load });
+    // Nothing leaves the list before it is proved, and one slow answer holds up no other row.
+    expect(rowKeys()).toEqual(['10', '20', '40']);
+    await waitFor(() => expect(usePublished.getState().byHash[40]?.status).toBe('ready'));
+    expect(rowKeys()).toEqual(['10', '20', '40']);
+    release();
+    // 40 also has an association: it stays.
+    await waitFor(() => expect(rowKeys()).toEqual(['20', '40']));
+    expect(host.textContent).toContain('2 translations hidden: translators publish them.');
+  },
+);
 
 it.each(['editor', 'maintainer'] as const)(
   'folds the rows where only translations wait into one line for an %s',

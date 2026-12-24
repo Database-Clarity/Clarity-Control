@@ -1,4 +1,10 @@
-import { languages, showcaseGlobals, showcaseTooltipHash, type Lang, type Tooltip } from '@clarity/core';
+import {
+  languages,
+  showcaseGlobals,
+  showcaseTooltipHash,
+  type Lang,
+  type Tooltip,
+} from '@clarity/core';
 import { create } from 'zustand';
 import { isPendingLink } from '../../services/pendingCopy';
 import type { EditorData } from '../../stores/data';
@@ -73,9 +79,7 @@ export function rowWord(
   classification: Classification | undefined,
 ): RowWord | undefined {
   const associations = rowAssociations(entry, published);
-  return classification || associations
-    ? { kind: classification?.kind, associations }
-    : undefined;
+  return classification || associations ? { kind: classification?.kind, associations } : undefined;
 }
 
 export interface Classification {

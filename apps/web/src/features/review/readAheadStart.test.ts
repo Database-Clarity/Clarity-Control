@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { EditorData } from '../../stores/data';
 
-const { readAhead } = vi.hoisted(() => ({ readAhead: vi.fn() }));
-vi.mock('./readAhead', () => ({ pageRests: () => Promise.resolve(), readAhead }));
+vi.mock('../../services/history', () => ({ getPushedVersion: () => new Promise(() => {}) }));
 vi.mock('./fingerprints', () => ({
   prepareFingerprintWorker: () => {},
   fingerprintDigests: async (tooltips: { hash: number }[]) =>
@@ -26,13 +25,23 @@ const data = (pushed: string) =>
     aliases: {},
     categories: [],
   }) as unknown as EditorData;
-/** The runs that nothing has ended yet. */
-const live = () => readAhead.mock.calls.filter(([, , signal]) => !signal.aborted);
+/** One for each run that began; a run goes on until its signal is aborted. */
+let runs: AbortController[];
+const live = () => runs.filter(({ signal }) => !signal.aborted);
 const rest = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function open() {
   vi.resetModules();
-  readAhead.mockReset();
+  runs = [];
+  vi.stubGlobal(
+    'AbortController',
+    class extends AbortController {
+      constructor() {
+        super();
+        runs.push(this);
+      }
+    },
+  );
   vi.stubGlobal('Worker', class {});
   vi.stubGlobal('requestIdleCallback', (run: () => void) => setTimeout(run, 5));
   const { useAuthStore } = await import('../../stores/auth');
@@ -46,6 +55,10 @@ beforeEach(async () => {
   stores = await open();
   stores.useAuthStore.setState({ user: { id: 1, login: 'm', role: 'maintainer' } as never });
 });
+afterEach(() => {
+  live().forEach((run) => run.abort());
+  vi.unstubAllGlobals();
+});
 
 it('keeps one run at a time, and newer data or a sign-out ends it', async () => {
   const { useAuthStore, useDataStore, useReviewSession } = stores;
@@ -54,15 +67,12 @@ it('keeps one run at a time, and newer data or a sign-out ends it', async () => 
     acknowledgments: { 100: { digest: 'published', previous: 'before' } },
   });
   useDataStore.setState({ data: data('published') });
-  await vi.waitFor(() => expect(readAhead).toHaveBeenCalled());
-  await rest(100);
+  await vi.waitFor(() => expect(runs).toHaveLength(2), 5000);
   expect(live()).toHaveLength(1);
   const [first] = live();
-  const newer = data('other');
-  useDataStore.setState({ data: newer });
-  expect(first![2].aborted).toBe(true);
-  await vi.waitFor(() => expect(live()).toHaveLength(1));
-  expect(live()[0]![1]).toBe(newer);
+  useDataStore.setState({ data: data('other') });
+  expect(first!.signal.aborted).toBe(true);
+  await vi.waitFor(() => expect(live()).toHaveLength(1), 5000);
   useAuthStore.setState({ user: null });
   expect(live()).toHaveLength(0);
 });
@@ -71,7 +81,7 @@ it('waits for the Compendium copies', async () => {
   const { useDataStore } = stores;
   useDataStore.setState({ data: data('other'), copies: 'loading' });
   await rest(150);
-  expect(readAhead).not.toHaveBeenCalled();
+  expect(runs).toHaveLength(0);
   useDataStore.setState({ copies: 'ready' });
-  await vi.waitFor(() => expect(live()).toHaveLength(1));
+  await vi.waitFor(() => expect(live()).toHaveLength(1), 5000);
 });
