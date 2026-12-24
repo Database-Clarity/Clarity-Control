@@ -733,36 +733,33 @@ describe("http", () => {
 afterEach(() => vi.unstubAllGlobals());
 
 
-/** The validation worker, run on this thread. */
-class ValidationWorker {
-  static checked: string[] = [];
-  onmessage?: (event: { data: unknown }) => void;
-  postMessage({ id, kind, bytes }: { id: number; kind: 'items'; bytes: ArrayBuffer }) {
-    ValidationWorker.checked.push(kind);
-    queueMicrotask(() => {
-      try {
-        this.onmessage?.({ data: { id, bytes: validateJsonBytes(kind, bytes) } });
-      } catch (error) {
-        this.onmessage?.({ data: { id, error: String(error) } });
-      }
-    });
-  }
-}
-beforeEach(() => {
-  ValidationWorker.checked = [];
-  vi.stubGlobal('Worker', ValidationWorker);
-});
-
 it('offloads known large schemas while preserving validation and custom schemas', async () => {
+  const posted = vi.fn();
+  class ValidationWorker {
+    onmessage?: (event: { data: unknown }) => void;
+    postMessage(message: { id: number; kind: 'items'; bytes: ArrayBuffer }) {
+      posted(message.kind);
+      queueMicrotask(() => {
+        try {
+          this.onmessage?.({
+            data: { id: message.id, bytes: validateJsonBytes(message.kind, message.bytes) },
+          });
+        } catch (error) {
+          this.onmessage?.({ data: { id: message.id, error: String(error) } });
+        }
+      });
+    }
+  }
+  vi.stubGlobal('Worker', ValidationWorker);
   vi.stubGlobal(
     'fetch',
     vi.fn().mockImplementation(async () => Response.json({ 42: { hash: 43 } })),
   );
   await expect(fetchJson('/items.json', itemsSchema)).rejects.toThrow();
-  expect(ValidationWorker.checked).toEqual(['items']);
+  expect(posted).toHaveBeenCalledWith('items');
   // The URL alone must never select a different schema.
   await expect(fetchJson('/items.json', z.object({ custom: z.string() }))).rejects.toThrow();
-  expect(ValidationWorker.checked).toHaveLength(1);
+  expect(posted).toHaveBeenCalledTimes(1);
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })));
   await expect(fetchOptionalJson('/optional', itemsSchema)).resolves.toBeUndefined();
 });
@@ -823,7 +820,6 @@ it('reports a failed early request from the load that takes it, and then asks ag
   requestData(Promise.resolve());
   await expect(load()).rejects.toThrow('HTTP 503');
 });
-
 
 it('turns raw browser fetch failures into a plain retry message', () => {
   for (const raw of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch']) {
