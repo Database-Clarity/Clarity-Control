@@ -369,7 +369,7 @@ const FinderOptions = memo(function FinderOptions({
     viewportStore.getSnapshot,
   );
   const { rowHeight } = rowProps;
-  const keys = useRef({ start: 0, from: 0 }).current;
+  const drawn = useRef({ start: 0, keys: [] as number[], next: 0 }).current;
   const option = (row: Row, index: number, key: string | number = row.key) => (
     <FinderOption
       {...rowProps}
@@ -404,17 +404,25 @@ const FinderOptions = memo(function FinderOptions({
         : Math.max(baseTop, targetTop + rowHeight - viewport.height)
       : viewport.top;
   const { start, end } = finderWindow(rows.length, rowHeight, viewport.height, renderTop);
-  // A row that stays keeps its key, so scrolling never touches it again. A jump past every
-  // drawn row keeps the elements and gives them the new rows, still in the same order.
-  if (Math.abs(start - keys.start) >= end - start) keys.from += start - keys.start;
-  keys.start = start;
+  // A row that stays keeps its key and is not touched. Downward, the rows that left come back
+  // at the end. Upward that would make React put every other row in again, so those are new.
+  // A jump past every drawn row fills all elements in place.
+  const size = end - start;
+  const moved = start - drawn.start;
+  const fresh = (count: number) => Array.from({ length: count }, () => drawn.next++);
+  const kept = drawn.keys.slice(0, size);
+  const keys = [...kept, ...fresh(size - kept.length)];
+  if (moved > 0 && moved < size) keys.push(...keys.splice(0, moved));
+  else if (moved < 0 && -moved < size) keys.unshift(...fresh(-moved));
+  drawn.keys = keys.slice(0, size);
+  drawn.start = start;
   const indexes = new Set(Array.from({ length: end - start }, (_, i) => start + i));
   if (rows[active]) indexes.add(active);
   return (
     <FinderVirtualRows height={rows.length * rowHeight}>
       {[...indexes]
         .sort((a, b) => a - b)
-        .map((index) => option(rows[index], index, index - keys.from))}
+        .map((index) => option(rows[index], index, drawn.keys[index - start] ?? 'active'))}
     </FinderVirtualRows>
   );
 });

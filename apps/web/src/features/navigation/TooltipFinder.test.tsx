@@ -588,13 +588,15 @@ describe('tooltip finder combobox', () => {
       return nodes.length;
     };
     await scrollTo(400);
+    // Each row that comes and each that goes.
     expect(await moved(401)).toBe(2);
     expect(await moved(405)).toBe(8);
     expect(await moved(404)).toBe(2);
     expect(await moved(400)).toBe(8);
-    // A jump fills the elements it has, in place; only the highlighted row far above is new.
-    expect(await moved(700)).toBe(2);
-    expect(await moved(200)).toBe(2);
+    expect(await moved(401)).toBe(2);
+    // A jump fills the elements it has, in place.
+    expect(await moved(700)).toBe(0);
+    expect(await moved(200)).toBe(0);
   });
   it('fills a large thumb destination and commits the landed row', async () => {
     const many = {
