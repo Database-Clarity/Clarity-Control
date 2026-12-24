@@ -124,9 +124,11 @@ export default defineConfig({
             ) {
               chunk.dynamicImports.forEach(visit);
             }
-            // The app waits for the item facts before it starts (manifestFacts.ts).
-            if (chunk.type === 'chunk' && chunk.name === 'manifest-facts') visit(chunk.fileName);
           }
+          if (!files.size) return html; // The feedback site has no main.tsx.
+          // The app waits for the item facts before it starts (manifestFacts.ts).
+          for (const chunk of Object.values(bundle))
+            if (chunk.type === 'chunk' && chunk.name === 'manifest-facts') visit(chunk.fileName);
           const urls = [...files, ...styles].filter((file) => !html.includes(`href="./${file}"`));
           return [
             {
