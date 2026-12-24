@@ -557,6 +557,45 @@ describe('tooltip finder combobox', () => {
       selected.mockRestore();
     }
   });
+  it('touches only the rows that come and go while scrolling, in both directions', async () => {
+    const many = {
+      ...data,
+      items: Object.fromEntries(
+        Array.from({ length: 800 }, (_, i) => [
+          1000 + i,
+          item(1000 + i, `Armor ${String(i).padStart(3, '0')}`, 'armor'),
+        ]),
+      ),
+    } as EditorData;
+    await mount('/t/1000', many);
+    await open();
+    const list = host.querySelector<HTMLElement>('[role="listbox"]')!;
+    const scrollTo = async (row: number) => {
+      list.scrollTop = row * 28;
+      await act(async () => void list.dispatchEvent(new Event('scroll')));
+    };
+    const moved = async (row: number) => {
+      const records: MutationRecord[] = [];
+      const seen = new MutationObserver((some) => void records.push(...some));
+      seen.observe(list, { childList: true, subtree: true });
+      await scrollTo(row);
+      const nodes = [...records, ...seen.takeRecords()]
+        .flatMap((record) => [...record.addedNodes, ...record.removedNodes])
+        .filter((node) => node instanceof HTMLElement && node.getAttribute('role') === 'option');
+      seen.disconnect();
+      const order = options().map((option) => Number(option.getAttribute('aria-posinset')));
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      return nodes.length;
+    };
+    await scrollTo(400);
+    expect(await moved(401)).toBe(0);
+    expect(await moved(404)).toBe(8);
+    expect(await moved(400)).toBe(8);
+    expect(await moved(396)).toBe(8);
+    // A jump fills the elements it has, in place; only the highlighted row far above is new.
+    expect(await moved(700)).toBe(2);
+    expect(await moved(200)).toBe(2);
+  });
   it('fills a large thumb destination and commits the landed row', async () => {
     const many = {
       ...data,

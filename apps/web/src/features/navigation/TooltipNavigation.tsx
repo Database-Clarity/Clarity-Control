@@ -369,6 +369,7 @@ const FinderOptions = memo(function FinderOptions({
     viewportStore.getSnapshot,
   );
   const { rowHeight } = rowProps;
+  const keys = useRef({ start: 0, from: 0 }).current;
   const option = (row: Row, index: number, key: string | number = row.key) => (
     <FinderOption
       {...rowProps}
@@ -402,20 +403,18 @@ const FinderOptions = memo(function FinderOptions({
         ? targetTop
         : Math.max(baseTop, targetTop + rowHeight - viewport.height)
       : viewport.top;
-  const {
-    size: windowSize,
-    start,
-    end,
-  } = finderWindow(rows.length, rowHeight, viewport.height, renderTop);
+  const { start, end } = finderWindow(rows.length, rowHeight, viewport.height, renderTop);
+  // A row that stays keeps its key, so scrolling never touches it again. A jump past every
+  // drawn row keeps the elements and gives them the new rows, still in the same order.
+  if (Math.abs(start - keys.start) >= end - start) keys.from += start - keys.start;
+  keys.start = start;
   const indexes = new Set(Array.from({ length: end - start }, (_, i) => start + i));
   if (rows[active]) indexes.add(active);
   return (
     <FinderVirtualRows height={rows.length * rowHeight}>
       {[...indexes]
         .sort((a, b) => a - b)
-        .map((index) =>
-          option(rows[index], index, index >= start && index < end ? index % windowSize : 'active'),
-        )}
+        .map((index) => option(rows[index], index, index - keys.from))}
     </FinderVirtualRows>
   );
 });
