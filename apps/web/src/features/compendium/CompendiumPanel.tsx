@@ -250,7 +250,8 @@ export function CompendiumPanel({
   }, [incomingBase, stepping]);
   const editor = useDataStore((state) => state.data);
   const source = useCompendiumStore((state) => state.data);
-  const sourceReady = !!source;
+  // While the Compendium loads again the pane waits for it, so the pane's pause must not hold it.
+  const sourceReady = useCompendiumStore((state) => !!state.data && !state.loading);
   const decodeGuard = useMemo(createPaneDecodeGuard, []);
   const incomingHash = useRef(incomingBase.hash);
   useLayoutEffect(() => {

@@ -292,6 +292,21 @@ describe('Compendium pane', () => {
     });
   });
 
+  it('never holds the reload that it waits for itself', async () => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    roots.push(root);
+    const show = (base: Tooltip) =>
+      act(async () => root.render(createElement(CompendiumPanel, { base })));
+    await show(linked);
+    await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
+    await act(async () => useCompendiumStore.setState({ loading: true }));
+    await show({ ...linked, hash: 6 });
+    expect(backgroundDecodePaused()).toBe(false);
+    await act(async () => useCompendiumStore.setState({ loading: false }));
+    await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
+  });
+
   it('lets cold source bootstrap finish, then releases background decode after the pane paints', async () => {
     vi.useFakeTimers();
     const frames = new Map<number, FrameRequestCallback>();
