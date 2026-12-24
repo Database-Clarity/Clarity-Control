@@ -14,6 +14,8 @@ import { editorData, english } from './fixtures.testSupport';
 const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   load: vi.fn(),
+  ahead: vi.fn(),
+  giveUp: vi.fn(),
   prepare: vi.fn(),
 }));
 vi.mock('../api', async (importOriginal) => ({
@@ -22,7 +24,10 @@ vi.mock('../api', async (importOriginal) => ({
   save: mocks.save,
 }));
 vi.mock('../session', () => ({ sessionToken: () => 'token-a' }));
-vi.mock('../compendium', () => ({ loadCompendium: mocks.load }));
+vi.mock('../compendium', () => ({
+  fetchCompendiumAhead: mocks.ahead,
+  loadCompendiumForSave: mocks.load,
+}));
 vi.mock('./pipeline', () => ({
   permissionError: () => null,
   validateChanges: () => [],
@@ -98,6 +103,8 @@ beforeEach(() => {
     tooltips: [englishEdit()],
   }));
   mocks.load.mockReset();
+  mocks.ahead.mockReset().mockReturnValue(mocks.giveUp);
+  mocks.giveUp.mockReset();
   mocks.prepare.mockReset();
   mocks.prepare.mockImplementation(async (changes: unknown) => changes);
   useAuthStore.setState({ user: alice, token: 'token-a', loading: false });
@@ -131,7 +138,7 @@ describe('saving over a Compendium source that changed since it was shown', () =
     await render();
     await open(englishEdit());
     await clickSave();
-    expect(mocks.load).toHaveBeenCalledWith(true);
+    expect(mocks.load).toHaveBeenCalledTimes(1);
     expect(host.textContent).not.toContain('Compendium changed since it was shown');
     expect(mocks.save).toHaveBeenCalledTimes(1);
     // The exact data that was compared is what gets recorded, and the panel now follows it.
@@ -162,8 +169,23 @@ describe('saving over a Compendium source that changed since it was shown', () =
     );
     await clickSave();
     expect(mocks.load).not.toHaveBeenCalled();
+    expect(mocks.ahead).not.toHaveBeenCalled();
     expect(host.textContent).not.toContain('Compendium changed since it was shown');
     expect(mocks.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the source each time the review opens, and gives it up on closing', async () => {
+    await render();
+    for (const times of [1, 2]) {
+      await open(englishEdit());
+      expect(mocks.ahead).toHaveBeenCalledTimes(times);
+      expect(mocks.giveUp).toHaveBeenCalledTimes(times - 1);
+      await act(async () => useSaveState.getState().close());
+      expect(mocks.giveUp).toHaveBeenCalledTimes(times);
+    }
+    expect(mocks.load).not.toHaveBeenCalled();
+    // What the editor compares with stays what it was shown.
+    expect(useCompendiumStore.getState().data?.fetchedAt).toBe('2026-10-01T00:00:00Z');
   });
 
   it('shows the new diff and records nothing until it is acknowledged', async () => {

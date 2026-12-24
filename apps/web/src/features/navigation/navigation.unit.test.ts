@@ -7,6 +7,7 @@ import { categoryDisplay } from '../../services/categoryLabels';
 import { categorySchema, type Category } from '../../services/generatorSchema';
 import { classifiedCategory, exoticWeaponsCategory, finderCategoryId, groupedSection, itemFor, navigationGroups } from './catalog';
 import { links, visibleLinks, workspaceMenu, workspacePath } from './links';
+import { stepIcons } from './stepIcons';
 import { createStepping, createWheelStepper, type Entry, parseScope, resolvePlace, scopeValue, stepTarget, tooltipPath, wheelStep } from './stepping';
 import { SWIPE_DISTANCE, SWIPE_DURATION, SWIPE_EDGE, SWIPE_RATIO, swipeStep } from './swipeStep';
 
@@ -559,6 +560,23 @@ describe('workspacePath', () => {
     expect(workspacePath('/globals')).toBe('/');
   });
 });
+});
+
+it('names the icons a step shows: the row, and the entry that an alias opens in the preview', () => {
+  const mod = (hash: number, icon: string) => ({
+    hash,
+    name: `Item ${hash}`,
+    icon,
+    categoryId: 'armor-mod-general',
+    inGameDescription: '',
+  });
+  const data = {
+    items: { 10: mod(10, '/alias.png'), 11: mod(11, '/canonical.png') },
+    aliases: { 10: { to: 11, kind: 'name' } },
+    bundle: { tooltips: {} },
+  } as unknown as EditorData;
+  const entries = [0, 10].map((hash) => ({ hash, group: '' }));
+  expect(stepIcons(data, entries, 0, undefined, '')).toEqual(['/alias.png', '/canonical.png']);
 });
 
 describe("stepping.frames", () => {

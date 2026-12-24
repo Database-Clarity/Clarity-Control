@@ -144,6 +144,13 @@ async function load(name: string): Promise<string[]> {
   return list.map(([path]) => path);
 }
 
+/** A stored copy that cannot be read would fail on every visit. */
+async function forget(name: string, error: unknown): Promise<never> {
+  loads.delete(name);
+  await (await openStorage())?.delete(folder + name).catch(() => undefined);
+  throw error;
+}
+
 let queue: string[] = [];
 
 /** Makes pictures ready, the next ones first, until a newer call of `loadIconFiles` takes over. */
@@ -193,14 +200,17 @@ export async function loadIconFiles(
   let complete = true;
   for (const name of own) {
     if (queue !== own) return false;
-    if (!loads.has(name)) loads.set(name, load(name));
+    if (!loads.has(name))
+      loads.set(
+        name,
+        load(name).catch((error) => forget(name, error)),
+      );
     try {
       const paths = await loads.get(name)!;
       if (!all && !open.has(name)) continue;
       paths.forEach((path) => current.add(path));
       await prepare([...paths], own);
     } catch {
-      loads.delete(name);
       complete = false;
     }
   }

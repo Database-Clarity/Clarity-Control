@@ -292,7 +292,10 @@ describe('SaveController save submission', () => {
     expect(useSaveNotice.getState().notice).toContain('Loading the saved Compendium copies');
     await act(async () => useAuthStore.setState({ user: { id: 2, login: 'bob', role: 'editor' } }));
     expect(useSaveNotice.getState().notice).toBeNull();
-    change.base.compendium.snapshot = change.next.compendium.snapshot = { plain: '', runs: [] } as never;
+    change.base.compendium.snapshot = change.next.compendium.snapshot = {
+      plain: '',
+      runs: [],
+    } as never;
     await act(async () => useDataStore.setState({ copies: 'ready' }));
     expect(useSaveState.getState().review).toBeNull();
   });
@@ -411,7 +414,9 @@ describe('SaveController save submission', () => {
       ...extra,
     });
     const base = withText('top\nshared\nbottom');
-    const head = withText('top\ntheirs\nbottom', { associated: [{ hash: 7, kind: 'related' as const }] });
+    const head = withText('top\ntheirs\nbottom', {
+      associated: [{ hash: 7, kind: 'related' as const }],
+    });
     const mine = withText('top\nmine\nbottom');
 
     beforeEach(() => {
@@ -495,7 +500,9 @@ describe('SaveController save submission', () => {
       // The user resolves the block (in the editor this is an ordinary edit of the draft).
       const resolved = {
         ...useDraftStore.getState().drafts[123]!,
-        next: withText('top\nmine and theirs\nbottom', { associated: [{ hash: 7, kind: 'related' as const }] }),
+        next: withText('top\nmine and theirs\nbottom', {
+          associated: [{ hash: 7, kind: 'related' as const }],
+        }),
       };
       await act(async () => useDraftStore.setState({ drafts: { 123: resolved } }));
       expect(useConflictStore.getState().open()).toEqual([]);

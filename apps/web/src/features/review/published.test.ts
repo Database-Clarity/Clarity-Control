@@ -136,3 +136,59 @@ it('forgets failures when the account changes', async () => {
   expect(state(1, 'm')).toBeUndefined();
   useAuthStore.setState({ user: null });
 });
+
+it('hands many answers on in few updates, and the first at once', async () => {
+  vi.mocked(getPushedVersion).mockImplementation(async (hash) => ({
+    pushedHash: 'm',
+    tooltip: live(hash),
+  }));
+  const updates: number[] = [];
+  const stop = usePublished.subscribe(({ byHash }) =>
+    updates.push(Object.values(byHash).filter(({ status }) => status === 'ready').length),
+  );
+  const hashes = Array.from({ length: 400 }, (_, index) => index + 1);
+  await loadPublished(hashes.map((hash) => ({ hash, marker: 'm' })));
+  await vi.waitFor(() => expect(updates.at(-1)).toBe(400));
+  stop();
+  // The rows as loading, the first answer, and the rest at most every 100 ms: never one per row.
+  expect(updates.slice(0, 2)).toEqual([0, 1]);
+  expect(updates.length).toBeLessThan(40);
+});
+
+it('drops an answer that waits while the account changes or a newer marker is asked for', async () => {
+  let resolveNewer!: () => void;
+  vi.mocked(getPushedVersion).mockImplementation(async (hash) => ({
+    pushedHash: 'm',
+    tooltip: live(hash),
+  }));
+  const rows = [1, 2, 3].map((hash) => ({ hash, marker: 'm' }));
+  await loadPublished(rows);
+  // The first answer is shown; the others wait to be handed on together.
+  await vi.waitFor(() => expect(state(1, 'm')).toMatchObject({ status: 'ready' }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(state(2, 'm')).toMatchObject({ status: 'loading' });
+  vi.mocked(getPushedVersion).mockImplementationOnce(
+    (hash) =>
+      new Promise((resolve) => {
+        resolveNewer = () => resolve({ pushedHash: 'n', tooltip: live(hash, 'Newer') });
+      }),
+  );
+  await loadPublished([{ hash: 2, marker: 'n' }]);
+  await vi.waitFor(() => expect(state(3, 'm')).toMatchObject({ status: 'ready' }));
+  expect(state(2, 'n')).toMatchObject({ status: 'loading' });
+  resolveNewer();
+  await vi.waitFor(() =>
+    expect(state(2, 'n')).toMatchObject({ status: 'ready', tooltip: live(2, 'Newer') }),
+  );
+
+  resetPublished();
+  vi.mocked(getPushedVersion).mockImplementation(async (hash) => ({
+    pushedHash: 'x',
+    tooltip: live(hash),
+  }));
+  await loadPublished([4, 5].map((hash) => ({ hash, marker: 'x' })));
+  await vi.waitFor(() => expect(state(4, 'x')).toMatchObject({ status: 'ready' }));
+  resetPublished();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(state(5, 'x')).toBeUndefined();
+});
