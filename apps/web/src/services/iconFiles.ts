@@ -106,7 +106,11 @@ async function load(name: string): Promise<void> {
   const ready: Promise<void>[] = [];
   let until = await rest();
   for (const { path, bytes } of list) {
-    if (performance.now() >= until) until = await rest();
+    if (performance.now() >= until) {
+      // A file that is wanted sooner goes first.
+      while (first && first !== name) await new Promise((resolve) => setTimeout(resolve, 20));
+      until = await rest();
+    }
     const type = path.endsWith('.png') ? 'image/png' : 'image/jpeg';
     const image = new Image();
     image.src = URL.createObjectURL(new Blob([bytes], { type }));
@@ -125,6 +129,8 @@ async function load(name: string): Promise<void> {
 }
 
 let queue: string[] = [];
+/** The file that the newest call waits for. */
+let first: string | undefined;
 /**
  * Loads files one after the other. A newer call takes over: its files come next, in its order.
  * Resolves with whether they are all there. A file that fails is tried again when asked again.
@@ -142,7 +148,9 @@ export async function loadIconFiles(names: Iterable<string>): Promise<boolean> {
           () => !loads.delete(name),
         ),
       );
+    first = name;
     if (!(await loads.get(name))) complete = false;
+    if (first === name) first = undefined;
   }
   return complete;
 }

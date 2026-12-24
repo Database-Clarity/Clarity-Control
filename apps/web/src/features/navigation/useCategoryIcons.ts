@@ -10,16 +10,21 @@ function filesOf(section: CategorySection | undefined, categories: EditorData['c
   return categories.flatMap(({ id, icons }) => (ids.has(id) ? (icons ?? []) : []));
 }
 
+const none: readonly CategorySection[] = [];
+
 /**
  * Loads the icons of the open category, then of the ones after and before it, and then of all
- * others, so that a list opens, scrolls, and steps with its pictures in place.
+ * others, so that a list opens, scrolls, and steps with its pictures in place. A page whose lists
+ * mix categories gives none.
  */
 export function useCategoryIcons(
-  { categories }: EditorData,
-  sections: readonly CategorySection[],
-  open: CategorySection | undefined,
+  data: EditorData | null,
+  sections = none,
+  open?: CategorySection,
 ): void {
+  const categories = data?.categories;
   useEffect(() => {
+    if (!categories) return;
     let live = true;
     afterPaint(() => {
       if (!live) return;

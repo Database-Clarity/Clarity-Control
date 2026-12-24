@@ -149,6 +149,22 @@ it('lets a newer call go first, and leaves out what it no longer names', async (
   expect(await loadIconFiles(['3.super.bin'])).toBe(false);
 });
 
+it('stops a file halfway while a newer call loads its own, and then finishes it', async () => {
+  // Every look at the clock ends the slice, so each picture is a slice of its own.
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 100));
+  const older = loadIconFiles(['1.trait.bin']);
+  await loadIconFiles(['4.ghost.bin', '2.mod.bin']);
+  await older;
+  expect(await Promise.all(blobs.map((blob) => blob.text()))).toEqual([
+    'picture g',
+    'picture m',
+    'picture a',
+    'picture b',
+  ]);
+  vi.restoreAllMocks();
+});
+
 it('prepares what a step shows next first, and asks Bungie for it only while a file downloads', async () => {
   expectIcons(['/b.jpg', '/m.png']);
   expect(bungie).toEqual([]);
@@ -211,6 +227,17 @@ it('loads the open category first, then its neighbours, and then the others', as
   await act(async () => root.render(<List data={data} open={1} />));
   await vi.waitFor(() => expect(stored.has(address('0.old.bin'))).toBe(false));
   expect(requests).toEqual(['1.trait.bin', '3.super.bin', '2.mod.bin', '4.ghost.bin']);
+});
+
+it('loads all of them on a page without categories, such as the Archive', async () => {
+  function Page({ data }: { data: EditorData | null }) {
+    useCategoryIcons(data);
+    return null;
+  }
+  await act(async () => root.render(<Page data={null} />));
+  await act(async () => root.render(<Page data={data} />));
+  await vi.waitFor(() => expect(loadedIcon('/g.png')).toBeDefined());
+  expect(requests).toEqual(['1.trait.bin', '2.mod.bin', '3.super.bin', '4.ghost.bin']);
 });
 
 it.each([
