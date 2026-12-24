@@ -1760,14 +1760,16 @@ it('scrolls over ready rows without drawing, and never draws a mounted row again
   await act(async () =>
     viewport.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })),
   );
-  // The hand is over the list: ten more rows below, in steps of four, and the first 21 not again.
-  expect(drawn).toBe(32);
-  await scrollTo(32);
-  await scrollTo(64);
-  expect(drawn).toBe(32);
-  // 30 rows on, one event for each: only the rows that come in are drawn.
-  for (let row = 3; row <= 32; row++) await scrollTo(row * 32);
-  expect(drawn).toBe(64);
+  // The hand is over the list: eight rows are ready below, and the first 21 are not drawn again.
+  expect(drawn).toBe(28);
+  // The next four come in together, and serve four rows of scrolling.
+  for (const row of [1, 2, 3, 4]) {
+    await scrollTo(row * 32);
+    expect(drawn).toBe(32);
+  }
+  // On to row 32, one event for each row: only the rows that come in are drawn.
+  for (let row = 5; row <= 32; row++) await scrollTo(row * 32);
+  expect(drawn).toBe(60);
   const keys = [...host.querySelectorAll<HTMLElement>('[data-key]')].map((row) => Number(row.dataset.key));
   expect(Math.min(...keys)).toBeLessThanOrEqual(32 - 8);
   expect(Math.max(...keys)).toBeGreaterThanOrEqual(32 + 20 + 8);

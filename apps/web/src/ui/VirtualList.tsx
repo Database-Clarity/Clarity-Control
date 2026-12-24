@@ -13,6 +13,8 @@ import styles from './VirtualList.module.scss';
 
 /** Rows kept beyond each edge while nobody scrolls: opening a list mounts no more than it shows. */
 const restSpare = 1;
+/** With the hand over the list, the browser can move it before the page hears of it. */
+const nearSpare = 8;
 /** The window then moves this many rows at a time, not with each row that passes the edge. */
 const step = 4;
 
@@ -28,20 +30,16 @@ function indexAt(offsets: Float64Array, top: number): number {
   return Math.max(0, low);
 }
 
-/**
- * The mounted rows at a scroll position. With the hand over the list (`near`), half a view of rows
- * stays ready beyond each edge, because the browser can move the list before the page hears of it.
- */
+/** The mounted rows at a scroll position, with more ready beyond the edges when the hand is `near`. */
 export function mountedRows(offsets: Float64Array, top: number, height: number, near: boolean) {
   const count = offsets.length - 1;
   const from = indexAt(offsets, top);
   let to = from;
   while (to < count && offsets[to] < top + height) to++;
   if (!near) return { first: Math.max(0, from - restSpare), last: Math.min(count, to + restSpare) };
-  const spare = Math.max(8, Math.ceil((to - from) / 2));
   return {
-    first: Math.max(0, Math.floor((from - spare) / step) * step),
-    last: Math.min(count, Math.ceil((to + spare) / step) * step),
+    first: Math.max(0, Math.floor((from - nearSpare) / step) * step),
+    last: Math.min(count, Math.ceil((to + nearSpare) / step) * step),
   };
 }
 
