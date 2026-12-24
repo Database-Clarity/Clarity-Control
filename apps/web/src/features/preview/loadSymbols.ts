@@ -26,11 +26,15 @@ export function loadSymbols(when: 'beside data' | 'after data'): void {
 function load(): void {
   started = true;
   import('./symbolPictures')
-    .then(({ symbolPictures }) => {
-      pictures = symbolPictures;
-      show();
-      localStorage.setItem(cached, '1');
-    })
+    .then(
+      ({ symbolPictures }) => {
+        pictures = symbolPictures;
+        show();
+        localStorage.setItem(cached, '1');
+      },
+      // The next data asks again.
+      () => void (started = false),
+    )
     .catch(() => undefined);
 }
 
