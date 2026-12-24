@@ -42,6 +42,7 @@ import {
   type ProjectedRow,
 } from './finderProjection';
 import { reportCatalog } from './catalogCache';
+import { useReportIcons } from './reportIcons';
 import styles from './ReportPage.module.scss';
 
 export { pickerEntries, searchEntries } from './feedbackFinderCatalog';
@@ -97,6 +98,7 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
   const category = finderCategoryId(params.get('category') ?? '');
   const section = catalog?.sections.find(({ id }) => id === category);
   const group = section?.groups?.find(({ id }) => id === params.get('group'));
+  useReportIcons(catalog, section, open);
   const scope = `${section?.id ?? ''}:${group?.id ?? ''}`;
 
   useEffect(() => {

@@ -1,8 +1,6 @@
 import type { ReportCatalogItem } from '../../../services/reports';
+import { GameIcon } from '../../navigation/FinderIcon';
 import styles from './ReportPage.module.scss';
-
-export const iconUrl = (icon: string) =>
-  icon.startsWith('/') ? `https://www.bungie.net${icon}` : undefined;
 
 /** Icon, name, and "category · hash" for the item a report is about. */
 export function ItemIdentity({
@@ -14,11 +12,10 @@ export function ItemIdentity({
   category: string;
   hash?: number;
 }) {
-  const src = iconUrl(item.icon);
   return (
     <div className={styles.item}>
-      {src ? (
-        <img className={styles.icon} src={src} alt="" width={36} height={36} />
+      {item.icon.startsWith('/') ? (
+        <GameIcon className={styles.icon} icon={item.icon} width={36} height={36} />
       ) : (
         <span className={styles.icon} aria-hidden="true" />
       )}
