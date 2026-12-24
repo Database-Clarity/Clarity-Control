@@ -320,11 +320,11 @@ function AccountRows({ onSettings, onAccount }: { onSettings(): void; onAccount(
           onClick={onAccount}
         >
           <span className={styles.lead}>
-            {/* Without a picture (Sign in, checking, a problem) the text keeps Settings' icon slot. */}
+            {/* Both take the same width, so the words never move when the state changes. */}
             {pictured ? (
               <AccountPicture id={user.id} login={user.login} />
             ) : (
-              <span className={styles.icon} aria-hidden="true" />
+              <PersonIcon className={styles.icon} />
             )}
             {summary.label}
           </span>
@@ -341,6 +341,15 @@ function AccountRows({ onSettings, onAccount }: { onSettings(): void; onAccount(
       </div>
       <FullscreenRow />
     </div>
+  );
+}
+
+/** The account without a picture, in the same filled 24px style as the Settings gear. */
+export function PersonIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" className={className}>
+      <path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-3 0-9 1.5-9 4.5V21h18v-2.5c0-3-6-4.5-9-4.5Z" />
+    </svg>
   );
 }
 

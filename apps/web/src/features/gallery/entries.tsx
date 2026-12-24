@@ -31,6 +31,7 @@ import { TranslationBannerView } from '../tooltip/TranslationBanner';
 import bannerStyles from '../tooltip/TranslationBanner.module.scss';
 import { FinderMarkers } from '../navigation/FinderMarkers';
 import { GearIcon } from '../navigation/SettingsButton';
+import { PersonIcon } from '../navigation/WorkspaceTabs';
 import { BrandMark } from '../navigation/Brand';
 import { ArchiveIcon } from '../archive/ArchiveIcon';
 import { MarkupSnippet } from '../preview/TooltipPreview';
@@ -1240,10 +1241,11 @@ export const entries: readonly GalleryEntry[] = [
     id: 'icons',
     group: 'Icons',
     title: 'Icons',
-    from: 'features/navigation (GearIcon, BrandMark), features/archive (ArchiveIcon)',
-    note: 'Inline SVG; the gear takes currentColor from its button’s class (fill: currentColor). The brand mark has a light and a dark drawing.',
+    from: 'features/navigation (GearIcon, PersonIcon, BrandMark), features/archive (ArchiveIcon)',
+    note: 'Inline SVG; the gear and the person take currentColor from their class (fill: currentColor). The brand mark has a light and a dark drawing.',
     states: [
       s('Gear', () => <GearIcon className={styles.icon} />),
+      s('Person', () => <PersonIcon className={styles.icon} />),
       s('Brand mark', () => <BrandMark />),
       s('Archive icon missing', () => <ArchiveIcon />),
       s('Enhanced arrow', () => <EnhancedArrow size={16} />),
