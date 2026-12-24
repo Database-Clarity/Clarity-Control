@@ -64,7 +64,7 @@ function rememberSize(key: string, value: ChangeSize) {
 }
 
 /** Let a fast scroll (or stepping) settle before starting any history requests. */
-const settleMs = 180;
+export const settleMs = 180;
 
 /** The size of one change, once known: the editor's banner shares the list's worker and cache. */
 export function useChangeSize(request: ChangeRequest | undefined): number | undefined {
@@ -96,7 +96,10 @@ export function useChangeSize(request: ChangeRequest | undefined): number | unde
   return size && 'count' in size ? size.count : undefined;
 }
 
-/** The virtual list reports strictly visible rows, excluding overscan and offscreen focus. */
+/**
+ * The virtual list reports strictly visible rows, excluding overscan and offscreen focus, once it
+ * has rested for `settleMs`.
+ */
 export function useChangeSizes(data: EditorData | null, enabled: boolean) {
   const [visible, setVisible] = useState<readonly QueueRow[]>([]);
   const [revision, setRevision] = useState(0);
@@ -159,10 +162,9 @@ export function useChangeSizes(data: EditorData | null, enabled: boolean) {
         }
       }
     };
-    const timer = setTimeout(pump, settleMs);
+    pump();
     return () => {
       disposed = true;
-      clearTimeout(timer);
       for (const worker of workers) worker.terminate();
     };
   }, [requests, enabled, retry]);
