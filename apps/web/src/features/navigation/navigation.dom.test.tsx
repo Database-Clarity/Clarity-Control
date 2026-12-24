@@ -2069,6 +2069,33 @@ describe('a first frame that overran a frame', () => {
     expect(mayRestOn(state, 20)).toBe(follows);
   });
 
+  it.each([
+    ['shows the document in the first frame when the last name and document fit into one', 3, 10, false],
+    ['shows the name alone when the last document filled a frame', 3, 20, true],
+    ['shows the name alone when both together overran a frame', 8, 10, true],
+  ])('%s', (_, name, document, alone) => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const work = useSteppingActivity.subscribe((state, before) => {
+      if (before.deferWorkspace && !state.deferWorkspace && state.active)
+        vi.advanceTimersByTime(document);
+    });
+    // Nothing is known before the first gesture, so its name goes first.
+    pulseStepping();
+    const finish = beginSteppingFrame();
+    vi.advanceTimersByTime(name);
+    finish();
+    expect(useSteppingActivity.getState().deferWorkspace).toBe(true);
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    work();
+    settleStepping();
+    vi.advanceTimersByTime(60);
+    pulseStepping();
+    beginSteppingFrame();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: alone });
+  });
+
   it('does not hold after a cheap first frame', () => {
     vi.useFakeTimers();
     const nextFrame = frames();

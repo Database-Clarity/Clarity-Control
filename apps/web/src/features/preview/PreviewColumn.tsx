@@ -224,7 +224,7 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
           ))}
         </select>
       )}
-      <span className={styles.summary} aria-live="polite">
+      <span className={styles.summary} aria-live="polite" data-entry-text>
         {summary && (
           <>
             <span className={styles.changeCount}>{summary.count}</span>
@@ -241,6 +241,7 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
       aria-label={`${name} preview`}
       aria-busy={pendingDocument || undefined}
       data-tooltip-hash={hash}
+      data-other-entry={pendingDocument || undefined}
     >
       <TooltipPreview
         text={shown ? shown.text : baseText}

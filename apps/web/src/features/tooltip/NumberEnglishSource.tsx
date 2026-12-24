@@ -264,7 +264,7 @@ export function NumberEnglishSource({
   }, [source, stepping, spanSource, store, hidden, raw, hash]);
   return (
     <ReadingSlots.Provider value={slotContext}>
-      <div ref={root} className={styles.source}>
+      <div ref={root} className={styles.source} data-entry-text>
         <TermLayer
           hash={hash}
           lang={lang}

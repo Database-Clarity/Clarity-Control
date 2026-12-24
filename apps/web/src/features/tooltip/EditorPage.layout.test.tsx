@@ -439,6 +439,38 @@ it('shows the Compendium after the preview of a step that follows a rest, and at
   expect(state()).toEqual(['20', false]);
 });
 
+it("hides the page's own text from the frame that names another entry until its document is there", async () => {
+  useDataStore.setState({
+    data: {
+      ...data,
+      items: { ...data.items, 20: item(20, 'Next perk', 'trait') },
+      bundle: { ...data.bundle, tooltips: { ...data.bundle.tooltips, 20: tip(20, 'Next text') } },
+      aliases: { 11: { to: 10, kind: 'frame' } },
+    },
+  });
+  await render();
+  const hidden = () => host.querySelector('article')!.hasAttribute('data-other-entry');
+  const name = (target: string | undefined, deferWorkspace = true) =>
+    act(async () => useSteppingActivity.setState({ active: true, deferWorkspace, target }));
+  expect(hidden()).toBe(false);
+  // The same entry under another of its hashes.
+  await name('/t/11?lang=en');
+  expect(hidden()).toBe(false);
+  await name('/t/20?lang=en');
+  expect(hidden()).toBe(true);
+  await act(async () => navigateRoute('/t/20'));
+  expect(editors()[0].textContent).toBe(BASE);
+  expect(hidden()).toBe(true);
+  await name('/t/20', false);
+  expect(editors()[0].textContent).toBe('Next text');
+  expect(hidden()).toBe(false);
+  // A step that is taken back shows the page again.
+  await name('/t/10');
+  expect(hidden()).toBe(true);
+  await name(undefined);
+  expect(hidden()).toBe(false);
+});
+
 it('leaves the Compendium pane and the manifest text alone while the text is typed', async () => {
   await render();
   vi.mocked(CompendiumPanel).mockClear();

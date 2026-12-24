@@ -23,10 +23,19 @@ function setActivity(next: Partial<Pick<SteppingActivity, 'active' | 'deferWorks
     return { ...next, documentStepping: active && (state.documentStepping || !deferWorkspace) };
   });
 }
+/** The entry in a published stepping target (`/t/<hash>?…`). */
+export function steppingTargetHash(target: string | undefined) {
+  const hash = target && /^\/t\/(\d+)/.exec(target)?.[1];
+  return hash ? Number(hash) : undefined;
+}
 let previousFrameWork = 0;
 let workspaceWork = 0;
 /** What the last document cost, kept between gestures: the best guess for the next one. */
 let documentWork = 0;
+/** What the last frame with the name alone cost. */
+let headerWork = 0;
+/** The name and the document fit into one frame, by what each cost last. Unknown costs do not. */
+const fitsOneFrame = () => documentWork > 0 && headerWork + documentWork <= 16;
 /** The last header overran a frame, or the last document took two: this machine is slow. */
 const slowFrames = () => previousFrameWork > 16 || documentWork > 32;
 let lastInputAt = -Infinity;
@@ -235,8 +244,10 @@ export function settleStepping() {
 export function beginSteppingFrame() {
   cancelActivityFrame();
   const started = performance.now();
+  // A gesture's first frame is the name's alone, so that a flick's second packet does not wait
+  // behind a document it would skip. Where both fit into the frame there is nothing to wait for.
   const deferWorkspace =
-    firstFrame ||
+    (firstFrame && !fitsOneFrame()) ||
     inputPending() ||
     ((slowFrames() || workspaceWork > 16 || fastInput) && started - lastInputAt < admissionGap());
   setActivity({ active: true, deferWorkspace });
@@ -244,6 +255,8 @@ export function beginSteppingFrame() {
   return () => {
     firstFrame = false;
     previousFrameWork = performance.now() - started;
+    if (useSteppingActivity.getState().deferWorkspace) headerWork = previousFrameWork;
+    else documentWork = Math.max(0, previousFrameWork - headerWork);
     // A gesture's next packet reaches the page only after the frame that follows this one.
     // When this first frame already overran a frame, or the last document took two, keep that
     // next frame free of document work, and the gesture open, so a fast gesture's second packet
@@ -305,7 +318,7 @@ export function disposeSteppingActivity() {
   cancelCatchUp();
   landLatest = undefined;
   resumeLatest = undefined;
-  previousFrameWork = workspaceWork = documentWork = 0;
+  previousFrameWork = workspaceWork = documentWork = headerWork = 0;
   lastInputAt = -Infinity;
   fastInput = firstStep = firstFrame = false;
   setActivity({ active: false, deferWorkspace: false });

@@ -69,7 +69,7 @@ import { linkLocation, matchLocation } from './sourceLocation';
 import { SourceRef } from './SourceRef';
 import { usePaneStatus } from './paneStatus';
 import { createPaneDecodeGuard } from './paneDecodeActivity';
-import { useSteppingActivity } from '../navigation/steppingActivity';
+import { steppingTargetHash, useSteppingActivity } from '../navigation/steppingActivity';
 import { combinedDraftBase, openDraftSaveReview } from '../../services/save/openReview';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
@@ -100,12 +100,6 @@ function reachBurstTarget(burst: Burst, target: number) {
     if (burst.first !== target) burst.moved = true;
   }
   return burst.moved;
-}
-
-/** The entry in a published stepping target (`/t/<hash>?…`). */
-function steppingTargetHash(target: string | undefined) {
-  const hash = target && /^\/t\/(\d+)/.exec(target)?.[1];
-  return hash ? Number(hash) : undefined;
 }
 
 /** Follow the finder's published identity without rebuilding the sheet during a flick. */
