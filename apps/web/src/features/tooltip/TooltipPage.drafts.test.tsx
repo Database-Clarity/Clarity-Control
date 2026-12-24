@@ -217,6 +217,8 @@ it('offers the draft for an empty tooltip and loads it as an ordinary local edit
   expect(requests).toEqual(['index.json', 'drafts/10.json']);
   expect(page.slot()).toBeUndefined();
   expect(page.trigger()!.previousElementSibling).toBe(before);
+  // It goes with this entry's text while a step names the next one.
+  expect(page.trigger()!.matches('article [class*="entryControl"]')).toBe(true);
   const dialog = await page.open();
   expect(dialog.querySelector('[data-draft-preview]')?.textContent).toBe('Drafted text 10');
   expect(dialog.textContent).toContain('Weapon Perks');

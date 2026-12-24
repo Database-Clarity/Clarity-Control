@@ -337,7 +337,7 @@ export function DraftLoader({
   return (
     <Popover
       label="Draft for this tooltip"
-      className={pageStyles.ghost}
+      className={`${pageStyles.ghost} ${pageStyles.entryControl}`}
       trigger="Load draft…"
       triggerTitle={`Preview the draft written from this tooltip's ${
         draft && manifestSourced(draft) ? 'in-game description' : 'Compendium entry'
