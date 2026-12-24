@@ -108,11 +108,13 @@ export default defineConfig({
           // network round trip before the workspace can start loading data.
           // These modules are required on every route; page chunks stay lazy.
           const files = new Set<string>();
+          const styles = new Set<string>();
           const visit = (file: string) => {
             if (files.has(file)) return;
             const chunk = bundle[file];
             if (chunk?.type !== 'chunk') return;
             files.add(file);
+            chunk.viteMetadata?.importedCss.forEach((css) => styles.add(css));
             chunk.imports.forEach(visit);
           };
           for (const chunk of Object.values(bundle)) {
@@ -123,12 +125,15 @@ export default defineConfig({
               chunk.dynamicImports.forEach(visit);
             }
           }
-          const urls = [...files].filter((file) => !html.includes(`href="./${file}"`));
+          // The app waits for the item facts before it starts (manifestFacts.ts).
+          for (const chunk of Object.values(bundle))
+            if (chunk.type === 'chunk' && chunk.name === 'manifest-facts') visit(chunk.fileName);
+          const urls = [...files, ...styles].filter((file) => !html.includes(`href="./${file}"`));
           return [
             {
               tag: 'script',
-              attrs: { type: 'module' },
-              children: `if (!/^#\\/report(?:[/?]|$)/.test(location.hash)) { for (const href of ${JSON.stringify(urls)}) { const link = document.createElement('link'); link.rel = 'modulepreload'; link.crossOrigin = ''; link.href = './' + href; document.head.append(link); } }`,
+              // Fetches the styles too, but leaves applying them, in order, to Vite.
+              children: `if (!/^#\\/report(?:[/?]|$)/.test(location.hash)) { for (const href of ${JSON.stringify(urls)}) { const link = document.createElement('link'); if (href.endsWith('.css')) { link.rel = 'preload'; link.as = 'style'; } else link.rel = 'modulepreload'; link.crossOrigin = ''; link.href = './' + href; document.head.append(link); } }`,
               injectTo: 'head' as const,
             },
           ];
@@ -227,6 +232,12 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
-    rollupOptions: { output: { entryFileNames: 'assets/[name]-[hash].js' } },
+    rollupOptions: {
+      output: {
+        entryFileNames: 'assets/[name]-[hash].js',
+        // As in the page's own build: a data file that both use is then one file, loaded once.
+        generatedCode: { constBindings: true },
+      },
+    },
   },
 });
