@@ -203,10 +203,12 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
  * Whether the gesture may well end on this entry: one step after a rest, and its document shows.
  * The Compendium pane then follows the preview without waiting for the quiet that ends the gesture.
  * A second step takes that back with its first frame. Steady turning waits for the quiet each time.
+ * So does a machine whose document took longer than a frame: the pane would hold up the next step.
  */
 export function mayRestOn(state: SteppingActivity, hash: number) {
   return (
     firstStep &&
+    !slowFrames() &&
     !state.deferWorkspace &&
     (state.target === undefined || state.target.split(/[/?]/)[2] === String(hash))
   );
