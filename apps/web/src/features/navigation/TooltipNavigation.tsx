@@ -406,8 +406,9 @@ const FinderOptions = memo(function FinderOptions({
   const { size, start, end } = finderWindow(rows.length, rowHeight, viewport.height, renderTop);
   // A row that stays keeps its key and is not touched. Downward, the rows that left come back
   // at the end. Upward that would make React put every other row in again, so those are new.
-  // A jump past every drawn row fills all elements in place.
-  const moved = start - drawn.start;
+  // A jump past every drawn row fills all elements in place, and so does a list with new rows
+  // (it is not measured yet).
+  const moved = listLayout.current ? start - drawn.start : 0;
   const fresh = (count: number) => Array.from({ length: count }, () => drawn.next++);
   const kept = drawn.keys.slice(0, size);
   const keys = [...kept, ...fresh(size - kept.length)];

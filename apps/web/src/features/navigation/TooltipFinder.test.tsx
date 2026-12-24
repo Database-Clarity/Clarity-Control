@@ -602,6 +602,46 @@ describe('tooltip finder combobox', () => {
     expect(await moved(700)).toBe(0);
     expect(await moved(200)).toBe(0);
   });
+  it('builds no row for the first letter, although the list goes back to its top', async () => {
+    // As in a browser, the list is measured after its rows are drawn.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        frame = 0;
+        constructor(private report: (entries: unknown[]) => void) {}
+        observe() {
+          this.frame = requestAnimationFrame(() =>
+            this.report([{ contentRect: { height: 416, width: 300 } }]),
+          );
+        }
+        disconnect() {
+          cancelAnimationFrame(this.frame);
+        }
+      },
+    );
+    try {
+      const many = {
+        ...data,
+        items: Object.fromEntries(
+          Array.from({ length: 800 }, (_, i) => [
+            1000 + i,
+            item(1000 + i, `Armor ${String(i).padStart(3, '0')}`, 'armor'),
+          ]),
+        ),
+      } as EditorData;
+      await mount('/t/1030', many);
+      await open();
+      await elapse(50);
+      const before = new Set(options());
+      expect(options()[0].getAttribute('aria-posinset')).not.toBe('1');
+      await type('a');
+      await elapse(50);
+      expect(options()[0].getAttribute('aria-posinset')).toBe('1');
+      expect(options().filter((option) => !before.has(option))).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('fills a large thumb destination and commits the landed row', async () => {
     const many = {
       ...data,
