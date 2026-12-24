@@ -231,6 +231,11 @@ export async function saveChanges(
         (hash >= 1 && hash <= 3) || translationRevisions !== undefined,
     );
   for (let attempt = 0; attempt < 3; attempt++) {
+    // The item list's commit is read beside the head and files; one token serves both reads.
+    if (combine) await github.prepareSaveReads();
+    const generatorRequest = combine && !preparePart ? github.generatorRevision() : undefined;
+    // A failed read refuses the save where it is used, after the access check.
+    generatorRequest?.catch(() => undefined);
     const snapshotRequest = combine
       ? timed(github, 'head_files', () => github.saveSnapshot(saveMetadata, paths))
       : undefined;
@@ -271,7 +276,7 @@ export async function saveChanges(
           false,
           {
             cachePinnedInputs: combine,
-            revision: generator,
+            revision: generator ?? (await generatorRequest),
           },
         ))!.aliases;
       // Both legacy reads use the moving generator branch. Preserve their order.
