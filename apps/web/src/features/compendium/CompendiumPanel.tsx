@@ -250,9 +250,12 @@ export function CompendiumPanel({
   }, [incomingBase, stepping]);
   const editor = useDataStore((state) => state.data);
   const source = useCompendiumStore((state) => state.data);
-  const sourceReady = !!source;
+  // While the Compendium loads again the pane waits for it, so the pane's pause must not hold it.
+  const sourceReady = useCompendiumStore((state) => !!state.data && !state.loading);
   const decodeGuard = useMemo(createPaneDecodeGuard, []);
+  const incomingHash = useRef(incomingBase.hash);
   useLayoutEffect(() => {
+    incomingHash.current = incomingBase.hash;
     if (sourceReady) decodeGuard.begin(incomingBase.hash);
     else decodeGuard.dispose();
   }, [incomingBase.hash, sourceReady, decodeGuard]);
@@ -271,8 +274,10 @@ export function CompendiumPanel({
       const data = useDataStore.getState().data;
       const canonical = (value: string) =>
         data ? canonicalHash(Number(value), data) : Number(value);
-      if (hash && (!oldHash || canonical(hash) !== canonical(oldHash)))
-        decodeGuard.begin(canonical(hash));
+      if (!hash || (oldHash && canonical(hash) === canonical(oldHash))) return;
+      // Back on the route of the entry the pane was given, which can be an override of it.
+      const own = incomingHash.current;
+      decodeGuard.begin(canonical(String(own)) === canonical(hash) ? own : canonical(hash));
     };
     window.addEventListener('hashchange', navigation, true);
     window.addEventListener('popstate', navigation, true);
@@ -475,7 +480,7 @@ const PaneContents = memo(function PaneContents({
   excluded: boolean;
   matching: boolean;
   matchError?: string;
-  onCommitted(hash: number): void;
+  onCommitted(hash: number): () => void;
 }) {
   const { data: compendium, loading, error, load } = useCompendiumStore();
   const data = useDataStore((state) => state.data);
@@ -599,7 +604,7 @@ const PaneContents = memo(function PaneContents({
     setPaneStatus(base.hash, paneStatus);
   }, [setPaneStatus, base.hash, paneStatus]);
   useEffect(() => {
-    if (!waiting) onCommitted(base.hash);
+    if (!waiting) return onCommitted(base.hash);
   }, [base.hash, waiting, onCommitted]);
   const retainedPane = useRef<{ hash: number; pane: ReturnType<typeof RightPane> }>();
   const wasStepping = useRef(false);

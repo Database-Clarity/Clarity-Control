@@ -18,23 +18,28 @@ export const compendiumDatasetScope = `${bundleUrl}|${compendiumDataUrl}`;
 export const compendiumGuidanceScope =
   (import.meta.env.DEV && import.meta.env.VITE_COMPENDIUM_GUIDANCE_SCOPE) || compendiumDatasetScope;
 let cached: { value: CompendiumData; at: number } | undefined;
-let pending: Promise<CompendiumData> | undefined;
+let pending: { request: Promise<CompendiumData>; hurry(): void } | undefined;
 let pendingBridge: ReturnType<typeof createWorkerBridge> | undefined;
 export function pendingCompendiumWorker() {
   return pendingBridge && !pendingBridge.disposed ? pendingBridge : undefined;
 }
 let started = 0;
 let applied = 0;
-function fetchSource() {
+/** `hurry`: no pause for the pane or for typing holds the answer from then on. */
+function fetchSource(): { answer: Promise<CompendiumData>; hurry(): void } {
   if (typeof Worker === 'undefined')
-    return fetchJson(compendiumDataUrl, compendiumDataSchema, { cache: 'no-cache' });
+    return {
+      answer: fetchJson(compendiumDataUrl, compendiumDataSchema, { cache: 'no-cache' }),
+      hurry() {},
+    };
   const bridge = createWorkerBridge(
     new Worker(new URL('../features/compendium/proposals.worker.ts', import.meta.url), {
       type: 'module',
     }),
   );
   pendingBridge = bridge;
-  return bridge.request<CompendiumData>({ load: { url: compendiumDataUrl } }).then(
+  const load = { load: { url: compendiumDataUrl } };
+  const answer = bridge.request<CompendiumData>(load, load).then(
     (value) => {
       if (pendingBridge === bridge) pendingBridge = undefined;
       bindSourceWorker(value, bridge);
@@ -46,12 +51,14 @@ function fetchSource() {
       throw error;
     },
   );
+  return { answer, hurry: () => bridge.hurry(load) };
 }
 /** A request that starts now. The site goes on with the data it has until `adopt`. */
 function fetchTracked() {
   const id = ++started;
   const at = Date.now();
-  const source = fetchSource().then(async (value) => {
+  const { answer, hurry } = fetchSource();
+  const source = answer.then(async (value) => {
     // Everything that compares the sheet with saved copies starts from this data.
     await whenCopiesReady();
     const tracked: CompendiumData = {
@@ -62,7 +69,7 @@ function fetchTracked() {
     if (bridge) bindSourceWorker(tracked, bridge);
     return tracked;
   });
-  return { id, at, source };
+  return { id, at, source, hurry };
 }
 function adopt(id: number, tracked: CompendiumData, at = Date.now()): CompendiumData {
   // A slower, older request must not overwrite newer data.
@@ -73,18 +80,23 @@ function adopt(id: number, tracked: CompendiumData, at = Date.now()): Compendium
   } else retireSourceWorker(tracked);
   return tracked;
 }
-export function loadCompendium(force = false): Promise<CompendiumData> {
+/** `forSave`: a save waits for it, so no pause may hold it. */
+export function loadCompendium(force = false, { forSave = false } = {}): Promise<CompendiumData> {
   if (!force && cached && Date.now() - cached.at < 60_000) return Promise.resolve(cached.value);
   // Only a non-forced call may join a request in flight: a forced reload must be a fetch
   // that starts now, or it could return data from before the refresh it follows.
-  if (!force && pending) return pending;
-  const { id, source } = fetchTracked();
+  if (!force && pending) {
+    if (forSave) pending.hurry();
+    return pending.request;
+  }
+  const { id, source, hurry } = fetchTracked();
+  if (forSave) hurry();
   const request: Promise<CompendiumData> = source
     .then((tracked) => adopt(id, tracked))
     .finally(() => {
-      if (pending === request) pending = undefined;
+      if (pending?.request === request) pending = undefined;
     });
-  pending = request;
+  pending = { request, hurry };
   return request;
 }
 
@@ -108,11 +120,13 @@ export function fetchCompendiumAhead(): () => void {
  * page has asked for a newer one since. */
 export function loadCompendiumForSave(): Promise<CompendiumData> {
   const mine = ahead;
-  if (!mine || mine.id < started || Date.now() - mine.at >= 60_000) return loadCompendium(true);
+  if (!mine || mine.id < started || Date.now() - mine.at >= 60_000)
+    return loadCompendium(true, { forSave: true });
   ahead = undefined;
+  mine.hurry();
   return mine.source.then(
     (tracked) => adopt(mine.id, tracked, mine.at),
-    () => loadCompendium(true),
+    () => loadCompendium(true, { forSave: true }),
   );
 }
 

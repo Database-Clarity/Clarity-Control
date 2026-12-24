@@ -1,3 +1,4 @@
+import type { Tooltip } from '@clarity/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchJson = vi.hoisted(() => vi.fn());
@@ -145,6 +146,86 @@ describe('the Compendium fetched while Save is open', () => {
     const { fetchCompendiumAhead } = await import('./compendium');
     fetchCompendiumAhead()();
     expect(fetchJson).not.toHaveBeenCalled();
+  });
+});
+
+describe('a save waiting for the Compendium while the pane holds back other answers', () => {
+  let answers: (() => void)[];
+  beforeEach(() => {
+    // The bridge and the pane's pause must be the ones the page uses.
+    vi.doUnmock('../features/compendium/workerBridge');
+    vi.resetModules();
+    answers = [];
+    vi.stubGlobal(
+      'Worker',
+      class {
+        onmessage?: (event: { data: unknown }) => void;
+        postMessage({ id }: { id: number }) {
+          const value = data(`request ${answers.length}`);
+          answers.push(() => this.onmessage?.({ data: { id, value } }));
+        }
+        terminate() {}
+      },
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** The pane opens an entry and has not shown it yet. */
+  async function paused() {
+    const { createPaneDecodeGuard } = await import('../features/compendium/paneDecodeActivity');
+    createPaneDecodeGuard().begin(5);
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('gets an answer it asked for on the click', async () => {
+    const { loadCompendium, loadCompendiumForSave } = await import('./compendium');
+    await paused();
+    const saved = loadCompendiumForSave();
+    answers[0]();
+    expect((await saved).fetchedAt).toBe('request 0');
+    // A load that no save waits for still gives way to the pane.
+    const other = vi.fn();
+    void loadCompendium(true).then(other);
+    answers[1]();
+    await settle();
+    expect(other).not.toHaveBeenCalled();
+  });
+
+  it.each(['its own load', 'the load under way'])('of a batch gets %s', async (which) => {
+    const { loadCompendium } = await import('./compendium');
+    const { compendiumEnricher } = await import('./save/enrichers/compendium');
+    await paused();
+    if (which === 'the load under way') {
+      void loadCompendium();
+      answers[0]();
+      await settle();
+    }
+    const link = { tab: 'A', gid: 1, rowKey: 'A', section: '', snapshotAt: '', snapshot: {} };
+    const tooltip = (text: string) =>
+      ({ hash: 1, text: { en: { text } }, compendium: link }) as unknown as Tooltip;
+    const saved = compendiumEnricher({ before: tooltip('Old'), next: tooltip('New') });
+    if (which === 'its own load') answers[0]();
+    // The answer has no rows, so the save is refused, not left waiting.
+    await expect(saved).rejects.toThrow('needs relinking');
+    expect(answers).toHaveLength(1);
+  });
+
+  it.each(['before', 'after'])('gets the one fetched ahead, arrived %s the click', async (when) => {
+    const { fetchCompendiumAhead, loadCompendium, loadCompendiumForSave } =
+      await import('./compendium');
+    const first = loadCompendium();
+    answers[0]();
+    await first;
+    await paused();
+    fetchCompendiumAhead();
+    if (when === 'before') {
+      answers[1]();
+      await settle();
+    }
+    const saved = loadCompendiumForSave();
+    if (when === 'after') answers[1]();
+    expect((await saved).fetchedAt).toBe('request 1');
+    expect(answers).toHaveLength(2);
   });
 });
 

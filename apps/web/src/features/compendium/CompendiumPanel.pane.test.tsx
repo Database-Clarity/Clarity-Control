@@ -223,6 +223,90 @@ describe('Compendium pane', () => {
     }
   });
 
+  describe('a navigation that comes back', () => {
+    const original = window.location.hash;
+    afterEach(() => window.history.replaceState(null, '', original || '#/'));
+    const go = (route: string) => {
+      window.history.replaceState(null, '', `#/t/${route}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    };
+
+    /** The linked entry, 5, is an override of 10. */
+    const withOverride = () => {
+      const variant = { hash: 5, name: 'Enhanced', categoryId: 'mods', baseHash: 10 };
+      const data = {
+        aliases: {},
+        items: { 5: variant },
+        categories: [],
+        bundle: { tooltips: {} },
+      };
+      useDataStore.setState({ data: data as never });
+    };
+
+    // Undone before React shows the other entry, as when the leave question stops it.
+    it.each([
+      ['the entry', '5'],
+      ['an override of the entry', '10?variant=5'],
+    ])('ends the pause when the pane still shows %s', async (_, route) => {
+      if (route !== '5') withOverride();
+      window.history.replaceState(null, '', `#/t/${route}`);
+      await mount(linked);
+      await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
+      go('11');
+      expect(backgroundDecodePaused()).toBe(true);
+      go(route);
+      expect(backgroundDecodePaused()).toBe(false);
+    });
+
+    const pane = () => {
+      const root = createRoot(document.createElement('div'));
+      roots.push(root);
+      return (stepping: boolean, base = linked) =>
+        act(async () => root.render(createElement(CompendiumPanel, { base, stepping })));
+    };
+
+    it('ends the pause on the entry of a step that was under way', async () => {
+      withOverride();
+      window.history.replaceState(null, '', '#/t/10?variant=5');
+      const show = pane();
+      await show(false);
+      const base = { ...linked, hash: 10 };
+      await show(true, base);
+      go('11');
+      go('10');
+      await show(false, base);
+      await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
+    });
+
+    it('keeps the pause until the pane shows the entry again', async () => {
+      window.history.replaceState(null, '', '#/t/5');
+      const show = pane();
+      await show(false);
+      await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
+      go('11');
+      await show(true);
+      go('5');
+      expect(backgroundDecodePaused()).toBe(true);
+      await show(false);
+      await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
+    });
+  });
+
+  it('never holds the reload that it waits for itself', async () => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    roots.push(root);
+    const show = (base: Tooltip) =>
+      act(async () => root.render(createElement(CompendiumPanel, { base })));
+    await show(linked);
+    await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
+    await act(async () => useCompendiumStore.setState({ loading: true }));
+    await show({ ...linked, hash: 6 });
+    expect(backgroundDecodePaused()).toBe(false);
+    await act(async () => useCompendiumStore.setState({ loading: false }));
+    await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
+  });
+
   it('lets cold source bootstrap finish, then releases background decode after the pane paints', async () => {
     vi.useFakeTimers();
     const frames = new Map<number, FrameRequestCallback>();

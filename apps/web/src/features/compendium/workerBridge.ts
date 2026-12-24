@@ -187,6 +187,11 @@ export function createWorkerBridge(worker: Worker) {
         }
       });
     },
+    /** Someone waits for this owner's answers: no pause holds them from now on. */
+    hurry(owner: object) {
+      for (const job of jobs.values()) if (job.owner === owner) job.urgent = true;
+      if (active || arrivals.length) schedule(true);
+    },
     cancel(owner: object) {
       for (const [id, job] of jobs)
         if (job.owner === owner) {
