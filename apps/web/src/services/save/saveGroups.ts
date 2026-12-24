@@ -1,7 +1,6 @@
 import {
   clearedEnglishMessage,
   languages,
-  stableStringify,
   type Lang,
   type Tooltip,
   type TooltipValidationIssue,
@@ -12,6 +11,7 @@ import { editorPath } from '../../features/queue/editorPath';
 import type { Change } from '../api';
 import { changeKey, isGlobalKey, type DraftKey } from '../draftKeys';
 import { savedGlobals } from '../globalDrafts';
+import { sameContent } from '../sameContent';
 
 export type SaveGroupKind = 'text' | 'translation' | 'globals' | 'review' | 'other';
 export interface SaveRow {
@@ -49,9 +49,7 @@ type Field = keyof typeof fieldNames;
 function changedFields(change: Change): Field[] {
   const { base, next } = change;
   return (Object.keys(fieldNames) as Field[]).filter(
-    (key) =>
-      stableStringify(base?.[key] ?? (key === 'associated' ? [] : null)) !==
-      stableStringify(next[key] ?? null),
+    (key) => !sameContent(base?.[key] ?? (key === 'associated' ? [] : null), next[key] ?? null),
   );
 }
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

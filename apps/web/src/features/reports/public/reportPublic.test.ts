@@ -14,8 +14,10 @@ import {
   type DraftNote,
 } from './draft';
 import { pickerEntries, searchEntries } from './ReportPicker';
+import { warmFeedbackItemRoute } from './ReportPublicPage';
 import { loadReportRender, renderLines } from './tooltipRender';
-import type { ReportCatalog } from '../../../services/reports';
+import { loadReportCatalog, type ReportCatalog } from '../../../services/reports';
+import { requestReportCatalog } from '../../../services/reportCatalogRequest';
 
 const facet =
   'Collecting Elemental Pickups or destroying a <strand/>Tangle grants energy:\n• <arc/>Ionic Traces, <solar/>Firesprites: 7.5% Light Transcendence Energy \n• <stasis/>Stasis Shards: 5% Darkness';
@@ -240,5 +242,50 @@ describe('picker', () => {
     expect(searchEntries(entries, 'source').map((e) => e.name)).toEqual(['Shared Source']);
     expect(searchEntries(entries, 'per').map((e) => e.name)[0]).toBe('Base Perk');
     expect(searchEntries(entries, '  ')).toEqual([]);
+  });
+});
+
+describe('the catalog asked for while the form loads', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const catalog = { v: 1, sourceCommit: 'a'.repeat(40), items: {} };
+
+  it('serves the first load only: every later load asks again', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(catalog));
+    vi.stubGlobal('fetch', fetch);
+    requestReportCatalog();
+    await expect(loadReportCatalog()).resolves.toEqual(catalog);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await loadReportCatalog();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetch.mock.calls) expect(init).toEqual({ cache: 'no-cache' });
+  });
+
+  it('is asked for at once on an item address, and nowhere else', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(catalog));
+    vi.stubGlobal('fetch', fetch);
+    for (const other of ['', '/mine', '/r/abc', '/3640170453/x'])
+      warmFeedbackItemRoute(`#/feedback${other}`);
+    expect(fetch).not.toHaveBeenCalled();
+    for (const item of ['', '/', '?lang=de']) {
+      fetch.mockClear();
+      warmFeedbackItemRoute(`#/feedback/3640170453${item}`);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await loadReportCatalog();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('reports its failure to that load, and the next load asks again', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 503 })),
+    );
+    requestReportCatalog();
+    await expect(loadReportCatalog()).rejects.toThrow('HTTP 503');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(catalog)),
+    );
+    await expect(loadReportCatalog()).resolves.toEqual(catalog);
   });
 });

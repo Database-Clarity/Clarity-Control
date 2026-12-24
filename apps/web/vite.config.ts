@@ -107,12 +107,16 @@ export default defineConfig({
           // evaluates its stages separately. Otherwise each yield also adds a
           // network round trip before the workspace can start loading data.
           // These modules are required on every route; page chunks stay lazy.
+          // The moved build shows one screen and never starts the editor (main.tsx).
+          const moved = process.env.VITE_MOVED_MODE === '1';
           const files = new Set<string>();
+          const styles = new Set<string>();
           const visit = (file: string) => {
             if (files.has(file)) return;
             const chunk = bundle[file];
             if (chunk?.type !== 'chunk') return;
             files.add(file);
+            chunk.viteMetadata?.importedCss.forEach((css) => styles.add(css));
             chunk.imports.forEach(visit);
           };
           for (const chunk of Object.values(bundle)) {
@@ -120,15 +124,21 @@ export default defineConfig({
               chunk.type === 'chunk' &&
               chunk.facadeModuleId?.replaceAll('\\', '/').endsWith('/apps/web/src/main.tsx')
             ) {
-              chunk.dynamicImports.forEach(visit);
+              const stages = chunk.dynamicImports.filter(
+                (file) => !moved || bundle[file]?.name === 'movedEntry',
+              );
+              stages.forEach(visit);
             }
           }
-          const urls = [...files].filter((file) => !html.includes(`href="./${file}"`));
+          // The app waits for the item facts before it starts (manifestFacts.ts).
+          for (const chunk of Object.values(bundle))
+            if (chunk.name === 'manifest-facts' && !moved) visit(chunk.fileName);
+          const urls = [...files, ...styles].filter((file) => !html.includes(`href="./${file}"`));
           return [
             {
               tag: 'script',
-              attrs: { type: 'module' },
-              children: `if (!/^#\\/report(?:[/?]|$)/.test(location.hash)) { for (const href of ${JSON.stringify(urls)}) { const link = document.createElement('link'); link.rel = 'modulepreload'; link.crossOrigin = ''; link.href = './' + href; document.head.append(link); } }`,
+              // Fetches the styles too, but leaves applying them, in order, to Vite.
+              children: `if (!/^#\\/report(?:[/?]|$)/.test(location.hash)) { for (const href of ${JSON.stringify(urls)}) { const link = document.createElement('link'); if (href.endsWith('.css')) { link.rel = 'preload'; link.as = 'style'; } else link.rel = 'modulepreload'; link.crossOrigin = ''; link.href = './' + href; document.head.append(link); } }`,
               injectTo: 'head' as const,
             },
           ];
@@ -227,6 +237,12 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
-    rollupOptions: { output: { entryFileNames: 'assets/[name]-[hash].js' } },
+    rollupOptions: {
+      output: {
+        entryFileNames: 'assets/[name]-[hash].js',
+        // As in the page's own build: a data file that both use is then one file, loaded once.
+        generatedCode: { constBindings: true },
+      },
+    },
   },
 });
