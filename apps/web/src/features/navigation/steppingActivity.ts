@@ -29,7 +29,6 @@ let workspaceWork = 0;
 let documentWork = 0;
 /** The last header overran a frame, or the last document took two: this machine is slow. */
 const slowFrames = () => previousFrameWork > 16 || documentWork > 32;
-
 let lastInputAt = -Infinity;
 let fastInput = false;
 let burst = false;
@@ -165,7 +164,8 @@ function extendQuiet(room: number) {
 const holds = new Map<symbol, () => void>();
 export function pulseStepping(land?: () => void, resume?: () => void) {
   const continuing = burst;
-  firstStep = !continuing;
+  const now = performance.now();
+  firstStep = !continuing && now - lastInputAt > 250;
   if (!continuing) {
     firstFrame = true;
     workspaceWork = previousFrameWork = 0;
@@ -178,7 +178,6 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
   if (resume) resumeLatest = resume;
   burst = true;
   holdFirstDocument = false;
-  const now = performance.now();
   fastInput = continuing && now - lastInputAt < 12;
   lastInputAt = now;
   cancelCatchUp();
@@ -201,9 +200,9 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
 }
 
 /**
- * Whether the gesture may well end on this entry: it shows the document of its only step so far.
+ * Whether the gesture may well end on this entry: one step after a rest, and its document shows.
  * The Compendium pane then follows the preview without waiting for the quiet that ends the gesture.
- * A second step takes that back with its first frame, and fast turns wait for their end.
+ * A second step takes that back with its first frame. Steady turning waits for the quiet each time.
  */
 export function mayRestOn(state: SteppingActivity, hash: number) {
   return (

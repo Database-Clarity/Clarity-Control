@@ -384,7 +384,7 @@ it('retains skipped content, paints the latest admitted document, and completes 
   expect(host.querySelector('article[aria-busy=true]')).toBeNull();
 });
 
-it('shows the Compendium after the preview of a single step, and at the end of a longer gesture', async () => {
+it('shows the Compendium after the preview of a step that follows a rest, and at the end of any other gesture', async () => {
   vi.useFakeTimers();
   useDataStore.setState({
     data: {
@@ -415,6 +415,15 @@ it('shows the Compendium after the preview of a single step, and at the end of a
   await act(async () => vi.advanceTimersByTimeAsync(100));
   expect(state()).toEqual(['20', false]);
 
+  // Steady turning, each notch a gesture of its own: the pane waits for the quiet.
+  await act(async () => void vi.advanceTimersToNextFrame());
+  await step('/t/10');
+  expect(state()[1]).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  await step('/t/20');
+  expect(state()[1]).toBe(true);
+  // A notch after a rest.
+  await act(async () => vi.advanceTimersByTimeAsync(300));
   await act(async () => void vi.advanceTimersToNextFrame());
   await step('/t/10');
   expect(useSteppingActivity.getState().active).toBe(true);
