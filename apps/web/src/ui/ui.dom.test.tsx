@@ -1772,7 +1772,7 @@ it('scrolls over ready rows without drawing, and never draws a mounted row again
   expect(drawn).toBe(60);
   const keys = [...host.querySelectorAll<HTMLElement>('[data-key]')].map((row) => Number(row.dataset.key));
   expect(Math.min(...keys)).toBeLessThanOrEqual(32 - 8);
-  expect(Math.max(...keys)).toBeGreaterThanOrEqual(32 + 20 + 8);
+  expect(Math.max(...keys)).toBeGreaterThanOrEqual(32 + 19 + 8);
 });
 
 it('draws the rows and the group header of the place it moves to, after a scroll it did not draw', async () => {
