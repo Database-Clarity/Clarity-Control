@@ -417,6 +417,72 @@ it('keeps Whole tab virtual: spacers span the tab, mounted rows stay few, both e
   expect(body.style.paddingBottom).toBe('');
 });
 
+/** How far the row's middle stands from the view's middle (px). */
+function offMiddle(sheet: HTMLElement, rows: number[], row: number) {
+  const body = sheet.children[1] as HTMLElement;
+  const top = (parseFloat(body.style.paddingTop) || 0) + rows.indexOf(row) * 40 - sheet.scrollTop;
+  return rows.includes(row) ? top + 20 - 110 : NaN;
+}
+
+it('centres a jump to a mounted row whose neighbours are not all mounted', async () => {
+  layout();
+  const { sheet, rows, root, all } = render({ target: { row: 20, col: 0 } });
+  await drain();
+  const mounted = rows();
+  for (const row of [mounted[0]!, mounted.at(-1)!]) {
+    act(() => root.render(createElement(PickerGrid, { ...all, target: { row, col: 0 } })));
+    // At once, and still so when the rest has mounted.
+    expect(sheet.getAttribute('data-grid-filling')).toBe('false');
+    expect(offMiddle(sheet, rows(), row)).toBe(0);
+    await drain();
+    expect(offMiddle(sheet, rows(), row)).toBe(0);
+    act(() => root.render(createElement(PickerGrid, { ...all, target: { row: 20, col: 0 } })));
+    await drain();
+  }
+  root.unmount();
+});
+
+it('shows a jump in the middle when it closed right after it and opens again', async () => {
+  layout();
+  const observers: (() => void)[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        observers.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const { sheet, rows, root, all } = render({ target: { row: 20, col: 0 } });
+  await drain();
+  const writes = vi.fn();
+  // One that still has to mount, and one that is mounted already.
+  for (const row of [34, 31]) {
+    act(() => root.render(createElement(PickerGrid, { ...all, target: { row, col: 0 } })));
+    hidden = true;
+    let kept = sheet.scrollTop;
+    Object.defineProperty(sheet, 'scrollTop', {
+      configurable: true,
+      get: () => kept,
+      set: (value: number) => {
+        if (hidden) writes(value);
+        kept = value;
+      },
+    });
+    await drain();
+    hidden = false;
+    act(() => observers.forEach((callback) => callback()));
+    await drain();
+    expect(offMiddle(sheet, rows(), row)).toBe(0);
+  }
+  // Writing it while closed would lose the place the browser keeps.
+  expect(writes).not.toHaveBeenCalled();
+  root.unmount();
+  vi.unstubAllGlobals();
+});
+
 it('closes Whole tab while hidden and reopens on the rows around the cursor, every time', async () => {
   layout();
   // The sheet's observer: reports a size when the stage is shown again.
