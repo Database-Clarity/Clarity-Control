@@ -77,7 +77,7 @@ export function useCompendiumCount(loads = true): CompendiumCount {
 }
 
 /**
- * Speculative review preparation subscribes to the drafts' links. Callers of useCompendiumCount render
+ * Speculative review preparation subscribes to drafts. Callers of useCompendiumCount render
  * it beside their content, so a keystroke re-renders this null component, not the header.
  */
 export function CompendiumWarmup() {
