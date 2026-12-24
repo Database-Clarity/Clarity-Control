@@ -17,6 +17,7 @@ import { createIndexedDbStorage, type Drafts } from './draftStorage';
 import { editorDraft, type EditorDraft, editorDraftIndex, editorDraftSchema, knownDraft, knownDraftIndex, rangeText, setEditorDraftFetch, sourceChanged } from './editorDrafts';
 import { z } from 'zod';
 import { errorMessage, fetchJson, fetchOptionalJson } from './http';
+import { requestData } from './dataRequests';
 import { validateJsonBytes } from './jsonValidation';
 import { plainError, requestError, serverError } from './httpError';
 import { getLegacyHistory, type LegacyLane, legacyRevisionCache } from './legacyHistory';
@@ -807,6 +808,58 @@ it('offloads known large schemas while preserving validation and custom schemas'
   expect(posted).toHaveBeenCalledTimes(1);
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })));
   await expect(fetchOptionalJson('/optional', itemsSchema)).resolves.toBeUndefined();
+});
+
+
+it('takes an early answer once, asks again on Retry, and never gives it to a fresh load', async () => {
+  const answers = [new TypeError('Failed to fetch'), { items: 1 }, { items: 2 }];
+  const asked: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      asked.push(url);
+      if (!url.startsWith(bundleUrl)) return Response.json({});
+      const answer = answers.shift();
+      if (answer instanceof Error) throw answer;
+      return Response.json(answer);
+    }),
+  );
+  const schema = z.object({ items: z.number() });
+  const count = () => asked.filter((url) => url.startsWith(bundleUrl)).length;
+  requestData();
+  expect(count()).toBe(1);
+  // A load that asks past GitHub's cache never gets the early answer.
+  await expect(fetchJson(`${bundleUrl}?at=1`, schema)).resolves.toEqual({ items: 1 });
+  // The first load uses it, without a second request, and reports its failure.
+  await expect(fetchJson(bundleUrl, schema)).rejects.toThrow('Failed to fetch');
+  expect(count()).toBe(2);
+  await expect(fetchJson(bundleUrl, schema)).resolves.toEqual({ items: 2 });
+  expect(count()).toBe(3);
+});
+
+
+it('opens the worker before the answer is there', async () => {
+  const opened = vi.fn();
+  class ValidationWorker {
+    onmessage?: (event: { data: unknown }) => void;
+    constructor() {
+      opened();
+    }
+    postMessage({ id, bytes }: { id: number; bytes: ArrayBuffer }) {
+      queueMicrotask(() => this.onmessage?.({ data: { id, bytes } }));
+    }
+  }
+  vi.resetModules();
+  const http = await import('./http');
+  const { itemsSchema: schema } = await import('./generatorSchema');
+  vi.stubGlobal('Worker', ValidationWorker);
+  let answer!: (response: Response) => void;
+  vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => (answer = resolve))));
+  const loading = http.fetchJson('/items.json', schema);
+  expect(opened).toHaveBeenCalledTimes(1);
+  answer(Response.json({}));
+  await expect(loading).resolves.toEqual({});
+  expect(opened).toHaveBeenCalledTimes(1);
 });
 
 
