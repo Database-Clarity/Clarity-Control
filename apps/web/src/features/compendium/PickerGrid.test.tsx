@@ -53,12 +53,13 @@ afterEach(() => {
 });
 
 /**
- * Layout as the browser would give it: 40 px rows, a 20 px letters line, a 240 px view. Row tops
- * follow the mounted rows' order; scrollTop is the scroller's own.
+ * Layout as the browser would give it: 40 px rows (or as given), a 20 px letters line, a 240 px
+ * view. Row tops follow the mounted rows' order; scrollTop is the scroller's own.
  */
-function layout() {
-  const rowHeight = 40,
-    letters = 20;
+function layout(rowHeight: (row: number) => number = () => 40) {
+  const letters = 20;
+  const heightOf = (rows: Iterable<Element>) =>
+    [...rows].reduce((sum, row) => sum + rowHeight(Number(row.getAttribute('data-row'))), 0);
   const scrollerOf = (node: Element) => node.closest<HTMLElement>('[data-picker-sheet]');
   const bodyOf = (node: Element) => scrollerOf(node)?.children[1] as HTMLElement | undefined;
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (
@@ -77,8 +78,8 @@ function layout() {
     const padding = (element: HTMLElement) =>
       (parseFloat(element.style.paddingTop) || 0) + (parseFloat(element.style.paddingBottom) || 0);
     if (body && this === body)
-      return this.querySelectorAll('tr').length * rowHeight + padding(this);
-    if (body && this.parentElement === body) return this.querySelectorAll('tr').length * rowHeight;
+      return heightOf(this.querySelectorAll('tr')) + padding(this);
+    if (body && this.parentElement === body) return heightOf(this.querySelectorAll('tr'));
     return 0;
   });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -90,8 +91,9 @@ function layout() {
     const row = this.closest('tr');
     const index = row ? rows.indexOf(row) : 0;
     const spacer = parseFloat(body.style.paddingTop) || 0;
-    const top = letters + (this === body ? 0 : spacer) + index * rowHeight - scroller.scrollTop;
-    const height = this === body ? body.offsetHeight : rowHeight;
+    const before = heightOf(rows.slice(0, index));
+    const top = letters + (this === body ? 0 : spacer) + before - scroller.scrollTop;
+    const height = this === body ? body.offsetHeight : row ? heightOf([row]) : 0;
     return { top, height } as DOMRect;
   });
 }
@@ -141,6 +143,25 @@ it('opens empty, then mounts the target with the rows around it and centres it',
   // Never past the 17-row window around the pick.
   expect(mounted[0]).toBeGreaterThanOrEqual(15 - 8);
   expect(mounted.at(-1)).toBeLessThanOrEqual(15 + 8);
+});
+
+it('centres a target between tall rows above and short rows below', async () => {
+  const heightOf = (row: number) => (row < 15 ? 120 : row > 15 ? 15 : 40);
+  layout(heightOf);
+  const { sheet, rows } = render();
+  const body = sheet.children[1] as HTMLElement;
+  // As a browser: no further than the end of the content.
+  let scrolled = 0;
+  Object.defineProperty(sheet, 'scrollTop', {
+    get: () => scrolled,
+    set: (value: number) => {
+      scrolled = Math.max(0, Math.min(value, 20 + body.offsetHeight - 240));
+    },
+  });
+  await drain();
+  const before = rows().slice(0, rows().indexOf(15));
+  const top = 20 + (parseFloat(body.style.paddingTop) || 0) - scrolled;
+  expect(before.reduce((sum, row) => sum + heightOf(row), top)).toBe(20 + (220 - 40) / 2);
 });
 
 it('waits for the first paint of a stage that opens, but not for a jump inside an open one', async () => {

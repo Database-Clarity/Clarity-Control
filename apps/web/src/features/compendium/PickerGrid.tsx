@@ -287,8 +287,8 @@ export const PickerGrid = memo(function PickerGrid({
   };
 
   // Opening fill: the target's band and a few around it (about six rows, as the old picker's first
-  // paint) mount, centre, and show in one task, with one layout. The rest of the view and half a
-  // view beyond it mount after that paint, in the edge effect below.
+  // paint) mount, centre, and show in one task. The rest of the view and half a view beyond it
+  // mount after that paint, in the edge effect below.
   useLayoutEffect(() => {
     if (filled) return;
     setComplete(false);
@@ -299,28 +299,36 @@ export const PickerGrid = memo(function PickerGrid({
     const fill = () => {
       if (!viewport.current || !body.current) return;
       const from = Math.max(firstBand, targetBand - firstAbove);
-      const to = Math.min(lastBand, targetBand + firstBelow);
-      flushSync(() =>
-        setState((old) =>
-          old.request === request ? { ...old, lo: from, hi: to, filled: true } : old,
-        ),
-      );
+      let to = Math.min(lastBand, targetBand + firstBelow);
+      let at = 0,
+        offset = 0;
+      for (;;) {
+        const hi = to;
+        flushSync(() =>
+          setState((old) =>
+            old.request === request ? { ...old, lo: from, hi, filled: true } : old,
+          ),
+        );
+        const element = targetElement(request);
+        if (!element) break;
+        at = top(element) - top(body.current);
+        offset = above(element.getBoundingClientRect().height, view(), rootRem());
+        // Short rows below the target: the view cannot scroll it to the middle before more mount.
+        const height = body.current.offsetHeight;
+        const missing = view() - offset - (height - at);
+        if (missing <= 0 || to === lastBand) break;
+        to = Math.min(lastBand, to + Math.max(1, Math.ceil((missing * (to - from + 1)) / height)));
+      }
       if (whole) {
         recordHeights(from);
         setVirtualPads(from, to);
-      } else if (from > firstBand) {
-        const element = targetElement(request);
-        if (element) {
-          const offset = above(element.getBoundingClientRect().height, view(), rootRem());
-          setPad(Math.max(0, offset - (top(element) - top(body.current))));
-        }
-      }
+      } else if (from > firstBand) setPad(Math.max(0, offset - at));
       centred.current = request;
       centre(request);
       extending.current?.();
     };
     // While the stage opens (its dialog is still closed here) the fill waits for the stage's first
-    // paint. A jump inside the open stage fills at once, so no empty sheet is shown between.
+    // paint. A jump inside the open stage has nothing to wait for.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const start = () => (timer = setTimeout(fill, 0));
     const open = viewport.current!.closest('dialog')?.open;

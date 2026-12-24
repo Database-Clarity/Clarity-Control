@@ -79,6 +79,7 @@ async function mount(
     ),
   );
   await act(async () => {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
     for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
   });
   const sheet = host.querySelector<HTMLElement>('[data-picker-sheet]')!;
@@ -247,6 +248,7 @@ it('closes Preview when its cells go, so Escape goes Back again', async () => {
     ),
   );
   await act(async () => {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
     for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
   });
   const button = (label: string) =>
@@ -369,6 +371,7 @@ it('offers Whole tab per open: off when opened, every row when on, off again aft
   expect(toggle.getAttribute('aria-pressed')).toBe('false');
   await act(async () => toggle.click());
   await act(async () => {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
     for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(toggle.getAttribute('aria-pressed')).toBe('true');
@@ -381,6 +384,7 @@ it('offers Whole tab per open: off when opened, every row when on, off again aft
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
     await act(async () => dialog.dispatchEvent(new Event('close')));
     await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
       for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
