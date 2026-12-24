@@ -252,7 +252,8 @@ const PreviewHeader = memo(function PreviewHeader(
       ) : (
         <GameIcon className={styles.icon} icon={icon} />
       )}
-      <div className={styles.identity}>
+      {/* Without a hash this is a global's own name, which does not follow the target. */}
+      <div className={styles.identity} data-entry-text={hash === undefined || undefined}>
         {owners !== undefined && (
           <div className={styles.piece} aria-hidden={!weaponLabel || undefined}>
             {owners.map((owner) => (

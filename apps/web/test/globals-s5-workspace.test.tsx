@@ -173,12 +173,26 @@ it("hides its own text from the frame that names another entry until that one's 
   const hidden = () => host.querySelector('article')!.hasAttribute('data-other-entry');
   const name = (target: string | undefined) =>
     act(async () => useSteppingActivity.setState({ target }));
+  /** What the rule in TooltipPage.module.scss leaves on screen (the textarea is the mocked editor). */
+  const shown = () => {
+    const copy = host.cloneNode(true) as HTMLElement;
+    const gone = '[data-other-entry] :is([data-entry-text], textarea), .sr-only, h1';
+    for (const node of copy.querySelectorAll(gone)) node.remove();
+    return copy.textContent;
+  };
   expect(hidden()).toBe(false);
+  expect(shown()).toContain('Reload');
   await name('/globals/g_title00001?lang=en');
   expect(hidden()).toBe(false);
   await name('/globals/g_damage0001?lang=en');
   expect(hidden()).toBe(true);
-  expect(host.querySelector('[data-other-entry] [data-entry-text]')).not.toBeNull();
+  // The preview's own name goes too; the controls stay.
+  expect(shown()).not.toContain('Reload');
+  expect(shown()).toContain('Filter usages');
+  await act(async () => navigate('/globals/g_title00001?tab=translations'));
+  expect(hidden()).toBe(true);
+  expect(button('German').closest('[data-entry-text]')).toBeNull();
+  expect(shown()).not.toMatch(/Reload|Missing|Current/);
   await act(async () => navigate('/globals/g_damage0001?lang=en'));
   expect(host.querySelector('h1')!.textContent).not.toBe('Reload');
   expect(hidden()).toBe(false);
@@ -570,6 +584,8 @@ it('lists the tooltips an unedited global is used by, once per alias group, and 
     await act(async () => {});
     expect(tab.textContent).toBe('Usages 3');
   });
+  // The count goes with this global's text; the tab stays.
+  expect(tab.querySelector('[data-entry-text]')!.textContent).toBe(' 3');
   // One Usages place: the pane tab carries the count; the left column has no Usages row.
   expect(host.querySelector('[aria-label="Show usages"]')).toBeNull();
   expect(host.textContent).not.toContain('Usages:');

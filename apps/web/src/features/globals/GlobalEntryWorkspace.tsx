@@ -277,7 +277,11 @@ function Workspace({
   const paneTabs = useMemo<RightPaneTabs>(
     () => ({
       label: 'Global pane',
-      tabs: paneViews.map(([id, label]) => ({ id, label })),
+      tabs: paneViews.map(([id, label]) =>
+        id === 'usages' && uses
+          ? { id, label: 'Usages', suffix: <span data-entry-text> {allRows.length}</span> }
+          : { id, label },
+      ),
       active: shownTab,
       onSelect: (id) => {
         if (disabled) return;
@@ -477,9 +481,9 @@ function Workspace({
             onRestore={write}
           />
         ) : shownTab === 'translations' ? (
-          <div className={styles.paneBody} data-entry-text>
+          <div className={styles.paneBody}>
             <h2>English source</h2>
-            <pre>{global.text.en?.text ?? 'No English definition.'}</pre>
+            <pre data-entry-text>{global.text.en?.text ?? 'No English definition.'}</pre>
             {lang !== 'en' && <p>Previous English source unavailable.</p>}
             <ul className={styles.translations}>
               {languages.map((value) => (
@@ -491,7 +495,7 @@ function Workspace({
                   >
                     {languageLabel(value)}
                   </button>
-                  <span>
+                  <span data-entry-text>
                     {!global.text[value]
                       ? 'Missing'
                       : global.text[value]?.text !== base.text[value]?.text
