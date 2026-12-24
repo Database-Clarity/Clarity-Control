@@ -292,7 +292,8 @@ export const PickerGrid = memo(function PickerGrid({
   /**
    * Centres the request among the mounted bands from..to, with a spacer for the rows above it that
    * still mount. Short rows below it: the view cannot scroll it to the middle before more mount, so
-   * nothing happens yet and the last band that takes is returned.
+   * nothing happens yet and the last band that takes is returned. At the sheet's end the spacer
+   * also fills the view, so the row stands at once where the rows above it will leave it.
    */
   const place = (request: PickerTarget, from: number, to: number) => {
     const { first, last } = windowBands.current;
@@ -305,20 +306,19 @@ export const PickerGrid = memo(function PickerGrid({
       const missing = view() - offset - (height - at);
       if (missing > 0 && to < last)
         return Math.min(last, to + Math.max(1, Math.ceil((missing * (to - from + 1)) / height)));
-      if (from > first) setPad(Math.max(0, offset - at));
+      if (from > first) setPad(Math.max(0, offset - at, view() - height));
     }
     centred.current = request;
     centre(request);
     extending.current?.();
     return undefined;
   };
-  /** `place` outside a commit: mounts what it asks for and returns the last mounted band. */
-  const settle = (request: PickerTarget, from: number, to: number) => {
+  /** `place` outside a commit: mounts what it asks for. */
+  const settle = (request: PickerTarget) => {
     for (;;) {
-      const next = place(request, from, to);
-      if (next === undefined) return to;
-      to = next;
-      flushSync(() => setState((old) => (old.request === request ? { ...old, hi: next } : old)));
+      const next = place(request, position.current.lo, position.current.hi);
+      if (next === undefined) return;
+      flushSync(() => setState((old) => ({ ...old, hi: next })));
     }
   };
 
@@ -341,10 +341,11 @@ export const PickerGrid = memo(function PickerGrid({
           old.request === request ? { ...old, lo: from, hi: to, filled: true } : old,
         ),
       );
-      const last = settle(request, from, to);
+      settle(request);
       if (whole) {
         recordHeights(from);
-        setVirtualPads(from, last);
+        // A jump's own commit may have mounted more than `to`.
+        setVirtualPads(from, position.current.hi);
         centre(request);
       }
     };
@@ -367,7 +368,7 @@ export const PickerGrid = memo(function PickerGrid({
   const shown = useRef<() => void>();
   shown.current = () => {
     if (!viewport.current?.clientHeight) return;
-    if (hiddenCentre.current) settle(centred.current, position.current.lo, position.current.hi);
+    if (hiddenCentre.current) settle(centred.current);
     else extending.current?.();
   };
   useEffect(() => {

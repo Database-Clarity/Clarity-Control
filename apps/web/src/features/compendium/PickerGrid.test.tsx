@@ -442,6 +442,42 @@ it('centres a jump to a mounted row whose neighbours are not all mounted', async
   root.unmount();
 });
 
+it.each([false, true])(
+  "shows a jump near the sheet's end where it stays (Whole tab: %s)",
+  async (whole) => {
+    layout(() => 20);
+    const { sheet, rows, root, all } = render({ target: { row: 15, col: 0 }, whole });
+    const body = sheet.children[1] as HTMLElement;
+    // As a browser: no further than the end of the content.
+    let scrolled = 0;
+    const furthest = () => Math.max(0, 20 + body.offsetHeight - 240);
+    Object.defineProperty(sheet, 'scrollTop', {
+      get: () => Math.min(scrolled, furthest()),
+      set: (value: number) => {
+        scrolled = Math.max(0, Math.min(value, furthest()));
+      },
+    });
+    await drain();
+    const topOf = (row: number) =>
+      (parseFloat(body.style.paddingTop) || 0) + rows().indexOf(row) * 20 - sheet.scrollTop;
+    for (const row of [36, 38, 40]) {
+      act(() => root.render(createElement(PickerGrid, { ...all, target: { row, col: 0 } })));
+      // Up to the end of the fill's own task: what the first paint shows.
+      while (sheet.getAttribute('data-grid-filling') === 'true')
+        await act(async () => void (await vi.advanceTimersToNextTimerAsync()));
+      const shown = topOf(row);
+      // The sheet's last row stands at the view's lower edge.
+      expect(shown + (40 - row + 1) * 20).toBe(220);
+      if (whole) expect(body.offsetHeight).toBe(40 * 20);
+      await drain();
+      expect(topOf(row)).toBe(shown);
+      act(() => root.render(createElement(PickerGrid, { ...all, target: { row: 5, col: 0 } })));
+      await drain();
+    }
+    root.unmount();
+  },
+);
+
 it('shows a jump in the middle when it closed right after it and opens again', async () => {
   layout();
   const observers: (() => void)[] = [];
