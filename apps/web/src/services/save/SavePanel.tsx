@@ -16,7 +16,6 @@ import { createPortal } from 'react-dom';
 import {
   globalsUnavailableMessage,
   resolveCompendiumLink,
-  stableStringify,
   type CompendiumData,
 } from '@clarity/core';
 import { apiUrl, signInAgainMessage, UnauthorizedError, type User } from '../api';
@@ -46,6 +45,7 @@ import { conflictNotice, countRows, useSaveNotice } from './notice';
 import { startSaveRecovery } from './recovery';
 import { permissionError, prepareChanges } from './pipeline';
 import { requestSaveValidation } from './validationWorker';
+import { sameContent } from '../sameContent';
 import { liveFallback, noImpactAvailable } from './fallback';
 import type { SaveIssue } from './globalChanges';
 import {
@@ -221,7 +221,7 @@ const VIEW_MEMORY_MS = 10_000;
 const currentDestination: Destination = { kind: 'current' };
 interface KeptSave {
   owner: string;
-  key: string;
+  key: ReviewKey;
   typed: string;
   destination: Destination;
   view?: { at: number; open: ReadonlySet<string>; scroll: number };
@@ -233,18 +233,15 @@ function isStagedCompendiumReview(
   const draft = review.submitted[hash];
   // Bind the staged snapshot to the link this save actually presents.
   if (!draft || !stagedCompendiumReview(draft)) return false;
-  return (
-    draft.next.compendium === next.compendium ||
-    stableStringify(draft.next.compendium ?? null) === stableStringify(next.compendium ?? null)
-  );
+  return sameContent(draft.next.compendium, next.compendium);
 }
 
-const reviewKey = (review: SaveReview) =>
-  stableStringify(
-    [...review.changes]
-      .sort((a, b) => a.hash - b.hash || (a.global ?? '').localeCompare(b.global ?? ''))
-      .map((change) => [change, isStagedCompendiumReview(review, change)]),
-  );
+/** What a review presents, in one order: two with the same content are the same save. */
+type ReviewKey = readonly (readonly [change: SaveReview['changes'][number], staged: boolean])[];
+const reviewKey = (review: SaveReview): ReviewKey =>
+  [...review.changes]
+    .sort((a, b) => a.hash - b.hash || (a.global ?? '').localeCompare(b.global ?? ''))
+    .map((change) => [change, isStagedCompendiumReview(review, change)]);
 
 function signedInDraftOwner() {
   const { owner } = useDraftStore.getState();
@@ -283,7 +280,7 @@ function SaveSession({
   const owner = signedInDraftOwner();
   const generation = useDraftStore.getState().generation;
   const openConflicts = useOpenConflicts();
-  const key = useMemo(() => reviewKey(review), [review]);
+  const presented = useMemo(() => reviewKey(review), [review]);
   const groups = useMemo(
     () =>
       saveGroups(
@@ -312,12 +309,14 @@ function SaveSession({
   // A hand-typed message; empty means the automatic one (clearing the field brings it back).
   const restore = () => {
     const entry =
-      owner && kept.current?.owner === owner && kept.current.key === key ? kept.current : null;
+      owner && kept.current?.owner === owner && sameContent(kept.current.key, presented)
+        ? kept.current
+        : null;
     const view = entry?.view && Date.now() - entry.view.at < VIEW_MEMORY_MS ? entry.view : null;
     const rows = groups.flatMap((group) => group.rows.map((row) => row.key));
     // Three changes or fewer read open; more start as a one-screen overview.
     return {
-      key,
+      key: presented,
       typed: entry?.typed ?? '',
       destination: entry?.destination ?? currentDestination,
       open: view?.open ?? new Set(rows.length <= 3 ? rows : []),
@@ -325,9 +324,10 @@ function SaveSession({
     };
   };
   const [settings, setSettings] = useState(restore);
-  const active = settings.key === key ? settings : restore();
+  const unchanged = useMemo(() => sameContent(settings.key, presented), [settings.key, presented]);
+  const active = unchanged ? settings : restore();
   if (active !== settings) setSettings(active);
-  const { typed, destination, open, initialScroll } = active;
+  const { key, typed, destination, open, initialScroll } = active;
   const commitMessage =
     typed.trim() ||
     auto ||
@@ -346,7 +346,7 @@ function SaveSession({
   const field = useRef<HTMLInputElement>(null);
   const scroll = useRef(initialScroll);
   useLayoutEffect(() => {
-    if (kept.current?.key !== key) kept.current = null;
+    if (!sameContent(kept.current?.key, key)) kept.current = null;
     scroll.current = initialScroll;
   }, [kept, key, initialScroll]);
   // The popover opens beside the control that opened it (and focus goes back there). Opened from
