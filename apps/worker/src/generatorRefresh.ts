@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { source } from './catalog.js';
 import type { GitHub } from './github.js';
 import { HttpError, json, upstreamJson } from './http.js';
-import { permissions, requireAccess } from './permissions.js';
+import { currentPermissions } from './access.js';
+import { requireAccess } from './permissions.js';
 import type { Env, Identity } from './types.js';
 import { isActive, runSchema, workflowClient } from './workflowRuns.js';
 
@@ -140,7 +141,7 @@ export async function itemListRoute(
   github: GitHub,
   user: Identity,
 ): Promise<Response> {
-  requireAccess(await permissions(github, await github.head()), user, ['maintainer']);
+  requireAccess((await currentPermissions(github)).config, user, ['maintainer']);
   // Pinned: the branch address may serve the previous list for five minutes after a run.
   const revision = await github.generatorRevision();
   const result = await checkItemList(github.env, request.method === 'POST' && 'now', revision);

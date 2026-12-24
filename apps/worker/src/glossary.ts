@@ -9,7 +9,8 @@ import {
 } from '../../../packages/core/src/glossary/schema.js';
 import { blobSha, RefRace, type GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
-import { permissions, requireAccess } from './permissions.js';
+import { currentPermissions } from './access.js';
+import { requireAccess } from './permissions.js';
 import type { Identity } from './types.js';
 
 export async function glossaryRoute(
@@ -28,13 +29,8 @@ export async function glossaryRoute(
   // Authorize before reading the request body, and reauthorize at every ref retry.
   let input: z.infer<typeof glossaryInputSchema> | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const head = await github.head();
-    const access = requireAccess(await permissions(github, head), user, [
-      'maintainer',
-      'translator',
-      'editor',
-      'trial',
-    ]);
+    const { head, config, files } = await currentPermissions(github, write ? [] : [path]);
+    const access = requireAccess(config, user, ['maintainer', 'translator', 'editor', 'trial']);
     if (
       write &&
       access.role !== 'maintainer' &&
@@ -44,7 +40,8 @@ export async function glossaryRoute(
         403,
         'Only this language’s translators and maintainers may edit its glossary',
       );
-    const file = await github.file(path, head, write);
+    // A write also needs the stored size.
+    const file = write ? await github.file(path, head, true) : files[0];
     // GET forwards the stored document; the client validates what it renders.
     if (!write)
       return json({ revision: file?.sha ?? null, glossary: file?.value ?? emptyGlossary(lang) });

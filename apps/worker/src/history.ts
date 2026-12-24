@@ -37,10 +37,12 @@ async function readPushedVersion(
   pushedHash: string | null;
   tooltip: Tooltip | null;
 }> {
-  const pushed = pushedSchema.parse((await github.requiredFile('live/pushed.json', head)).value);
-  const digest = pushed[hash];
+  const [marker, snapshot] = await Promise.all([
+    github.requiredFile('live/pushed.json', head),
+    github.file(`live/tooltips/${hash}.json`, head),
+  ]);
+  const digest = pushedSchema.parse(marker.value)[hash];
   if (!digest) return { pushedHash: null, tooltip: null };
-  const snapshot = await github.file(`live/tooltips/${hash}.json`, head);
   if (snapshot) {
     const tooltip = tooltipSchema.parse(snapshot.value);
     // The snapshot is committed together with its marker. The marker also covers the aliases at

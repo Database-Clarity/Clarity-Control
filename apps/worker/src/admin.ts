@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { permissionsSchema, stableStringify, tooltipSchema, type Permissions } from '@clarity/core';
 import { aiAccessPath, aiGrantsSchema, teamGrants, type AiGrants } from '@clarity/core/aiAccess';
+import { currentPermissions } from './access.js';
 import { deleteAiKeys, grantFile } from './ai.js';
 import { blobContent, blobSha, RefRace, type GitHub } from './github.js';
 import { body, hashParam, HttpError, json } from './http.js';
@@ -122,36 +123,38 @@ export async function history(
   const hash = hashParam(rawHash);
   const url = new URL(request.url);
   const commit = url.searchParams.get('commit');
-  // One fresh upstream read ties this request's access check to the exact head being read.
-  const { head, permissions: access } = await github.exportsRead(null, false);
-  requireAccess(permissionsSchema.parse(access.value), user, [
-    'maintainer',
-    'editor',
-    'trial',
-    'translator',
-  ]);
-  if (url.searchParams.get('live') === '1') return pushedVersion(github, hash, head);
+  const live = url.searchParams.get('live') === '1';
+  const page = Number(url.searchParams.get('page') ?? '1');
+  const path = `tooltips/${hash}.json`;
+  // The version or the list starts beside the access check; nothing of it is sent before that.
+  await github.prepareSaveReads();
+  const version =
+    !live && commit && /^[0-9a-f]{40}$/.test(commit) ? github.file(path, commit) : undefined;
+  const list =
+    !live && !commit && Number.isInteger(page) && page >= 1 && page <= 10000
+      ? github.result(
+          `/commits?${new URLSearchParams({
+            sha: github.env.DATA_BRANCH,
+            path,
+            per_page: '30',
+            page: String(page),
+          })}`,
+        )
+      : undefined;
+  for (const early of [version, list]) early?.catch(() => undefined);
+  const { head, config } = await currentPermissions(github);
+  requireAccess(config, user, ['maintainer', 'editor', 'trial', 'translator']);
+  if (live) return pushedVersion(github, hash, head);
   if (commit) {
-    if (!/^[0-9a-f]{40}$/.test(commit)) throw new HttpError(400, 'Invalid commit SHA');
-    const file = await github.file(`tooltips/${hash}.json`, commit);
+    if (!version) throw new HttpError(400, 'Invalid commit SHA');
+    const file = await version;
     if (!file) throw new HttpError(404, 'Tooltip did not exist at that commit');
     const tooltip = tooltipSchema.parse(file.value);
     if (tooltip.hash !== hash) throw new HttpError(502, 'Stored tooltip hash mismatch');
     return json({ commit, tooltip });
   }
-  const page = Number(url.searchParams.get('page') ?? '1');
-  if (!Number.isInteger(page) || page < 1 || page > 10000) throw new HttpError(400, 'Invalid page');
-  const query = new URLSearchParams({
-    sha: head,
-    path: `tooltips/${hash}.json`,
-    per_page: '30',
-    page: String(page),
-  });
-  const commits = historySchema.parse(
-    await github.immutable(JSON.stringify(['commits', head, hash, page]), () =>
-      github.result(`/commits?${query}`),
-    ),
-  );
+  if (!list) throw new HttpError(400, 'Invalid page');
+  const commits = historySchema.parse(await list);
   return json({
     page,
     commits: commits.map((entry) => ({

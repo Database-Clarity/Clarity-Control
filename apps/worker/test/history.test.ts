@@ -55,10 +55,9 @@ describe('pushed history snapshots', () => {
     expect(await (await fixture.request('/history/123?live=1')).json()).toMatchObject({
       tooltip: tooltip('published again'),
     });
-    await fixture.request('/history/123');
     fixture.subrequests = 0;
     await fixture.request('/history/123');
-    expect(fixture.subrequests).toBe(1);
+    expect(fixture.subrequests).toBe(2); // the list, beside the head and permissions
   });
   it('distinguishes never published from unavailable historical content', async () => {
     expect(await (await fixture.request('/history/123?live=1')).json()).toEqual({

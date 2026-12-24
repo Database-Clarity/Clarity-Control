@@ -1,8 +1,14 @@
 import publisherConfig from '../../../config/publisher.json';
-import { permissionsSchema, translationPublishContract, visibleWorklists } from '@clarity/core';
+import { translationPublishContract, visibleWorklists } from '@clarity/core';
 import { ZodError } from 'zod';
 import { agentGuidance } from './agentGuidance.js';
-import { aiGrantOf, aiRoute, readTeam, ARCHIVE_OWNER_GITHUB_ID, purgeAiProposals } from './ai.js';
+import {
+  aiGrantOf,
+  aiRoute,
+  currentTeam,
+  ARCHIVE_OWNER_GITHUB_ID,
+  purgeAiProposals,
+} from './ai.js';
 import { callback, identity, login, siteOrigins } from './auth.js';
 import { managePermissions, history } from './admin.js';
 import { compendiumRefresh, importCompendium } from './compendium.js';
@@ -83,19 +89,18 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (['GET', 'POST'].includes(request.method) && path === '/compendium/agent-guidance')
     return agentGuidance(request, github, user);
   if (request.method === 'GET' && path === '/me') {
-    const scoped =
-      publisherConfig.enabled && translationPublishEnabled(env) && wantsTranslationContract(url)
-        ? await github.publishSnapshot(['config/permissions.json', ...translationReadinessPaths])
-        : undefined;
-    const head = scoped ? scoped.head : await github.head();
     // Permissions and AI grants come from one read (AI spec section 3).
-    const team = scoped ? undefined : await readTeam(github, head);
-    const config = team ? team.config : permissionsSchema.parse(scoped?.files[0]?.value);
+    const team = await currentTeam(github);
+    const { config } = team;
     const projects = partnerProjects(config, user);
     const manages = managedLanguages(config.users[String(user.id)]);
     const role = roleOf(config, user);
     const ready =
-      scoped && role === 'translator' && translationRoots(scoped.files.slice(1), env.LIVE_BRANCH);
+      role === 'translator' &&
+      publisherConfig.enabled &&
+      translationPublishEnabled(env) &&
+      wantsTranslationContract(url) &&
+      translationRoots(await github.files(translationReadinessPaths, team.head), env.LIVE_BRANCH);
     return json({
       id: user.id,
       login: user.login,
@@ -104,7 +109,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       ...(github.env.COMPENDIUM_DECISION_WRITES === '1' ? { compendiumDecisions: true } : {}),
       languages: config.users[String(user.id)]?.languages ?? [],
       // AI drafting with the person's own key (AI spec section 3): read at this head.
-      ai: aiGrantOf(team ?? (await readTeam(github, head)), user),
+      ai: aiGrantOf(team, user),
       // The owner's AI drafts and notes go to the proposal archive (S6); nobody else's do.
       ...(user.id === ARCHIVE_OWNER_GITHUB_ID ? { aiArchive: true } : {}),
       ...(manages.length ? { manages } : {}),

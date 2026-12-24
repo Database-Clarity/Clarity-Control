@@ -207,13 +207,18 @@ describe('/settings endpoint', () => {
     expect(fixture.settingsHead).toBeNull();
     expect(fixture.dataHead).toBe(head);
     expect(fixture.commits).toHaveLength(0);
-    // Only installation-token and fresh permission reads may reach GitHub.
-    const calls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
-    expect(
-      calls.every((url) =>
-        /access_tokens|git\/ref\/heads\/editor-data|contents\/config\/permissions.json/.test(url),
-      ),
-    ).toBe(true);
+    // Only the installation token and one fresh permission read per request may reach GitHub.
+    const calls = vi.mocked(fetch).mock.calls.filter(([url]) => !/access_tokens/.test(String(url)));
+    expect(calls).toHaveLength(3);
+    for (const [url, init] of calls) {
+      expect(String(url)).toBe('https://api.github.com/graphql');
+      expect(JSON.parse(String(init?.body)).variables).toEqual({
+        owner: fixture.env.GITHUB_OWNER,
+        name: fixture.env.GITHUB_REPO,
+        branch: 'refs/heads/editor-data',
+        p0: 'config/permissions.json',
+      });
+    }
   });
 
   it('allows all editing roles and leaves other user rows untouched', async () => {

@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { glossaryRoute } from '../src/glossary.js';
 import { GitHub } from '../src/github.js';
-import { config, Fixture, makePrivateKey } from './fixture.js';
+import { config, Fixture, makePrivateKey, stubSnapshot } from './fixture.js';
 import {
   emptyGlossary,
   maxGlossaryTerms,
@@ -33,8 +33,7 @@ it('records a local CPU proxy at empty, typical, and maximum glossary sizes', as
       ),
     };
     const github = new GitHub({ DATA_BRANCH: 'editor-data' } as never);
-    vi.spyOn(github, 'head').mockResolvedValue('a'.repeat(40));
-    vi.spyOn(github, 'requiredFile').mockResolvedValue({ sha: 'b'.repeat(40), value: config });
+    stubSnapshot(github, config);
     const stored = `${JSON.stringify(document, null, 2)}\n`;
     vi.spyOn(github, 'file').mockImplementation(async (_path, _ref, includeSize) => ({
       sha: 'c'.repeat(40),
@@ -111,8 +110,7 @@ it('records the maximum legal UTF-8 file POST at the byte cap', async () => {
   }
   expect(Buffer.byteLength(stored)).toBeGreaterThan(maxGlossaryBytes * 0.98);
   const github = new GitHub({ DATA_BRANCH: 'editor-data' } as never);
-  vi.spyOn(github, 'head').mockResolvedValue('a'.repeat(40));
-  vi.spyOn(github, 'requiredFile').mockResolvedValue({ sha: 'b'.repeat(40), value: config });
+  stubSnapshot(github, config);
   vi.spyOn(github, 'file').mockImplementation(async (_path, _ref, includeSize) => ({
     sha: 'c'.repeat(40),
     value: JSON.parse(stored),

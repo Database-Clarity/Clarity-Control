@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { permissionsSchema, type Permissions } from '@clarity/core';
 import { aiAccessPath, aiGrantsOf, anthropicVersion, type AiGrants } from '@clarity/core/aiAccess';
+import { currentPermissions } from './access.js';
 import { callbackUrls, siteOrigins } from './auth.js';
 import { base64url, unbase64 } from './crypto.js';
 import type { GitHub, RepoFile } from './github.js';
@@ -70,6 +71,14 @@ export async function readTeam(github: GitHub, head: string): Promise<AiTeam> {
   if (!read[0])
     throw new HttpError(502, 'Required repository file is missing: config/permissions.json');
   return { config: permissionsSchema.parse(read[0].value), grants: aiGrantsOf(read[1]?.value) };
+}
+
+/** The same at the current head, found in that one read. */
+export async function currentTeam(github: GitHub): Promise<AiTeam & { head: string }> {
+  const { head, config, files } =
+    (await tolerant(() => currentPermissions(github, [aiAccessPath]))) ??
+    (await currentPermissions(github));
+  return { head, config, grants: aiGrantsOf(files[0]?.value) };
 }
 
 // The AI routes' read of the newest head, parsed once per commit; only this one entry is kept.

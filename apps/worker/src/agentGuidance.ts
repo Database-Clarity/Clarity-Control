@@ -2,7 +2,8 @@ import { guidanceSchema } from '@clarity/core';
 import { z } from 'zod';
 import { RefRace, type GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
-import { permissions, requireAccess } from './permissions.js';
+import { currentPermissions } from './access.js';
+import { requireAccess } from './permissions.js';
 import type { Identity } from './types.js';
 
 const path = 'agent-guidance/compendium.json';
@@ -28,9 +29,12 @@ export async function agentGuidance(
   ) {
     throw new HttpError(503, 'Guidance destination is not configured');
   }
-  const head = await github.head();
-  requireAccess(await permissions(github, head), user, ['maintainer']);
-  const current = await github.file(path, head);
+  const {
+    head,
+    config,
+    files: [current],
+  } = await currentPermissions(github, [path]);
+  requireAccess(config, user, ['maintainer']);
   if (request.method === 'GET')
     return json({ revision: current?.sha ?? null, document: current?.value ?? null });
   const input = await body(request, inputSchema);
