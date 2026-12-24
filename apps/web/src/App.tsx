@@ -52,17 +52,14 @@ const loadMigratePage = () =>
 const MigratePage = () => <AppLazyPage load={loadMigratePage} />;
 // Export pages (spec section 8): their own lazy chunks, never preloaded with the workspaces, so
 // the editor's initial graph does not grow.
-const loadExportsPage = workspacePage(() =>
-  import('./features/exports/ExportsPage').then((module) => ({ default: module.ExportsPage })),
-);
+const loadExportsPage = () =>
+  import('./features/exports/ExportsPage').then((module) => ({ default: module.ExportsPage }));
 const ExportsPage = () => <AppLazyPage load={loadExportsPage} />;
-const loadExportProjectPage = workspacePage(() =>
-  import('./features/exports/ProjectPage').then((module) => ({ default: module.ProjectPage })),
-);
+const loadExportProjectPage = () =>
+  import('./features/exports/ProjectPage').then((module) => ({ default: module.ProjectPage }));
 const ExportProjectPage = () => <AppLazyPage load={loadExportProjectPage} />;
-const loadPublishedTooltipsPage = workspacePage(() =>
-  import('./features/exports/TooltipsPage').then((module) => ({ default: module.TooltipsPage })),
-);
+const loadPublishedTooltipsPage = () =>
+  import('./features/exports/TooltipsPage').then((module) => ({ default: module.TooltipsPage }));
 const PublishedTooltipsPage = () => <AppLazyPage load={loadPublishedTooltipsPage} />;
 // UI gallery (maintainers, no data): its own lazy chunks, never preloaded, so the editor's graph
 // does not grow. The frame route sits outside the Layout so the preview loads no workspace data.
