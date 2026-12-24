@@ -73,6 +73,34 @@ it('leads each lasting name to its file, before the first module of the page', a
   expect(text.join('\n')).toContain('import.meta.resolve(');
 });
 
+it('tells apart two files of one name that hold no modules', async () => {
+  // One file holds all three modules; the other two only lead there.
+  const twins: Plugin = {
+    name: 'twins',
+    config: () => ({
+      build: {
+        rollupOptions: {
+          output: { manualChunks: (id) => (id.includes('twin.js') ? 'twin' : undefined) },
+        },
+      },
+    }),
+    resolveId: (id) => (id.endsWith('/twin.js') ? id : undefined),
+    load: (id) => (id.endsWith('/twin.js') ? `export const from = '${id}';` : undefined),
+    buildStart() {
+      for (const id of ['/one/twin.js', '/two/twin.js', '/three/twin.js'])
+        this.emitFile({ type: 'chunk', id, name: 'twin', preserveSignature: 'strict' });
+    },
+    generateBundle(_, bundle) {
+      const empty = Object.values(bundle).filter(
+        (file) => file.type === 'chunk' && file.name === 'twin' && !file.moduleIds.length,
+      );
+      expect(empty).toHaveLength(2);
+    },
+  };
+  const { names } = await files({ plugins: [twins, stableImports()] });
+  expect(names.filter((name) => name.startsWith('twin-'))).toHaveLength(3);
+});
+
 it('stops the build when a worker names a file that got a new name', async () => {
   const worker: Plugin = {
     name: 'worker',
