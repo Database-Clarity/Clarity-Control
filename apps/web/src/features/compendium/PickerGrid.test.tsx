@@ -442,10 +442,15 @@ it('centres a jump to a mounted row whose neighbours are not all mounted', async
   root.unmount();
 });
 
-it.each([false, true])(
-  "shows a jump near the sheet's end where it stays (Whole tab: %s)",
-  async (whole) => {
-    layout(() => 20);
+it.each([
+  { whole: false, height: 20, end: 220 },
+  { whole: true, height: 20, end: 220 },
+  // The 17 rows do not fill the view.
+  { whole: false, height: 10, end: 170 },
+])(
+  "shows a jump near the sheet's end where it stays (Whole tab $whole, $height px rows)",
+  async ({ whole, height, end }) => {
+    layout(() => height);
     const { sheet, rows, root, all } = render({ target: { row: 15, col: 0 }, whole });
     const body = sheet.children[1] as HTMLElement;
     // As a browser: no further than the end of the content.
@@ -459,16 +464,16 @@ it.each([false, true])(
     });
     await drain();
     const topOf = (row: number) =>
-      (parseFloat(body.style.paddingTop) || 0) + rows().indexOf(row) * 20 - sheet.scrollTop;
+      (parseFloat(body.style.paddingTop) || 0) + rows().indexOf(row) * height - sheet.scrollTop;
     for (const row of [36, 38, 40]) {
       act(() => root.render(createElement(PickerGrid, { ...all, target: { row, col: 0 } })));
       // Up to the end of the fill's own task: what the first paint shows.
       while (sheet.getAttribute('data-grid-filling') === 'true')
         await act(async () => void (await vi.advanceTimersToNextTimerAsync()));
       const shown = topOf(row);
-      // The sheet's last row stands at the view's lower edge.
-      expect(shown + (40 - row + 1) * 20).toBe(220);
-      if (whole) expect(body.offsetHeight).toBe(40 * 20);
+      // The sheet's last row stands at the view's lower edge, or under the rows above it.
+      expect(shown + (40 - row + 1) * height).toBe(end);
+      if (whole) expect(body.offsetHeight).toBe(40 * height);
       await drain();
       expect(topOf(row)).toBe(shown);
       act(() => root.render(createElement(PickerGrid, { ...all, target: { row: 5, col: 0 } })));
@@ -477,6 +482,19 @@ it.each([false, true])(
     root.unmount();
   },
 );
+
+it('keeps a jump in Whole tab in the middle while rows of other heights mount around it', async () => {
+  const heightOf = (row: number) => (row > 23 ? 200 : 20);
+  layout(heightOf);
+  const { sheet, rows, root } = render({ target: { row: 20, col: 0 }, whole: true });
+  await drain();
+  const body = sheet.children[1] as HTMLElement;
+  const above = rows().slice(0, rows().indexOf(20));
+  // The spacer above counts the rows not seen yet by the average of those seen.
+  const top = above.reduce((sum, row) => sum + heightOf(row), parseFloat(body.style.paddingTop));
+  expect(Math.round(top - sheet.scrollTop)).toBe((220 - 20) / 2);
+  root.unmount();
+});
 
 it('shows a jump in the middle when it closed right after it and opens again', async () => {
   layout();

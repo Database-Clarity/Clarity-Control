@@ -292,8 +292,8 @@ export const PickerGrid = memo(function PickerGrid({
   /**
    * Centres the request among the mounted bands from..to, with a spacer for the rows above it that
    * still mount. Short rows below it: the view cannot scroll it to the middle before more mount, so
-   * nothing happens yet and the last band that takes is returned. At the sheet's end the spacer
-   * also fills the view, so the row stands at once where the rows above it will leave it.
+   * nothing happens yet and the bands that takes are returned. At the window's end those are the
+   * ones above, so the row stands at once where it stays.
    */
   const place = (request: PickerTarget, from: number, to: number) => {
     const { first, last } = windowBands.current;
@@ -304,9 +304,11 @@ export const PickerGrid = memo(function PickerGrid({
       const offset = above(element.getBoundingClientRect().height, view(), rootRem());
       const height = body.current!.offsetHeight;
       const missing = view() - offset - (height - at);
-      if (missing > 0 && to < last)
-        return Math.min(last, to + Math.max(1, Math.ceil((missing * (to - from + 1)) / height)));
-      if (from > first) setPad(Math.max(0, offset - at, view() - height));
+      const bandsFor = (px: number) => Math.max(1, Math.ceil((px * (to - from + 1)) / height));
+      if (missing > 0 && to < last) return { hi: Math.min(last, to + bandsFor(missing)) };
+      if (height < view() && from > first)
+        return { lo: Math.max(first, from - bandsFor(view() - height)) };
+      if (from > first) setPad(Math.max(0, offset - at));
     }
     centred.current = request;
     centre(request);
@@ -317,8 +319,8 @@ export const PickerGrid = memo(function PickerGrid({
   const settle = (request: PickerTarget) => {
     for (;;) {
       const next = place(request, position.current.lo, position.current.hi);
-      if (next === undefined) return;
-      flushSync(() => setState((old) => ({ ...old, hi: next })));
+      if (!next) return;
+      flushSync(() => setState((old) => ({ ...old, ...next })));
     }
   };
 
@@ -343,9 +345,9 @@ export const PickerGrid = memo(function PickerGrid({
       );
       settle(request);
       if (whole) {
-        recordHeights(from);
-        // A jump's own commit may have mounted more than `to`.
-        setVirtualPads(from, position.current.hi);
+        // A jump's own commit may have mounted more than from..to.
+        recordHeights(position.current.lo);
+        setVirtualPads(position.current.lo, position.current.hi);
         centre(request);
       }
     };
@@ -387,9 +389,9 @@ export const PickerGrid = memo(function PickerGrid({
     }
     // A target already mounted: scroll to it in the commit that asked.
     const next = place(current.request, lo, hi);
-    if (next !== undefined) setState((old) => ({ ...old, hi: next }));
+    if (next) setState((old) => ({ ...old, ...next }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current.request, filled, hi]);
+  }, [current.request, filled, lo, hi]);
 
   // After the reveal: keep half a view of rows mounted beyond each edge of what is shown, in
   // budgeted timer tasks, so scrolling never meets the end of what is mounted. Rows added
@@ -483,16 +485,20 @@ export const PickerGrid = memo(function PickerGrid({
               ? { lo: from + 1, hi: to }
               : { lo: from, hi: to - 1 };
         const contentBefore = body.current.offsetHeight - padBelow.current;
+        const padBefore = pad.current;
         const scrollBefore = scroller.scrollTop;
         flushSync(() => setState((old) => (old.filled ? { ...old, ...next } : old)));
         recordHeights(next.lo);
         setVirtualPads(next.lo, next.hi);
         // Only a change above the view moves what is on screen: follow it with scrollTop, from
         // the value before the change (at the tab's end a shrinking spacer clamps scrollTop
-        // already, and adding to the clamped value would move the view twice).
-        if (next.lo !== from)
-          scroller.scrollTop =
-            scrollBefore + body.current.offsetHeight - padBelow.current - contentBefore;
+        // already, and adding to the clamped value would move the view twice). Rows added below
+        // are such a change too: their heights correct the estimate for the spacer above.
+        const moved =
+          next.lo === from
+            ? pad.current - padBefore
+            : body.current.offsetHeight - padBelow.current - contentBefore;
+        if (moved) scroller.scrollTop = scrollBefore + moved;
         if (performance.now() - start >= taskBudgetMs) break;
       }
       timer = setTimeout(stepWhole, 0);
