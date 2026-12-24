@@ -32,8 +32,12 @@ export function stableImports(): Plugin {
       const stable = new Map<string, string>();
       for (const chunk of Object.values(bundle)) {
         if (chunk.type !== 'chunk') continue;
-        const modules = chunk.moduleIds.map((id) => relative(root, id).replaceAll('\\', '/'));
-        const own = hash([chunk.facadeModuleId ? 'entry' : '', ...modules.sort()].join('\n'));
+        // The path of a CommonJS module starts with a zero character. Without it, the path is
+        // relative too, so that the name does not depend on the folder of the build.
+        const modules = chunk.moduleIds.map((id) =>
+          relative(root, id.replace('\0', '')).replaceAll('\\', '/'),
+        );
+        const own = hash(modules.sort().join('\n'));
         stable.set(basename(chunk.fileName), `${chunk.name}.${own}.js`);
       }
       if (new Set(stable.values()).size < stable.size)
@@ -59,6 +63,11 @@ export function stableImports(): Plugin {
         imports.push([`${dirname(fileName)}/${lasting}`, `${dirname(fileName)}/${name}`]);
       }
       for (const { fileName } of files) {
+        if (fileName.endsWith('.js') && !stable.has(basename(fileName))) {
+          const worker = readFileSync(join(dir!, fileName), 'utf8');
+          if (rename(worker, final) !== worker)
+            this.error(`${fileName} names a file of the page that got a new name.`);
+        }
         if (!fileName.endsWith('.html')) continue;
         const up = '../'.repeat(fileName.split('/').length - 1) || './';
         const map = Object.fromEntries(imports.map((pair) => pair.map((file) => up + file)));
