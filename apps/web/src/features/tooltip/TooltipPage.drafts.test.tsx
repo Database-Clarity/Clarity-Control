@@ -204,6 +204,31 @@ async function selectAssociation(page: Awaited<ReturnType<typeof mount>>, name: 
   await act(async () => option!.click());
 }
 
+it('keeps the focus on the button from one drafted tooltip to the next, and closes its draft', async () => {
+  setEditorDraftFetch(async (path) => {
+    if (path === 'index.json')
+      return new Response(JSON.stringify({ schemaVersion: 1, hashes: [10, 12] }));
+    return new Response(JSON.stringify(draft(path === 'drafts/10.json' ? 10 : 12)));
+  });
+  const page = await mount('/t/10');
+  await page.settle();
+  const button = page.trigger()!;
+  button.focus();
+  await page.open();
+  await act(async () => page.router.navigate('/t/12'));
+  await page.settle();
+  expect(page.trigger()).toBe(button);
+  expect(document.activeElement).toBe(button);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect((await page.open()).querySelector('[data-draft-preview]')?.textContent).toBe(
+    'Drafted text 12',
+  );
+  // Back on the first one the popover is not open again by itself.
+  await act(async () => page.router.navigate('/t/10'));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await page.unmount();
+});
+
 it('offers the draft for an empty tooltip and loads it as an ordinary local edit', async () => {
   setData({ 10: { ...tooltip(10, ''), associated: [keyContext(11)] } });
   const page = await mount('/t/10');
