@@ -18,6 +18,7 @@ import styles from './PreviewColumn.module.scss';
 import { Segmented } from '../../ui/RightPane';
 
 import type { PreviewMode } from './previewMode';
+import { sinceTyped } from '../tooltip/typedDrafts';
 
 /** One enhanced version the column can show next to the base. */
 export interface EnhancedView {
@@ -102,7 +103,10 @@ export function PreviewColumn(props: PreviewColumnProps) {
   if (changedDocument) setSettled(props);
   useEffect(() => {
     if (settled === props) return;
-    const timer = setTimeout(() => startTransition(() => setSettled(props)), 40);
+    // Counted from the key: the page itself renders a frame after it.
+    const since = sinceTyped();
+    const pause = since < 200 ? Math.max(0, 40 - since) : 40;
+    const timer = setTimeout(() => startTransition(() => setSettled(props)), pause);
     return () => clearTimeout(timer);
   }, [props, settled]);
   const deferred = useDeferredValue(settled);

@@ -95,6 +95,7 @@ import {
   TranslationDraftActions,
   WithEditorDraft,
 } from './DraftLoader';
+import { typed, useDraftsAfterTyping } from './typedDrafts';
 import { defaultLanguage, withLanguage } from './language';
 import { useRememberedWorkspaceLanguage } from './WorkspaceLanguage';
 import { requireEnglish } from './requireEnglish';
@@ -406,7 +407,7 @@ function TooltipWorkspace({
     batchDestination,
   );
   const batchEditing = upcoming.editing;
-  const currentDrafts = useDraftStore((state) => state.drafts);
+  const currentDrafts = useDraftsAfterTyping();
   // Ownership belongs to this editor's history. A draft store transition sees removals even
   // when the user removes and re-adds a reference before React paints.
   const [draftReferenceOwners] = useState(() => new Map<number, Map<number, symbol>>());
@@ -922,7 +923,7 @@ function TooltipWorkspace({
           entries,
         )
       }
-      onChange={(text, references) => {
+      onChange={(text, references, byKey) => {
         if (access.reason !== null) return;
         const author = user?.login ?? 'local draft';
         if (references?.entries.length && !batchEditing && lang === 'en') {
@@ -946,7 +947,8 @@ function TooltipWorkspace({
             for (const { hash } of appended) currentOwners.set(hash, references.owner);
             draftReferenceOwners.set(variant, currentOwners);
           }
-        } else edit(base, lang, text, author);
+        } else if (byKey) typed(() => edit(base, lang, text, author));
+        else edit(base, lang, text, author);
       }}
     />
   );

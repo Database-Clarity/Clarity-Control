@@ -220,7 +220,8 @@ export type RawMarkupControl = { active: boolean; toggle(): void };
 export interface ClarityEditorProps {
   value: string;
   lang: Lang;
-  onChange: (value: string, references?: DraftReferences) => void;
+  /** `typed`: a key changed the text (not a paste, an undo, or a tool). */
+  onChange: (value: string, references?: DraftReferences, typed?: boolean) => void;
   draftReferencesFor?: (entries: readonly Association[]) => readonly Association[];
   globals: ScopedMarkupGlobals;
   readOnly?: boolean;
@@ -284,6 +285,9 @@ type EditorReferences = Omit<ReferenceHost, 'lang' | 'globals'> & {
   sourceText(): string | undefined;
   sourceNumbers(): NumberMap | undefined;
 };
+
+/** One key's change: a letter, or a deletion. */
+const byKey = (tr: Transaction) => tr.isUserEvent('input.type') || tr.isUserEvent('delete');
 
 /** The same markup to offer and draw; the texts other drafts lend to imports may differ. */
 const sameDefinitions = (a: MarkupGlobals, b: MarkupGlobals) =>
@@ -893,7 +897,7 @@ export function ClarityEditor({
         if ((update.docChanged || references) && !loaded) {
           const value = update.state.doc.toString();
           if (references) callback.current(value, references);
-          else callback.current(value);
+          else callback.current(value, undefined, update.transactions.every(byKey));
         }
         if (update.transactions.length)
           tagMode.setSwitchedOn(switchedOnTag(update.state)?.name ?? null);
