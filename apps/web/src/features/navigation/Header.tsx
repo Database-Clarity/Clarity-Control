@@ -23,8 +23,8 @@ import styles from './Header.module.scss';
  * The desktop header, 36px: lockup, workspace tabs for the role, the workspace's finder, drafts,
  * the Settings gear, identity. Below 1100px the finder drops to its own 32px band under the bar so the tabs keep
  * their room. The phone has its own header (PhoneHeader). The lockup gives way to the diamond mark
- * (same height) whenever the window is too narrow to leave the Editor's finder its room: decided
- * from the measured tabs, never from the device, and the same on every page.
+ * (same height) whenever the bar is too narrow to leave the Editor's finder its room: decided
+ * from the measured bar and tabs, never from the device, and the same on every page.
  */
 export function Header({
   user,
@@ -198,10 +198,11 @@ function remember(
 
 /**
  * Whether the lockup would leave the Editor's finder under its minimum. Measured from the parts that
- * depend on neither the brand nor the page (the window, the tabs, the account end), so switching the
- * artwork can never feed back into the decision, and going to another page measures nothing. It
- * measures in a resize observer's callback, which comes after the browser lays the bar out and
- * before that frame paints, and renders a change at once.
+ * depend on neither the brand nor the page: the tabs, the account end, and the bar (every page
+ * reserves the scrollbar's gutter beside it). So switching the artwork can never feed back into the
+ * decision, and going to another page measures nothing. It measures in a resize observer's callback,
+ * which comes after the browser lays the bar out and before that frame paints, and renders a change
+ * at once.
  *
  * Until /me answers, the bar shows the signed-out tabs and Sign in; a returning account then grows
  * the tabs, which used to swap the lockup for the mark one paint after landing. While a stored
@@ -252,12 +253,12 @@ function useTightBar(
       if (account && !loading) {
         remember(account, key, {
           live: live / rem,
-          fits: (fixed + live) / rem,
+          fits: (window.innerWidth - element.clientWidth + fixed + live) / rem,
           estimate: latest.current.estimate,
         });
       }
       const reserve = waitingForAccount() ? latest.current.expected.reserve * rem : 0;
-      apply(window.innerWidth < fixed + Math.max(live, reserve));
+      apply(element.clientWidth < fixed + Math.max(live, reserve));
     };
     if (typeof ResizeObserver === 'undefined') {
       measure(setTight);

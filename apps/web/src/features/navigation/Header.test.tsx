@@ -306,19 +306,22 @@ describe('workspace tabs and More', () => {
 describe('brand', () => {
   it('measures the bar after layout and swaps the lockup for the mark when the finder lacks room', async () => {
     let report: (() => void) | undefined;
+    const observe = vi.fn();
     vi.stubGlobal(
       'ResizeObserver',
       class {
         constructor(callback: ResizeObserverCallback) {
           report = () => callback([], this as unknown as ResizeObserver);
         }
-        observe() {}
+        observe = observe;
         unobserve() {}
         disconnect() {}
       },
     );
-    vi.stubGlobal('innerWidth', 1600);
-    const bar = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1600);
+    let width = 1600;
+    const bar = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockImplementation(() => width);
     const rect = vi
       .spyOn(Element.prototype, 'getBoundingClientRect')
       .mockReturnValue(new DOMRect(0, 0, 200, 28));
@@ -330,13 +333,23 @@ describe('brand', () => {
       act(() => report!());
       expect(rect).toHaveBeenCalled();
       expect(q('header img[alt="Clarity Control"]')).not.toBeNull();
-      vi.stubGlobal('innerWidth', 900);
+      width = 900;
+      // Neither the tabs nor the account end change with the window: its resize observes them afresh.
+      const tabs = q('nav[aria-label="Workspaces"]');
+      observe.mockClear();
+      window.dispatchEvent(new Event('resize'));
+      expect(observe).toHaveBeenCalledWith(tabs);
       act(() => report!());
       expect(document.querySelector('header img[alt="Clarity Control"]')).toBeNull();
       expect(q('header [role="img"][aria-label="Clarity Control"]')).not.toBeNull();
-      vi.stubGlobal('innerWidth', 1600);
+      width = 1600;
       act(() => report!());
       expect(q('header img[alt="Clarity Control"]')).not.toBeNull();
+      await act(async () => root.unmount());
+      observe.mockClear();
+      window.dispatchEvent(new Event('resize'));
+      expect(observe).not.toHaveBeenCalled();
+      root = createRoot(host);
     } finally {
       bar.mockRestore();
       rect.mockRestore();
@@ -417,7 +430,8 @@ describe('brand on landing', () => {
     rect.mockReturnValue(new DOMRect(0, 0, 100, 28));
     act(() => report!());
     expect(lockupShown()).toBe(false);
-    vi.stubGlobal('innerWidth', 1520);
+    bar.mockRestore();
+    bar = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1520);
     act(() => report!());
     expect(lockupShown()).toBe(true);
   });
@@ -454,11 +468,13 @@ describe('brand on landing', () => {
     expect(lockupShown()).toBe(true);
     act(() => report!());
     expect(lockupShown()).toBe(true);
+    // A classic scrollbar's gutter takes 16px of the window beside the bar.
+    vi.stubGlobal('innerWidth', viewport + 16);
     act(() => useAuthStore.setState({ user: person('maintainer'), loading: false }));
     act(() => report!());
     const memory = JSON.parse(localStorage.getItem(memoryKey)!);
-    // Tabs plus account end, 400px at 16px; fits adds the lockup and the finder minimum.
-    expect(memory.exact['100']).toEqual({ reserve: 25, fits: 75.875 });
+    // Tabs plus account end, 400px at 16px; fits adds the lockup, the finder minimum, and the gutter.
+    expect(memory.exact['100']).toEqual({ reserve: 25, fits: 76.875 });
     expect(memory.account).toEqual({ role: 'maintainer', projects: false });
     expect(memory.ratio).toBeGreaterThan(0);
   });
