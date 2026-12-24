@@ -5,6 +5,7 @@ vi.mock('../../services/apiAuth', () => ({ apiRequest: api }));
 import { afterEach, expect, it, vi } from 'vitest';
 import type { CompendiumData, Tooltip } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
+import { blobSha } from '../ai/styleGuide';
 import { setEditorDraftFetch } from '../../services/editorDrafts';
 import {
   draftGroups,
@@ -293,4 +294,68 @@ it('lists draft updates while the saved English is their text and until they are
   ).toBe(true);
   current.bundle.tooltips[11] = saved(11, 'Deals 20 damage…');
   expect(queueSources.drafts.done(context, origin)(items[0]!, {})).toBe(true);
+});
+it('hashes a draft update again only when its text or its draft changed, and never lists a stale one', async () => {
+  const createdAt = '2026-12-22T10:00:00Z';
+  const saved = (hash: number, text: string) =>
+    ({ hash, text: { en: { text } }, associated: [] }) as unknown as Tooltip;
+  /** The data after a save, by anybody: new objects for the bundle and what was saved. */
+  const withTexts = (from: EditorData, texts: Record<number, string>): EditorData => ({
+    ...from,
+    bundle: {
+      ...from.bundle,
+      tooltips: {
+        ...from.bundle.tooltips,
+        ...Object.fromEntries(
+          Object.entries(texts).map(([hash, text]) => [hash, saved(Number(hash), text)]),
+        ),
+      },
+    },
+  });
+  const drafts = async (texts: Record<number, string>, at = createdAt) => {
+    const updates = await Promise.all(
+      Object.entries(texts).map(async ([hash, text]) => ({
+        hash: Number(hash),
+        basedOnSha: await blobSha(new TextEncoder().encode(text)),
+        createdAt: at,
+      })),
+    );
+    setEditorDraftFetch(async () => Response.json({ schemaVersion: 1, hashes: [], updates }));
+  };
+  const first = withTexts(data(), { 11: 'Alpha text', 12: 'Beta text' });
+  await drafts({ 11: 'Alpha text', 12: 'Beta text' });
+  const hashing = vi.spyOn(crypto.subtle, 'digest');
+  const list = async (from: EditorData, rejected: Record<string, string> = {}) => {
+    hashing.mockClear();
+    const hashes = (await draftUpdateItems(from, rejected)).map((item) => item.hash);
+    return [hashes, hashing.mock.calls.length];
+  };
+  try {
+    expect(await list(first)).toEqual([[11, 12], 2]);
+    expect(await list(first)).toEqual([[11, 12], 0]);
+    // The same texts in new data (a refresh, or a save of something else).
+    expect(await list(withTexts(first, { 11: 'Alpha text' }))).toEqual([[11, 12], 0]);
+    // A save changes one text: only that one is hashed, and its draft no longer fits.
+    const reworded = withTexts(first, { 11: 'Alpha text, reworded' });
+    expect(await list(reworded)).toEqual([[12], 1]);
+    expect(await list(reworded)).toEqual([[12], 0]);
+    // Saved back to the old text: the draft fits again.
+    expect(await list(withTexts(reworded, { 11: 'Alpha text' }))).toEqual([[11, 12], 1]);
+    // Rejections belong to an account: they hide a draft and need no hashing either way.
+    expect(await list(first, { 12: createdAt })).toEqual([[11], 0]);
+    expect(await list(first)).toEqual([[11, 12], 0]);
+    // New stored drafts: one written for another text, one for the text as it is.
+    await drafts({ 11: 'Another text', 12: 'Beta text' }, '2026-12-24T10:00:00Z');
+    expect(await list(first)).toEqual([[12], 1]);
+    // The earlier rejection was of the older draft.
+    expect(await list(first, { 12: createdAt })).toEqual([[12], 0]);
+    // Two readings at once, with different data, each get their own answer.
+    await drafts({ 11: 'Alpha text' });
+    const both = await Promise.all([draftUpdateItems(first, {}), draftUpdateItems(reworded, {})]);
+    expect(both.map((items) => items.map((item) => item.hash))).toEqual([[11], []]);
+    expect((await list(first))[0]).toEqual([11]);
+    expect((await list(reworded))[0]).toEqual([]);
+  } finally {
+    hashing.mockRestore();
+  }
 });
