@@ -285,6 +285,13 @@ type EditorReferences = Omit<ReferenceHost, 'lang' | 'globals'> & {
   sourceNumbers(): NumberMap | undefined;
 };
 
+/** The same markup to offer and draw; the texts other drafts lend to imports may differ. */
+const sameDefinitions = (a: MarkupGlobals, b: MarkupGlobals) =>
+  a.variables === b.variables &&
+  a.titles === b.titles &&
+  a.type === b.type &&
+  offersBaseEnhanced(a) === offersBaseEnhanced(b);
+
 function configuration(
   lang: Lang,
   globals: MarkupGlobals,
@@ -403,9 +410,12 @@ export function ClarityEditor({
   // The help's sheet, built hidden once the editor is input-quiet (see parkHelpWhenQuiet).
   const [helpParked, setHelpParked] = useState(false);
   const parkedHere = useRef(false);
-  // Read only by Insert: a change of globals while typing never re-renders the hidden sheet.
-  const helpGlobals = useRef(globals);
-  helpGlobals.current = globals;
+  // Read only by Insert: a change of globals while typing never re-renders the hidden sheet, nor
+  // the markup row, whose buttons follow the definitions alone.
+  const liveGlobals = useRef(globals);
+  liveGlobals.current = globals;
+  const rowGlobals = useRef(globals);
+  if (!sameDefinitions(rowGlobals.current, globals)) rowGlobals.current = globals;
   useEffect(() => {
     if (helpParked || suspended) return;
     return parkHelpWhenQuiet(
@@ -1085,15 +1095,11 @@ export function ClarityEditor({
     // A draft edit changes the imports snapshot even when this document does not import
     // anything. Keep its facets/decorations intact in that case. The live reference source
     // still updates, and typing an import immediately installs the latest snapshot.
-    const sameDefinitions =
-      previous.globals.variables === globals.variables &&
-      previous.globals.titles === globals.titles &&
-      previous.globals.type === globals.type &&
-      offersBaseEnhanced(previous.globals) === offersBaseEnhanced(globals);
     const importFree = !hasImportDependencies(value, globals);
     if (
       previous.lang === lang &&
-      (previous.globals === globals || (sameDefinitions && importFree)) &&
+      (previous.globals === globals ||
+        (sameDefinitions(previous.globals, globals) && importFree)) &&
       previous.readOnly === readOnly &&
       previous.requireEnglish === requireEnglish
     )
@@ -1206,7 +1212,8 @@ export function ClarityEditor({
           key={lang}
           lang={lang}
           view={view}
-          globals={globals}
+          globals={rowGlobals.current}
+          liveGlobals={liveGlobals}
           usage={usage}
           rawView={symbols && !docked && !rawControlRef ? rawView : undefined}
           onRawView={flipRawView}
@@ -1277,7 +1284,7 @@ export function ClarityEditor({
             <MarkupHelp
               open={open === 'help'}
               view={view}
-              globals={helpGlobals}
+              globals={liveGlobals}
               readOnly={readOnly}
               start={helpStart}
               onClose={closePanel.current}

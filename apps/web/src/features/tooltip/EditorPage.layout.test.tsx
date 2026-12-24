@@ -14,6 +14,8 @@ import { useAuthStore } from '../../stores/auth';
 import { useSaveState } from '../../services/save/state';
 import { useSteppingActivity } from '../navigation/steppingActivity';
 import { useCompendiumStore } from '../compendium/store';
+import { CompendiumPanel } from '../compendium/CompendiumPanel';
+import { ManifestStatsRow } from '../manifest/ManifestStatsRow';
 import { getInactiveMoves, putInactiveMove } from '../../services/inactiveMoves';
 
 vi.mock('../../services/inactiveMoves', () => ({
@@ -64,12 +66,13 @@ vi.mock('../preview', () => ({
   }),
 }));
 vi.mock('../compendium/CompendiumPanel', () => ({
-  CompendiumPanel: ({ base, stepping }: { base: Tooltip; stepping?: boolean }) =>
+  CompendiumPanel: vi.fn(({ base, stepping }: { base: Tooltip; stepping?: boolean }) =>
     createElement(
       'aside',
       { 'data-compendium': base.hash, 'data-stepping': stepping || undefined },
       'Compendium panel',
     ),
+  ),
 }));
 vi.mock('../history/HistoryPanel', () => ({
   HistoryPanel: ({
@@ -88,6 +91,7 @@ vi.mock('../history/HistoryPanel', () => ({
     ),
 }));
 // Drawn by the page itself with every render, so its calls count them.
+vi.mock('../manifest/ManifestStatsRow', () => ({ ManifestStatsRow: vi.fn(() => null) }));
 vi.mock('./AttachmentCategoryControl', () => ({ AttachmentCategoryControl: vi.fn(() => null) }));
 vi.mock('../associations/AssociationsPanel', () => ({
   AssociationsPanel: ({ hash }: { hash: number }) =>
@@ -376,6 +380,22 @@ it('retains skipped content, paints the latest admitted document, and completes 
   expect(host.querySelector('[data-compendium]')).toBe(pane);
   expect(pane?.hasAttribute('data-stepping')).toBe(false);
   expect(host.querySelector('article[aria-busy=true]')).toBeNull();
+});
+
+it('leaves the Compendium pane and the manifest text alone while the text is typed', async () => {
+  await render();
+  vi.mocked(CompendiumPanel).mockClear();
+  const manifest = vi.mocked(ManifestStatsRow).mockClear();
+  const base = data.bundle.tooltips[10];
+  for (const text of ['Typed', 'Typed more'])
+    await act(async () =>
+      useDraftStore.setState({
+        drafts: { 10: { base, next: tip(10, text), changedAt: stamp.updatedAt } },
+      }),
+    );
+  expect(editors()[0].textContent).toBe('Typed more');
+  expect(CompendiumPanel).not.toHaveBeenCalled();
+  expect(manifest).not.toHaveBeenCalled();
 });
 
 describe('inline conflicts on the page', () => {

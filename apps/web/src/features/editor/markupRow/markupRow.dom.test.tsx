@@ -1247,6 +1247,35 @@ it('keeps the row, disabled, while the text is paused read-only (the text never 
 });
 
 
+it('inserts with the newest imports, and lists a changed definition, while the row stays open', () => {
+  const doc = 'import main from 42\nplain';
+  const render = (next: MarkupGlobals) =>
+    act(() =>
+      root.render(
+        <ClarityEditor value={doc} lang="en" globals={next} markupRow onChange={() => {}} />,
+      ),
+    );
+  render({ ...globals, imports: { 42: '/*' } });
+  const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!;
+  act(() => view.dispatch({ selection: { anchor: doc.length } }));
+  // The imported text opens a comment, so nothing may be inserted after it.
+  click(entryButton('icon:arc'));
+  expect(view.state.doc.toString()).toBe(doc);
+  // Another draft's text changes: the same definitions, so the row does not render for it.
+  render({ ...globals, imports: { 42: 'Imported text' } });
+  click(entryButton('icon:arc'));
+  expect(view.state.doc.toString()).toBe(`${doc}<arc/>`);
+  click(host.querySelector<HTMLButtonElement>('[title^="Every markup option"]')!);
+  const listed = (name: string) =>
+    [...document.querySelectorAll('[data-all-button]')].some(
+      (button) => button.getAttribute('aria-label') === name,
+    );
+  expect([listed('#damage'), listed('#fresh')]).toEqual([true, false]);
+  render({ ...globals, variables: 'var fresh = 1', imports: { 42: 'Imported text' } });
+  expect([listed('#damage'), listed('#fresh')]).toEqual([false, true]);
+});
+
+
 describe('the retired markup options', () => {
   const retired = [
     'inline:center',
