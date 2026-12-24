@@ -16,7 +16,8 @@ import {
 import type { GroupedPerk } from './grouping';
 import { editLabel, type OverrideTarget } from './variants';
 import styles from './TooltipPage.module.scss';
-import { MarksControl, useHeaderMarks } from '../marks/MarksControl';
+import moreStyles from './EditorMore.module.scss';
+import { MarksControl, MarksWords, useHeaderMarks } from '../marks/MarksControl';
 import type { RawMarkupControl } from '../editor/ClarityEditor';
 
 /** "Read-only: sign in to edit." -> "Read-only". */
@@ -175,29 +176,23 @@ export interface RowFit {
 }
 
 /**
- * How the desktop tool line holds its tools, from widths that do not depend on the answer:
- * `need` is the line as laid out now (shrinkable text at its minimum) with `moved` tools in More,
- * `widths` each spare tool's inline width with its gap (in spill order), `more` More's own width
- * with its gap. As few tools go to More as the line needs, one at a time in spill order; a line
- * that still does not fit wraps as a last resort, so every action stays reachable. A tool comes
- * back only with a pixel to spare: scrollWidth rounds, so at an exact fit the two layouts could
- * each ask for the other forever. The first `inPlace` entries only shorten the line: no More.
+ * How the desktop tool line holds its tools: `need` is the line with every tool inline, `widths`
+ * each spare tool's width with its gap (in spill order), `more` what More adds to the line. As few
+ * tools go to More as the line needs, one at a time in spill order; a line that still does not fit
+ * wraps as a last resort, so every action stays reachable. The first `inPlace` entries only
+ * shorten the line: no More.
  */
-export function nextFit(
+export function rowFit(
   need: number,
   room: number,
   widths: readonly number[],
-  moved: number,
   more: number,
   inPlace = 0,
 ): RowFit {
-  const sum = (count: number) => widths.slice(0, count).reduce((total, width) => total + width, 0);
-  const moreAt = (count: number) => (count > inPlace ? more : 0);
-  // The line with every tool inline: what is in More now comes back, More itself goes.
-  const all = need + sum(moved) - moreAt(moved);
-  for (let count = 0; count <= widths.length; count++)
-    if (all - sum(count) + moreAt(count) <= room - (count < moved ? 1 : 0))
-      return { moved: count, wrap: false };
+  for (let moved = 0; moved <= widths.length; moved++) {
+    if (need + (moved > inPlace ? more : 0) <= room) return { moved, wrap: false };
+    need -= widths[moved] ?? 0;
+  }
   return { moved: widths.length, wrap: true };
 }
 
@@ -223,140 +218,129 @@ function shrunkWidth(item: HTMLElement, style: CSSStyleDeclaration) {
   return Math.max(min, width);
 }
 
+/** The spare tools that stand on the line itself; the others are in the right-hand group. */
+const onLine: ReadonlySet<SpillTool> = new Set(['discard', 'markup', 'raw']);
+
+/** Whether a child of the line is always there, so its width counts whatever fits. */
+const isFixed = (child: Node, right: HTMLElement) =>
+  child instanceof HTMLElement && child !== right && !child.dataset.spill;
+
 /**
- * The line's width as laid out now: each item at its width, shrinkable text (the batch badge, the
- * override tag, the read-only badge) at its minimum, the right-hand group at its content width.
+ * The line with every spare tool on it, from sizes that do not depend on the answer: the items that
+ * never leave the line, and a hidden copy of the tools and of More (`copy`), inline or not.
  */
-function lineNeed(header: HTMLElement, right: HTMLElement) {
-  const gap = parseFloat(getComputedStyle(header).columnGap) || 0;
-  let need = -gap;
+function measureRow(
+  header: HTMLElement,
+  right: HTMLElement,
+  copy: HTMLElement,
+  tools: readonly SpillTool[],
+  moreAlways: boolean,
+): RowFit {
+  const box = getComputedStyle(header);
+  const gap = parseFloat(box.columnGap) || 0;
+  const rightGap = parseFloat(getComputedStyle(right).columnGap) || 0;
+  const sizes: Record<string, number> = {};
+  for (const item of copy.children as HTMLCollectionOf<HTMLElement>)
+    sizes[item.dataset.copy!] = item.getBoundingClientRect().width;
+  let need = 0;
   for (const child of header.children as HTMLCollectionOf<HTMLElement>) {
+    if (!isFixed(child, right)) continue;
     const style = getComputedStyle(child);
     // Queue mode's control has a row of its own on a narrow line (its order says so).
-    if (style.position === 'absolute' || Number(style.order) > 0) continue;
-    let width: number;
-    if (child === right) width = Math.max(child.getBoundingClientRect().width, child.scrollWidth);
-    // Counted even while hidden (the batch badge hides itself when it cannot fit), so the answer
-    // never feeds back into the next measurement.
-    else if (parseFloat(style.flexShrink) > 0) width = shrunkWidth(child, style);
-    else {
-      width = style.display === 'none' ? 0 : child.getBoundingClientRect().width;
-      if (!width) continue;
-    }
-    need += width + gap;
+    if (style.display === 'none' || style.position === 'absolute' || Number(style.order) > 0)
+      continue;
+    need +=
+      gap +
+      (parseFloat(style.flexShrink) > 0
+        ? shrunkWidth(child, style)
+        : child.getBoundingClientRect().width);
   }
-  return need;
+  const widths = tools.map((tool) =>
+    // The marks' names only become the count, in place.
+    tool === 'marksLabels'
+      ? sizes.marksLabels - sizes.marks
+      : sizes[tool] + (onLine.has(tool) ? gap : rightGap),
+  );
+  need += widths.reduce((sum, width) => sum + width, 0);
+  const back = right.querySelector(':scope > [data-back]');
+  if (back) need += back.getBoundingClientRect().width + rightGap;
+  if (moreAlways) need += sizes.more + rightGap;
+  // The group's items have a gap less than there are items, and an empty group has none.
+  const filled = !!back || moreAlways || tools.some((tool) => !onLine.has(tool));
+  if (filled) need -= rightGap;
+  const room =
+    header.getBoundingClientRect().width -
+    (parseFloat(box.paddingLeft) || 0) -
+    (parseFloat(box.paddingRight) || 0);
+  return rowFit(
+    need,
+    room,
+    widths,
+    moreAlways ? 0 : sizes.more + (filled ? rightGap : 0),
+    tools[0] === 'marksLabels' ? 1 : 0,
+  );
 }
 
 /**
- * The desktop line's fit. Measured when the line or any item in it resizes, when items come or go
- * (a draft's Discard, the batch badge), and after a change of what the line holds; never per
- * keystroke. The width of the tools in More is remembered from the last time they were inline.
+ * The desktop line's fit. Measured once per real change: another width, another set of tools, or
+ * an item of another size (a mark's name, the text size). A tool that moves to More or back is
+ * none of these. Read in a ResizeObserver callback, where layout is clean, and applied in the same
+ * frame, so the line never shows a clipped frame.
  */
 function useRowFit(
   right: React.RefObject<HTMLSpanElement>,
+  copy: React.RefObject<HTMLSpanElement>,
   tools: readonly SpillTool[],
-  key: string,
-  /** The marks' names: other marks are measured again. */
-  marksKey: string,
-  /** More is on the line whatever fits (Grouped, rare actions): its width is already counted. */
+  /** More is on the line whatever fits (Grouped, rare actions). */
   moreAlways: boolean,
+  /** The read-only badge's words: a squeezed badge keeps its size when they change. */
+  badge: string,
 ) {
   // The tools in More are kept by name: when one leaves the list (the last mark resolved takes
   // "marksLabels" away), the others stay where they are instead of shifting into More, so an open
   // Marks popover is not remounted mid-save.
-  const [fit, setFit] = useState<RowFit & { names: readonly SpillTool[] }>({
-    moved: 0,
-    wrap: false,
+  const [fit, setFit] = useState<{ names: readonly SpillTool[]; wrap: boolean }>({
     names: [],
+    wrap: false,
   });
-  const fitRef = useRef(fit);
-  fitRef.current = fit;
-  const toolsRef = useRef(tools);
-  toolsRef.current = tools;
-  const alwaysRef = useRef(moreAlways);
-  alwaysRef.current = moreAlways;
-  // Kept in rem, so a new interface scale does not leave a stale width.
-  const widths = useRef<Partial<Record<SpillTool, number>>>({});
-  const more = useRef(0);
-  const measure = useRef(() => {});
-  measure.current = () => {
-    const element = right.current;
-    const header = element?.parentElement;
-    if (!element || !header) return;
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const box = getComputedStyle(header);
-    const gap = parseFloat(getComputedStyle(element).columnGap) || 0;
-    // Spare tools stand on the line itself (Discard, Markup tools, Raw) and in the right-hand group.
-    for (const group of [header, element])
-      for (const tool of group.querySelectorAll<HTMLElement>(':scope > [data-spill]'))
-        widths.current[tool.dataset.spill as SpillTool] =
-          (tool.getBoundingClientRect().width +
-            (group === header ? parseFloat(box.columnGap) || 0 : gap)) /
-          rem;
-    const moved = toolsRef.current.filter((tool) => fitRef.current.names.includes(tool)).length;
-    const inPlace = toolsRef.current[0] === 'marksLabels' ? 1 : 0;
-    const trigger = moved > inPlace ? (element.lastElementChild as HTMLElement | null) : null;
-    if (trigger) more.current = (trigger.getBoundingClientRect().width + gap) / rem;
-    const room =
-      header.clientWidth - (parseFloat(box.paddingLeft) || 0) - (parseFloat(box.paddingRight) || 0);
-    const next = nextFit(
-      lineNeed(header, element),
-      room,
-      // A tool never seen inline yet (none: every tool starts inline) counts as nothing.
-      toolsRef.current.map((tool) => {
-        const width = widths.current[tool] ?? 0;
-        if (tool !== 'marksLabels') return width * rem;
-        // The names only become the count: about as wide as "Marks (2)" until that was seen.
-        return Math.max(0, width - (widths.current.marks ?? 4.5)) * rem;
-      }),
-      moved,
-      alwaysRef.current ? 0 : (more.current || 1.5 + gap / rem) * rem,
-      inPlace,
-    );
-    const names = toolsRef.current.slice(0, next.moved);
-    if (names.join() !== fitRef.current.names.join() || next.wrap !== fitRef.current.wrap) {
-      fitRef.current = { ...next, names };
-      setFit(fitRef.current);
-    }
-  };
-  // What the line holds changed: measure before paint, so it never shows a clipped frame.
+  const key = tools.join();
   useLayoutEffect(() => {
-    delete widths.current.marksLabels;
-  }, [marksKey]);
-  // On mount the observer's first callback measures (below): it runs before the first paint,
-  // in the frame, so a route's commit (the editor returning from the Compendium picker) does not
-  // force the page's style and layout. Later changes of the line measure here.
-  const measuredOnce = useRef(false);
-  useLayoutEffect(() => {
-    const first = !measuredOnce.current;
-    measuredOnce.current = true;
-    if (first && typeof ResizeObserver === 'function') return;
-    measure.current();
-  }, [key, marksKey]);
-  useLayoutEffect(() => {
-    const header = right.current?.parentElement;
-    if (!header || typeof ResizeObserver !== 'function') return;
-    // Applied at once (flushSync), so the measured line is what paints.
-    const sizes = new ResizeObserver(() => flushSync(() => measure.current()));
+    const group = right.current;
+    const header = group?.parentElement;
+    const widths = copy.current;
+    if (!group || !header || !widths || typeof ResizeObserver !== 'function') return;
+    const list = key ? (key.split(',') as SpillTool[]) : [];
+    const sizes = new ResizeObserver(() => {
+      const { moved, wrap } = measureRow(header, group, widths, list, moreAlways);
+      const names = list.slice(0, moved);
+      flushSync(() =>
+        setFit((now) =>
+          now.wrap === wrap && now.names.join() === names.join() ? now : { names, wrap },
+        ),
+      );
+    });
     const observe = () => {
       sizes.disconnect();
       sizes.observe(header);
-      for (const child of header.children) sizes.observe(child);
-      for (const tool of right.current?.children ?? []) sizes.observe(tool);
+      for (const child of header.children) if (isFixed(child, group)) sizes.observe(child);
+      for (const item of widths.children) sizes.observe(item);
     };
     observe();
-    const items = new MutationObserver(() => {
-      observe();
-      measure.current();
+    // The draft's dot, "Load draft…", and the badges come and go.
+    const items = new MutationObserver((changes) => {
+      if (
+        changes.some((change) =>
+          [...change.addedNodes, ...change.removedNodes].some((node) => isFixed(node, group)),
+        )
+      )
+        observe();
     });
     items.observe(header, { childList: true });
-    if (right.current) items.observe(right.current, { childList: true });
     return () => {
       sizes.disconnect();
       items.disconnect();
     };
-  }, [right]);
+  }, [right, copy, key, moreAlways, badge]);
   return fit;
 }
 
@@ -389,13 +373,13 @@ function DesktopToolRow({
   // With a version open the line is at its fullest: the first edit must not move the text.
   const reserveDraft = reserve || (!!activeOverride && !reason);
   const { marks: marked, shown: marksShown } = useHeaderMarks(markHash, lang);
-  const marksKey = marked.map((mark) => mark.label).join('|');
   const right = useRef<HTMLSpanElement>(null);
+  const copy = useRef<HTMLSpanElement>(null);
   const moreAlways = !!grouped || !!moreControls;
   const present: Record<SpillTool, boolean> = {
     worklist: !!worklistControl,
     // Beside an open version the marks are always a count.
-    marksLabels: marksShown && !!marksKey && !activeOverride,
+    marksLabels: marksShown && !!marked.length && !activeOverride,
     // Edit enhanced goes last; an open override's Back to base always stays on the line.
     overrides: !activeOverride && overrides.length > 0,
     marks: marksShown,
@@ -404,32 +388,17 @@ function DesktopToolRow({
     raw: rawControl !== undefined,
   };
   const tools = spillOrder.filter((tool) => present[tool]);
-  const fit = useRowFit(
-    right,
-    tools,
-    [
-      draft,
-      reserveDraft,
-      lang,
-      reason,
-      switchTo,
-      activeOverride?.hash,
-      overrides.length,
-      moreAlways,
-      Boolean(queue),
-      Boolean(draftLoader),
-      Boolean(markup),
-      rawControl !== undefined,
-      Boolean(worklistControl),
-      marksShown,
-    ].join('|'),
-    marksKey,
-    moreAlways,
-  );
+  const fit = useRowFit(right, copy, tools, moreAlways, `${reason}|${switchTo}`);
   const inMore = new Set(tools.filter((tool) => fit.names.includes(tool)));
   const marksCount = inMore.delete('marksLabels') || !!activeOverride;
   const marksControl = marksShown && markHash !== undefined && (
     <MarksControl hash={markHash} language={lang} className={styles.ghost} compact={marksCount} />
+  );
+  const markupWords = (
+    // One flex item: the button's gap must not land between the two words.
+    <span>
+      Markup<span className={styles.markupWord}> tools</span>
+    </span>
   );
   const markupTools = markup && !inMore.has('markup') && (
     <span data-spill="markup">
@@ -441,10 +410,7 @@ function DesktopToolRow({
         title="Show or hide the markup row at the top of the editor (Ctrl+.)"
         onClick={markup.toggle}
       >
-        {/* One flex item: the button's gap must not land between the two words. */}
-        <span>
-          Markup<span className={styles.markupWord}> tools</span>
-        </span>
+        {markupWords}
       </button>
     </span>
   );
@@ -505,7 +471,9 @@ function DesktopToolRow({
           <span data-spill="worklist">{worklistControl}</span>
         )}
         {marksControl && !inMore.has('marks') && (
-          <span data-spill={marksCount || !marksKey ? 'marks' : 'marksLabels'}>{marksControl}</span>
+          <span data-spill={marksCount || !marked.length ? 'marks' : 'marksLabels'}>
+            {marksControl}
+          </span>
         )}
         {activeOverride ? (
           <BackToBase onBack={onBack} />
@@ -560,6 +528,49 @@ function DesktopToolRow({
           />
         )}
       </span>
+      {/* One of each spare tool, never seen: their widths, inline or in More (useRowFit). */}
+      <span ref={copy} className={styles.toolWidths} aria-hidden="true">
+        {present.worklist && (
+          <span data-copy="worklist" className={styles.ghost}>
+            Actions
+          </span>
+        )}
+        {present.marksLabels && (
+          <span data-copy="marksLabels" className={styles.ghost}>
+            <MarksWords hash={markHash!} language={lang} />
+          </span>
+        )}
+        {present.marks && (
+          <span data-copy="marks" className={styles.ghost}>
+            <MarksWords hash={markHash!} language={lang} compact />
+          </span>
+        )}
+        {present.overrides && (
+          <span data-copy="overrides">
+            {overrides.map((target) => (
+              <span key={target.hash} className={styles.ghost}>
+                {editLabel(target, overrides.length > 1)}
+              </span>
+            ))}
+          </span>
+        )}
+        {present.discard && (
+          <span data-copy="discard" className={styles.ghost}>
+            Discard
+          </span>
+        )}
+        {present.markup && (
+          <span data-copy="markup" className={styles.ghost}>
+            {markupWords}
+          </span>
+        )}
+        {present.raw && (
+          <span data-copy="raw" className={styles.ghost}>
+            Raw
+          </span>
+        )}
+        <span data-copy="more" className={moreStyles.trigger} />
+      </span>
     </>
   );
 }
@@ -584,7 +595,13 @@ function OverrideTag({ target, several }: { target: OverrideTarget; several: boo
 /** "Back to base"; "Back" where the line has no room for the rest. */
 function BackToBase({ onBack }: { onBack(): void }) {
   return (
-    <button type="button" className={styles.ghost} aria-label="Back to base" onClick={onBack}>
+    <button
+      type="button"
+      className={styles.ghost}
+      aria-label="Back to base"
+      data-back
+      onClick={onBack}
+    >
       {/* One flex item: the button's gap must not land between the words. */}
       <span>
         Back<span className={styles.backWords}> to base</span>
