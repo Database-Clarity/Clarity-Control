@@ -588,7 +588,7 @@ it('the popover edits the text of the editor it belongs to', () => {
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
   type(words!, 'details');
-  expect(onChange).toHaveBeenLastCalledWith(doc.replace('more', 'details'));
+  expect(onChange).toHaveBeenLastCalledWith(doc.replace('more', 'details'), undefined, true);
   type(name!, 'Missing');
   expect(dialog.textContent).toContain('There is no title named Missing.');
   expect(view.state.doc.toString()).toBe(doc.replace('more', 'details'));

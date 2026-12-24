@@ -42,7 +42,7 @@ it('stores a key at once, and renders the page once after the frame that paints 
   expect(useDraftStore.getState().drafts[10]?.next.text.en?.text).toBe('ab');
   expect(shown).toEqual([]);
   act(() => vi.advanceTimersToNextFrame());
-  act(() => vi.advanceTimersByTime(0));
+  act(() => vi.advanceTimersByTime(1));
   expect(shown).toEqual(['ab']);
   act(() => vi.advanceTimersByTime(100));
   expect(shown).toEqual(['ab']);
