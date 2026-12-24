@@ -1724,6 +1724,42 @@ it('renders far rows when asked to reveal one', async () => {
 });
 
 
+it('takes its size from the observer, not from a read of its own, and keeps the revealed row', async () => {
+  let report: ResizeObserverCallback | undefined;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        report = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200);
+  const rem = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 0, 0, 20));
+  try {
+    await render(items(500), 400);
+    expect(height).not.toHaveBeenCalled();
+    expect(rem).not.toHaveBeenCalled();
+    await act(async () => report!([], {} as ResizeObserver));
+    // At 20px a rem: the row's own top, in a 200px view.
+    const top = (40 * 19.5 + 0) * 20;
+    const list = host.querySelector<HTMLElement>('[role="list"]')!;
+    expect(list.scrollTop).toBeLessThanOrEqual(top);
+    expect(list.scrollTop + 200).toBeGreaterThanOrEqual(top + 1.5 * 20);
+    expect(host.querySelector('[data-key="400"]')).not.toBeNull();
+    expect(rendered()).toBeLessThan(12);
+  } finally {
+    height.mockRestore();
+    rem.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+
 it('survives the list shrinking below the scroll position', async () => {
   await render(items(500), 450);
   await render(items(5));

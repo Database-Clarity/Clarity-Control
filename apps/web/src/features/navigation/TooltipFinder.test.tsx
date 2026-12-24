@@ -132,7 +132,17 @@ afterEach(async () => {
 
 describe('tooltip finder combobox', () => {
   it('opens and sizes from observer entries without forcing list geometry', async () => {
-    const callbacks = new Map<Element, ResizeObserverCallback>();
+    const callbacks = new Map<Element, Set<ResizeObserverCallback>>();
+    const report = (list: Element) => {
+      const entry = {
+        target: list,
+        contentRect: new DOMRectReadOnly(0, 0, 100, 28),
+        borderBoxSize: [],
+        contentBoxSize: [],
+        devicePixelContentBoxSize: [],
+      };
+      for (const callback of [...callbacks.get(list)!]) callback([entry], {} as ResizeObserver);
+    };
     let observed = false;
     let scrollPosition = 0;
     vi.stubGlobal(
@@ -140,9 +150,11 @@ describe('tooltip finder combobox', () => {
       class {
         constructor(private readonly callback: ResizeObserverCallback) {}
         observe(target: Element) {
-          callbacks.set(target, this.callback);
+          callbacks.set(target, (callbacks.get(target) ?? new Set()).add(this.callback));
         }
-        disconnect() {}
+        disconnect() {
+          for (const active of callbacks.values()) active.delete(this.callback);
+        }
       },
     );
     const height = vi
@@ -158,6 +170,23 @@ describe('tooltip finder combobox', () => {
         throw Error('Premature scroll geometry');
       return scrollPosition;
     });
+    // Every row is cut off.
+    const cutOff = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(() => {
+      if (!observed) throw Error('Premature row geometry');
+      return 100;
+    });
+    const area = vi
+      .spyOn(HTMLElement.prototype, 'offsetParent', 'get')
+      .mockImplementation(() => host);
+    // The popup's place is read before it is in the page.
+    const readPlace = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => {
+        if (!observed && host.querySelector('[role="listbox"]')) throw Error('Forced popup layout');
+        return new DOMRect(0, 0, 200, 36);
+      });
+    const hint = () => list.parentElement!.querySelector(':scope > [aria-hidden="true"]');
+    let list: HTMLElement;
     const scrollWrite = vi
       .spyOn(Element.prototype, 'scrollTop', 'set')
       .mockImplementation((value) => {
@@ -166,43 +195,27 @@ describe('tooltip finder combobox', () => {
     try {
       await mount();
       await open();
-      const list = host.querySelector<HTMLElement>('[role="listbox"]')!;
+      list = host.querySelector<HTMLElement>('[role="listbox"]')!;
+      expect(readPlace).toHaveBeenCalled();
+      expect(list.parentElement!.style.width).toBe('480px');
       observed = true;
-      await act(async () => {
-        callbacks.get(list)!(
-          [
-            {
-              target: list,
-              contentRect: new DOMRectReadOnly(0, 0, 100, 28),
-              borderBoxSize: [],
-              contentBoxSize: [],
-              devicePixelContentBoxSize: [],
-            },
-          ],
-          {} as ResizeObserver,
-        );
-      });
+      await act(async () => report(list));
+      expect(hint()).toBeNull();
+      observed = false;
       await press('End');
-      await act(async () => {
-        callbacks.get(list)!(
-          [
-            {
-              target: list,
-              contentRect: new DOMRectReadOnly(0, 0, 100, 28),
-              borderBoxSize: [],
-              contentBoxSize: [],
-              devicePixelContentBoxSize: [],
-            },
-          ],
-          {} as ResizeObserver,
-        );
-      });
+      expect(hint()).toBeNull();
+      observed = true;
+      await act(async () => report(list));
+      expect(hint()?.textContent).toContain(options().at(-1)!.textContent!.trim().slice(0, 4));
       expect(list.scrollTop).toBe(56);
       expect(field().getAttribute('aria-activedescendant')).toBe(options().at(-1)!.id);
     } finally {
       height.mockRestore();
       scrollRead.mockRestore();
       scrollWrite.mockRestore();
+      cutOff.mockRestore();
+      area.mockRestore();
+      readPlace.mockRestore();
       vi.unstubAllGlobals();
     }
   });
