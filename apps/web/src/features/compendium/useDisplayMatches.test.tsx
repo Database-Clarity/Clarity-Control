@@ -5,10 +5,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Drafts } from '../../services/draftStorage';
 import { guidedFixture } from '../../../test/guided-fixture';
 import { bundleUrl } from '../../services/bundle';
+import { useDataStore } from '../../stores/data';
+import { useDraftStore } from '../../stores/drafts';
 import { compendiumDataUrl } from '../../services/compendium';
 import { emptyProgress, reviewStorageKey } from './reviewProgress';
 import { notifyCompendiumInputs } from './inputEvents';
-import { draftEvidence, useDisplayMatches } from './useDisplayMatches';
+import { draftEvidence, useDisplayMatches, useDraftEvidence } from './useDisplayMatches';
 import * as sourceService from '../../services/compendium';
 
 const calls = vi.hoisted(() => ({ display: vi.fn(), prioritize: vi.fn(), prewarm: vi.fn() }));
@@ -358,5 +360,43 @@ it('keeps factual review content through local link edits while withholding old 
     expect(latest!.matches?.size).toBe(0);
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+it('draws a reader of the draft evidence again for a link, not for text, and only with the copies', async () => {
+  const f = guidedFixture();
+  const { base } = f.categories[0].entries[0];
+  const copy = { plain: '', runs: [] as { text: string }[] };
+  const link = { gid: 'g1', rowKey: 'Row', snapshotAt: '2026-11-04T00:00:00Z', snapshot: copy };
+  const draft = (text: string, compendium?: typeof link) => ({
+    [base.hash]: { base, next: { ...base, text: { en: { text } }, compendium } },
+  }) as unknown as Drafts;
+  const seen: string[] = [];
+  function Probe() {
+    seen.push(useDraftEvidence(f.editor));
+    return null;
+  }
+  const before = [useDataStore.getState(), useDraftStore.getState()] as const;
+  useDataStore.setState({ copies: 'loading' });
+  const linked = draft('A', link);
+  useDraftStore.setState({ drafts: linked });
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => root.render(<Probe />));
+    expect(seen).toEqual(['[]']);
+    // The copies come into the same objects.
+    copy.plain = 'Copy text';
+    await act(async () => useDataStore.setState({ copies: 'ready' }));
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toContain('Copy text');
+    for (const text of ['Ab', 'Abc'])
+      await act(async () => useDraftStore.setState({ drafts: draft(text, link) }));
+    expect(seen).toHaveLength(2);
+    await act(async () => useDraftStore.setState({ drafts: draft('Abc') }));
+    expect(seen).toHaveLength(3);
+  } finally {
+    act(() => root.unmount());
+    useDataStore.setState(before[0], true);
+    useDraftStore.setState(before[1], true);
   }
 });

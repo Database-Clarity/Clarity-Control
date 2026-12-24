@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   reviewHash: undefined as number | undefined,
 }));
 vi.mock('./useDisplayMatches', () => ({
+  useDraftEvidence: () => '[]',
   useDisplayMatches: (...args: unknown[]) => {
     state.reviewHash = args[5] as number | undefined;
     const review = state.review as PriorityReview | undefined;

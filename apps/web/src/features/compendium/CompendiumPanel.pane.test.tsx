@@ -39,6 +39,7 @@ const matchState = vi.hoisted(() => ({
   rows: undefined as Map<number, unknown> | undefined,
 }));
 vi.mock('./useDisplayMatches', () => ({
+  useDraftEvidence: () => '[]',
   useDisplayMatches: vi.fn(() => ({
     loading: matchState.loading,
     matches: { get: (hash: number) => (matchState.rows ? matchState.rows.get(hash) : paneMatch()) },
@@ -956,6 +957,31 @@ describe('Compendium pane', () => {
     }
     expect(resolve.mock.calls).toHaveLength(resolutions);
     expect(rootReads()).toBe(measured);
+  });
+
+  it('is not drawn again for text edits, here or in another tooltip, but is for a new link', async () => {
+    useCompendiumStore.setState({ data: { fetchedAt: '2026-11-01T00:00:00Z', tabs: [tab] } });
+    const host = await mount();
+    const draws = () => vi.mocked(useDisplayMatches).mock.calls.length;
+    const draft = (base: Tooltip, change: Partial<Tooltip>) => ({
+      base,
+      next: { ...structuredClone(base), ...change } as Tooltip,
+    });
+    const text = (value: string) => ({ text: { en: { text: value } } }) as Partial<Tooltip>;
+    const other = { ...linked, hash: 7 } as Tooltip;
+    const set = (drafts: Record<number, ReturnType<typeof draft>>) =>
+      act(async () => useDraftStore.setState({ drafts }));
+    await set({ 5: draft(linked, text('A')) });
+    const drawn = draws();
+    await set({ 5: draft(linked, text('Ab')) });
+    await set({ 5: draft(linked, text('Abc')), 7: draft(other, text('B')) });
+    expect(draws()).toBe(drawn);
+    expect(button(host, 'Relink')).toBeDefined();
+    await set({ 5: draft(linked, { ...text('Abc'), compendium: undefined }) });
+    expect(draws()).toBeGreaterThan(drawn);
+    expect(button(host, 'Relink')).toBeUndefined();
+    await set({});
+    expect(button(host, 'Relink')).toBeDefined();
   });
 
   it('keeps the unlinked loading body unchanged when the first text draft is created', async () => {
