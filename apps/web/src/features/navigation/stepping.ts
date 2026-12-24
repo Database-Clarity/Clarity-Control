@@ -224,7 +224,8 @@ export function createWheelStepper() {
   };
 }
 
-// Keep the pre-gesture route in history, not every intermediate wheel tick.
+// One history entry for each gesture, not for every wheel tick: the first route it shows is added
+// after the one it leaves, and each later one replaces that.
 export function createStepping(
   navigate: NavigateTo,
   frames?: {
@@ -233,6 +234,8 @@ export function createStepping(
     allow?(): boolean;
     end?(committed: boolean): void;
   },
+  /** The gesture rests on the route it left: takes its entry away again. */
+  back?: () => void,
 ) {
   let origin: string | undefined;
   let destination: string | undefined;
@@ -240,6 +243,7 @@ export function createStepping(
   let frame: number | undefined;
   let frameGeneration = 0;
   let landed: string | undefined;
+  let entered = false;
   function cancel(committed = false) {
     frameGeneration++;
     if (frame !== undefined) frames?.cancel(frame);
@@ -268,24 +272,33 @@ export function createStepping(
     land(landNavigate);
   }
   function commit() {
-    // The two navigations restore the history shape of one gesture.
-    const committed = Boolean(origin && destination && origin !== destination);
-    if (committed && origin && destination) {
-      const to = destination;
-      navigate(origin, { replace: true });
-      navigate(to, { replace: false });
-    }
-    cancel(committed);
+    if (destination) navigate(destination, { replace: replaces() });
+    cancel(Boolean(destination && origin !== destination));
+  }
+  function rest() {
+    const returned = entered && origin === destination;
+    commit();
+    if (returned) back?.();
+  }
+  /** Whether the route about to show replaces the gesture's entry; its first one adds it. */
+  function replaces() {
+    const replace = entered || origin === undefined;
+    entered = true;
+    return replace;
   }
   return {
     get target() {
       return destination;
     },
+    replaces,
     step(from: string, to: string) {
-      origin ??= from;
+      if (origin === undefined) {
+        origin = from;
+        entered = false;
+      }
       destination = to;
       if (!frames) {
-        navigate(to, { replace: true });
+        navigate(to, { replace: replaces() });
         landed = to;
       } else if (frame === undefined) {
         const generation = frameGeneration;
@@ -298,7 +311,7 @@ export function createStepping(
         });
       }
       clearTimeout(timer);
-      timer = setTimeout(commit, 1000);
+      timer = setTimeout(rest, 1000);
     },
     commit,
     flush,

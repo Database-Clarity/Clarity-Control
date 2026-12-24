@@ -597,6 +597,8 @@ it('cancels a queued step when an overlay opens before paint, retaining the last
     allow: () => allowed,
   };
   const stepping = createStepping(navigate, frames);
+  // The page opens the route a frame shows, and asks then whether it replaces the gesture's entry.
+  navigate.mockImplementation(() => void stepping.replaces());
   stepping.step('/t/10', '/t/11');
   paint!();
   stepping.step('/t/11', '/t/12');
@@ -605,10 +607,7 @@ it('cancels a queued step when an overlay opens before paint, retaining the last
   expect(stepping.target).toBe('/t/11');
   expect(navigate.mock.calls).toEqual([['/t/11', { replace: true, flushSync: true }]]);
   vi.advanceTimersByTime(1000);
-  expect(navigate.mock.calls.slice(1)).toEqual([
-    ['/t/10', { replace: true }],
-    ['/t/11', { replace: false }],
-  ]);
+  expect(navigate.mock.calls.slice(1)).toEqual([['/t/11', { replace: true }]]);
 });
 
 
@@ -624,16 +623,16 @@ it('lands only the final wheel target in a frame and preserves the gesture back 
     cancel: vi.fn(),
   };
   const stepping = createStepping(navigate, frames);
+  const replaced: boolean[] = [];
+  navigate.mockImplementation(() => void replaced.push(stepping.replaces()));
   for (let hash = 10; hash < 310; hash++) stepping.step(`/t/${hash}`, `/t/${hash + 1}`);
   expect(navigate).not.toHaveBeenCalled();
   expect(stepping.target).toBe('/t/310');
   paint!();
   expect(navigate.mock.calls).toEqual([['/t/310', { replace: true, flushSync: true }]]);
   vi.advanceTimersByTime(1000);
-  expect(navigate.mock.calls.slice(1)).toEqual([
-    ['/t/10', { replace: true }],
-    ['/t/310', { replace: false }],
-  ]);
+  expect(navigate.mock.calls.slice(1)).toEqual([['/t/310', { replace: true }]]);
+  expect(replaced).toEqual([false, true]);
 });
 
 
