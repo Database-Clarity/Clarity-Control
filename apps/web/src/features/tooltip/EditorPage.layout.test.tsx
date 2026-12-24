@@ -12,7 +12,7 @@ import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useAuthStore } from '../../stores/auth';
 import { useSaveState } from '../../services/save/state';
-import { useSteppingActivity } from '../navigation/steppingActivity';
+import { jumpTo, useSteppingActivity } from '../navigation/steppingActivity';
 import { useCompendiumStore } from '../compendium/store';
 import { getInactiveMoves, putInactiveMove } from '../../services/inactiveMoves';
 
@@ -376,6 +376,38 @@ it('retains skipped content, paints the latest admitted document, and completes 
   expect(host.querySelector('[data-compendium]')).toBe(pane);
   expect(pane?.hasAttribute('data-stepping')).toBe(false);
   expect(host.querySelector('article[aria-busy=true]')).toBeNull();
+});
+
+it('shows the document of a jump in the frame after its name, with one render of the page', async () => {
+  vi.useFakeTimers();
+  useDataStore.setState({
+    data: {
+      ...data,
+      items: { ...data.items, 20: item(20, 'Next perk', 'trait') },
+      bundle: { ...data.bundle, tooltips: { ...data.bundle.tooltips, 20: tip(20, 'Next text') } },
+    },
+  });
+  await render();
+  const pageRenders = vi.mocked(AttachmentCategoryControl).mock;
+  pageRenders.calls.length = 0;
+  await act(async () => jumpTo('/t/20', () => navigateRoute('/t/20', { flushSync: true })));
+  // The address and the name (the target) are there at once. The page still holds the old text,
+  // marked busy, and its pane has let go of it.
+  expect(currentLocation.pathname).toBe('/t/20');
+  expect(useSteppingActivity.getState().target).toBe('/t/20');
+  expect(host.querySelector('article[aria-busy=true]')).not.toBeNull();
+  expect(host.querySelector('[data-compendium]')?.getAttribute('data-stepping')).toBe('true');
+  expect(pageRenders.calls).toHaveLength(0);
+  // The first frame paints the name; the second brings the text.
+  await act(async () => vi.advanceTimersByTimeAsync(16));
+  expect(editors()[0].textContent).toBe(BASE);
+  await act(async () => vi.advanceTimersByTimeAsync(16));
+  expect(editors()[0].textContent).toBe('Next text');
+  expect(host.querySelector('article[aria-busy=true]')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(200));
+  expect(useSteppingActivity.getState()).toMatchObject({ active: false, target: undefined });
+  expect(host.querySelector('[data-compendium]')?.getAttribute('data-compendium')).toBe('20');
+  expect(pageRenders.calls).toHaveLength(1);
 });
 
 describe('inline conflicts on the page', () => {
