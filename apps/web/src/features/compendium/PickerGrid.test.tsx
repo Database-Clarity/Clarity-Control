@@ -35,7 +35,7 @@ const tab: CompendiumSheet = {
   ]).flat(),
 };
 
-/** Lets the grid's own tasks (a frame, MessageChannel, timers) run to completion. */
+/** Lets the grid's own tasks (a frame, then timers) run to completion. */
 async function drain() {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(16);
@@ -146,7 +146,8 @@ it('opens empty, then mounts the target with the rows around it and centres it',
 it('waits for the first paint of a stage that opens, but not for a jump inside an open one', async () => {
   layout();
   const { host, sheet, rows, root, all } = render();
-  const tasks = () => act(async () => void (await new Promise((done) => setImmediate(done))));
+  // One timer's time: less than a frame.
+  const tasks = () => act(async () => void (await vi.advanceTimersByTimeAsync(1)));
   await tasks();
   expect(rows()).toEqual([]);
   await drain();

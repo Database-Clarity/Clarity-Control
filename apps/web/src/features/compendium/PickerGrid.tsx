@@ -296,8 +296,7 @@ export const PickerGrid = memo(function PickerGrid({
     setPadBelow(0);
     virtual.current = false;
     const request = current.request;
-    const channel = new MessageChannel();
-    channel.port1.onmessage = () => {
+    const fill = () => {
       if (!viewport.current || !body.current) return;
       const from = Math.max(firstBand, targetBand - firstAbove);
       const to = Math.min(lastBand, targetBand + firstBelow);
@@ -322,15 +321,14 @@ export const PickerGrid = memo(function PickerGrid({
     };
     // While the stage opens (its dialog is still closed here) the fill waits for the stage's first
     // paint. A jump inside the open stage fills at once, so no empty sheet is shown between.
-    const start = () => channel.port2.postMessage(null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => (timer = setTimeout(fill, 0));
     const open = viewport.current!.closest('dialog')?.open;
     const frame = open ? undefined : requestAnimationFrame(start);
     if (open) start();
     return () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
-      channel.port1.onmessage = null;
-      channel.port1.close();
-      channel.port2.close();
+      clearTimeout(timer);
     };
     // One fill per request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
