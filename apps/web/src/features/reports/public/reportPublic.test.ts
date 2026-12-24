@@ -249,7 +249,7 @@ describe('the catalog asked for while the form loads', () => {
   const catalog = { v: 1, sourceCommit: 'a'.repeat(40), items: {} };
 
   it('serves the first load only: every later load asks again', async () => {
-    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json(catalog));
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(catalog));
     vi.stubGlobal('fetch', fetch);
     requestReportCatalog();
     await expect(loadReportCatalog()).resolves.toEqual(catalog);
@@ -260,10 +260,16 @@ describe('the catalog asked for while the form loads', () => {
   });
 
   it('reports its failure to that load, and the next load asks again', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 503 })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 503 })),
+    );
     requestReportCatalog();
     await expect(loadReportCatalog()).rejects.toThrow('HTTP 503');
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json(catalog)));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(catalog)),
+    );
     await expect(loadReportCatalog()).resolves.toEqual(catalog);
   });
 });
