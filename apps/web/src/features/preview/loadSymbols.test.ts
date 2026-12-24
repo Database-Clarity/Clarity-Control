@@ -3,7 +3,15 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { sparesData } from '../../services/iconFiles';
 
 vi.mock('../../services/iconFiles', () => ({ sparesData: vi.fn() }));
-const asked = vi.fn();
+const { asked, line } = vi.hoisted(() => ({ asked: vi.fn(), line: { offline: false } }));
+// Read anew each time: the module itself is made only once.
+vi.mock('./symbolPictures', () => ({
+  get symbolPictures() {
+    asked();
+    if (line.offline) throw new Error('offline');
+    return { arc: 'data:image/webp;base64,AA' };
+  },
+}));
 const drawn = () => document.documentElement.style.getPropertyValue('--symbol-arc');
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -16,18 +24,15 @@ beforeEach(() => {
     getItem: (key: string) => notes.get(key) ?? null,
     setItem: (key: string, value: string) => void notes.set(key, value),
   });
-  vi.doMock('./symbolPictures', () => {
-    asked();
-    return { symbolPictures: { arc: 'data:image/webp;base64,AA' } };
-  });
+  line.offline = false;
 });
 
 it('gets the symbols beside the data, and draws them only with it', async () => {
   vi.mocked(sparesData).mockReturnValue(false);
   const { loadSymbols, showSymbols } = await import('./loadSymbols');
   loadSymbols('beside data');
+  await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
   await settled();
-  expect(asked).toHaveBeenCalledTimes(1);
   expect(drawn()).toBe('');
   showSymbols();
   expect(drawn()).toBe('url(data:image/webp;base64,AA)');
@@ -46,12 +51,11 @@ it('waits for the data on a phone, and draws symbols that come late', async () =
 });
 
 it('leaves the symbols to Bungie when they cannot be loaded', async () => {
-  vi.doMock('./symbolPictures', () => {
-    throw new Error('offline');
-  });
+  line.offline = true;
   const { loadSymbols, showSymbols } = await import('./loadSymbols');
   loadSymbols('after data');
   showSymbols();
+  await vi.waitFor(() => expect(asked).toHaveBeenCalled());
   await settled();
   expect(drawn()).toBe('');
 });
