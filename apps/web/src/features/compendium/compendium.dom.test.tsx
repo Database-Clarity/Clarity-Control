@@ -176,7 +176,10 @@ describe('compendium newline preservation per surface', () => {
         onKey: vi.fn(),
       }),
     );
-    expect(multiline(host, 'table').some((node) => node.textContent === TEXT)).toBe(true);
+    // The rows come after the first frame.
+    await vi.waitFor(() =>
+      expect(multiline(host, 'table').some((node) => node.textContent === TEXT)).toBe(true),
+    );
   });
 
   it('CompendiumDetail keeps breaks in candidate cells and lazily opened nearby cells', async () => {

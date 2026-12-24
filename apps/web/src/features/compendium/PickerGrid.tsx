@@ -320,8 +320,14 @@ export const PickerGrid = memo(function PickerGrid({
       centre(request);
       extending.current?.();
     };
-    channel.port2.postMessage(null);
+    // While the stage opens (its dialog is still closed here) the fill waits for the stage's first
+    // paint. A jump inside the open stage fills at once, so no empty sheet is shown between.
+    const start = () => channel.port2.postMessage(null);
+    const open = viewport.current!.closest('dialog')?.open;
+    const frame = open ? undefined : requestAnimationFrame(start);
+    if (open) start();
     return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
       channel.port1.onmessage = null;
       channel.port1.close();
       channel.port2.close();

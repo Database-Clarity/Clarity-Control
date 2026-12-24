@@ -35,12 +35,13 @@ const tab: CompendiumSheet = {
   ]).flat(),
 };
 
-/** Lets the grid's own tasks (MessageChannel, timers) run to completion. */
+/** Lets the grid's own tasks (a frame, MessageChannel, timers) run to completion. */
 async function drain() {
   await act(async () => {
+    await vi.advanceTimersByTimeAsync(16);
     for (let i = 0; i < 6; i++) {
       await new Promise<void>((resolve) => setImmediate(resolve));
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(1);
     }
   });
 }
@@ -140,6 +141,24 @@ it('opens empty, then mounts the target with the rows around it and centres it',
   // Never past the 17-row window around the pick.
   expect(mounted[0]).toBeGreaterThanOrEqual(15 - 8);
   expect(mounted.at(-1)).toBeLessThanOrEqual(15 + 8);
+});
+
+it('waits for the first paint of a stage that opens, but not for a jump inside an open one', async () => {
+  layout();
+  const { host, sheet, rows, root, all } = render();
+  const tasks = () => act(async () => void (await new Promise((done) => setImmediate(done))));
+  await tasks();
+  expect(rows()).toEqual([]);
+  await drain();
+  expect(rows()).toContain(15);
+  const dialog = document.createElement('dialog');
+  dialog.open = true;
+  document.body.append(dialog);
+  dialog.append(host);
+  act(() => root.render(createElement(PickerGrid, { ...all, target: { row: 40 } })));
+  await tasks();
+  expect(rows()).toContain(40);
+  expect(sheet.getAttribute('data-grid-filling')).toBe('false');
 });
 
 it('fills in a few large parts: the rows around the target, the rest below, the rest above', async () => {
