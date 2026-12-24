@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { generatorSource } from '../../../services/generatorSource';
 import { useCategoryIcons, type IconCategory } from '../../navigation/useCategoryIcons';
+import { loadedIcon } from '../../../services/iconFiles';
+import { loadedIcons } from './ItemIdentity';
 import type { Entry } from './feedbackFinderCatalog';
 import type { ProjectedSection } from './finderProjection';
+
+loadedIcons.find = loadedIcon;
 
 export interface PickerCatalog {
   entries: ReadonlyMap<number, Entry>;

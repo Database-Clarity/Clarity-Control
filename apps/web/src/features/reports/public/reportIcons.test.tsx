@@ -2,8 +2,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { loadIconFiles, sparesData } from '../../../services/iconFiles';
+import { loadedIcon, loadIconFiles, sparesData } from '../../../services/iconFiles';
 import type { Entry } from './feedbackFinderCatalog';
+import { ItemIdentity, loadedIcons } from './ItemIdentity';
 import { useReportIcons, type PickerCatalog } from './reportIcons';
 
 vi.mock('../../../services/iconFiles', async (original) => ({
@@ -79,4 +80,18 @@ it('leaves the icons to Bungie when the list of files cannot be read', async () 
   fetch.mockRejectedValue(new Error('offline'));
   await show({ ready: true, open: true });
   expect(asked()).toEqual([]);
+});
+
+it('gives the item header a loaded picture, and otherwise the one from Bungie', () => {
+  expect(loadedIcons.find).toBe(loadedIcon);
+  const host = document.createElement('div');
+  const source = (icon: string) => {
+    act(() => root.render(<ItemIdentity item={{ name: 'A', icon } as never} category="B" />));
+    return host.querySelector('img')?.getAttribute('src');
+  };
+  act(() => root.unmount());
+  root = createRoot(host);
+  loadedIcons.find = (icon) => (icon === '/a.png' ? 'blob:a' : undefined);
+  expect([source('/b.png'), source('/a.png')]).toEqual(['https://www.bungie.net/b.png', 'blob:a']);
+  loadedIcons.find = loadedIcon;
 });

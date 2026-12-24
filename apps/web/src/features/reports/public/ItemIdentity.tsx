@@ -1,6 +1,10 @@
 import type { ReportCatalogItem } from '../../../services/reports';
-import { GameIcon } from '../../navigation/FinderIcon';
 import styles from './ReportPage.module.scss';
+
+const iconUrl = (icon: string) =>
+  icon.startsWith('/') ? `https://www.bungie.net${icon}` : undefined;
+/** The picker sets `find` when it loads. The form comes first, so it must not bring that code in. */
+export const loadedIcons: { find?: (icon: string) => string | undefined } = {};
 
 /** Icon, name, and "category · hash" for the item a report is about. */
 export function ItemIdentity({
@@ -12,10 +16,19 @@ export function ItemIdentity({
   category: string;
   hash?: number;
 }) {
+  const loaded = loadedIcons.find?.(item.icon);
+  const src = loaded ?? iconUrl(item.icon);
   return (
     <div className={styles.item}>
-      {item.icon.startsWith('/') ? (
-        <GameIcon className={styles.icon} icon={item.icon} width={36} height={36} />
+      {src ? (
+        <img
+          className={styles.icon}
+          src={src}
+          alt=""
+          width={36}
+          height={36}
+          decoding={loaded ? 'sync' : undefined}
+        />
       ) : (
         <span className={styles.icon} aria-hidden="true" />
       )}
