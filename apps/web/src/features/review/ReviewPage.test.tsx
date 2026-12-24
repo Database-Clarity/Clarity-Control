@@ -582,7 +582,7 @@ it('lists association changes with a word, filters them, and shows them in the d
       host.querySelector(`a[data-review-hash="${hash}"] small[data-kind]`)?.textContent;
     await waitFor(() => expect(word(10)).toBe('Associations changed'));
     await waitFor(() => expect(word(20)).toBe('Text changed · Associations'));
-    expect(word(30)).toBe('Text changed');
+    await waitFor(() => expect(word(30)).toBe('Text changed'));
     // The kind filter: Associations finds both rows; Text changed finds the mixed row too.
     const filter = host.querySelector<HTMLSelectElement>('select[aria-label="Kind of change"]')!;
     expect([...filter.options].map((option) => option.textContent)).toEqual([
