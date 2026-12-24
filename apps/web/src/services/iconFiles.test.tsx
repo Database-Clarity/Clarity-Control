@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import { Blob as NodeBlob } from 'node:buffer';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { FinderIcon, GameIcon } from '../features/navigation/FinderIcon';
+import { useCategoryIcons } from '../features/navigation/useCategoryIcons';
+import type { CategorySection } from '../features/navigation/catalog';
+import type { EditorData } from '../stores/data';
+import { generatorSource } from './generatorSource';
+import { dropOldIconFiles, loadedIcon, loadIconFiles, resetIconFilesForTests } from './iconFiles';
+
+/** A file as the generator writes it (its src/v2/icons.ts). */
+function iconFile(icons: Record<string, string>): Uint8Array<ArrayBuffer> {
+  const encode = (text: string) => new TextEncoder().encode(text);
+  const bodies = Object.values(icons).map(encode);
+  const list = encode(JSON.stringify(Object.keys(icons).map((p, i) => [p, bodies[i]!.length, 7])));
+  const file = new Uint8Array(4 + list.length + bodies.reduce((sum, b) => sum + b.length, 0));
+  new DataView(file.buffer).setUint32(0, list.length, true);
+  let at = 4;
+  for (const part of [list, ...bodies]) {
+    file.set(part, at);
+    at += part.length;
+  }
+  return file;
+}
+const address = (name: string) => `${generatorSource}/icons/${name}`;
+const files = {
+  '1.trait.bin': iconFile({ '/a.png': 'picture a', '/b.jpg': 'picture b' }),
+  '2.mod.bin': iconFile({ '/m.png': 'picture m' }),
+  '3.super.bin': iconFile({ '/s.png': 'broken' }),
+  '4.ghost.bin': iconFile({ '/g.png': 'picture g' }),
+};
+
+let requests: string[];
+let failing: Set<string>;
+let stored: Map<string, Response>;
+let blobs: Blob[];
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  resetIconFilesForTests();
+  requests = [];
+  failing = new Set();
+  stored = new Map();
+  blobs = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    const name = url.slice(address('').length);
+    requests.push(name);
+    if (failing.has(name)) return new Response('', { status: 404 });
+    return new Response(files[name as keyof typeof files]);
+  });
+  vi.stubGlobal('caches', {
+    open: async () => ({
+      match: async (url: string) => stored.get(url)?.clone(),
+      put: async (url: string, response: Response) => void stored.set(url, response),
+      keys: async () => [...stored.keys()].map((url) => ({ url })),
+      delete: async ({ url }: { url: string }) => stored.delete(url),
+    }),
+  });
+  // jsdom's own Blob cannot be read back.
+  vi.stubGlobal('Blob', NodeBlob);
+  URL.createObjectURL = (blob) => `blob:${blobs.push(blob as Blob) - 1}`;
+  vi.stubGlobal(
+    'Image',
+    class {
+      onload?: () => void;
+      onerror?: () => void;
+      url = '';
+      get src() {
+        return this.url;
+      }
+      set src(url: string) {
+        this.url = url;
+        void blobs[Number(url.slice(5))]!.text().then((text) =>
+          text === 'broken' ? this.onerror?.() : this.onload?.(),
+        );
+      }
+    },
+  );
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+const image = () => host.querySelector('img');
+const source = () => image()?.getAttribute('src');
+
+it('reads each picture out of its file, once, and a later visit asks for nothing', async () => {
+  await Promise.all([loadIconFiles(['1.trait.bin']), loadIconFiles(['1.trait.bin', '2.mod.bin'])]);
+  expect(requests).toEqual(['1.trait.bin', '2.mod.bin']);
+  const pictures = ['/a.png', '/b.jpg', '/m.png'].map(
+    (icon) => blobs[Number(loadedIcon(icon)!.slice(5))]!,
+  );
+  expect(await Promise.all(pictures.map((blob) => blob.text()))).toEqual([
+    'picture a',
+    'picture b',
+    'picture m',
+  ]);
+  expect(pictures.map(({ type }) => type)).toEqual(['image/png', 'image/jpeg', 'image/png']);
+
+  resetIconFilesForTests();
+  expect(loadedIcon('/a.png')).toBeUndefined();
+  await loadIconFiles(['1.trait.bin', '2.mod.bin']);
+  expect(loadedIcon('/a.png')).toBeDefined();
+  expect(requests).toHaveLength(2);
+});
+
+it('drops stored files that the item list no longer names', async () => {
+  await loadIconFiles(['1.trait.bin', '2.mod.bin']);
+  await dropOldIconFiles(new Set(['2.mod.bin', '9.new.bin']));
+  expect([...stored.keys()]).toEqual([address('2.mod.bin')]);
+});
+
+it('tries a failed file again when asked again, and works without storage', async () => {
+  vi.stubGlobal('caches', { open: async () => Promise.reject(new Error('blocked')) });
+  failing.add('1.trait.bin');
+  await loadIconFiles(['1.trait.bin', '2.mod.bin']);
+  expect(loadedIcon('/a.png')).toBeUndefined();
+  expect(loadedIcon('/m.png')).toBeDefined();
+  failing.clear();
+  await loadIconFiles(['1.trait.bin']);
+  expect(loadedIcon('/a.png')).toBeDefined();
+  expect(requests).toEqual(['1.trait.bin', '2.mod.bin', '1.trait.bin']);
+});
+
+it('draws a loaded icon with its row, and asks Bungie only for one that no file holds', async () => {
+  await loadIconFiles(['1.trait.bin', '3.super.bin']);
+  // No paint in between: the picture is there in the commit that adds the row.
+  act(() => root.render(<FinderIcon icon="/a.png" />));
+  expect(source()).toBe(loadedIcon('/a.png'));
+  expect(image()!.getAttribute('decoding')).toBe('sync');
+  const first = image();
+  act(() => root.render(<FinderIcon icon="/b.jpg" />));
+  expect(source()).toBe(loadedIcon('/b.jpg'));
+  expect(image()).toBe(first);
+  // A picture that has to arrive never shows the last one: it gets an element of its own.
+  act(() => root.render(<GameIcon icon="/a.png" />));
+  const loaded = image();
+  act(() => root.render(<GameIcon icon="/s.png" />));
+  expect(source()).toBe('https://www.bungie.net/s.png');
+  expect(image()).not.toBe(loaded);
+});
+
+function List({ data, open }: { data: EditorData; open: number }) {
+  useCategoryIcons(data, sections, sections[open]);
+  return null;
+}
+const section = (id: string, ...categoryIds: string[]) =>
+  ({ id, items: categoryIds.map((categoryId) => ({ categoryId })) }) as unknown as CategorySection;
+const sections = [
+  section('first', 'mod'),
+  section('open', 'trait', 'trait-enhanced'),
+  section('next', 'super'),
+  section('far', 'ghost'),
+];
+const data = {
+  categories: [
+    { id: 'trait', icons: ['1.trait.bin'] },
+    { id: 'trait-enhanced', icons: ['1.trait.bin'] },
+    { id: 'mod', icons: ['2.mod.bin'] },
+    { id: 'super', icons: ['3.super.bin'] },
+    { id: 'ghost', icons: ['4.ghost.bin'] },
+    { id: 'new', icons: [] },
+    { id: 'older-list' },
+  ],
+} as unknown as EditorData;
+
+it('loads the open category first, then its neighbours, and then the others', async () => {
+  stored.set(address('0.old.bin'), new Response('outdated'));
+  await act(async () => root.render(<List data={data} open={1} />));
+  await vi.waitFor(() => expect(stored.has(address('0.old.bin'))).toBe(false));
+  expect(requests).toEqual(['1.trait.bin', '3.super.bin', '2.mod.bin', '4.ghost.bin']);
+});
+
+it.each([
+  ['a phone', () => vi.stubGlobal('matchMedia', () => ({ matches: true }))],
+  [
+    'save data',
+    () => {
+      vi.stubGlobal('navigator', { connection: { saveData: true } });
+    },
+  ],
+])('on %s, loads only the open category and its neighbours', async (_, spare) => {
+  spare();
+  await act(async () => root.render(<List data={data} open={1} />));
+  await vi.waitFor(() => expect(loadedIcon('/m.png')).toBeDefined());
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(new Set(requests)).toEqual(new Set(['1.trait.bin', '2.mod.bin', '3.super.bin']));
+  await act(async () => root.render(<List data={data} open={3} />));
+  await vi.waitFor(() => expect(loadedIcon('/g.png')).toBeDefined());
+});

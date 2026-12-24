@@ -6,9 +6,7 @@ import { activityDisplay } from '../../services/activityLabels';
 import { categoryDisplay } from '../../services/categoryLabels';
 import { categorySchema, type Category } from '../../services/generatorSchema';
 import { classifiedCategory, exoticWeaponsCategory, finderCategoryId, groupedSection, itemFor, navigationGroups } from './catalog';
-import { groupIcon } from './groupIcons';
 import { links, visibleLinks, workspaceMenu, workspacePath } from './links';
-import { warmStepIcons } from './stepIcons';
 import { createStepping, createWheelStepper, type Entry, parseScope, resolvePlace, scopeValue, stepTarget, tooltipPath, wheelStep } from './stepping';
 import { SWIPE_DISTANCE, SWIPE_DURATION, SWIPE_EDGE, SWIPE_RATIO, swipeStep } from './swipeStep';
 
@@ -57,11 +55,15 @@ const items = {
   100: item(100, 'Dead Frame', 'weapon-frame-exotic', dead),
   103: item(103, 'Light Frame', 'weapon-frame-exotic', hard),
   105: item(105, 'Worm Perk B', 'weapon-trait-exotic', whisper),
-  104: item(104, 'Worm Perk A', 'weapon-trait-exotic', whisper),
+  104: item(104, 'Worm Perk A', 'weapon-trait-exotic', {
+    ...whisper,
+    ownerIcons: { 1003: '/common/whisper.jpg' },
+  }),
   // A second definition of Whisper (same name): one weapon, not two groups.
   106: item(106, 'Worm Catalyst', 'weapon-catalyst-exotic', {
     itemHash: 1004,
     itemName: 'Whisper of the Worm',
+    ownerIcons: { 1004: '/common/reissue.jpg' },
     owners: [1004],
     ownerNames: { 1004: 'Whisper of the Worm' },
   }),
@@ -201,7 +203,11 @@ describe('Exotic Weapons category', () => {
 
   it('treats two definitions of one weapon name as one group, identified by its lowest hash', () => {
     const grouped = groupedSection(section(exoticWeaponsCategory)!, data)!;
-    expect(grouped.byId.get('1003')?.label).toBe('Whisper of the Worm');
+    expect(grouped.byId.get('1003')).toMatchObject({
+      label: 'Whisper of the Worm',
+      // The icon of the definition that names the group, not of the reissue.
+      icon: '/common/whisper.jpg',
+    });
     expect(grouped.byId.has('1004')).toBe(false);
     expect(grouped.firstGroup.get(106)).toBe('1003');
   });
@@ -407,9 +413,9 @@ describe('Artifact Perks', () => {
     );
     expect(grouped.groups[0]!.label).toBe('Invented Artifact');
     expect(names(grouped.groups[0]!.entries)).toEqual([2903198437, 4217417021]);
-    expect(groupIcon(grouped, '4000000001')).toBe(invented.icon);
-    expect(groupIcon(grouped, '1014202826')).toBe(disk.icon);
-    expect(groupIcon(grouped, '3518286241')).toBeUndefined();
+    expect(grouped.byId.get('4000000001')!.icon).toBe(invented.icon);
+    expect(grouped.byId.get('1014202826')!.icon).toBe(disk.icon);
+    expect(grouped.byId.get('3518286241')!.icon).toBeUndefined();
   });
 
   it('lists every perk under "No current artifact" while the catalog has no artifact list', () => {
@@ -552,97 +558,6 @@ describe('workspacePath', () => {
     expect(workspacePath('/globals/g_damage0001')).toBe('/');
     expect(workspacePath('/globals')).toBe('/');
   });
-});
-});
-
-describe("stepIcons", () => {
-const item = (hash: number, icon: string) => ({
-  hash,
-  name: `Item ${hash}`,
-  icon,
-  categoryId: 'armor-mod-general',
-  inGameDescription: '',
-});
-
-const data = (items: EditorData['items'], aliases: EditorData['aliases'] = {}) =>
-  ({ items, aliases, bundle: { tooltips: {} } }) as EditorData;
-
-const warm = (catalog: EditorData, hash: number) =>
-  warmStepIcons(
-    catalog,
-    [
-      { hash: 0, group: '' },
-      { hash, group: '' },
-    ],
-    0,
-    undefined,
-    '',
-  );
-
-
-function captureImages(decode = vi.fn().mockResolvedValue(undefined)) {
-  const requested: string[] = [];
-  vi.stubGlobal(
-    'Image',
-    class {
-      set src(url: string) {
-        requested.push(url);
-      }
-      decode = decode;
-    },
-  );
-  return requested;
-}
-
-
-afterEach(() => vi.unstubAllGlobals());
-
-
-it('warms both the finder alias and its canonical preview icon', () => {
-  const requested = captureImages();
-  const catalog = data(
-    { 10: item(10, '/common/step-alias.png'), 11: item(11, '/common/step-canonical.png') },
-    { 10: { to: 11, kind: 'name' } },
-  );
-  warm(catalog, 10);
-  expect(requested).toEqual([
-    'https://www.bungie.net/common/step-alias.png',
-    'https://www.bungie.net/common/step-canonical.png',
-  ]);
-});
-
-
-it('handles a speculative decode rejection alongside other icons', async () => {
-  const decode = vi
-    .fn()
-    .mockRejectedValueOnce(new Error('Unavailable'))
-    .mockResolvedValue(undefined);
-  const requested = captureImages(decode);
-  const catalog = data({
-    21: item(21, '/common/step-rejected.png'),
-    22: item(22, '/common/step-decodes.png'),
-  });
-  warm(catalog, 21);
-  await Promise.resolve();
-  warm(catalog, 22);
-  expect(decode).toHaveBeenCalledTimes(2);
-  expect(requested).toHaveLength(2);
-});
-
-
-it('releases the oldest image after warming more than 64 URLs', () => {
-  const requested = captureImages();
-  const catalog = data(
-    Object.fromEntries(
-      Array.from({ length: 65 }, (_, i) => [i + 1, item(i + 1, `/common/step-evict-${i}.png`)]),
-    ),
-  );
-  for (let hash = 1; hash <= 65; hash += 1) warm(catalog, hash);
-  warm(catalog, 65);
-  expect(requested).toHaveLength(65);
-  warm(catalog, 1);
-  expect(requested).toHaveLength(66);
-  expect(requested.at(-1)).toBe(requested[0]);
 });
 });
 

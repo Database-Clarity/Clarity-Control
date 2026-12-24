@@ -1,0 +1,38 @@
+import { useEffect } from 'react';
+import { dropOldIconFiles, loadIconFiles, sparesData } from '../../services/iconFiles';
+import type { EditorData } from '../../stores/data';
+import type { CategorySection } from './catalog';
+import { afterPaint } from './FinderIcon';
+
+/** The icon files a finder category draws from: it can list items of several game categories. */
+function filesOf(section: CategorySection | undefined, categories: EditorData['categories']) {
+  const ids = new Set(section?.items.map((item) => item.categoryId));
+  return categories.flatMap(({ id, icons }) => (ids.has(id) ? (icons ?? []) : []));
+}
+
+/**
+ * Loads the icons of the open category, then of the ones after and before it, and then of all
+ * others, so that a list opens, scrolls, and steps with its pictures in place.
+ */
+export function useCategoryIcons(
+  { categories }: EditorData,
+  sections: readonly CategorySection[],
+  open: CategorySection | undefined,
+): void {
+  useEffect(() => {
+    let live = true;
+    afterPaint(() => {
+      if (!live) return;
+      const all = new Set(categories.flatMap(({ icons }) => icons ?? []));
+      if (!all.size) return;
+      const at = open ? sections.indexOf(open) : -1;
+      const near = at < 0 ? [] : [open, sections[at + 1], sections[at - 1]];
+      void loadIconFiles(new Set(near.flatMap((section) => filesOf(section, categories))))
+        .then(() => (live && !sparesData() ? loadIconFiles(all) : undefined))
+        .then(() => dropOldIconFiles(all));
+    });
+    return () => {
+      live = false;
+    };
+  }, [categories, sections, open]);
+}

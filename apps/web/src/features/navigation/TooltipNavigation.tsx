@@ -98,8 +98,8 @@ import {
   placeAnchored,
   visibleArea,
 } from '../../ui/anchorPlacement';
-import { afterPaint, FinderIcon } from './FinderIcon';
-import { warmStepIcons } from './stepIcons';
+import { FinderIcon } from './FinderIcon';
+import { useCategoryIcons } from './useCategoryIcons';
 import {
   FinderField,
   FinderFrame,
@@ -132,7 +132,7 @@ import { defaultLanguage } from '../tooltip/language';
 import { WorkspaceLanguageContext } from '../tooltip/WorkspaceLanguage';
 import { useAuthStore } from '../../stores/auth';
 import { useUnsavedWork } from '../../stores/leaveGuard';
-import { exoticArmourRowIcon, groupIcon } from './groupIcons';
+import { exoticArmourRowIcon } from './groupIcons';
 import {
   clearStepStates,
   finishQueue,
@@ -721,26 +721,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const scope = scopeLists(place.all, place.group);
   const entry: Entry = { hash, group: place.group };
   const position = categoryPosition(entry, scope.list, scope.index);
-  useEffect(() => {
-    if (selecting || queueMode || !position.index || selectedCategory?.id.startsWith('globals-'))
-      return;
-    let active = true;
-    afterPaint(() => {
-      if (active) warmStepIcons(data, scope.list, position.index - 1, grouped, place.group);
-    });
-    return () => {
-      active = false;
-    };
-  }, [
-    data,
-    scope.list,
-    position.index,
-    grouped,
-    place.group,
-    queueMode,
-    selectedCategory?.id,
-    selecting,
-  ]);
+  useCategoryIcons(data, sections, selectedCategory);
   const current = useRef({
     pathname: location.pathname,
     search: location.search,
@@ -1744,7 +1725,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
                 ...grouped.groups.map((group) => ({
                   id: group.id,
                   label: group.label,
-                  icon: groupIcon(grouped, group.id),
+                  icon: group.icon,
                   markerHashes: selecting
                     ? undefined
                     : group.entries.flatMap((entry) => variantHashes(entry.hash, data)),

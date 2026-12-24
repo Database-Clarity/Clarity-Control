@@ -8,7 +8,6 @@ import type { EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { defaultDeviceSettings, defaultSyncedSettings, useSettingsStore } from '../../stores/settings';
 import { FinderSheetContext } from './FinderSheetContext';
-import * as finderIcon from './FinderIcon';
 import { TooltipNavigation, TooltipSelectionFinder } from './TooltipNavigation';
 import { useMarksStore } from '../marks/store';
 
@@ -105,18 +104,6 @@ const rest = () =>
     await vi.advanceTimersToNextFrame();
     await vi.advanceTimersByTimeAsync(50);
   });
-function watchPreloads() {
-  const warm = vi.fn<(url: string) => void>();
-  vi.stubGlobal(
-    'Image',
-    class {
-      set src(url: string) {
-        warm(url);
-      }
-    },
-  );
-  return warm;
-}
 async function choose(target: HTMLButtonElement, value: string) {
   await pickOption(target, value);
   await rest();
@@ -265,92 +252,6 @@ describe('Exotic Weapons stepping', () => {
     expect(route()).toBe('/t/101?g=all:1002');
     expect(position().textContent).toBe('5 of 6');
     expect(select('Weapon')!.dataset.value).toBe('all');
-  });
-
-  it('warms the previous and next entry icons before stepping across weapons', async () => {
-    const warm = watchPreloads();
-    const source = {
-      ...data,
-      items: {
-        ...data.items,
-        101: { ...data.items[101], icon: '/common/test-step-previous.png' },
-        103: { ...data.items[103], icon: '/common/test-step-next.png' },
-        12: { ...data.items[12], icon: '/common/test-step-other-category.png' },
-      },
-    };
-    await mount('/t/102?g=all', false, source);
-    await rest();
-    expect(warm.mock.calls).toEqual([
-      ['https://www.bungie.net/common/test-step-next.png'],
-      ['https://www.bungie.net/common/test-step-previous.png'],
-    ]);
-
-    await wheel({ shiftKey: true });
-    await wheel({ shiftKey: true, deltaY: -100 });
-    expect(route()).toBe('/t/102?g=all');
-    expect(warm).toHaveBeenCalledTimes(2);
-  });
-
-  it('warms the first entry of the adjacent weapon from a single-weapon scope', async () => {
-    const warm = watchPreloads();
-    const source = {
-      ...data,
-      items: {
-        ...data.items,
-        103: { ...data.items[103], icon: '/common/step-adjacent-weapon.png' },
-        104: { ...data.items[104], icon: '/common/step-distant-weapon.png' },
-      },
-    };
-    await mount('/t/102', false, source);
-    await rest();
-    expect(warm.mock.calls).toEqual([['https://www.bungie.net/common/step-adjacent-weapon.png']]);
-    await wheel({ shiftKey: true, altKey: true });
-    expect(route()).toBe('/t/103');
-  });
-
-  it('cancels a queued preload when the finder unmounts before paint', async () => {
-    const warm = watchPreloads();
-    const queued = vi.spyOn(finderIcon, 'afterPaint').mockImplementation(() => {});
-    const source = {
-      ...data,
-      items: {
-        ...data.items,
-        101: { ...data.items[101], icon: '/common/step-cancelled.png' },
-      },
-    };
-    await mount('/t/100', false, source);
-    expect(queued).toHaveBeenCalledOnce();
-    await act(async () => root.render(null));
-    queued.mock.calls[0][0]();
-    expect(warm).not.toHaveBeenCalled();
-  });
-
-  it('does not warm stepping neighbors when the association finder selects a weapon', async () => {
-    const warm = watchPreloads();
-    const source = {
-      ...data,
-      items: {
-        ...data.items,
-        101: { ...data.items[101], icon: '/common/step-association.png' },
-      },
-    };
-    await act(async () =>
-      root.render(
-        <MemoryRouter initialEntries={['/t/100']}>
-          <TooltipSelectionFinder
-            data={source}
-            sourceHash={100}
-            targets={Object.values(source.items)}
-            excluded={new Set([100])}
-            onSelect={vi.fn()}
-            onDismiss={vi.fn()}
-          />
-        </MemoryRouter>,
-      ),
-    );
-    await choose(select('Weapon')!, '1001');
-    expect(select('Weapon')?.dataset.value).toBe('1001');
-    expect(warm).not.toHaveBeenCalled();
   });
 
   it('Alt+Shift+wheel moves one weapon and stops at the last', async () => {
