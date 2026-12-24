@@ -2807,7 +2807,11 @@ it('shows a publish that lands after a minute within 4 seconds, and never asks t
     open--;
     return 'pending';
   });
-  await vi.advanceTimersByTimeAsync(40_000);
+  // Another tab's change, or coming back to this one, asks for a refresh at any moment.
+  for (let second = 0; second < 40; second++) {
+    void driver.refresh();
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
   expect(h.api.status.mock.calls.length).toBeGreaterThan(3);
   expect(most).toBe(1);
   h.api.status.mockImplementation(async () => (Date.now() >= landed ? 'done' : 'pending'));
