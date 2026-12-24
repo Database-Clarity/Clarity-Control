@@ -25,6 +25,8 @@ function setActivity(next: Partial<Pick<SteppingActivity, 'active' | 'deferWorks
 }
 let previousFrameWork = 0;
 let workspaceWork = 0;
+/** What the last document cost, kept between gestures: the best guess for the next one. */
+let documentWork = 0;
 let lastInputAt = -Infinity;
 let fastInput = false;
 let burst = false;
@@ -132,7 +134,7 @@ function catchUp() {
   }
   const started = performance.now();
   flushSync(() => setActivity({ deferWorkspace: false }));
-  previousFrameWork = performance.now() - started;
+  previousFrameWork = documentWork = performance.now() - started;
 }
 
 /** A fresh packet cancels this handoff, so only the newest route can paint. */
@@ -225,10 +227,15 @@ export function beginSteppingFrame() {
     firstFrame = false;
     previousFrameWork = performance.now() - started;
     // A gesture's next packet reaches the page only after the frame that follows this one.
-    // When this first frame already overran a frame, keep that next frame free of document
-    // work, and the gesture open, so a fast gesture's second packet is not queued behind a
-    // document it would skip. A single notch gets its document one frame later.
-    if (first && previousFrameWork > 16 && useSteppingActivity.getState().deferWorkspace) {
+    // When this first frame already overran a frame, or the last document took two, keep that
+    // next frame free of document work, and the gesture open, so a fast gesture's second packet
+    // is not queued behind a document it would skip. A single notch gets its document one frame
+    // later.
+    if (
+      first &&
+      (previousFrameWork > 16 || documentWork > 32) &&
+      useSteppingActivity.getState().deferWorkspace
+    ) {
       holdFirstDocument = true;
       extendQuiet(24);
     }
@@ -284,7 +291,7 @@ export function disposeSteppingActivity() {
   cancelCatchUp();
   landLatest = undefined;
   resumeLatest = undefined;
-  previousFrameWork = workspaceWork = 0;
+  previousFrameWork = workspaceWork = documentWork = 0;
   lastInputAt = -Infinity;
   fastInput = firstFrame = false;
   setActivity({ active: false, deferWorkspace: false });

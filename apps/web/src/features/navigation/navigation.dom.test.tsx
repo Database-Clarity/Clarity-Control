@@ -2017,6 +2017,31 @@ describe('a first frame that overran a frame', () => {
     expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
   });
 
+  it('holds after a cheap first frame when the last document took longer than two frames', () => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    // The first gesture's document takes 40 ms.
+    const slow = useSteppingActivity.subscribe((state, before) => {
+      if (before.deferWorkspace && !state.deferWorkspace && state.active)
+        vi.advanceTimersByTime(40);
+    });
+    pulseStepping();
+    beginSteppingFrame()();
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    slow();
+    settleStepping();
+    // The next gesture's header is cheap, but its document will not be.
+    pulseStepping();
+    beginSteppingFrame()();
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
+  });
+
   it('does not hold after a cheap first frame', () => {
     vi.useFakeTimers();
     const nextFrame = frames();
