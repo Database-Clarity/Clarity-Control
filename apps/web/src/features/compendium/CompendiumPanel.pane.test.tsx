@@ -223,24 +223,54 @@ describe('Compendium pane', () => {
     }
   });
 
-  it('ends the pause when a navigation comes back to the entry the pane still shows', async () => {
+  describe('a navigation that comes back', () => {
     const original = window.location.hash;
-    try {
-      window.history.replaceState(null, '', '#/t/5');
+    afterEach(() => window.history.replaceState(null, '', original || '#/'));
+    const go = (route: string) => {
+      window.history.replaceState(null, '', `#/t/${route}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    };
+
+    // Undone before React shows the other entry, as when the leave question stops it.
+    it.each([
+      ['the entry', '5'],
+      ['an override of the entry', '10?variant=5'],
+    ])('ends the pause when the pane still shows %s', async (_, route) => {
+      const variant = { hash: 5, name: 'Enhanced', categoryId: 'mods', baseHash: 10 };
+      if (route !== '5')
+        useDataStore.setState({
+          data: {
+            aliases: {},
+            items: { 5: variant },
+            categories: [],
+            bundle: { tooltips: {} },
+          } as never,
+        });
+      window.history.replaceState(null, '', `#/t/${route}`);
       await mount(linked);
       await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
-      const go = (hash: number) => {
-        window.history.replaceState(null, '', `#/t/${hash}`);
-        window.dispatchEvent(new PopStateEvent('popstate'));
-      };
-      go(11);
+      go('11');
       expect(backgroundDecodePaused()).toBe(true);
-      // Undone before React showed the other entry, as when the leave question stops it.
-      go(5);
+      go(route);
       expect(backgroundDecodePaused()).toBe(false);
-    } finally {
-      window.history.replaceState(null, '', original || '#/');
-    }
+    });
+
+    it('keeps the pause until the pane shows the entry again', async () => {
+      window.history.replaceState(null, '', '#/t/5');
+      const host = document.createElement('div');
+      const root = createRoot(host);
+      roots.push(root);
+      const show = (stepping: boolean) =>
+        act(async () => root.render(createElement(CompendiumPanel, { base: linked, stepping })));
+      await show(false);
+      await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
+      go('11');
+      await show(true);
+      go('5');
+      expect(backgroundDecodePaused()).toBe(true);
+      await show(false);
+      await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
+    });
   });
 
   it('lets cold source bootstrap finish, then releases background decode after the pane paints', async () => {

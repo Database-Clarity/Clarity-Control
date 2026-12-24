@@ -271,8 +271,10 @@ export function CompendiumPanel({
       const data = useDataStore.getState().data;
       const canonical = (value: string) =>
         data ? canonicalHash(Number(value), data) : Number(value);
-      if (hash && (!oldHash || canonical(hash) !== canonical(oldHash)))
-        decodeGuard.begin(canonical(hash));
+      if (!hash || (oldHash && canonical(hash) === canonical(oldHash))) return;
+      // Back on the route of the entry the pane still has, which can be an override of it.
+      const own = retainedBase.current.hash;
+      decodeGuard.begin(canonical(String(own)) === canonical(hash) ? own : canonical(hash));
     };
     window.addEventListener('hashchange', navigation, true);
     window.addEventListener('popstate', navigation, true);
@@ -475,7 +477,7 @@ const PaneContents = memo(function PaneContents({
   excluded: boolean;
   matching: boolean;
   matchError?: string;
-  onCommitted(hash: number): void;
+  onCommitted(hash: number): () => void;
 }) {
   const { data: compendium, loading, error, load } = useCompendiumStore();
   const data = useDataStore((state) => state.data);
@@ -599,7 +601,7 @@ const PaneContents = memo(function PaneContents({
     setPaneStatus(base.hash, paneStatus);
   }, [setPaneStatus, base.hash, paneStatus]);
   useEffect(() => {
-    if (!waiting) onCommitted(base.hash);
+    if (!waiting) return onCommitted(base.hash);
   }, [base.hash, waiting, onCommitted]);
   const retainedPane = useRef<{ hash: number; pane: ReturnType<typeof RightPane> }>();
   const wasStepping = useRef(false);

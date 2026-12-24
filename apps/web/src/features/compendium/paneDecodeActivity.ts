@@ -70,10 +70,14 @@ export function createPaneDecodeGuard() {
       if (hash === shown) release();
       else pauses.add(owner);
     },
+    /** The pane shows this entry, until the returned function says that it waits again. */
     committed(hash: number) {
       shown = hash;
+      const waits = () => {
+        shown = undefined;
+      };
       if (hash !== target || !pauses.has(owner) || frame !== undefined || timer !== undefined)
-        return;
+        return waits;
       const current = generation;
       // Let the committed pane's paint opportunity precede background tasks.
       frame = requestAnimationFrame(() => {
@@ -84,6 +88,7 @@ export function createPaneDecodeGuard() {
           if (generation === current) release();
         }, 0);
       });
+      return waits;
     },
     dispose() {
       cancel();
