@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Item } from '../../services/generator';
 import { errorMessage } from '../../services/httpError';
 
 // The page's own start: a browser page, outside the test mode that waits for the facts.
@@ -39,6 +40,34 @@ describe('item facts on a page', () => {
     await manifestFactsLoaded();
     expect(loadManifestFacts()).toEqual(facts);
     expect(manifestPlug(1)).toEqual({ plug: undefined, description: '' });
+  });
+
+  it('remembers no class for an item that was asked about too early', async () => {
+    let arrive!: (module: { default: unknown }) => void;
+    asset.load.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+    const { manifestFactsLoaded } = await import('./manifestFacts');
+    const { classifyItem } = await import('./itemClassification');
+    const item: Item = {
+      hash: 1,
+      name: 'Test Barrel',
+      categoryId: 'weapon-perk',
+      inGameDescription: '',
+      icon: '',
+    };
+    expect(() => classifyItem(item)).toThrow(/read before they were loaded/);
+
+    const inventory = {
+      displayName: item.name,
+      description: '',
+      itemType: 19,
+      plug: { plugCategoryIdentifier: 'barrels', plugCategoryHash: 1 },
+      investmentStats: [{ statTypeHash: 1, value: 5, isConditionallyActive: false }],
+      perks: [],
+      redacted: false,
+    };
+    arrive({ default: { ...facts, items: { 1: { inventory } } } });
+    await manifestFactsLoaded();
+    expect(classifyItem(item)).toMatchObject({ ruleId: 'weapon-attachment', excluded: true });
   });
 
   it('has them ready when the code of a worker starts', async () => {
