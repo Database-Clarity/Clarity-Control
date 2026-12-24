@@ -44,19 +44,19 @@ async function onlyTranslations(saved: Tooltip, live: Tooltip, pushed: string): 
 /**
  * A translation on a migration leftover: the bundle does not name it in `only`, since its alias
  * marker differs too. Each such row stays listed until the published text the page loads anyway
- * shows that nothing else waits. True once the list changed.
+ * shows that nothing else waits. `settledFolds` then gives the changed list.
  */
 export async function settleFolds(
   entries: PendingTooltip[],
   byHash: ReturnType<typeof usePublished.getState>['byHash'],
-): Promise<boolean> {
+): Promise<void> {
   const known = settled.get(entries);
   const open = entries.flatMap((entry) => {
     if (!entry.mayFold || known?.decided.has(entry)) return [];
     const version = publishedFor(byHash, entry.tooltip.hash, entry.pushed);
     return version?.status === 'ready' && version.tooltip ? [{ entry, live: version.tooltip }] : [];
   });
-  if (!open.length) return false;
+  if (!open.length) return;
   const proved = await Promise.all(
     open.map(({ entry, live }) => onlyTranslations(entry.tooltip, live, entry.pushed!)),
   );
@@ -75,5 +75,4 @@ export async function settleFolds(
       state.folded.has(entry) ? { ...entry, translationOnly: true as const } : entry,
     );
   settled.set(entries, state);
-  return state.folded.size !== before;
 }

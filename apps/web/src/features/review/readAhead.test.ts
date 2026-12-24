@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { getPushedVersion } from '../../services/history';
+import { pendingCell } from '../../services/pendingCopy';
 import type { EditorData } from '../../stores/data';
 import { classifyRows, kindOf, useKinds } from './kinds';
 import type { PendingTooltip } from './model';
@@ -151,6 +152,24 @@ it('asks again for a row that was published in between', async () => {
   expect(word(next)).toBeUndefined();
   readAhead([next], snapshot([next]), new AbortController().signal);
   await vi.waitFor(() => expect(word(next)).toBe('No visible change'));
+});
+
+it('checks a row only once its Compendium copy is there', async () => {
+  const snapshotCell = { plain: 'Copy', runs: [{ text: 'Copy' }] };
+  const link = { gid: '1', rowKey: 'Perk', section: 'Traits', snapshotAt: '2026-11-01T00:00:00Z' };
+  const live = { ...make(100, 'Live'), compendium: { ...link, snapshot: snapshotCell } };
+  const saved = { ...make(100, 'Live'), compendium: { ...link, snapshot: pendingCell('c1') } };
+  vi.mocked(getPushedVersion).mockResolvedValue({ pushedHash: 'm', tooltip: live });
+  const entry = row(saved);
+  const data = snapshot([entry]);
+  readAhead([entry], data, controller.signal);
+  await rest(300);
+  // The stand-in differs from the published copy, and that is not a changed link.
+  expect(word(entry)).toBeUndefined();
+  // The copy is filled into the same object, as `fillCopies` does.
+  (saved.compendium as { snapshot: unknown }).snapshot = snapshotCell;
+  classifyRows([{ entry, published: usePublished.getState().byHash[100] }], data);
+  await vi.waitFor(() => expect(word(entry)).toBe('No visible change'));
 });
 
 it('begins only when the page has stayed the same for two seconds', async () => {

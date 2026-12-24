@@ -16,7 +16,7 @@ import { derivedRemovals } from './cleared';
 import { globalEntries } from './globalsPending';
 import { heldSetBonus } from './setBonusHold';
 import { useReviewQueue } from './queueStore';
-import { useDataStore, type EditorData } from '../../stores/data';
+import { copiesReady, useDataStore, type EditorData } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { allowBackgroundCode } from '../../workspacePreload';
 import { useSidebarQueueStore, type SidebarPendingChange } from '../navigation/sidebarQueue';
@@ -483,7 +483,10 @@ if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
       if (data && canWarm())
         void prepareReviewQueue(data)
           .then(async (entries) => {
-            if (!entries) return;
+            // The rows are checked against the Compendium copies: their arrival starts this again.
+            if (!entries || !copiesReady(useDataStore.getState())) return;
+            // A session change can prepare the same data twice.
+            ahead?.abort();
             const { signal } = (ahead = new AbortController());
             const { pageRests, readAhead } = await import('./readAhead');
             await pageRests(signal);
@@ -493,7 +496,7 @@ if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
     });
   };
   useDataStore.subscribe((state, previous) => {
-    if (state.data !== previous.data) warm();
+    if (state.data !== previous.data || state.copies !== previous.copies) warm();
   });
   useAuthStore.subscribe((state, previous) => {
     if (state.user?.role !== previous.user?.role) warm();

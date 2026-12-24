@@ -1,5 +1,6 @@
 import { languages, showcaseGlobals, showcaseTooltipHash, type Lang, type Tooltip } from '@clarity/core';
 import { create } from 'zustand';
+import { isPendingLink } from '../../services/pendingCopy';
 import type { EditorData } from '../../stores/data';
 import { diffGlobals } from '../history/RenderedWordDiff';
 import { publishedCell, publishedGlobals } from './globalsPending';
@@ -362,7 +363,8 @@ async function runCheck(key: RowKey, check: Check) {
 
 /**
  * Classify every row whose published text is in hand and that has no result for it yet. The
- * rendered checks run in the diff worker; the page never waits for them.
+ * rendered checks run in the diff worker; the page never waits for them. A row whose Compendium
+ * copy is still loading is left out: its link holds a stand-in, which would read as a changed link.
  */
 export function classifyRows(
   rows: readonly { entry: PendingTooltip; published: Published | undefined }[],
@@ -372,6 +374,7 @@ export function classifyRows(
   const { aliases, bundle } = data;
   for (const { entry, published } of rows) {
     if (localKind(entry) || published?.status !== 'ready' || !published.tooltip) continue;
+    if (isPendingLink(entry.tooltip.compendium)) continue;
     const saved = entry.tooltip,
       before = published.tooltip;
     const key = rowKey(entry);

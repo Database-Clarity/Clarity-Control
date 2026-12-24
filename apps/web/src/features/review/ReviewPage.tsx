@@ -161,6 +161,7 @@ export function ReviewPage() {
       selectionIntent.current = undefined;
   }, [searchParams, routeLocation.key]);
   const data = useDataStore((state) => state.data);
+  const copies = useDataStore((state) => state.copies);
   const reloading = useDataStore((state) => state.refreshing);
   const load = useDataStore((state) => state.load);
   const user = useAuthStore((state) => state.user);
@@ -325,20 +326,21 @@ export function ReviewPage() {
   useEffect(() => {
     if (!comparedEntries) return;
     let active = true;
-    void settleFolds(comparedEntries, published).then((changed) => {
-      if (active && changed) setFolded((count) => count + 1);
+    // Reading ahead can settle the same list meanwhile, so what counts is the list shown here.
+    void settleFolds(comparedEntries, published).then(() => {
+      if (active && settledFolds(comparedEntries) !== entries) setFolded((count) => count + 1);
     });
     return () => {
       active = false;
     };
-  }, [comparedEntries, published]);
+  }, [comparedEntries, entries, published]);
   useEffect(() => {
     if (!entries || !data) return;
     classifyRows(
       rows.map((entry) => ({ entry, published: publishedOf(entry, published) })),
       data,
     );
-  }, [entries, rows, published, data]);
+  }, [entries, rows, published, data, copies]);
   const kinds = useRowKinds(rows);
   const view = useMemo(
     () => queueView(rows, query, kindFilter, collapsed, leftovers, kinds, translations),
