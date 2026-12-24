@@ -214,6 +214,22 @@ export function settleStepping() {
   clearSteppingTarget();
 }
 
+/**
+ * One deliberate jump to another entry, as a choice in the finder. The header names it in this
+ * update, its document follows in the next frame, and the panels pause as for a single step.
+ * `navigate` must land the route at once (`flushSync`), or the document would wait for a transition.
+ */
+export function jumpTo(target: string, navigate: () => void) {
+  flushSync(() => {
+    setActivity({ active: true, deferWorkspace: true });
+    publishSteppingTarget(target, () => undefined);
+    navigate();
+  });
+  pulseStepping();
+  // The coming frame paints the header; `catchUp` shows the document in the one after it.
+  holdFirstDocument = true;
+}
+
 /** Keep input ahead of optional document work, using actual previous-frame cost. */
 export function beginSteppingFrame() {
   cancelActivityFrame();

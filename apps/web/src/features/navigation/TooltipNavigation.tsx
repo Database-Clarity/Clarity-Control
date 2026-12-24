@@ -83,6 +83,7 @@ import {
   beginSteppingFrame,
   clearSteppingTarget,
   holdSteppingKey,
+  jumpTo,
   pulseStepping,
   publishSteppingTarget,
   useSteppingActivity,
@@ -1307,8 +1308,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     const path = global
       ? declarationPath(global, location.search)
       : tooltipPath(target, location.search, scopeParam);
-    pulseStepping();
-    navigate(path);
+    jumpTo(path, () => navigate(path, { flushSync: true }));
   }
   function commit(row: Row | undefined) {
     if (!row) return;
@@ -1329,8 +1329,8 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         ? (scopeValue({ hash: row.hash, group: row.group }, Boolean(row.all), grouped.firstGroup) ??
           null)
         : null);
-    choose(row.hash, scopeParam, row.global);
     if (variant === 'sheet') closeSheet?.();
+    choose(row.hash, scopeParam, row.global);
   }
   const commitRef = useRef(commit);
   commitRef.current = commit;
