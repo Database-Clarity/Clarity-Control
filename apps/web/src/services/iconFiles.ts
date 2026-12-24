@@ -9,8 +9,8 @@ import { generatorSource } from './generatorSource';
  */
 const folder = `${generatorSource}/icons/`;
 const storage = 'clarity-icons-v1';
-/** Pictures prepared per idle moment. */
-const batch = 8;
+/** Milliseconds of work in one go, so that a key press never waits longer. */
+const slice = 8;
 
 /** By icon path. While the page keeps the picture, a new `<img>` of it is drawn in its first frame. */
 const pictures = new Map<string, HTMLImageElement>();
@@ -33,10 +33,18 @@ export function sparesData(): boolean {
   );
 }
 
-const idle = () =>
-  new Promise<void>((resolve) => {
-    if (window.requestIdleCallback) window.requestIdleCallback(() => resolve(), { timeout: 1000 });
-    else setTimeout(resolve, 20);
+/**
+ * Resolves when the page has nothing else to do. An idle callback would leave long pauses between
+ * the slices; Safari has neither.
+ */
+const rest = () =>
+  new Promise<number>((resolve) => {
+    const { scheduler } = window as unknown as {
+      scheduler?: { postTask?(run: () => void, options: { priority: 'background' }): unknown };
+    };
+    const run = () => resolve(performance.now() + slice);
+    if (scheduler?.postTask) void scheduler.postTask(run, { priority: 'background' });
+    else setTimeout(run, 20);
   });
 
 /** Blocked or full storage only means that the next visit downloads the file again. */
@@ -62,24 +70,25 @@ async function load(name: string): Promise<void> {
     path: string,
     bytes: number,
   ][];
-  for (let start = 0; start < list.length; start += batch) {
-    await idle();
-    await Promise.all(
-      list.slice(start, start + batch).map(([path, bytes]) => {
-        const type = path.endsWith('.png') ? 'image/png' : 'image/jpeg';
-        const image = new Image();
-        image.src = URL.createObjectURL(new Blob([new Uint8Array(file, at, bytes)], { type }));
-        at += bytes;
-        return new Promise<void>((resolve) => {
-          image.onload = () => {
-            pictures.set(path, image);
-            resolve();
-          };
-          image.onerror = () => resolve();
-        });
+  const ready: Promise<void>[] = [];
+  let until = await rest();
+  for (const [path, bytes] of list) {
+    if (performance.now() >= until) until = await rest();
+    const type = path.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    const image = new Image();
+    image.src = URL.createObjectURL(new Blob([new Uint8Array(file, at, bytes)], { type }));
+    at += bytes;
+    ready.push(
+      new Promise((resolve) => {
+        image.onload = () => {
+          pictures.set(path, image);
+          resolve();
+        };
+        image.onerror = () => resolve();
       }),
     );
   }
+  await Promise.all(ready);
 }
 
 /** One after the other. A file that fails is tried again when it is asked for again. */
