@@ -897,7 +897,8 @@ export function ClarityEditor({
         if ((update.docChanged || references) && !loaded) {
           const value = update.state.doc.toString();
           if (references) callback.current(value, references);
-          else callback.current(value, undefined, update.transactions.every(byKey));
+          else if (update.transactions.every(byKey)) callback.current(value, undefined, true);
+          else callback.current(value);
         }
         if (update.transactions.length)
           tagMode.setSwitchedOn(switchedOnTag(update.state)?.name ?? null);
