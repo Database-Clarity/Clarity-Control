@@ -26,6 +26,7 @@ import styles from './MarkupRow.module.scss';
 function AllList({
   view,
   globals,
+  liveGlobals,
   usage,
   close,
   onResult,
@@ -33,6 +34,8 @@ function AllList({
 }: {
   view: RefObject<EditorView | null>;
   globals: MarkupGlobals;
+  /** What an insertion reads (MarkupRow). */
+  liveGlobals: { readonly current: MarkupGlobals };
   usage?: UsageCorpus;
   close(restoreFocus?: boolean): void;
   onResult(message: string): void;
@@ -119,7 +122,7 @@ function AllList({
   function insert(entry: MarkupEntry) {
     const editor = view.current;
     if (!editor) return;
-    const result = pressEntry(entry, editor, globals);
+    const result = pressEntry(entry, editor, liveGlobals.current);
     onResult(entryMessage(result));
     // The text gets the caret back; the popover has done its job.
     close(false);
@@ -231,12 +234,15 @@ function AllList({
 export function AllPopover({
   view,
   globals,
+  liveGlobals,
   usage,
   onResult,
   docked = false,
 }: {
   view: RefObject<EditorView | null>;
   globals: MarkupGlobals;
+  /** What an insertion reads (MarkupRow). */
+  liveGlobals: { readonly current: MarkupGlobals };
   usage?: UsageCorpus;
   onResult(message: string): void;
   /** On the docked bar (bottom of the page): flush on the bar, below the sticky chrome. */
@@ -259,6 +265,7 @@ export function AllPopover({
         <AllList
           view={view}
           globals={globals}
+          liveGlobals={liveGlobals}
           usage={usage}
           close={close}
           onResult={onResult}

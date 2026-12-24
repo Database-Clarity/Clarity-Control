@@ -62,6 +62,7 @@ const numbered = 9;
 export const MarkupRow = memo(function MarkupRow({
   view,
   globals,
+  liveGlobals,
   lang = 'en',
   usage,
   rawView,
@@ -75,7 +76,10 @@ export const MarkupRow = memo(function MarkupRow({
   onNumbers,
 }: {
   view: RefObject<EditorView | null>;
+  /** The definitions the buttons depend on: another object only when those change. */
   globals: MarkupGlobals;
+  /** What an insertion reads: also the texts of other drafts, as they are now. */
+  liveGlobals: { readonly current: MarkupGlobals };
   lang?: Lang;
   usage?: UsageCorpus;
   /** Whether the text shows as raw markup; undefined when this editor draws no symbols. */
@@ -102,8 +106,7 @@ export const MarkupRow = memo(function MarkupRow({
     tagSelection?.subscribe ?? noSubscription,
     tagSelection?.getSwitchedOn ?? noneSwitchedOn,
   );
-  // The toolbar catalogue depends only on variable definitions. Its insertion actions
-  // receive the live globals separately; import snapshot edits must not rebuild every entry.
+  // The toolbar catalogue depends only on variable definitions.
   const variables = globals.variables;
   const allowBaseEnhanced = offersBaseEnhanced(globals);
   const catalogue = useSnippetCatalogue((state) => state.byLang[lang]);
@@ -144,7 +147,7 @@ export const MarkupRow = memo(function MarkupRow({
     const editor = view.current;
     if (!editor || waits(entry)) return;
     const refusal = tagMode.kind === 'refused' && isElementIcon(entry) ? tagMode.reason : '';
-    const result = pressEntry(entry, editor, globals);
+    const result = pressEntry(entry, editor, liveGlobals.current);
     // A selection that cannot be tagged: the icon went in at the caret as before; say why.
     say(
       refusal && (result === 'inserted' || result === 'context' || result === 'expansion')
@@ -417,7 +420,14 @@ export const MarkupRow = memo(function MarkupRow({
           Suggest
         </button>
       )}
-      <AllPopover view={view} globals={globals} usage={usage} onResult={say} docked={docked} />
+      <AllPopover
+        view={view}
+        globals={globals}
+        liveGlobals={liveGlobals}
+        usage={usage}
+        onResult={say}
+        docked={docked}
+      />
       {docked && note}
     </div>
   );
