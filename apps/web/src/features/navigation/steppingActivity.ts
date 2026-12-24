@@ -307,7 +307,7 @@ export function disposeSteppingActivity() {
   resumeLatest = undefined;
   previousFrameWork = workspaceWork = documentWork = 0;
   lastInputAt = -Infinity;
-  fastInput = firstFrame = false;
+  fastInput = firstStep = firstFrame = false;
   setActivity({ active: false, deferWorkspace: false });
   useSteppingActivity.setState({ target: undefined });
 }
