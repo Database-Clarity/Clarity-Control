@@ -46,7 +46,11 @@ vi.mock('../preview', () => ({
     hash,
     onDocumentPaint,
   }: PreviewColumnProps) {
-    useEffect(() => onDocumentPaint?.(hash), [hash, onDocumentPaint]);
+    // As the real column: a task after the next frame.
+    useEffect(() => {
+      const timer = setTimeout(() => onDocumentPaint?.(hash), 17);
+      return () => clearTimeout(timer);
+    }, [hash, onDocumentPaint]);
     return createElement(
       Fragment,
       null,
