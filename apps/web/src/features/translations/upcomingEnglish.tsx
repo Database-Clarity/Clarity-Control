@@ -52,7 +52,11 @@ function EditorUpcomingPane({
   children: ReactNode;
 }) {
   return (
-    <RightPane label={title} header={<RightPaneHeader title={title}>{controls}</RightPaneHeader>}>
+    <RightPane
+      label={title}
+      header={<RightPaneHeader title={title}>{controls}</RightPaneHeader>}
+      entryText
+    >
       {children}
     </RightPane>
   );

@@ -27,6 +27,7 @@ import { focusOnOpen } from '../../../ui/focus';
 import { numberTokens } from '@clarity/core';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
+import { useSteppingActivity } from '../../navigation/steppingActivity';
 
 function adjacentWord(context: string): string {
   const [before, after = ''] = context.split(' _ ');
@@ -159,6 +160,7 @@ export const NumberStrip = memo(function NumberStrip({
         <button
           type="button"
           className={rowStyles.button}
+          data-entry-text
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
             if (view.current) insertNumber(view.current, state.offer!.ids[0], state.offer!, true);
@@ -453,7 +455,9 @@ export function NumberReadout({
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const slot = state.source?.byId.get(state.cycle ?? state.offer?.ids[0] ?? -1);
   const duplicate = slot && (state.source!.byDisplay.get(slot.display)?.length ?? 0) > 1;
-  const shown = Boolean(slot && (state.offer || duplicate));
+  // Outside the page, so its `data-other-entry` does not reach this offer for the old text.
+  const stepping = useSteppingActivity((state) => state.active);
+  const shown = Boolean(slot && (state.offer || duplicate)) && !stepping;
   const surface = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {

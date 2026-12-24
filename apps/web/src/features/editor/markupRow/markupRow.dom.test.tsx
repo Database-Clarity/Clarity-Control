@@ -18,6 +18,7 @@ import { leadEntries, type MarkupEntry, rowEntries, rowOrder, rowSeparator } fro
 import { markupEntries, seedMigratedSnippets } from '../suggest/snippetTestSupport';
 import { followKeyboard, useKeyboardFollow, useKeyboardInset } from '../../../ui/useKeyboardInset';
 import { useMarkupRow } from './useMarkupRow';
+import { useSteppingActivity } from '../../navigation/steppingActivity';
 import { useSnippetCatalogue } from '../suggest/custom';
 
 describe("chips", () => {
@@ -175,6 +176,11 @@ describe('suggestion chips for a typed tag word', () => {
     expect(chipNode()).not.toBeNull();
     expect(chipNode()!.textContent).toContain('<kinetic/>');
     expect(chipNode()!.parentElement).toBe(document.body); // outside the text, never in its flow
+    // So the page cannot hide it: it hides itself from the first frame that names another entry.
+    expect(chipNode()!.style.visibility).toBe('visible');
+    act(() => useSteppingActivity.setState({ active: true }));
+    expect(chipNode()!.style.visibility).toBe('hidden');
+    act(() => useSteppingActivity.setState({ active: false }));
     // Offering it changed nothing.
     expect(view.state.doc.toString()).toBe('Deals Kinetic');
     expect(press(view, 'Enter')).toBe(true);

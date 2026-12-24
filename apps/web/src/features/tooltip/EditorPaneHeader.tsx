@@ -579,13 +579,18 @@ function DesktopToolRow({
 function OverrideTag({ target, several }: { target: OverrideTarget; several: boolean }) {
   if (!target.enhanced)
     return (
-      <span className={styles.overrideTag} data-plain title={`Separate text: ${target.name}`}>
+      <span
+        className={styles.overrideTag}
+        data-plain
+        data-entry-text
+        title={`Separate text: ${target.name}`}
+      >
         <span className={styles.ell}>{target.name}</span>
       </span>
     );
   const name = several ? `: ${target.name}` : '';
   return (
-    <span className={styles.overrideTag} title={`Enhanced version${name}`}>
+    <span className={styles.overrideTag} data-entry-text title={`Enhanced version${name}`}>
       <EnhancedArrow />
       <span className={styles.ell}>Enhanced{name}</span>
     </span>

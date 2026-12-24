@@ -2096,6 +2096,36 @@ describe('a first frame that overran a frame', () => {
     expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: alone });
   });
 
+  it('goes back to the name alone once a shared first frame overran', () => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const work = useSteppingActivity.subscribe((state, before) => {
+      if (before.deferWorkspace && !state.deferWorkspace && state.active)
+        vi.advanceTimersByTime(10);
+    });
+    const rest = () => {
+      settleStepping();
+      vi.advanceTimersByTime(60);
+      pulseStepping();
+    };
+    pulseStepping();
+    const alone = beginSteppingFrame();
+    vi.advanceTimersByTime(3);
+    alone();
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    work();
+    // Both fitted last time, so this frame shows both, but its document is a long one.
+    rest();
+    const shared = beginSteppingFrame();
+    expect(useSteppingActivity.getState().deferWorkspace).toBe(false);
+    vi.advanceTimersByTime(40);
+    shared();
+    rest();
+    beginSteppingFrame();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
+  });
+
   it('does not hold after a cheap first frame', () => {
     vi.useFakeTimers();
     const nextFrame = frames();

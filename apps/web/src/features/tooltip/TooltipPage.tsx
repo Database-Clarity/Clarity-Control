@@ -585,7 +585,7 @@ function TooltipWorkspace({
     return work?.mode === 'active' ? (
       // A queued entry that no longer exists: say so, and keep the way on.
       <p className={styles.queueGone} role="status">
-        <span>Tooltip {hash} is no longer available.</span>
+        <span data-entry-text>Tooltip {hash} is no longer available.</span>
         <WorkThroughControl work={work} />
       </p>
     ) : (

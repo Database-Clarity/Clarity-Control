@@ -602,6 +602,7 @@ export function Overlay({
       tabIndex={-1}
       className={styles.overlay}
       data-editor-overlay
+      data-entry-text
       data-headed={headed || undefined}
       data-keyboard-anchor={keyboardAnchor || undefined}
     >

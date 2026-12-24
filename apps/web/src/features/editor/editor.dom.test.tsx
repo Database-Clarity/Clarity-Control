@@ -333,6 +333,8 @@ describe('overlay focus', () => {
     opener.focus();
     const onClose = vi.fn();
     render(panel(onClose));
+    // A panel lists one text's own things: it goes at once when the page steps to another.
+    expect(q('#p')!.hasAttribute('data-entry-text')).toBe(true);
     expect(document.activeElement).toBe(q('#p'));
     act(() => {
       q('#p')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
