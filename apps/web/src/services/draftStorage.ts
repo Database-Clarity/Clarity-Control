@@ -14,6 +14,7 @@ import {
   type TranslationRevisions,
 } from '../../../../packages/core/src/translationRevision';
 import { isPendingLink, pendingCell } from './pendingCopy';
+import { sameContent } from './sameContent';
 
 export const draftSchema = z.object({
   base: tooltipSchema,
@@ -50,7 +51,10 @@ type Sides = Pick<Drafts[string], 'base' | 'next'>;
 export const pendingDraft = ({ base, next }: Sides) =>
   isPendingLink(base.compendium) || isPendingLink(next.compendium);
 
-/** The drafts as stored: a copy that is still loading is named, never written as if it were one. */
+/**
+ * The drafts as stored: a copy that is still loading is named, never written as if it were one.
+ * Such a draft is stored from new tooltips: its copy is filled in on the old ones, in place.
+ */
 function toStored(drafts: Drafts): Drafts {
   if (!Object.values(drafts).some(pendingDraft)) return drafts;
   const ref = ({ compendium: link }: Tooltip) => {
@@ -59,7 +63,7 @@ function toStored(drafts: Drafts): Drafts {
     return { ...rest, copy: snapshot.pendingCopy };
   };
   const bare = (tooltip: Tooltip) =>
-    isPendingLink(tooltip.compendium) ? { ...tooltip, compendium: undefined } : tooltip;
+    isPendingLink(tooltip.compendium) ? { ...tooltip, compendium: undefined } : { ...tooltip };
   return Object.fromEntries(
     Object.entries(drafts).map(([key, draft]) => [
       key,
@@ -137,9 +141,9 @@ export function retainedRevisions(
 /** The local change time is display metadata, independent of the draft's content. */
 export function sameDraftContent(a: Drafts[string], b: Drafts[string]): boolean {
   return (
-    stableStringify(a.base) === stableStringify(b.base) &&
-    stableStringify(a.next) === stableStringify(b.next) &&
-    stableStringify(a.translationRevisions ?? {}) === stableStringify(b.translationRevisions ?? {})
+    sameContent(a.base, b.base) &&
+    sameContent(a.next, b.next) &&
+    sameContent(a.translationRevisions ?? {}, b.translationRevisions ?? {})
   );
 }
 
@@ -259,15 +263,6 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-/** Whether two tabs stored the same drafts; a missing value, or one that is not JSON, never is. */
-function sameStored(a: unknown, b: unknown): boolean {
-  try {
-    return stableStringify(a) === stableStringify(b);
-  } catch {
-    return false;
-  }
-}
-
 const channelName = 'clarity-drafts-written';
 
 function openChannel(): BroadcastChannel | undefined {
@@ -305,15 +300,11 @@ export function createIndexedDbBucket(
   origin = tabId,
   users?: Map<string, DraftStorage>,
 ): DraftStorage {
-  let expected: string | undefined;
-  /** Whether the stored value is still the one this tab last read or wrote. */
-  const isExpected = (stored: unknown) => {
-    try {
-      return JSON.stringify(stored ?? {}) === expected;
-    } catch {
-      return false;
-    }
-  };
+  /** What this tab last read or wrote, as stored. Nothing changes a stored draft in place. */
+  let expected: object | undefined;
+  /** Whether the stored value is still that one. */
+  const isExpected = (stored: unknown) =>
+    expected !== undefined && sameContent(stored ?? {}, expected);
   /** Runs `decide` when the transaction completes, so in order with this tab's writes. */
   async function load<T>(decide: (stored: unknown) => T): Promise<T> {
     const db = await openDatabase();
@@ -373,7 +364,7 @@ export function createIndexedDbBucket(
       load((stored) => {
         const parsed = schema.safeParse(stored ?? {});
         if (!parsed.success) throw new UnreadableDrafts(parsed.error);
-        expected = JSON.stringify(stored ?? {});
+        expected = stored ?? {};
         return parsed.data;
       }),
     async write(drafts) {
@@ -392,7 +383,7 @@ export function createIndexedDbBucket(
               return;
             }
             // Another tab may have stored these very drafts: both fill in a copy that arrived.
-            shared = expected !== undefined && sameStored(request.result, value);
+            shared = expected !== undefined && sameContent(request.result, value);
             if (shared) {
               value = request.result as object;
               return;
@@ -401,7 +392,7 @@ export function createIndexedDbBucket(
             transaction.abort();
           };
           transaction.oncomplete = () => {
-            expected = JSON.stringify(value);
+            expected = value;
             if (!shared) announce();
             resolve();
           };

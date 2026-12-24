@@ -484,7 +484,7 @@ const browseGroups = new WeakMap<FinderCatalog | readonly Item[], CategoryGroup[
  * instead of adding their cost to the same long task.
  */
 export function prepareNavigationGroups(data: FinderCatalog): void {
-  if (!browseGroups.has(data)) browseGroups.set(data, itemGroups(data, ''));
+  if (!browseGroups.has(data)) browseGroups.set(data, itemGroups(data));
 }
 
 export function navigationGroups(
@@ -497,11 +497,9 @@ export function navigationGroups(
 ): CategoryGroup[] {
   const search = query.trim().toLocaleLowerCase();
   const key = targets ?? data;
-  let groups = search ? undefined : browseGroups.get(key);
-  if (!groups) {
-    groups = itemGroups(data, search, targets);
-    if (!search) browseGroups.set(key, groups);
-  }
+  let groups = browseGroups.get(key);
+  if (!groups) browseGroups.set(key, (groups = itemGroups(data, targets)));
+  if (search) groups = matchingGroups(groups, data, search, targets);
   const globals: CategoryGroup = {
     name: 'Globals',
     sections: globalTypes
@@ -551,54 +549,28 @@ export function navigationGroups(
   return result;
 }
 
-/** The item categories (without Globals) whose entries match `search` (lower-cased). */
-function itemGroups(data: FinderCatalog, search: string, targets?: readonly Item[]): CategoryGroup[] {
-  // The unfiltered header catalogue already classified most association targets.
-  // Reuse those listings and classify the additional targets only as needed.
-  const prepared = !search && targets ? browseGroups.get(data) : undefined;
-  const listings = prepared && new Map<number, ListedItem>();
-  if (prepared && listings)
-    for (const group of prepared)
-      for (const { items } of group.sections)
-        for (const item of items) listings.set(item.hash, item);
-
+/** The entries of `groups` that match `search` (lower-cased), in the list's own order. */
+function matchingGroups(
+  groups: CategoryGroup[],
+  data: FinderCatalog,
+  search: string,
+  targets?: readonly Item[],
+): CategoryGroup[] {
   const matchingAliases = new Set<number>();
-  if (search) {
-    for (const alias of Object.keys(data.aliases)) {
-      const item = targets ? itemFor(Number(alias), data) : data.items[alias];
-      if (alias.includes(search) || item?.name.toLocaleLowerCase().includes(search)) {
-        matchingAliases.add(
-          targets ? resolveAlias(Number(alias), data.aliases) : canonicalHash(Number(alias), data),
-        );
-      }
+  for (const alias of Object.keys(data.aliases)) {
+    const item = targets ? itemFor(Number(alias), data) : data.items[alias];
+    if (alias.includes(search) || item?.name.toLocaleLowerCase().includes(search)) {
+      matchingAliases.add(
+        targets ? resolveAlias(Number(alias), data.aliases) : canonicalHash(Number(alias), data),
+      );
     }
   }
-  const items = (
-    targets ??
-    Object.values(data.items).concat(
-      Object.values(data.bundle.tooltips)
-        .filter(
-          (tooltip) =>
-            !data.items[tooltip.hash] &&
-            tooltip.custom &&
-            !isDefaultPerkPlaceholder(tooltip.hash, data),
-        )
-        .map((tooltip) => itemFor(tooltip.hash, data)!),
-    )
-  ).filter((item) => {
-    if (item.hash === showcaseTooltipHash || isHistoryOnlyCategory(item.categoryId)) return false;
-    if (
-      !targets &&
-      ([1, 2, 3].includes(item.hash) ||
-        isSetSelector(item) ||
-        canonicalHash(item.hash, data) !== item.hash)
-    )
-      return false;
-    if (!search) return true;
+  const matches = (item: ListedItem) => {
     // Pairing affects navigation, but an unaliased enhanced item remains its own target.
     const hashes = targets ? [item.hash] : variantHashes(item.hash, data);
     return (
-      item.name.toLocaleLowerCase().includes(search) ||
+      // The item's own name: exotic armour is listed under its piece's.
+      (item.perkName ?? item.name).toLocaleLowerCase().includes(search) ||
       item.setName?.toLocaleLowerCase().includes(search) ||
       hashes.some(
         (hash) =>
@@ -611,7 +583,51 @@ function itemGroups(data: FinderCatalog, search: string, targets?: readonly Item
       }) ||
       matchingAliases.has(item.hash)
     );
-  });
+  };
+  return groups
+    .map((group) => ({
+      ...group,
+      sections: group.sections
+        .map((section) => ({ ...section, items: section.items.filter(matches) }))
+        .filter((section) => section.items.length),
+    }))
+    .filter((group) => group.sections.length);
+}
+
+/** The item categories (without Globals) and their entries. */
+function itemGroups(data: FinderCatalog, targets?: readonly Item[]): CategoryGroup[] {
+  // The unfiltered header catalogue already classified most association targets.
+  // Reuse those listings and classify the additional targets only as needed.
+  const prepared = targets && browseGroups.get(data);
+  const listings = prepared && new Map<number, ListedItem>();
+  if (prepared && listings)
+    for (const group of prepared)
+      for (const { items } of group.sections)
+        for (const item of items) listings.set(item.hash, item);
+
+  const items = (
+    targets ??
+    Object.values(data.items).concat(
+      Object.values(data.bundle.tooltips)
+        .filter(
+          (tooltip) =>
+            !data.items[tooltip.hash] &&
+            tooltip.custom &&
+            !isDefaultPerkPlaceholder(tooltip.hash, data),
+        )
+        .map((tooltip) => itemFor(tooltip.hash, data)!),
+    )
+  ).filter(
+    (item) =>
+      item.hash !== showcaseTooltipHash &&
+      !isHistoryOnlyCategory(item.categoryId) &&
+      (targets ||
+        !(
+          [1, 2, 3].includes(item.hash) ||
+          isSetSelector(item) ||
+          canonicalHash(item.hash, data) !== item.hash
+        )),
+  );
   const categories = [
     ...data.categories.filter((category) => !(category.id in exoticWeaponKinds)),
     ...derivedCategories.filter((c) => !data.categories.some((existing) => existing.id === c.id)),

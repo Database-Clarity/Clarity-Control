@@ -251,6 +251,15 @@ describe('SaveController save submission', () => {
     expect(message().value).not.toBe('Review note');
   });
 
+  it('keeps what was typed when the open review is replaced by a copy of itself', async () => {
+    await render();
+    await open();
+    await typeMessage('Review note');
+    const { review } = useSaveState.getState();
+    await act(async () => useSaveState.setState({ review: structuredClone(review) }));
+    expect(message().value).toBe('Review note');
+  });
+
   it.each([null, { id: 2, login: 'bob', role: 'editor' as const }])(
     'clears the previous account message when auth changes before the draft owner (%j)',
     async (user) => {
