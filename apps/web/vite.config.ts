@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { reviewGuidancePlugin } from './reviewGuidanceMiddleware';
+import { stableImports } from './stableImports';
 import { manifestFactsSchema } from './src/features/compendium/manifestFactsSchema';
 
 const exportsZod = '?exports-zod';
@@ -205,6 +206,7 @@ export default defineConfig({
     },
     react(),
     reviewGuidancePlugin(fileURLToPath(new URL('./review-guidance.json', import.meta.url))),
+    stableImports(),
   ],
   define: {
     'import.meta.env.VITE_PUBLISHER_ENABLED': JSON.stringify(publisherConfig.enabled ? '1' : '0'),
