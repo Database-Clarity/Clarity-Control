@@ -473,7 +473,7 @@ $symbol: 0.75rem;
   vertical-align: $fallback;
   vertical-align: calc(0.5cap - #{$height} / 2);
 }
-// From symbols.scss, which loads apart from this file. Without it, the picture comes from Bungie.
+// From symbolPictures.ts, which loads apart from this file. Without it, Bungie sends the picture.
 @function symbol($name, $file) {
   $url: 'https://www.bungie.net/common/destiny2_content/icons/#{$file}';
   @return var(--symbol-#{$name}, url($url));

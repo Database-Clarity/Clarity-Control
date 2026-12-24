@@ -203,13 +203,13 @@ describe('tooltip preview palette', () => {
 
   it('has a picture for every symbol', () => {
     const folder = 'apps/web/src/features/preview/';
-    const files = readFileSync(`${folder}symbols.scss`, 'utf8');
+    const files = readFileSync(`${folder}symbolPictures.ts`, 'utf8');
     for (const name of markupIcons.filter((name) => name !== 'arrow')) {
       const rule = new RegExp(`^\\.${name} \\{[^}]*?(symbol\\(|url\\('\\./)([^',)]+)`, 'm').exec(css);
       expect(rule, name).not.toBeNull();
       const file =
         rule![1] === 'symbol('
-          ? new RegExp(`--symbol-${rule![2]}: url\\('\\./([^?']+)\\?inline'\\);`).exec(files)?.[1]
+          ? new RegExp(`from '\\./(assets/symbols/${rule![2]}\\.webp)\\?inline'`).exec(files)?.[1]
           : rule![2];
       expect(file, name).toContain(name);
       expect(existsSync(`${folder}${file}`), name).toBe(true);

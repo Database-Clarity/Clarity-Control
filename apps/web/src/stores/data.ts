@@ -13,7 +13,7 @@ import {
 import { loadGenerator, loadSandboxConflicts } from '../services/generator';
 import { loadBundle, type Bundle } from '../services/bundle';
 import { manifestFactsLoaded } from '../features/compendium/manifestFacts';
-import { loadSymbols } from '../features/preview/loadSymbols';
+import { loadSymbols, showSymbols } from '../features/preview/loadSymbols';
 import { completeBundle, fetchCopies, fillCopies } from '../services/compendiumCopies';
 import { checkDataVersion } from '../services/dataVersion';
 import { errorMessage } from '../services/http';
@@ -211,6 +211,7 @@ export const useDataStore = create<DataState>((set, get) => ({
       if (savedOverlayVersion() !== overlay) data = assemble();
       const complete = fillCopies(Object.values(bundle.tooltips));
       const copies = complete ? 'ready' : get().copies === 'failed' ? 'failed' : 'loading';
+      showSymbols();
       set({ status: 'ready', data, refreshing: false, copies });
       if (!complete) void loadCopies();
     } catch (error) {

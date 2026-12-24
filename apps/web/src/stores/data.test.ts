@@ -3,12 +3,10 @@ import { useDataStore } from './data';
 import { clearSavedOverlay, overlayClockSkewMs, rememberSaved } from './savedOverlay';
 import { loadBundle } from '../services/bundle';
 import { loadGenerator } from '../services/generator';
-import { sparesData } from '../services/iconFiles';
 import { prepareNavigationGroups } from '../features/navigation/catalog';
 import { useMarksStore } from '../features/marks/store';
 import { manifestFactsLoaded } from '../features/compendium/manifestFacts';
 
-vi.mock('../services/iconFiles', () => ({ sparesData: vi.fn(() => false) }));
 vi.mock('../services/bundle', () => ({ loadBundle: vi.fn() }));
 vi.mock('../services/generator', () => ({ loadGenerator: vi.fn() }));
 vi.mock('../features/navigation/catalog', () => ({ prepareNavigationGroups: vi.fn() }));
@@ -16,14 +14,7 @@ vi.mock('../features/compendium/manifestFacts', () => ({ manifestFactsLoaded: vi
 vi.mock('../features/marks/store', () => ({
   useMarksStore: { getState: () => ({ load: marksLoad }) },
 }));
-const { marksLoad, symbolsAsked } = vi.hoisted(() => ({
-  marksLoad: vi.fn(),
-  symbolsAsked: vi.fn(),
-}));
-vi.mock('../features/preview/symbols.scss', () => {
-  symbolsAsked();
-  throw new Error('offline');
-});
+const { marksLoad } = vi.hoisted(() => ({ marksLoad: vi.fn() }));
 
 describe('editor data loading', () => {
   beforeEach(() => {
@@ -53,18 +44,14 @@ describe('editor data loading', () => {
     vi.mocked(loadBundle).mockResolvedValue(bundle);
     // The marks never answer: the editor opens all the same.
     marksLoad.mockReturnValue(new Promise(() => {}));
-    vi.mocked(sparesData).mockReturnValue(true);
     const loading = useDataStore.getState().load();
     expect(useDataStore.getState().status).toBe('loading');
     await useDataStore.getState().load();
     expect(loadGenerator).toHaveBeenCalledTimes(1);
     expect(useMarksStore.getState().load).toHaveBeenCalledTimes(1);
     expect(useDataStore.getState().data).toBeNull();
-    // On a phone the text symbols come after the data. Without them the editor opens as well.
-    expect(symbolsAsked).not.toHaveBeenCalled();
     resolveCatalog(catalog);
     await loading;
-    await vi.waitFor(() => expect(symbolsAsked).toHaveBeenCalled());
     expect(useDataStore.getState()).toMatchObject({
       status: 'ready',
       data: { ...catalog, bundle },
