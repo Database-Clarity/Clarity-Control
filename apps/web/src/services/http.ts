@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import { takeEarly } from './dataRequests';
 import type { ValidationKind } from './jsonValidation';
-import { fetchInWorker } from './jsonValidationClient';
+import { startWorker, validateInWorker } from './jsonValidationClient';
 export { errorMessage } from './httpError';
 
 /**
- * The large files, which a worker fetches and checks. Matches schema identity, never just a URL:
- * callers cannot accidentally bypass validation.
+ * The large files, which a worker checks. Matches schema identity, never just a URL: callers
+ * cannot accidentally bypass validation.
  */
 async function workerKind(schema: z.ZodType): Promise<ValidationKind | undefined> {
   if (typeof Worker === 'undefined') return;
@@ -24,14 +24,13 @@ export async function fetchJson<T>(
   schema: z.ZodType<T>,
   init?: RequestInit,
 ): Promise<T> {
-  const kind = init?.signal ? undefined : await workerKind(schema);
-  if (kind) {
-    const bytes = await (takeEarly(url) ?? fetchInWorker(kind, url, init?.cache));
-    return JSON.parse(new TextDecoder().decode(bytes)) as T;
-  }
-  const response = await fetch(url, init);
+  const kind = await workerKind(schema);
+  if (kind) startWorker(); // It loads while the file does.
+  const response = await (takeEarly(url) ?? fetch(url, init));
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return schema.parse(await response.json());
+  if (!kind) return schema.parse(await response.json());
+  const bytes = await validateInWorker(kind, await response.arrayBuffer());
+  return JSON.parse(new TextDecoder().decode(bytes)) as T;
 }
 
 /** Like `fetchJson` for a small file, but a 404 yields `undefined` (the file is optional). */

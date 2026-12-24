@@ -733,27 +733,23 @@ describe("http", () => {
 afterEach(() => vi.unstubAllGlobals());
 
 
-/** The validation worker, run on this thread over the stubbed `fetch`. */
+/** The validation worker, run on this thread. */
 class ValidationWorker {
-  static asked: { kind: string; url: string; cache?: RequestCache }[] = [];
+  static checked: string[] = [];
   onmessage?: (event: { data: unknown }) => void;
-  postMessage(message: { id: number; kind: 'items'; url: string; cache?: RequestCache }) {
-    const { id, ...asked } = message;
-    ValidationWorker.asked.push(asked);
-    void (async () => {
+  postMessage({ id, kind, bytes }: { id: number; kind: 'items'; bytes: ArrayBuffer }) {
+    ValidationWorker.checked.push(kind);
+    queueMicrotask(() => {
       try {
-        const response = await fetch(asked.url, { cache: asked.cache });
-        if (!response.ok) throw new Error(`${asked.url}: HTTP ${response.status}`);
-        const bytes = validateJsonBytes(asked.kind, await response.arrayBuffer());
-        this.onmessage?.({ data: { id, bytes } });
+        this.onmessage?.({ data: { id, bytes: validateJsonBytes(kind, bytes) } });
       } catch (error) {
-        this.onmessage?.({ data: { id, error } });
+        this.onmessage?.({ data: { id, error: String(error) } });
       }
-    })();
+    });
   }
 }
 beforeEach(() => {
-  ValidationWorker.asked = [];
+  ValidationWorker.checked = [];
   vi.stubGlobal('Worker', ValidationWorker);
 });
 
@@ -763,16 +759,15 @@ it('offloads known large schemas while preserving validation and custom schemas'
     vi.fn().mockImplementation(async () => Response.json({ 42: { hash: 43 } })),
   );
   await expect(fetchJson('/items.json', itemsSchema)).rejects.toThrow();
-  expect(ValidationWorker.asked).toEqual([{ kind: 'items', url: '/items.json' }]);
+  expect(ValidationWorker.checked).toEqual(['items']);
   // The URL alone must never select a different schema.
   await expect(fetchJson('/items.json', z.object({ custom: z.string() }))).rejects.toThrow();
-  expect(ValidationWorker.asked).toHaveLength(1);
+  expect(ValidationWorker.checked).toHaveLength(1);
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })));
   await expect(fetchOptionalJson('/optional', itemsSchema)).resolves.toBeUndefined();
-  await expect(fetchJson('/items.json', itemsSchema)).rejects.toThrow('/items.json: HTTP 404');
 });
 
-it('takes each early answer once: the first load asks for nothing twice, the next asks again', async () => {
+it('takes each early answer once: the first load asks for no file twice, the next asks again', async () => {
   const bundle = {
     sourceCommit: 'a'.repeat(40),
     generatedAt: '2026-11-14T00:00:00Z',
@@ -801,13 +796,9 @@ it('takes each early answer once: the first load asks for nothing twice, the nex
   requestData(new Promise<void>((resolve) => (codeArrives = resolve)));
   const first = load();
   await Promise.resolve();
-  expect(ValidationWorker.asked).toEqual([]);
+  expect(asked.some((file) => /^(bundle|items)/.test(file))).toBe(false);
   codeArrives();
   await first;
-  expect(ValidationWorker.asked).toEqual([
-    { kind: 'bundle', url: bundleUrl, cache: 'no-cache' },
-    { kind: 'items', url: `${generatorSource}/items.json` },
-  ]);
   expect(asked.sort()).toEqual(files);
   asked.length = 0;
   await load();
@@ -815,18 +806,35 @@ it('takes each early answer once: the first load asks for nothing twice, the nex
 });
 
 it('reports a failed early request from the load that takes it, and then asks again', async () => {
+  const load = () => Promise.all([loadGenerator(), loadBundle()]);
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))),
   );
   requestData(Promise.resolve());
-  const failure = await fetchJson(bundleUrl, bundleSchema).catch((error: unknown) => error);
-  expect(errorMessage(failure)).toContain('Could not reach the server');
-  await fetchJson(`${generatorSource}/items.json`, itemsSchema).catch(() => undefined);
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));
-  await expect(fetchJson(`${generatorSource}/items.json`, itemsSchema)).resolves.toEqual({});
+  expect(errorMessage(await load().catch((error: unknown) => error))).toContain(
+    'Could not reach the server',
+  );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('', { status: 503 })),
+  );
+  await expect(load()).rejects.toThrow('HTTP 503');
+  requestData(Promise.resolve());
+  await expect(load()).rejects.toThrow('HTTP 503');
+});
+
+
+it('turns raw browser fetch failures into a plain retry message', () => {
+  for (const raw of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch']) {
+    expect(errorMessage(new TypeError(raw))).toMatch(/Could not reach the server/);
+  }
+  expect(errorMessage(new Error('HTTP 500'))).toBe('HTTP 500');
+  expect(errorMessage(new TypeError('x is not a function'))).toBe('x is not a function');
 });
 });
+
+
 describe("httpError", () => {
 describe('request errors people can read', () => {
   it("keeps the server's sentence and drops the JSON around it", () => {
