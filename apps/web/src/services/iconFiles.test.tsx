@@ -30,12 +30,18 @@ function iconFile(icons: Record<string, string>): Uint8Array<ArrayBuffer> {
   }
   return file;
 }
+const many = (kind: string, count: number) =>
+  iconFile(Object.fromEntries(Array.from({ length: count }, (_, i) => [`/${kind}${i}.png`, kind])));
 const address = (name: string) => `${generatorSource}/icons/${name}`;
-const files: Record<string, Uint8Array<ArrayBuffer>> = {
+const files = {
   '1.trait.bin': iconFile({ '/a.png': 'picture a', '/b.jpg': 'picture b' }),
   '2.mod.bin': iconFile({ '/m.png': 'picture m' }),
   '3.super.bin': iconFile({ '/s.png': 'broken' }),
   '4.ghost.bin': iconFile({ '/g.png': 'picture g' }),
+  '5.mixed.bin': iconFile({ '/broken.png': 'broken', '/ok.png': 'picture ok' }),
+  '6.big.bin': many('big', 500),
+  '7.new.bin': many('new', 200),
+  '8.huge.bin': many('huge', 700),
 };
 
 let requests: string[];
@@ -62,7 +68,7 @@ beforeEach(() => {
     const name = url.slice(address('').length);
     requests.push(name);
     if (failing.has(name)) return new Response('', { status: 404 });
-    return new Response(files[name]);
+    return new Response(files[name as keyof typeof files]);
   });
   vi.stubGlobal('caches', {
     open: async () => ({
@@ -113,6 +119,9 @@ afterEach(async () => {
 });
 const image = () => host.querySelector('img');
 const source = () => image()?.getAttribute('src');
+/** `blob` for a picture that is held ready, and `data` for one that is only kept in its file. */
+const kind = (icon: string) => loadedIcon(icon)?.split(':')[0];
+const openFile = (name: string) => loadIconFiles([name], new Set([name]));
 
 it('reads each picture out of its file, once, and a later visit asks for nothing', async () => {
   await Promise.all([loadIconFiles(['1.trait.bin']), loadIconFiles(['1.trait.bin', '2.mod.bin'])]);
@@ -176,12 +185,14 @@ it('lets a newer call go first, and leaves out what it no longer names', async (
   expect(await loadIconFiles(['3.super.bin'])).toBe(false);
 });
 
-it('still prepares the others of a file that holds a damaged picture, each time', async () => {
-  files['5.mixed.bin'] = iconFile({ '/broken.png': 'broken', '/ok.png': 'picture ok' });
-  expect(await loadIconFiles(['5.mixed.bin'])).toBe(true);
-  expect(await loadIconFiles(['5.mixed.bin'])).toBe(true);
-  expect(loadedIcon('/broken.png')).toBeUndefined();
-  expect(loadedIcon('/ok.png')).toMatch('blob:');
+it('leaves a damaged picture to Bungie, and still prepares the others of its file, each time', async () => {
+  drawsData = true;
+  await openFile('5.mixed.bin');
+  expect([kind('/broken.png'), kind('/ok.png')]).toEqual([undefined, 'blob']);
+  await openFile('8.huge.bin');
+  expect(kind('/ok.png')).toBe('data');
+  await openFile('5.mixed.bin');
+  expect([kind('/broken.png'), kind('/ok.png')]).toEqual([undefined, 'blob']);
 });
 
 it('stops a file halfway for a newer call, and finishes it when it is asked again', async () => {
@@ -218,29 +229,40 @@ it('prepares what a step shows next first, and asks Bungie for it only while a f
 
 it('where a data address is drawn at once, holds only the open and the last categories ready', async () => {
   drawsData = true;
-  const many = (kind: string, count: number) =>
-    iconFile(
-      Object.fromEntries(Array.from({ length: count }, (_, i) => [`/${kind}${i}.png`, kind])),
-    );
-  Object.assign(files, { '5.big.bin': many('big', 500), '6.new.bin': many('new', 200) });
-  const kind = (icon: string) => loadedIcon(icon)!.split(':')[0];
-  await loadIconFiles(['1.trait.bin', '5.big.bin'], new Set(['1.trait.bin']));
+  await loadIconFiles(['1.trait.bin', '6.big.bin'], new Set(['1.trait.bin']));
   expect([kind('/a.png'), kind('/big0.png')]).toEqual(['blob', 'data']);
   expect(loadedIcon('/big0.png')).toBe(`data:image/png;base64,${btoa('big')}`);
-  await loadIconFiles(['5.big.bin'], new Set(['5.big.bin']));
+  await openFile('6.big.bin');
   expect([kind('/a.png'), kind('/big0.png')]).toEqual(['blob', 'blob']);
 
-  // Above 600, the ones that were used longest ago go. The open category always stays.
-  const gone = loadedIcon('/a.png');
-  await loadIconFiles(['6.new.bin'], new Set(['6.new.bin']));
-  expect([kind('/a.png'), kind('/big0.png'), kind('/big499.png')]).toEqual([
-    'data',
+  // Above 600, the ones that were used longest ago go: 102 of the 702, and not the reopened ones.
+  await openFile('1.trait.bin');
+  const oldest = loadedIcon('/big0.png');
+  await openFile('7.new.bin');
+  expect(['/big101.png', '/big102.png', '/a.png', '/new0.png'].map(kind)).toEqual([
     'data',
     'blob',
+    'blob',
+    'blob',
   ]);
-  expect([kind('/new0.png'), kind('/new199.png')]).toEqual(['blob', 'blob']);
-  expect(revoked[0]).toBe(gone);
+  expect(revoked[0]).toBe(oldest);
   expect(revoked).toHaveLength(102);
+
+  // The open category stays whole, whatever its size.
+  await openFile('8.huge.bin');
+  expect(['/huge0.png', '/huge699.png', '/a.png', '/new199.png'].map(kind)).toEqual([
+    'blob',
+    'blob',
+    'data',
+    'data',
+  ]);
+});
+
+it('holds all of them ready where a data address is drawn later', async () => {
+  await loadIconFiles(['6.big.bin', '7.new.bin']);
+  await openFile('1.trait.bin');
+  expect(['/big0.png', '/new199.png'].map(kind)).toEqual(['blob', 'blob']);
+  expect(revoked).toEqual([]);
 });
 
 it('draws a loaded icon with its row, and asks Bungie only for one that no file holds', async () => {
@@ -290,6 +312,13 @@ it('loads the open category first, then its neighbours, and then the others', as
   await act(async () => root.render(<List data={data} open={1} />));
   await vi.waitFor(() => expect(stored.has(address('0.old.bin'))).toBe(false));
   expect(requests).toEqual(['1.trait.bin', '3.super.bin', '2.mod.bin', '4.ghost.bin']);
+});
+
+it('holds the pictures of the open category ready, and not those of its neighbours', async () => {
+  drawsData = true;
+  await act(async () => root.render(<List data={data} open={1} />));
+  await vi.waitFor(() => expect(kind('/g.png')).toBe('data'));
+  expect(['/a.png', '/b.jpg', '/m.png'].map(kind)).toEqual(['blob', 'blob', 'data']);
 });
 
 it('loads all of them on a page without categories, such as the Archive', async () => {
