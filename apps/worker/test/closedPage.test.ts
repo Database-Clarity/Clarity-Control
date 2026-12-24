@@ -58,7 +58,7 @@ beforeAll(async () => {
           name: 'api',
           script: outputFiles[0]!.text,
           compatibilityFlags: ['global_fetch_strictly_public', 'enable_request_signal'],
-          bindings: { ...fixture.env },
+          bindings: JSON.parse(JSON.stringify(fixture.env)) as Record<string, string>,
           async outboundService(request) {
             const body = request.method === 'GET' ? undefined : await request.text();
             const answer = await fixture.fetch(request.url, {
