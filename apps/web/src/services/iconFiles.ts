@@ -1,4 +1,3 @@
-import { phoneQuery } from '../ui/useMedia';
 import { generatorSource } from './generatorSource';
 
 /**
@@ -78,18 +77,6 @@ async function testData(): Promise<boolean> {
   await null;
   await null;
   return (dataDraws = image.complete && image.naturalWidth > 0);
-}
-
-/** Phones, slow lines, and "save data" load only what a person is close to. */
-export function sparesData(): boolean {
-  const { connection } = navigator as Navigator & {
-    connection?: { saveData?: boolean; effectiveType?: string };
-  };
-  return (
-    !!connection?.saveData ||
-    /^(slow-2g|2g|3g)$/.test(connection?.effectiveType ?? '') ||
-    !!globalThis.matchMedia?.(phoneQuery).matches
-  );
 }
 
 /**

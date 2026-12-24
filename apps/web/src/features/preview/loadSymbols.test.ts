@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
-import { sparesData } from '../../services/iconFiles';
+import { sparesData } from '../../ui/useMedia';
 
-vi.mock('../../services/iconFiles', () => ({ sparesData: vi.fn() }));
+vi.mock('../../ui/useMedia', () => ({ sparesData: vi.fn() }));
 const { asked, line } = vi.hoisted(() => ({ asked: vi.fn(), line: { offline: false } }));
 // Read anew each time: the module itself is made only once.
 vi.mock('./symbolPictures', () => ({

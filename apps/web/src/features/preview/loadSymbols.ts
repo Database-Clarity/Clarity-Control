@@ -1,4 +1,4 @@
-import { sparesData } from '../../services/iconFiles';
+import { sparesData } from '../../ui/useMedia';
 
 /** Set once a visit has loaded the pictures: they are in the browser's cache from then on. */
 const cached = 'clarity-symbols-cached';
