@@ -127,7 +127,7 @@ import {
 } from '@clarity/core/schedule';
 import { stampUploads } from '../../apps/worker/src/stamp.js';
 import { splitCompendiumCopies } from './compendiumCopies.js';
-import { bundleGlobalUsages } from '../../apps/web/src/features/globals/usages.js';
+import { usageCensus } from './usageCensus.js';
 import { reportItemFiles } from '../../apps/web/src/features/reports/reportItems.js';
 import {
   globalUsagesFile,
@@ -1906,10 +1906,10 @@ export class Publisher {
         candidate?.commit === parent && candidate.pin === pin ? candidate.after : undefined;
       const after = new Map<LegacyPreset, Set<string>>();
       for (const preset of presets) {
-        const emptyRows = (input: unknown) => {
+        const emptyRows = (input: unknown, identical?: string[]) => {
           try {
             const rows = JSON.parse(
-              new TextDecoder().decode(buildLegacy(input as LegacyInput, preset)),
+              new TextDecoder().decode(buildLegacy(input as LegacyInput, preset, { identical })),
             ) as Record<string, { descriptions?: Record<string, unknown>; aliasOf?: number }>;
             return new Set(
               Object.entries(rows).flatMap(([hash, row]) =>
@@ -1922,13 +1922,28 @@ export class Publisher {
             throw new ConsumerOutputRejected(`${preset} conversion failed: ${String(error)}`);
           }
         };
-        const beforeEmpty = before?.get(preset) ?? emptyRows(live);
         let afterEmpty: Set<string>;
         try {
           afterEmpty = emptyRows(merged);
         } catch (error) {
+          // The live file may already have this error: then no proposal caused it.
+          if (!before?.has(preset)) emptyRows(live);
           throw new ProposalOutputRejected(error instanceof Error ? error.message : String(error));
         }
+        // Of the old file, only the rows that are empty now matter, and what a pointer shows.
+        const rows = (live as LegacyInput).perks;
+        const needed = new Set(
+          [...afterEmpty].flatMap((hash) => [
+            hash,
+            String((rows[hash] as { aliasOf?: number })?.aliasOf),
+          ]),
+        );
+        const beforeEmpty =
+          before?.get(preset) ??
+          emptyRows(
+            live,
+            Object.keys(rows).filter((hash) => !needed.has(hash)),
+          );
         for (const hash of afterEmpty) {
           if (!beforeEmpty.has(hash))
             throw new TextlessConsumerOutput(
@@ -4696,9 +4711,10 @@ export class Publisher {
               itemsHash: createHash('sha256').update(items).digest('hex'),
               aliasesHash: createHash('sha256').update(importAliases).digest('hex'),
             },
-            usages: bundleGlobalUsages(
+            usages: usageCensus(
               { bundle, aliases, items: aliasFacts.items },
               catalog.entries,
+              Object.entries(t).filter(([path]) => path.startsWith('tooltips/')),
             ),
           }),
         );

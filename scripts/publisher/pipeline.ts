@@ -161,21 +161,26 @@ export async function runPipeline(
   const temp = mkdtempSync(join(tmpdir(), 'publisher-pipeline-'));
   let failure: unknown;
   let active = false;
+  let first: LocalRepository | undefined;
   const reports: unknown[] = [];
   const publications: NonNullable<ReturnType<typeof publicationIdentity>>[] = [];
   let handoff: ReturnType<typeof pendingProductionHandoff>;
   function snapshot(label: string) {
     // Always latest heads after acquiring the workflow slot, never the event checkout.
     const shallow = gitAt(cwd, ['rev-parse', '--is-shallow-repository']).trim() === 'true';
-    // The workflow checks out only its runtime tip. Simulations and history guards
-    // still need complete histories, including refs outside the publication write scope.
+    // The workflow checks out only its runtime tip. Simulations and history guards still need
+    // complete histories. A publishing run copies only the branches it reads (a name that ends in
+    // * may be absent on GitHub); a simulation reports the head of every branch.
     gitAt(cwd, [
       'fetch',
       '--prune',
       '--no-tags',
       ...(shallow ? ['--unshallow'] : []),
       'origin',
-      '+refs/heads/*:refs/remotes/origin/*',
+      ...(enabled
+        ? ['editor-data*', config.liveBranch, 'export-pins*', 'publish-candidate/*']
+        : ['*']
+      ).map((branch) => `+refs/heads/${branch}:refs/remotes/origin/${branch}`),
     ]);
     if (shallow && gitAt(cwd, ['rev-parse', '--is-shallow-repository']).trim() !== 'false')
       throw new Error('Publisher snapshot requires complete Git history');
@@ -262,7 +267,7 @@ export async function runPipeline(
   // Bundling must work even if key acquisition or the simulated drain fails.
   const options: Options = { ...config, publicKey: '', now: Date.now };
   try {
-    const initial = snapshot('initial');
+    const initial = (first = snapshot('initial'));
     // Refuse before allowing either the drain or the catch-up bundle to write.
     if (config.liveBranch === 'converter') preflightProductionEngine(initial);
     const initialPublisher = new Publisher(initial, options);
@@ -297,6 +302,8 @@ export async function runPipeline(
       )
         throw new Error('Worker key fingerprint mismatch');
       options.publicKey = key.publicKey;
+      // A hold may have been set while the key was fetched.
+      if (initial instanceof RemoteRepository) initial.forget();
       const publisher = new Publisher(initial, options, translationWork);
       // GITHUB_TOKEN commits do not trigger another workflow. Authored upkeep joins bundle
       // preparation before publication in the same serialized run.
@@ -320,7 +327,8 @@ export async function runPipeline(
     try {
       // Bounded catch-up bundle from real data, never simulated RECORDs.
       if (active) {
-        const latest = snapshot('catch-up');
+        // A publishing run asks GitHub for every head, so its first copy is still current.
+        const latest = enabled && !failure ? first! : snapshot('catch-up');
         if (config.liveBranch === 'converter') preflightProductionEngine(latest);
         const publisher = new Publisher(latest, options);
         if (activeGlobalsFence(publisher, latest.tree(publisher.head(options.dataBranch)))) {
@@ -329,8 +337,16 @@ export async function runPipeline(
             const identity = publicationIdentity(latest, config.liveBranch);
             if (identity) {
               publications.push(identity);
-              if (config.liveBranch === 'converter' && needsOutputs(latest, identity))
-                handoff = identity;
+              if (config.liveBranch === 'converter') {
+                // Another workflow moves the pins, and may have done so during this run.
+                const [theirs, seen] = [
+                  'refs/heads/export-pins*',
+                  'refs/remotes/origin/export-pins*',
+                ];
+                gitAt(cwd, ['fetch', '--no-tags', 'origin', `+${theirs}:${seen}`]);
+                gitAt(latest.path, ['fetch', '--no-tags', cwd, `+${seen}:${theirs}`]);
+                if (needsOutputs(latest, identity)) handoff = identity;
+              }
             }
           }
           try {
