@@ -107,6 +107,8 @@ export default defineConfig({
           // evaluates its stages separately. Otherwise each yield also adds a
           // network round trip before the workspace can start loading data.
           // These modules are required on every route; page chunks stay lazy.
+          // The moved build shows one screen and never starts the editor (main.tsx).
+          const moved = process.env.VITE_MOVED_MODE === '1';
           const files = new Set<string>();
           const styles = new Set<string>();
           const visit = (file: string) => {
@@ -122,12 +124,15 @@ export default defineConfig({
               chunk.type === 'chunk' &&
               chunk.facadeModuleId?.replaceAll('\\', '/').endsWith('/apps/web/src/main.tsx')
             ) {
-              chunk.dynamicImports.forEach(visit);
+              const stages = chunk.dynamicImports.filter(
+                (file) => !moved || bundle[file]?.name === 'movedEntry',
+              );
+              stages.forEach(visit);
             }
           }
           // The app waits for the item facts before it starts (manifestFacts.ts).
           for (const chunk of Object.values(bundle))
-            if (chunk.type === 'chunk' && chunk.name === 'manifest-facts') visit(chunk.fileName);
+            if (chunk.name === 'manifest-facts' && !moved) visit(chunk.fileName);
           const urls = [...files, ...styles].filter((file) => !html.includes(`href="./${file}"`));
           return [
             {
