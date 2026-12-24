@@ -8,7 +8,13 @@ import { useCategoryIcons } from '../features/navigation/useCategoryIcons';
 import type { CategorySection } from '../features/navigation/catalog';
 import type { EditorData } from '../stores/data';
 import { generatorSource } from './generatorSource';
-import { dropOldIconFiles, loadedIcon, loadIconFiles, resetIconFilesForTests } from './iconFiles';
+import {
+  dropOldIconFiles,
+  expectIcons,
+  loadedIcon,
+  loadIconFiles,
+  resetIconFilesForTests,
+} from './iconFiles';
 
 /** A file as the generator writes it (its src/v2/icons.ts). */
 function iconFile(icons: Record<string, string>): Uint8Array<ArrayBuffer> {
@@ -36,6 +42,7 @@ let requests: string[];
 let failing: Set<string>;
 let stored: Map<string, Response>;
 let blobs: Blob[];
+let bungie: string[];
 let host: HTMLDivElement;
 let root: Root;
 
@@ -46,6 +53,7 @@ beforeEach(() => {
   failing = new Set();
   stored = new Map();
   blobs = [];
+  bungie = [];
   vi.stubGlobal('fetch', async (url: string) => {
     const name = url.slice(address('').length);
     requests.push(name);
@@ -74,9 +82,11 @@ beforeEach(() => {
       }
       set src(url: string) {
         this.url = url;
-        void blobs[Number(url.slice(5))]!.text().then((text) =>
-          text === 'broken' ? this.onerror?.() : this.onload?.(),
-        );
+        if (!url.startsWith('blob:')) bungie.push(url);
+        else
+          void blobs[Number(url.slice(5))]!.text().then((text) =>
+            text === 'broken' ? this.onerror?.() : this.onload?.(),
+          );
       }
     },
   );
@@ -128,6 +138,30 @@ it('tries a failed file again when asked again, and works without storage', asyn
   await loadIconFiles(['1.trait.bin']);
   expect(loadedIcon('/a.png')).toBeDefined();
   expect(requests).toEqual(['1.trait.bin', '2.mod.bin', '1.trait.bin']);
+});
+
+it('lets a newer call go first, and leaves out what it no longer names', async () => {
+  const older = loadIconFiles(['1.trait.bin', '2.mod.bin', '3.super.bin']);
+  const newer = loadIconFiles(['4.ghost.bin', '2.mod.bin']);
+  expect(await Promise.all([older, newer])).toEqual([false, true]);
+  expect(requests).toEqual(['1.trait.bin', '4.ghost.bin', '2.mod.bin']);
+  failing.add('3.super.bin');
+  expect(await loadIconFiles(['3.super.bin'])).toBe(false);
+});
+
+it('prepares what a step shows next first, and asks Bungie for it only while a file downloads', async () => {
+  expectIcons(['/b.jpg', '/m.png']);
+  expect(bungie).toEqual([]);
+  await loadIconFiles(['1.trait.bin']);
+  expect(bungie).toEqual(['https://www.bungie.net/b.jpg', 'https://www.bungie.net/m.png']);
+  expect(await blobs[0]!.text()).toBe('picture b');
+
+  bungie = [];
+  resetIconFilesForTests();
+  expectIcons(['/b.jpg']);
+  await loadIconFiles(['1.trait.bin']);
+  expectIcons(['/a.png']);
+  expect(bungie).toEqual([]);
 });
 
 it('draws a loaded icon with its row, and asks Bungie only for one that no file holds', async () => {

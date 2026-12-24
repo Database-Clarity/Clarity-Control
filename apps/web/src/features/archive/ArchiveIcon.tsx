@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { finderIconUrl, GameIcon } from '../navigation/FinderIcon';
+import { bungieIcon } from '../../services/iconFiles';
+import { GameIcon } from '../navigation/FinderIcon';
 
 export function ArchiveIcon({ icon }: { icon?: string }) {
   const [failed, setFailed] = useState<string>();
-  if (failed === icon || !finderIconUrl(icon))
+  if (failed === icon || !bungieIcon(icon))
     return (
       <span role="img" aria-label="Icon no longer available" title="Icon no longer available">
         ◇

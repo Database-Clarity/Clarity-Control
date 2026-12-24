@@ -1,14 +1,6 @@
 import { memo, useEffect, useState, type ComponentPropsWithoutRef } from 'react';
-import { loadedIcon } from '../../services/iconFiles';
+import { bungieIcon, loadedIcon } from '../../services/iconFiles';
 import styles from './FinderPicker.module.scss';
-
-const bungie = 'https://www.bungie.net';
-/** The icon URL the preview header uses: a manifest path on bungie.net, or an https URL. */
-export function finderIconUrl(icon: string | undefined): string | undefined {
-  if (!icon) return undefined;
-  const url = icon.startsWith('/') ? `${bungie}${icon}` : icon;
-  return /^https:\/\//i.test(url) ? url : undefined;
-}
 
 /**
  * Icons that mounted in one commit get their image together, once that commit has painted: the
@@ -42,7 +34,7 @@ export function GameIcon({
   ...props
 }: Omit<ComponentPropsWithoutRef<'img'>, 'src' | 'decoding'> & { icon: string | undefined }) {
   const loaded = loadedIcon(icon);
-  const url = loaded ?? finderIconUrl(icon);
+  const url = loaded ?? bungieIcon(icon);
   // A picture that has yet to arrive gets a new element: the old one would show the last picture.
   return url ? (
     <img
@@ -68,7 +60,7 @@ export const FinderIcon = memo(function FinderIcon({
   /** An already visible selection starts loading in the same commit as its label. */
   immediate?: boolean;
 }) {
-  const url = finderIconUrl(icon);
+  const url = bungieIcon(icon);
   const [shown, setShown] = useState(false);
   // A failure belongs to its URL: a recycled row that gets another icon shows it again.
   const [failed, setFailed] = useState<string>();

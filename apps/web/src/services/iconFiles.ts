@@ -14,7 +14,34 @@ const slice = 8;
 
 /** By icon path. While the page keeps the picture, a new `<img>` of it is drawn in its first frame. */
 const pictures = new Map<string, HTMLImageElement>();
-const loads = new Map<string, Promise<void>>();
+const loads = new Map<string, Promise<boolean>>();
+
+/** What a step shows next. It is prepared first, and asked from Bungie while its file downloads. */
+let next = new Set<string>();
+let downloads = 0;
+const asked = new Map<string, HTMLImageElement>();
+function askBungie() {
+  for (const icon of next) {
+    const url = pictures.has(icon) || asked.has(icon) ? undefined : bungieIcon(icon);
+    if (!url) continue;
+    const image = new Image();
+    image.fetchPriority = 'low';
+    image.src = url;
+    asked.set(icon, image);
+  }
+}
+export function expectIcons(icons: Iterable<string>): void {
+  next = new Set(icons);
+  if (downloads) askBungie();
+}
+
+const bungie = 'https://www.bungie.net';
+/** An icon's own address: a manifest path on bungie.net, or an https URL. */
+export function bungieIcon(icon: string | undefined): string | undefined {
+  if (!icon) return undefined;
+  const url = icon.startsWith('/') ? `${bungie}${icon}` : icon;
+  return /^https:\/\//i.test(url) ? url : undefined;
+}
 
 /** The address of a picture that is ready to be drawn, if it is. */
 export function loadedIcon(icon: string | undefined): string | undefined {
@@ -55,29 +82,34 @@ async function read(name: string): Promise<ArrayBuffer> {
   const kept = await openStorage();
   const found = await kept?.match(url).catch(() => undefined);
   if (found) return found.arrayBuffer();
-  // `no-store`: a second copy in the browser's HTTP cache would only take up room.
-  const response = await fetch(url, { cache: 'no-store', priority: 'low' });
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  const bytes = await response.arrayBuffer();
-  await kept?.put(url, new Response(bytes)).catch(() => undefined);
-  return bytes;
+  downloads++;
+  askBungie();
+  try {
+    // `no-store`: a second copy in the browser's HTTP cache would only take up room.
+    const response = await fetch(url, { cache: 'no-store', priority: 'low' });
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    const bytes = await response.arrayBuffer();
+    await kept?.put(url, new Response(bytes)).catch(() => undefined);
+    return bytes;
+  } finally {
+    downloads--;
+  }
 }
 
 async function load(name: string): Promise<void> {
   const file = await read(name);
   let at = 4 + new DataView(file).getUint32(0, true);
-  const list = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 4, at - 4))) as [
-    path: string,
-    bytes: number,
-  ][];
+  const list = (
+    JSON.parse(new TextDecoder().decode(new Uint8Array(file, 4, at - 4))) as [string, number][]
+  ).map(([path, bytes]) => ({ path, bytes: new Uint8Array(file, (at += bytes) - bytes, bytes) }));
+  list.sort((a, b) => Number(next.has(b.path)) - Number(next.has(a.path)));
   const ready: Promise<void>[] = [];
   let until = await rest();
-  for (const [path, bytes] of list) {
+  for (const { path, bytes } of list) {
     if (performance.now() >= until) until = await rest();
     const type = path.endsWith('.png') ? 'image/png' : 'image/jpeg';
     const image = new Image();
-    image.src = URL.createObjectURL(new Blob([new Uint8Array(file, at, bytes)], { type }));
-    at += bytes;
+    image.src = URL.createObjectURL(new Blob([bytes], { type }));
     ready.push(
       new Promise((resolve) => {
         image.onload = () => {
@@ -89,18 +121,30 @@ async function load(name: string): Promise<void> {
     );
   }
   await Promise.all(ready);
+  asked.clear();
 }
 
-/** One after the other. A file that fails is tried again when it is asked for again. */
-export async function loadIconFiles(names: Iterable<string>): Promise<void> {
-  for (const name of names) {
+let queue: string[] = [];
+/**
+ * Loads files one after the other. A newer call takes over: its files come next, in its order.
+ * Resolves with whether they are all there. A file that fails is tried again when asked again.
+ */
+export async function loadIconFiles(names: Iterable<string>): Promise<boolean> {
+  const own = (queue = [...new Set(names)]);
+  let complete = true;
+  for (const name of own) {
+    if (queue !== own) return false;
     if (!loads.has(name))
       loads.set(
         name,
-        load(name).catch(() => void loads.delete(name)),
+        load(name).then(
+          () => true,
+          () => !loads.delete(name),
+        ),
       );
-    await loads.get(name);
+    if (!(await loads.get(name))) complete = false;
   }
+  return complete;
 }
 
 /** Removes stored files that the item list no longer names. */
@@ -114,4 +158,6 @@ export async function dropOldIconFiles(current: ReadonlySet<string>): Promise<vo
 export function resetIconFilesForTests(): void {
   pictures.clear();
   loads.clear();
+  asked.clear();
+  next.clear();
 }

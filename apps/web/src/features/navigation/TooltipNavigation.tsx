@@ -98,7 +98,9 @@ import {
   placeAnchored,
   visibleArea,
 } from '../../ui/anchorPlacement';
-import { FinderIcon } from './FinderIcon';
+import { expectIcons } from '../../services/iconFiles';
+import { afterPaint, FinderIcon } from './FinderIcon';
+import { stepIcons } from './stepIcons';
 import { useCategoryIcons } from './useCategoryIcons';
 import {
   FinderField,
@@ -722,6 +724,27 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const entry: Entry = { hash, group: place.group };
   const position = categoryPosition(entry, scope.list, scope.index);
   useCategoryIcons(data, sections, selectedCategory);
+  useEffect(() => {
+    if (selecting || queueMode || !position.index || selectedCategory?.id.startsWith('globals-'))
+      return;
+    let active = true;
+    afterPaint(() => {
+      if (active)
+        expectIcons(stepIcons(data, scope.list, position.index - 1, grouped, place.group));
+    });
+    return () => {
+      active = false;
+    };
+  }, [
+    data,
+    scope.list,
+    position.index,
+    grouped,
+    place.group,
+    queueMode,
+    selectedCategory?.id,
+    selecting,
+  ]);
   const current = useRef({
     pathname: location.pathname,
     search: location.search,

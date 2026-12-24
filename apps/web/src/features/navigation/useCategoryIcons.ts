@@ -27,9 +27,10 @@ export function useCategoryIcons(
       if (!all.size) return;
       const at = open ? sections.indexOf(open) : -1;
       const near = at < 0 ? [] : [open, sections[at + 1], sections[at - 1]];
-      void loadIconFiles(new Set(near.flatMap((section) => filesOf(section, categories))))
-        .then(() => (live && !sparesData() ? loadIconFiles(all) : undefined))
-        .then(() => dropOldIconFiles(all));
+      const names = near.flatMap((section) => filesOf(section, categories));
+      void loadIconFiles(sparesData() ? names : [...names, ...all]).then((complete) =>
+        complete ? dropOldIconFiles(all) : undefined,
+      );
     });
     return () => {
       live = false;
