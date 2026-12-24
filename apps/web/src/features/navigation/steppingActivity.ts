@@ -244,15 +244,14 @@ export function settleStepping() {
 }
 
 const pendingSteps = new Set<() => void>();
-/** A finder's own way to write its pending step into the history. Returns the way to take it back. */
+/** A finder's own way to end its pending step. Returns the way to take it back. */
 export function onEndStep(end: () => void) {
   pendingSteps.add(end);
   return () => void pendingSteps.delete(end);
 }
 /**
- * Writes a pending step into the history at once. Call it right before a navigation from code: the
- * step's own timer would otherwise bring its entry back a moment later. Links need no call, the
- * finder sees their click.
+ * Ends a pending step. Call it right before a navigation from code: the step's own timer would
+ * otherwise bring its entry back a moment later. Links need no call, the finder sees their click.
  */
 export function endStep() {
   for (const end of pendingSteps) end();

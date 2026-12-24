@@ -145,7 +145,6 @@ import {
   pendingVisit,
   queueEdges,
   queueStepTarget,
-  rememberOrigin,
   rememberStep,
   stepStateFor,
   useQueueStepper,
@@ -764,12 +763,16 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     search: location.search,
     state: location.state as unknown,
   };
-  // Stepping lands and commits plain paths; a route a worklist gesture stepped to (and the
-  // gesture's origin) keeps its queue visit in the history entry's state. Landings flush; the
-  // commit first restores the origin (replace, no flush), then pushes the destination.
-  const go = (target: string, options: { replace: boolean; flushSync?: boolean }) => {
-    const saved = stepStateFor(target, options.replace && !options.flushSync);
-    navigateRef.current(target, saved ? { ...options, state: saved.state } : options);
+  // Stepping lands plain paths; a route a worklist gesture stepped to keeps its queue visit in the
+  // history entry's state. The first route of a gesture adds its history entry (stepping.replaces).
+  // Landings flush; the end of a gesture, which says itself whether to replace, does not.
+  const go = (target: string, replace?: boolean) => {
+    if (`${current.current.pathname}${current.current.search}` === target) return;
+    navigateRef.current(target, {
+      replace: replace ?? stepping.replaces(),
+      flushSync: replace === undefined,
+      state: stepStateFor(target)?.state,
+    });
   };
   const goRef = useRef(go);
   goRef.current = go;
@@ -801,14 +804,14 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const selectionPopup = useRef<HTMLDivElement>(null);
   const openRef = useRef(open);
   openRef.current = open;
+  const leftState = useRef<unknown>(null);
   const [stepping] = useState(() =>
     createStepping(
       (target, options) => {
-        if (!options.flushSync) return goRef.current(target, options);
+        if (!options.flushSync) return goRef.current(target, options.replace);
         flushSync(() => publishSteppingTarget(target, landNewest, resumeNewest));
         // Identity lands now; route work waits when the document is deferred.
-        // A free frame resumes only the newest target. History replaces the
-        // intermediate entry and pushes exactly once at gesture commit.
+        // A free frame resumes only the newest target.
         if (!useSteppingActivity.getState().deferWorkspace) resumeNewest();
       },
       typeof requestAnimationFrame === 'function'
@@ -839,23 +842,23 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
             },
           }
         : undefined,
+      // Only where both entries are the same: a list step back onto a queue's item is not.
+      () => {
+        if (JSON.stringify(leftState.current) === JSON.stringify(current.current.state ?? null))
+          navigateRef.current(-1);
+      },
     ),
   );
   const landNewest = useCallback(() => {
-    const land = (target: string, options: { replace: boolean; flushSync?: boolean }) => {
-      if (`${current.current.pathname}${current.current.search}` !== target)
-        goRef.current(target, options);
-    };
-    if (stepping.target) stepping.flush(land);
+    if (stepping.target) stepping.flush((target) => goRef.current(target));
     else {
       const target = useSteppingActivity.getState().target;
-      if (target) land(target, { replace: true, flushSync: true });
+      if (target) goRef.current(target);
     }
   }, [stepping]);
   const resumeNewest = useCallback(() => {
     const target = stepping.target ?? useSteppingActivity.getState().target;
-    if (target && `${current.current.pathname}${current.current.search}` !== target)
-      goRef.current(target, { replace: true, flushSync: true });
+    if (target) goRef.current(target);
   }, [stepping]);
   const [wheelStepper] = useState(createWheelStepper);
   const step = useRef<(direction: number) => boolean>(() => false);
@@ -884,8 +887,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       return false;
     }
     if (!stepping.target && useSteppingActivity.getState().target === undefined) clearStepStates();
-    const here = `${current.current.pathname}${current.current.search}`;
-    if (state !== undefined && target.from === here) rememberOrigin(here, current.current.state);
+    if (!stepping.target) leftState.current = current.current.state ?? null;
     rememberStep(target.to.path, state);
     stepping.step(target.from, target.to.path);
     pulseStepping(landNewest, resumeNewest);

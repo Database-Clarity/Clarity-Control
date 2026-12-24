@@ -12,6 +12,7 @@ import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { setUnsavedWork } from '../../stores/leaveGuard';
 import { useSettingsStore } from '../../stores/settings';
+import { useSavedWorklists } from '../queue/worklists';
 
 vi.mock('../../services/save/SavePanel', () => ({
   SavePanel: () => null,
@@ -33,6 +34,11 @@ vi.mock('../editor', () => ({
     editor.open = props.onOpenTooltip;
     return null;
   },
+}));
+const worklist = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock('../queue/worklists', async (original) => ({
+  ...(await original<typeof import('../queue/worklists')>()),
+  loadWorklist: worklist.load,
 }));
 vi.mock('../preview', () => ({ PreviewColumn: () => null, TooltipPreview: () => null }));
 vi.mock('../compendium/CompendiumPanel', () => ({ CompendiumPanel: () => null }));
@@ -99,12 +105,12 @@ async function mount(path = '/t/100') {
     root!.render(<RouterProvider router={router} />);
   });
 }
-async function shiftWheel() {
+async function shiftWheel(deltaY = 100) {
   const event = new WheelEvent('wheel', {
     bubbles: true,
     cancelable: true,
     shiftKey: true,
-    deltaY: 100,
+    deltaY,
   });
   await act(async () => host.dispatchEvent(event));
   await act(async () => {
@@ -248,6 +254,90 @@ describe('opening a definition within a second of a step', () => {
     expect(route()).toBe('/t/101');
     await act(async () => router.navigate(-1));
     expect(route()).toBe('/t/100');
+  });
+});
+
+describe('the history within a second of a step', () => {
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  // The browser reports its own Back, which the memory router does not.
+  const back = () =>
+    act(async () => {
+      await router.navigate(-1);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+
+  it('Back returns to the entry stepped from, once', async () => {
+    await mount('/t/100');
+    await act(async () => router.navigate('/t/101'));
+    await shiftWheel();
+    expect(route()).toBe('/t/102');
+    await back();
+    expect(route()).toBe('/t/101');
+    await wait(1200);
+    expect(route()).toBe('/t/101');
+    await back();
+    expect(route()).toBe('/t/100');
+  });
+
+  it('an entry opened before the step has shown comes after both', async () => {
+    await mount();
+    await press('ArrowDown');
+    expect(route()).toBe('/t/100');
+    await act(async () => editor.open({ type: 'tooltip', hash: 102, lang: 'en', line: 1 }));
+    await wait(1200);
+    expect(route()).toBe('/t/102');
+    await back();
+    expect(route()).toBe('/t/101');
+    await back();
+    expect(route()).toBe('/t/100');
+  });
+
+  it('is as after the second when the leave guard refuses meanwhile', async () => {
+    await mount();
+    await shiftWheel();
+    expect(route()).toBe('/t/101');
+    await act(async () => setUnsavedWork({ what: 'a change', keeps: (to) => to === '/t/101' }));
+    await wait(1200);
+    expect(dialog()).toBeNull();
+    await act(async () => setUnsavedWork(null));
+    await back();
+    expect(route()).toBe('/t/100');
+  });
+
+  it('a saved worklist that is still loading when the second ends opens', async () => {
+    const list = { id: 'w', name: 'Mine', items: [{ hash: 102, name: '' }] };
+    let loaded!: (value: typeof list) => void;
+    worklist.load.mockReturnValue(new Promise<typeof list>((resolve) => (loaded = resolve)));
+    await mount();
+    await act(async () =>
+      useSavedWorklists.setState({
+        lists: [{ ...list, items: [] }],
+        index: { w: { id: 'w', name: 'Mine', count: 1, revision: 'r', updatedAt: 1 } },
+      }),
+    );
+    await shiftWheel();
+    const button = (text: string) =>
+      [...document.querySelectorAll('button')].find((item) => item.textContent === text);
+    await click(button('Worklists'));
+    await click(button('Open'));
+    await wait(1200);
+    expect(route()).toBe('/t/101');
+    await act(async () => loaded(list));
+    expect(route()).toBe('/t/102');
+  });
+
+  it('a step back to where the gesture began leaves no entry', async () => {
+    await mount('/t/102');
+    await act(async () => router.navigate('/t/100'));
+    await shiftWheel();
+    await shiftWheel(-100);
+    await wait(1200);
+    expect(route()).toBe('/t/100');
+    await back();
+    expect(route()).toBe('/t/102');
   });
 });
 
