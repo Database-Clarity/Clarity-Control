@@ -115,18 +115,19 @@
   display: flex;
   align-items: stretch;
   gap: 0.25rem;
-  // Hundreds of rows, each with a checkbox: rows out of view skip layout and paint (an opened
-  // list costs what it shows). Leave restores the scroll by the first row in view, so the estimate
-  // only has to be close; `auto` keeps a row's real height once it has been shown.
-  content-visibility: auto;
-  contain-intrinsic-size: auto 2.75rem;
+  // A scrolled row does not lay out or paint the others again.
+  contain: layout style paint;
   > .row {
     flex: 1 1 auto;
     min-width: 0;
   }
 }
 // A row whose checkbox has not joined yet keeps its place (the checkbox column's width and gap).
+// Out of view it also skips layout and paint, so an opened list costs what it shows. Only until
+// then: while a list scrolls, watching hundreds of such rows costs more than laying them out once.
 .checkPending {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2.75rem;
   padding-left: calc(1.75rem + 0.25rem);
 }
 @include theme.mobile-or-coarse {
