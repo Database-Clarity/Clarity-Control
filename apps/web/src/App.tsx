@@ -73,10 +73,11 @@ const loadGalleryFrame = () =>
 const GalleryFrame = () => <AppLazyPage load={loadGalleryFrame} />;
 // The Reports page (role holders; spec r1128-reports-list-design): its own lazy chunk, never
 // preloaded, so nothing of it loads with the editor.
-const loadReportsQueuePage = () =>
+const loadReportsQueuePage = workspacePage(() =>
   import('./features/reports/queue/ReportsQueuePage').then((module) => ({
     default: module.ReportsQueuePage,
-  }));
+  })),
+);
 const ReportsQueuePage = () => <AppLazyPage load={loadReportsQueuePage} />;
 const ReportPage = () => (
   <AppLazyPage load={() => import('./features/reports/public/ReportPublicPage')} />
