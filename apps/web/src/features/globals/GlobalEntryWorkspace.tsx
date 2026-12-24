@@ -27,6 +27,7 @@ import {
   RightPaneTabsContext,
   type RightPaneTabs,
 } from '../../ui/RightPane';
+import { useSteppingActivity } from '../navigation/steppingActivity';
 import { TooltipPreview } from '../preview/TooltipPreview';
 import { ShellSlot } from '../navigation/ShellSlots';
 import { useShellColumn } from '../navigation/ShellColumnContext';
@@ -170,6 +171,10 @@ function Workspace({
   function write(text: string) {
     if (base) useDraftStore.getState().editAt(openId, base, lang, text, author);
   }
+  // The finder already names another entry: this one's text goes (see TooltipPage.module.scss).
+  const otherEntry = useSteppingActivity(
+    ({ target }) => target !== undefined && target.split(/[/?]/)[2] !== openId,
+  );
   const [actionsOpen, setActionsOpen] = useState(false);
   const [created, setCreated] = useState(emptyGlobal);
   const query = params.get('q') ?? '';
@@ -272,7 +277,11 @@ function Workspace({
   const paneTabs = useMemo<RightPaneTabs>(
     () => ({
       label: 'Global pane',
-      tabs: paneViews.map(([id, label]) => ({ id, label })),
+      tabs: paneViews.map(([id, label]) =>
+        id === 'usages' && uses
+          ? { id, label: 'Usages', suffix: <span data-entry-text> {allRows.length}</span> }
+          : { id, label },
+      ),
       active: shownTab,
       onSelect: (id) => {
         if (disabled) return;
@@ -387,7 +396,7 @@ function Workspace({
   const notices = (
     <>
       {global.archive && (
-        <div className={styles.notice}>
+        <div className={styles.notice} data-entry-text>
           <span role="status">This global is removed when you save.</span>
           <button
             type="button"
@@ -400,10 +409,14 @@ function Workspace({
         </div>
       )}
       {global.text[lang] === undefined && (
-        <p className={styles.notice}>No definition in this language. Saving adds it.</p>
+        <p className={styles.notice} data-entry-text>
+          No definition in this language. Saving adds it.
+        </p>
       )}
       {kind === 'variables' && global.text[lang]?.text === '' && (
-        <p className={styles.notice}>Explicit empty variable value.</p>
+        <p className={styles.notice} data-entry-text>
+          Explicit empty variable value.
+        </p>
       )}
     </>
   );
@@ -470,7 +483,7 @@ function Workspace({
         ) : shownTab === 'translations' ? (
           <div className={styles.paneBody}>
             <h2>English source</h2>
-            <pre>{global.text.en?.text ?? 'No English definition.'}</pre>
+            <pre data-entry-text>{global.text.en?.text ?? 'No English definition.'}</pre>
             {lang !== 'en' && <p>Previous English source unavailable.</p>}
             <ul className={styles.translations}>
               {languages.map((value) => (
@@ -482,7 +495,7 @@ function Workspace({
                   >
                     {languageLabel(value)}
                   </button>
-                  <span>
+                  <span data-entry-text>
                     {!global.text[value]
                       ? 'Missing'
                       : global.text[value]?.text !== base.text[value]?.text
@@ -531,19 +544,19 @@ function Workspace({
               ))}
             </div>
             {!uses ? (
-              <p role="status">
+              <p role="status" data-entry-text>
                 {entry ? usageError || 'Finding usages…' : 'Usages show once this global is saved.'}
               </p>
             ) : (
               !shownRows.length && (
-                <p>
+                <p data-entry-text>
                   {query || category || usageLang
                     ? 'No matching usages. Clear the filters to restore them.'
                     : 'Not used by any tooltip.'}
                 </p>
               )
             )}
-            <ul ref={usageList} className={styles.consumers}>
+            <ul ref={usageList} className={styles.consumers} data-entry-text>
               {shownRows.map((row) => (
                 <li key={row.key} data-global-usage={row.key}>
                   <Link
@@ -583,7 +596,7 @@ function Workspace({
   );
 
   return (
-    <article className={`${page.page} ${styles.entry}`}>
+    <article className={`${page.page} ${styles.entry}`} data-other-entry={otherEntry || undefined}>
       <h1 className={page.srOnly}>{name}</h1>
       <VariantWorkspace
         tooltip={openId}
@@ -595,7 +608,9 @@ function Workspace({
       />
       {column && (
         <ShellSlot name="left">
-          <div className={page.leftStack}>{left}</div>
+          <div className={page.leftStack} data-other-entry={otherEntry || undefined}>
+            {left}
+          </div>
         </ShellSlot>
       )}
     </article>

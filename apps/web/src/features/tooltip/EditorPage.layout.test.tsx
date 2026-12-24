@@ -497,6 +497,11 @@ it("hides the page's own text from the frame that names another entry until its 
   await name('/t/20', false);
   expect(editors()[0].textContent).toBe('Next text');
   expect(hidden()).toBe(false);
+  // A step onto a global.
+  await name('/globals/g_other');
+  expect(hidden()).toBe(true);
+  await name(undefined);
+  expect(hidden()).toBe(false);
   // A step that is taken back shows the page again.
   await name('/t/10');
   expect(hidden()).toBe(true);
