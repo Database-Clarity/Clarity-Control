@@ -27,6 +27,8 @@ let previousFrameWork = 0;
 let workspaceWork = 0;
 /** What the last document cost, kept between gestures: the best guess for the next one. */
 let documentWork = 0;
+/** The last header overran a frame, or the last document took two: this machine is slow. */
+const slowFrames = () => previousFrameWork > 16 || documentWork > 32;
 let lastInputAt = -Infinity;
 let fastInput = false;
 let burst = false;
@@ -219,8 +221,7 @@ export function beginSteppingFrame() {
   const deferWorkspace =
     firstFrame ||
     inputPending() ||
-    ((previousFrameWork > 16 || workspaceWork > 16 || fastInput) &&
-      started - lastInputAt < admissionGap());
+    ((slowFrames() || workspaceWork > 16 || fastInput) && started - lastInputAt < admissionGap());
   setActivity({ active: true, deferWorkspace });
   const first = firstFrame;
   return () => {
@@ -231,11 +232,7 @@ export function beginSteppingFrame() {
     // next frame free of document work, and the gesture open, so a fast gesture's second packet
     // is not queued behind a document it would skip. A single notch gets its document one frame
     // later.
-    if (
-      first &&
-      (previousFrameWork > 16 || documentWork > 32) &&
-      useSteppingActivity.getState().deferWorkspace
-    ) {
+    if (first && slowFrames() && useSteppingActivity.getState().deferWorkspace) {
       holdFirstDocument = true;
       extendQuiet(24);
     }
