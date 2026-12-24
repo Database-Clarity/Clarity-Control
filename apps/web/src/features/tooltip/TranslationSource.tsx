@@ -143,7 +143,7 @@ export function TranslationSource({
           {content}
         </NumberEnglishSource>
       ) : (
-        content()
+        <div data-entry-text>{content()}</div>
       )}
     </RightPane>
   );

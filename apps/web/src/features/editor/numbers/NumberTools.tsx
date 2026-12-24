@@ -103,7 +103,9 @@ export const NumberStatus = memo(function NumberStatus({
       onClick={onOpen}
     >
       <span className={statusStyles.long}>Numbers </span>
-      {used}/{state.source.slots.length}
+      <span data-entry-text>
+        {used}/{state.source.slots.length}
+      </span>
       {state.message && (
         <span role="status" ref={message} className={styles.message}>
           {state.message}
@@ -146,7 +148,9 @@ export const NumberStrip = memo(function NumberStrip({
         onMouseDown={(event) => event.preventDefault()}
         onClick={onOpen}
       >
-        {state.source.slots.length - slots.length}/{state.source.slots.length}
+        <span data-entry-text>
+          {state.source.slots.length - slots.length}/{state.source.slots.length}
+        </span>
       </button>
     );
   return (
@@ -169,6 +173,7 @@ export const NumberStrip = memo(function NumberStrip({
           key={slot.id}
           className={rowStyles.button}
           data-number-chip={slot.id}
+          data-entry-text
           title={[
             numberContext(slot),
             slot.breadcrumb,

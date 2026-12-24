@@ -134,6 +134,7 @@ import {
   mayRestOn,
   recordSteppingWorkspaceWork,
   settleStepping,
+  steppingTargetHash,
   useSteppingActivity,
 } from '../navigation/steppingActivity';
 import { LivePreviewIdentity, previewIdentityFor } from '../preview/LivePreviewIdentity';
@@ -161,6 +162,36 @@ const StillCompendium = memo(SteppingCompendium);
 
 /** The entry whose preview was painted last. */
 type PreviewPaint = StoreApi<{ hash: number }>;
+
+/**
+ * Whether the header already names another entry than `hash`, whose document is still on the page.
+ * An element with `data-other-entry` then hides the entry's own text and keeps its place (see
+ * TooltipPage.module.scss), so no old text is ever under the new name.
+ */
+const useOtherEntry = (hash: number, steps: boolean) =>
+  useSteppingActivity((state) => {
+    const named = steps ? steppingTargetHash(state.target) : undefined;
+    if (named === undefined) return false;
+    const data = useDataStore.getState().data;
+    return (data ? canonicalHash(named, data) : named) !== hash;
+  });
+
+/** The preview and the rows under it, in the shell's left column. */
+function LeftStack({
+  hash,
+  steps,
+  children,
+}: {
+  hash: number;
+  steps: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className={styles.leftStack} data-other-entry={useOtherEntry(hash, steps) || undefined}>
+      {children}
+    </div>
+  );
+}
 
 /**
  * A panel that pauses while the page steps, told by its `flag` prop. It asks for that itself, so
@@ -291,6 +322,7 @@ function TooltipPageContent({
     data && !readOnly
       ? canonicalHash(hashOverride ?? addressHash(route.parameter), data)
       : (hashOverride ?? Number(route.parameter));
+  const otherEntry = useOtherEntry(hash, hashOverride === undefined);
   // Keep the workspace context stable while its document is retained. The
   // header leaf subscribes to urgent targets without propagating through it.
   const identity = useMemo(() => previewIdentityFor(hash, data, readOnly), [hash, data, readOnly]);
@@ -298,6 +330,7 @@ function TooltipPageContent({
     <LivePreviewIdentity.Provider value={identity}>
       <article
         className={styles.page}
+        data-other-entry={otherEntry || undefined}
         aria-busy={
           route !== current ||
           (targetHash !== undefined && targetHash !== Number(route.parameter)) ||
@@ -1307,12 +1340,12 @@ function TooltipWorkspace({
       />
       {hosted && (
         <ShellSlot name="left">
-          <div className={styles.leftStack}>
+          <LeftStack hash={hash} steps={steps}>
             <div ref={previewHost} className={styles.previewBody}>
               {previews}
             </div>
             {rows}
-          </div>
+          </LeftStack>
         </ShellSlot>
       )}
     </>
@@ -1384,7 +1417,11 @@ function PaintedReports({
 function NoteRow({ text, actions }: { text: string; actions?: ReactNode }) {
   return (
     <PanelRow
-      label={<span title={text}>{text}</span>}
+      label={
+        <span title={text} data-entry-text>
+          {text}
+        </span>
+      }
       actions={actions}
       className={styles.noteRow}
     />
