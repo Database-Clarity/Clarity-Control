@@ -255,8 +255,10 @@ export function jumpTo(target: string, navigate: () => void) {
   cancelActivityFrame();
   activityFrame = requestAnimationFrame(() => {
     activityFrame = undefined;
-    // A timer started in a frame runs after that frame's paint.
-    if (!holds.size) armQuiet(0);
+    // A timer started in a frame runs after that frame's paint. A key still held from stepping
+    // keeps the gesture open, so there the text comes as in a step.
+    if (holds.size) catchUp();
+    else armQuiet(0);
   });
 }
 

@@ -21,7 +21,7 @@ import { setUnsavedWork } from '../../stores/leaveGuard';
 import { ShellOverlay } from './ShellOverlay';
 import { ShellSlot, ShellSlotHost, ShellSlotsProvider } from './ShellSlots';
 import { picker } from './finderPicker.testUtils';
-import { jumpTo, beginSteppingFrame, disposeSteppingActivity, holdSteppingKey, mayRestOn, publishSteppingTarget, pulseStepping, recordSteppingWorkspaceWork, settleStepping, useSteppingActivity } from './steppingActivity';
+import { beginSteppingFrame, disposeSteppingActivity, holdSteppingKey, jumpTo, mayRestOn, publishSteppingTarget, pulseStepping, recordSteppingWorkspaceWork, settleStepping, useSteppingActivity } from './steppingActivity';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TooltipPreview } from '../preview/TooltipPreview';
 import { editorName, exoticPiece, listName, navigationGroups, sharesAllOwners } from './catalog';
@@ -2129,6 +2129,44 @@ describe('a first frame that overran a frame', () => {
     nextFrame();
     vi.advanceTimersByTime(1);
     expect(useSteppingActivity.getState()).toMatchObject({ active: false, target: undefined });
+  });
+
+  it('shows the text of a jump while a stepping key is still held', () => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const release = holdSteppingKey('ArrowDown');
+    settleStepping();
+    jumpTo('/t/20', vi.fn());
+    expect(useSteppingActivity.getState().deferWorkspace).toBe(true);
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
+    release();
+    vi.advanceTimersByTime(40);
+    expect(useSteppingActivity.getState()).toMatchObject({ active: false, target: undefined });
+  });
+
+  it.each([
+    ['settled', settleStepping],
+    ['disposed', disposeSteppingActivity],
+  ])('leaves nothing behind when a jump is %s before its text', (_, end) => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const removed = vi.spyOn(window, 'removeEventListener');
+    const added = vi.spyOn(window, 'addEventListener');
+    jumpTo('/t/20', vi.fn());
+    nextFrame();
+    const listeners = added.mock.calls.length;
+    end();
+    expect(useSteppingActivity.getState()).toMatchObject({
+      active: false,
+      deferWorkspace: false,
+      target: undefined,
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(listeners).toBeGreaterThan(0);
+    for (const [type, listener] of added.mock.calls)
+      expect(removed.mock.calls.some((call) => call[0] === type && call[1] === listener)).toBe(true);
   });
 
   it('goes back to the name alone once a shared first frame overran', () => {
