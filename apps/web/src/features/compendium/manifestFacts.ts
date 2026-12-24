@@ -4,25 +4,40 @@ export { manifestFactsSchema, type ManifestFacts } from './manifestFactsSchema';
 
 // This checked-in asset is validated by Vite before a build is emitted. Its module is
 // shared by every consumer; do not repeatedly validate and clone it on page startup.
-const bundledFacts = {} as ManifestFacts;
-let loading: Promise<void> | undefined;
+let loaded: ManifestFacts | undefined;
+function facts(): ManifestFacts {
+  if (!loaded) throw new Error('The item facts were read before they were loaded.');
+  return loaded;
+}
+const bundledFacts: ManifestFacts = {
+  get source() {
+    return facts().source;
+  },
+  get items() {
+    return facts().items;
+  },
+};
 
+let loading: Promise<void> | undefined;
 /**
- * Fills the facts in. The page shows its frame without them; whatever shows data waits here first
- * (stores/data.ts, and the UI gallery in App.tsx).
+ * The page shows its frame without the facts. Whatever shows data waits here first (stores/data.ts,
+ * and the UI gallery in App.tsx).
  */
 export function manifestFactsLoaded(): Promise<void> {
   loading ??= import('./manifest-facts.json').then(
-    ({ default: facts }) => void Object.assign(bundledFacts, facts),
-    (error: unknown) => {
-      loading = undefined; // The next load of the data asks again.
-      throw error;
+    (module) => void (loaded = module.default as ManifestFacts),
+    (cause: unknown) => {
+      loading = undefined; // Retry asks again.
+      // Browsers word this in their own ways; `errorMessage` knows this one.
+      throw new TypeError('Failed to fetch', { cause });
     },
   );
   return loading;
 }
-// A worker or a test shows no frame: its modules find the facts ready.
-if (typeof document === 'undefined' || import.meta.env.MODE === 'test') await manifestFactsLoaded();
+const started = manifestFactsLoaded();
+// Workers and tests have no frame to show: their modules find the facts here.
+if (typeof document === 'undefined' || import.meta.env.MODE === 'test') await started;
+else started.catch(() => {}); // The data load reports it.
 
 export function loadManifestFacts(input?: unknown): ManifestFacts {
   return input === undefined ? bundledFacts : manifestFactsSchema.parse(input);
