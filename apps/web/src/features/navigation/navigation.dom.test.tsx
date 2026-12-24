@@ -21,7 +21,7 @@ import { setUnsavedWork } from '../../stores/leaveGuard';
 import { ShellOverlay } from './ShellOverlay';
 import { ShellSlot, ShellSlotHost, ShellSlotsProvider } from './ShellSlots';
 import { picker } from './finderPicker.testUtils';
-import { beginSteppingFrame, disposeSteppingActivity, holdSteppingKey, publishSteppingTarget, pulseStepping, recordSteppingWorkspaceWork, settleStepping, useSteppingActivity } from './steppingActivity';
+import { beginSteppingFrame, disposeSteppingActivity, holdSteppingKey, mayRestOn, publishSteppingTarget, pulseStepping, recordSteppingWorkspaceWork, settleStepping, useSteppingActivity } from './steppingActivity';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TooltipPreview } from '../preview/TooltipPreview';
 import { editorName, exoticPiece, listName, navigationGroups, sharesAllOwners } from './catalog';
@@ -2046,6 +2046,27 @@ describe('a first frame that overran a frame', () => {
     vi.advanceTimersByTime(16);
     nextFrame();
     expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
+  });
+
+  it.each([
+    ['lets the pane follow a single step after a rest', 5, true],
+    ['keeps the pane waiting when the document took longer than a frame', 20, false],
+  ])('%s', (_, cost, follows) => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const work = useSteppingActivity.subscribe((state, before) => {
+      if (before.deferWorkspace && !state.deferWorkspace && state.active)
+        vi.advanceTimersByTime(cost);
+    });
+    vi.advanceTimersByTime(300);
+    pulseStepping();
+    beginSteppingFrame()();
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    work();
+    const state = useSteppingActivity.getState();
+    expect(state).toMatchObject({ active: true, deferWorkspace: false });
+    expect(mayRestOn(state, 20)).toBe(follows);
   });
 
   it('does not hold after a cheap first frame', () => {

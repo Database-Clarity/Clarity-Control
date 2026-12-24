@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/auth';
+import { TabLabel } from '../../navigation/TabLabel';
 import {
   openPairs,
   refreshReportsIndex,
@@ -95,7 +96,7 @@ export function ReportsEntryView({
               : `Reports, ${count} with open reports`
         }
       >
-        Reports
+        <TabLabel>Reports</TabLabel>
         {/* A badge only when there is something to say: no reserved space while loading or at 0. */}
         {(failed || count > 0) && (
           <span className={badgeClassName} aria-hidden="true">

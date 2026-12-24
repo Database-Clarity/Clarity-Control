@@ -32,6 +32,7 @@ const slowFrames = () => previousFrameWork > 16 || documentWork > 32;
 let lastInputAt = -Infinity;
 let fastInput = false;
 let burst = false;
+let firstStep = false;
 let firstFrame = false;
 let holdFirstDocument = false;
 let activityFrame: number | undefined;
@@ -163,6 +164,8 @@ function extendQuiet(room: number) {
 const holds = new Map<symbol, () => void>();
 export function pulseStepping(land?: () => void, resume?: () => void) {
   const continuing = burst;
+  const now = performance.now();
+  firstStep = !continuing && now - lastInputAt > 250;
   if (!continuing) {
     firstFrame = true;
     workspaceWork = previousFrameWork = 0;
@@ -175,7 +178,6 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
   if (resume) resumeLatest = resume;
   burst = true;
   holdFirstDocument = false;
-  const now = performance.now();
   fastInput = continuing && now - lastInputAt < 12;
   lastInputAt = now;
   cancelCatchUp();
@@ -195,6 +197,21 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
   clearTimeout(quiet);
   quiet = undefined;
   if (!holds.size) armQuiet(now + 40);
+}
+
+/**
+ * Whether the gesture may well end on this entry: one step after a rest, and its document shows.
+ * The Compendium pane then follows the preview without waiting for the quiet that ends the gesture.
+ * A second step takes that back with its first frame. Steady turning waits for the quiet each time.
+ * So does a machine whose document took longer than a frame: the pane would hold up the next step.
+ */
+export function mayRestOn(state: SteppingActivity, hash: number) {
+  return (
+    firstStep &&
+    !slowFrames() &&
+    !state.deferWorkspace &&
+    (state.target === undefined || state.target.split(/[/?]/)[2] === String(hash))
+  );
 }
 
 export function settleStepping() {
@@ -310,7 +327,7 @@ export function disposeSteppingActivity() {
   resumeLatest = undefined;
   previousFrameWork = workspaceWork = documentWork = 0;
   lastInputAt = -Infinity;
-  fastInput = firstFrame = false;
+  fastInput = firstStep = firstFrame = false;
   setActivity({ active: false, deferWorkspace: false });
   useSteppingActivity.setState({ target: undefined });
 }

@@ -132,6 +132,7 @@ import { GroupRemoveControl } from './GroupRemoveControl';
 import styles from './TooltipPage.module.scss';
 import {
   jumpTo,
+  mayRestOn,
   recordSteppingWorkspaceWork,
   settleStepping,
   useSteppingActivity,
@@ -155,6 +156,9 @@ interface WorkspaceRoute {
   navigate: ReturnType<typeof useNavigate>;
 }
 const StableWorkspace = memo(TooltipWorkspace);
+// Neither follows the text being typed.
+const StillManifestText = memo(ManifestTextRow);
+const StillCompendium = memo(SteppingCompendium);
 
 /** The entry whose preview was painted last. */
 type PreviewPaint = StoreApi<{ hash: number }>;
@@ -168,10 +172,10 @@ function pausing<Props extends object, Flag extends keyof Props>(
   Panel: ComponentType<Props>,
   flag: Flag,
 ) {
-  return function PausingPanel({ steps, ...props }: Omit<Props, Flag> & { steps: boolean }) {
+  return memo(function PausingPanel({ steps, ...props }: Omit<Props, Flag> & { steps: boolean }) {
     const paused = useSteppingActivity((state) => steps && state.documentStepping);
     return <Panel {...({ ...props, [flag]: paused } as unknown as Props)} />;
-  };
+  });
 }
 const SteppingEditor = pausing(ClarityEditor, 'stepping');
 const SteppingPreview = pausing(PreviewColumn, 'stepping');
@@ -801,7 +805,7 @@ function TooltipWorkspace({
       )}
       {owner && <NoteRow text={owner} />}
       {shared && <NoteRow text={shared} />}
-      <ManifestTextRow hash={activeHash} lang={lang} enhancedHash={shownView?.hash} />
+      <StillManifestText hash={activeHash} lang={lang} enhancedHash={shownView?.hash} />
       {!readOnly && !batchEditing && (
         <SteppingAssociations hash={activeHash} lang={lang} steps={steps} />
       )}
@@ -835,7 +839,7 @@ function TooltipWorkspace({
   ) : readOnly || isShowcase ? null : lang !== 'en' ? (
     <SavedCompendiumPane base={activeBase} name={item?.name} />
   ) : user?.role !== 'translator' ? (
-    <SteppingCompendium
+    <StillCompendium
       base={activeBase}
       hash={hash}
       loading={loading}
@@ -968,8 +972,7 @@ function TooltipWorkspace({
     canPushLive(user) &&
     activeHash > 3;
   // A draft is for an empty tooltip, or for its saved text: never over typed text.
-  const draftable =
-    draftPlace && (/\S/.test(savedEnglish) || !/\S/.test(textOf(activeHash)));
+  const draftable = draftPlace && (/\S/.test(savedEnglish) || !/\S/.test(textOf(activeHash)));
   // Draft with AI: English, an editable text, and a user with AI access (spec 4).
   const aiDraftable =
     !readOnly &&
@@ -1351,9 +1354,12 @@ function SteppingCompendium({
   steps: boolean;
   previewPaint: PreviewPaint;
 }) {
-  // From the gesture's first frame: the pane hides the entry it still shows at once.
-  const active = useSteppingActivity((state) => steps && state.active) || loading;
   const ready = useStore(previewPaint, (state) => state.hash === hash) && !loading;
+  // From the gesture's first frame: the pane hides the entry it still shows at once. After a
+  // single step it follows the preview; a longer gesture shows it at its end.
+  const active =
+    useSteppingActivity((state) => steps && state.active && !(ready && mayRestOn(state, hash))) ||
+    loading;
   const [painted, setPainted] = useState(base);
   // `ready` comes from a task after the preview's paint, so the sheet can start right away.
   useEffect(() => {

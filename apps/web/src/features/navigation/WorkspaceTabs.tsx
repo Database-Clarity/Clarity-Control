@@ -8,6 +8,7 @@ import {
   useCompendiumCount,
 } from '../compendium/CompendiumBadge';
 import { workspaceMenu, workspacePath, type NavLink } from './links';
+import { TabLabel } from './TabLabel';
 import { ShellOverlay } from './ShellOverlay';
 import { AccountPicture, useIdentity } from './IdentityMenu';
 import { GearIcon } from './SettingsButton';
@@ -141,7 +142,7 @@ export function WorkspaceTabsView({
         className={styles.tab}
         aria-current={current === to ? 'page' : undefined}
       >
-        {label}
+        <TabLabel>{label}</TabLabel>
         {to === '/compendium' && badge}
       </Link>
     </li>
@@ -172,7 +173,7 @@ export function WorkspaceTabsView({
                 }
               }}
             >
-              More
+              <TabLabel>More</TabLabel>
               <span className={styles.caret} aria-hidden="true" />
             </button>
             <ShellOverlay
