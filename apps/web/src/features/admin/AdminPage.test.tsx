@@ -513,6 +513,25 @@ describe('Unsaved work in Management', () => {
   const alerts = () =>
     [...document.querySelectorAll('[role=alert]')].map((item) => item.textContent).join(' ');
 
+  it('says in the form, by its buttons, that a snippet was not saved', async () => {
+    vi.mocked(snippetsApi.saveTeamSnippet).mockRejectedValue(new Error('Not today'));
+    await mount('/management/snippets');
+    await click('Edit Editor note');
+    await type(field('Text'), '// changed');
+    await click('Save changes');
+    const alert = document.querySelector('[role=alert]');
+    expect(alert?.textContent).toContain('Not today');
+    expect(document.querySelector('form [role=alert] + div [data-save]')).not.toBeNull();
+    // The list's own actions still answer above the list.
+    await click('Add the starter snippets');
+    expect(alerts()).toContain('Not today');
+    expect(document.querySelector('form [role=alert]')).toBeNull();
+    // Closed, the form takes its message along.
+    await click('Save changes');
+    await click('Cancel');
+    expect(document.querySelector('[role=alert]')).toBeNull();
+  });
+
   it('Reload after a snippet conflict keeps the text and shows the newer version', async () => {
     vi.mocked(snippetsApi.saveTeamSnippet).mockRejectedValue(conflict());
     await mount('/management/snippets');
