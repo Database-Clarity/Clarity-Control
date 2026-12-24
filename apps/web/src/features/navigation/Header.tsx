@@ -1,7 +1,7 @@
 import { WorklistsMenu } from '../queue/WorklistsMenu';
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { workspacePath, type MenuUser, type WorkspaceMenu } from './links';
+import type { MenuUser, WorkspaceMenu } from './links';
 import { sessionToken } from '../../services/session';
 import { useAuthStore } from '../../stores/auth';
 import {
@@ -23,8 +23,8 @@ import styles from './Header.module.scss';
  * The desktop header, 36px: lockup, workspace tabs for the role, the workspace's finder, drafts,
  * the Settings gear, identity. Below 1100px the finder drops to its own 32px band under the bar so the tabs keep
  * their room. The phone has its own header (PhoneHeader). The lockup gives way to the diamond mark
- * (same height) whenever the bar is too tight to leave the finder its room: decided from the
- * measured width of the bar, never from the device.
+ * (same height) whenever the window is too narrow to leave the Editor's finder its room: decided
+ * from the measured tabs, never from the device, and the same on every page.
  */
 export function Header({
   user,
@@ -43,12 +43,11 @@ export function Header({
 }) {
   const compact = useMedia(compactQuery);
   const narrow = useMedia(narrowHeaderQuery);
-  // The tab layout band (which workspaces fold or promote) and the workspace (whether the finder
-  // sits in the bar): the header's settled widths are remembered for each pair.
+  // The tab layout band (which workspaces fold or promote): the header's settled widths are
+  // remembered for each.
   const band = `${+useMedia(laptopQuery)}${+useMedia(driftTabQuery)}${+useMedia(managementTabQuery)}`;
   const bar = useRef<HTMLDivElement>(null);
-  const workspace = workspacePath(pathname);
-  const tight = useTightBar(bar, compact, user, `${band}|${workspace}`, workspace);
+  const tight = useTightBar(bar, compact, user, band);
   return (
     <header className={styles.header} data-compact={compact || undefined}>
       <div ref={bar} className={styles.bar}>
@@ -72,33 +71,24 @@ export function Header({
 const LOCKUP_ASPECT = 5777 / 1020;
 const LOCKUP_HEIGHT_REM = 1.75;
 /**
- * The finder slot holds the category select (12rem) and the field (14rem preferred, 12rem at
- * least) with its position readout: below this the field is under ~14rem.
+ * The Editor's finder needs room for the category, the weapon, activity, or artifact select (12rem
+ * each), the field (12rem at least), and its position readout, or the readout would sit under the
+ * field; the lockup gives way first. It counts on every page and for every category, so the header
+ * never moves when either changes.
  */
-const FINDER_MIN_REM = 25;
-/**
- * With the finder present the slot needs room for the category, the weapon, activity, or artifact select
- * (another 12rem and a gap), the field and the readout, or the readout would sit under the field;
- * the lockup gives way first. It does not depend on the open category, so the header never moves
- * when the category changes.
- */
-const FINDER_MIN_WITH_FINDER_REM = 41;
-const finderSelector = 'section[aria-label="Tooltip navigation"]';
+const FINDER_MIN_REM = 41;
 
 const memoryKey = 'clarity-header-settled:v2';
 /** A header as it settled, in rem: the tabs plus the account end, and the narrowest window that fits the lockup. */
 type Settled = { reserve: number; fits: number };
 /**
  * What the header remembers of the last signed-in account on this device, in rem: the account's
- * role, how its tabs compared with the estimate below, the window's width outside the bar (a
- * scrollbar), which workspaces put the finder in the bar, and the exact widths for each tab band
- * and workspace it settled in.
+ * role, how its tabs compared with the estimate below, and the exact widths for each tab band it
+ * settled in.
  */
 type Memory = {
   account?: { role: string | null; projects: boolean };
   ratio?: number;
-  outside?: number;
-  finder?: Record<string, boolean>;
   exact?: Record<string, Settled>;
 };
 
@@ -113,7 +103,7 @@ function readMemory(): Memory {
 
 /**
  * Header items at a 16px rem with the shipped labels and font (tab, Reports, More; the account end
- * as signed in): the estimate for a band or workspace the account has not settled in yet. Only a
+ * as signed in): the estimate for a band the account has not settled in yet. Only a
  * starting point: the remembered ratio corrects it, and the bar's own measurement decides.
  */
 const ITEM_REM: Record<string, number> = {
@@ -168,13 +158,12 @@ function waitingForAccount(): boolean {
 const eighth = (rem: number) => Math.round(rem * 8) / 8;
 
 /**
- * What the header expects once the account settles, for this band and workspace: the exact widths
- * where it settled before, otherwise the estimate for the remembered (or an editor's) tabs.
+ * What the header expects once the account settles, for this band: the exact widths where it
+ * settled before, otherwise the estimate for the remembered (or an editor's) tabs.
  */
 function useExpected(
   user: MenuUser | null | undefined,
   key: string,
-  workspace: string,
 ): { expected: Settled; estimate: number } {
   const [memory] = useState(readMemory);
   const account = user ?? (memory.account ? menuAccount(memory.account) : DEFAULT_ACCOUNT);
@@ -183,33 +172,19 @@ function useExpected(
   const exact = memory.exact?.[key];
   if (exact) return { expected: exact, estimate };
   const reserve = estimate * (memory.ratio ?? 1);
-  const present = memory.finder?.[workspace] ?? workspace === '/';
-  const finderMin = present ? FINDER_MIN_WITH_FINDER_REM : FINDER_MIN_REM;
-  return {
-    expected: { reserve, fits: (memory.outside ?? 0) + BAR_FIXED_REM + reserve + finderMin },
-    estimate,
-  };
+  return { expected: { reserve, fits: BAR_FIXED_REM + reserve + FINDER_MIN_REM }, estimate };
 }
 
 /** Records the settled header for later landings; writes only when something changed. */
 function remember(
   user: MenuUser,
   key: string,
-  workspace: string,
-  values: {
-    live: number;
-    fits: number;
-    outside: number;
-    present: boolean;
-    estimate: number;
-  },
+  values: { live: number; fits: number; estimate: number },
 ) {
   const memory = readMemory();
   const next: Memory = {
     account: { role: user.role ?? null, projects: Boolean(user.projects?.length) },
     ratio: values.estimate > 0 ? Math.round((values.live / values.estimate) * 1000) / 1000 : 1,
-    outside: eighth(values.outside),
-    finder: { ...memory.finder, [workspace]: values.present },
     exact: { ...memory.exact, [key]: { reserve: eighth(values.live), fits: eighth(values.fits) } },
   };
   const text = JSON.stringify(next);
@@ -222,10 +197,11 @@ function remember(
 }
 
 /**
- * Whether the lockup would leave the finder under its minimum. Measured from the parts that do not
- * depend on the brand (the bar, the tabs, the account end), so switching the artwork can never feed
- * back into the decision. It measures in a resize observer's callback, which comes after the
- * browser lays the bar out and before that frame paints, and renders a change at once.
+ * Whether the lockup would leave the Editor's finder under its minimum. Measured from the parts that
+ * depend on neither the brand nor the page (the window, the tabs, the account end), so switching the
+ * artwork can never feed back into the decision, and going to another page measures nothing. It
+ * measures in a resize observer's callback, which comes after the browser lays the bar out and
+ * before that frame paints, and renders a change at once.
  *
  * Until /me answers, the bar shows the signed-out tabs and Sign in; a returning account then grows
  * the tabs, which used to swap the lockup for the mark one paint after landing. While a stored
@@ -239,9 +215,8 @@ function useTightBar(
   compact: boolean,
   user: MenuUser | null | undefined,
   key: string,
-  workspace: string,
 ): boolean {
-  const plan = useExpected(user, key, workspace);
+  const plan = useExpected(user, key);
   const latest = useRef(plan);
   const [tight, setTight] = useState(() => {
     if (compact || typeof window === 'undefined' || typeof window.matchMedia !== 'function')
@@ -259,7 +234,6 @@ function useTightBar(
       setTight(false);
       return;
     }
-    let present = false;
     const measure = (apply: (next: boolean) => void) => {
       const tabs = element.querySelector('nav');
       const end = element.lastElementChild;
@@ -272,23 +246,18 @@ function useTightBar(
       const brand = element.firstElementChild as HTMLElement | null;
       const brandMargin = brand ? parseFloat(getComputedStyle(brand).marginRight) || 0 : 0;
       const lockup = LOCKUP_HEIGHT_REM * rem * LOCKUP_ASPECT;
-      const fixed = padding + lockup + brandMargin + gap * 3;
+      const fixed = padding + lockup + brandMargin + gap * 3 + FINDER_MIN_REM * rem;
       const live = tabs.getBoundingClientRect().width + end.getBoundingClientRect().width;
-      present = element.querySelector(finderSelector) !== null;
-      const finderMin = (present ? FINDER_MIN_WITH_FINDER_REM : FINDER_MIN_REM) * rem;
       const { loading, user: account } = useAuthStore.getState();
       if (account && !loading) {
-        const outside = window.innerWidth - element.clientWidth;
-        remember(account, key, workspace, {
+        remember(account, key, {
           live: live / rem,
-          fits: (outside + fixed + live + finderMin) / rem,
-          outside: outside / rem,
-          present,
+          fits: (fixed + live) / rem,
           estimate: latest.current.estimate,
         });
       }
       const reserve = waitingForAccount() ? latest.current.expected.reserve * rem : 0;
-      apply(element.clientWidth - fixed - Math.max(live, reserve) < finderMin);
+      apply(window.innerWidth < fixed + Math.max(live, reserve));
     };
     if (typeof ResizeObserver === 'undefined') {
       measure(setTight);
@@ -296,34 +265,24 @@ function useTightBar(
     }
     // Outside React's own work, so the change is rendered before the frame paints.
     const observer = new ResizeObserver(() => measure((next) => flushSync(() => setTight(next))));
+    // Observing afresh reports the parts after the next layout, even at the same size.
     const watch = () => {
-      observer.observe(element);
-      for (const child of element.children) observer.observe(child);
+      observer.disconnect();
+      for (const part of [element.querySelector('nav'), element.lastElementChild])
+        if (part) observer.observe(part);
     };
     watch();
-    // The finder comes and goes with the workspace: measure again, after the next layout, when it
-    // does (observing the bar afresh reports it again even at the same size).
-    const mutations =
-      typeof MutationObserver === 'undefined'
-        ? undefined
-        : new MutationObserver(() => {
-            if ((element.querySelector(finderSelector) !== null) === present) return;
-            observer.disconnect();
-            watch();
-          });
-    mutations?.observe(element, { subtree: true, childList: true });
+    window.addEventListener('resize', watch);
     // The session check settles the tabs and the account end: measure again then, even when
     // nothing resized (expected widths that did not come true).
     const auth = useAuthStore.subscribe((state, previous) => {
-      if (state.loading === previous.loading && state.user === previous.user) return;
-      observer.disconnect();
-      watch();
+      if (state.loading !== previous.loading || state.user !== previous.user) watch();
     });
     return () => {
       observer.disconnect();
-      mutations?.disconnect();
+      window.removeEventListener('resize', watch);
       auth();
     };
-  }, [bar, compact, key, workspace]);
+  }, [bar, compact, key]);
   return tight;
 }
