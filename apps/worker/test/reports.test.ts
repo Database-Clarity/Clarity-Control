@@ -1869,6 +1869,7 @@ describe('reports local D1', () => {
         return db.prepare(sql);
       },
       batch: (statements) => db.batch(statements),
+      exec: (sql) => db.exec(sql),
     };
     const index = async (etag?: string) => {
       reads = 0;
