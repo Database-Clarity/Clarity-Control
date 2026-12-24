@@ -488,11 +488,13 @@ function SaveSession({
     issues: SaveIssue[];
     error: string | null;
   } | null>(null);
+  // The save under way was checked before it was sent, and the data it brings back is new. Asking
+  // again then only holds up "Saved"; a save that fails asks when it ends.
   const validation =
-    validated?.data === data && validated?.key === validationKey ? validated : null;
+    validated?.key === validationKey && (pending || validated.data === data) ? validated : null;
   useEffect(() => {
     let current = true;
-    if (data) {
+    if (data && !pending) {
       void requestSaveValidation(changes, data, fallback, clearing).then(
         (issues) => {
           if (current) setValidated({ data, key: validationKey, issues, error: null });
@@ -506,7 +508,7 @@ function SaveSession({
     return () => {
       current = false;
     };
-  }, [changes, clearing, data, fallback, validationKey]);
+  }, [changes, clearing, data, fallback, pending, validationKey]);
   const denied = hasRecoveryOnlyDraft(changes, review.submitted, data)
     ? recoveryOnlySaveMessage
     : permissionError(changes, user);

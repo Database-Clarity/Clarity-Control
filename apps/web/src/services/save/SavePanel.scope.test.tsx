@@ -194,3 +194,28 @@ it('ignores a completion after closing and validates a later review', async () =
   await open(unwritten, { ...unwritten, associated: [{ hash: 31, kind: 'related' as const }] });
   expect(saveButton().disabled).toBe(false);
 });
+it('checks nothing while a save is under way, and checks again when it fails', async () => {
+  let fail!: (error: Error) => void;
+  mocks.save.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+  mocks.validate.mockResolvedValue([]);
+  await act(async () => root.render(createElement(SaveController)));
+  const next = { ...unwritten, associated: [{ hash: 30, kind: 'related' as const }] };
+  useDraftStore.setState({ drafts: { 123: { base: unwritten, next } } });
+  await open(unwritten, next);
+  await act(async () => saveButton().click());
+  expect(mocks.save).toHaveBeenCalledTimes(1);
+  const before = mocks.validate.mock.calls.length;
+  // As a save that lands does: the data is new while the review is still open.
+  const data = editorData();
+  await act(async () => useDataStore.setState({ data }));
+  expect(mocks.validate).toHaveBeenCalledTimes(before);
+  expect(saveButton().disabled).toBe(true);
+  let complete!: (issues: unknown[]) => void;
+  mocks.validate.mockReturnValue(new Promise((resolve) => (complete = resolve)));
+  await act(async () => fail(new Error('Connection lost')));
+  // The new data has not been checked: no Retry before the answer.
+  expect(mocks.validate.mock.calls.slice(before).map(([, against]) => against)).toEqual([data]);
+  expect(saveButton().disabled).toBe(true);
+  await act(async () => complete([]));
+  expect(saveButton().disabled).toBe(false);
+});
