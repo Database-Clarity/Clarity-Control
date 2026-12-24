@@ -21,7 +21,7 @@ import { setUnsavedWork } from '../../stores/leaveGuard';
 import { ShellOverlay } from './ShellOverlay';
 import { ShellSlot, ShellSlotHost, ShellSlotsProvider } from './ShellSlots';
 import { picker } from './finderPicker.testUtils';
-import { beginSteppingFrame, disposeSteppingActivity, holdSteppingKey, mayRestOn, publishSteppingTarget, pulseStepping, recordSteppingWorkspaceWork, settleStepping, useSteppingActivity } from './steppingActivity';
+import { jumpTo, beginSteppingFrame, disposeSteppingActivity, holdSteppingKey, mayRestOn, publishSteppingTarget, pulseStepping, recordSteppingWorkspaceWork, settleStepping, useSteppingActivity } from './steppingActivity';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TooltipPreview } from '../preview/TooltipPreview';
 import { editorName, exoticPiece, listName, navigationGroups, sharesAllOwners } from './catalog';
@@ -2094,6 +2094,41 @@ describe('a first frame that overran a frame', () => {
     pulseStepping();
     beginSteppingFrame();
     expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: alone });
+  });
+
+  it('shows a jump with its text in one update once a step has shown that both fit', () => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const landed = () => {
+      const { deferWorkspace, target } = useSteppingActivity.getState();
+      return [deferWorkspace, target];
+    };
+    const navigate = vi.fn();
+    // Nothing is known yet: the name goes first, its text right after the paint.
+    jumpTo('/t/20', navigate);
+    expect(landed()).toEqual([true, '/t/20']);
+    expect(navigate).toHaveBeenCalledOnce();
+    nextFrame();
+    vi.advanceTimersByTime(1);
+    expect(landed()).toEqual([false, undefined]);
+    const work = useSteppingActivity.subscribe((state, before) => {
+      if (before.deferWorkspace && !state.deferWorkspace && state.active)
+        vi.advanceTimersByTime(5);
+    });
+    vi.advanceTimersByTime(300);
+    pulseStepping();
+    const finish = beginSteppingFrame();
+    vi.advanceTimersByTime(3);
+    finish();
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    work();
+    settleStepping();
+    jumpTo('/t/30', navigate);
+    expect(landed()).toEqual([false, '/t/30']);
+    nextFrame();
+    vi.advanceTimersByTime(1);
+    expect(useSteppingActivity.getState()).toMatchObject({ active: false, target: undefined });
   });
 
   it('goes back to the name alone once a shared first frame overran', () => {

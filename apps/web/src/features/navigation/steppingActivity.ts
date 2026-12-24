@@ -242,12 +242,12 @@ export function settleStepping() {
 
 /**
  * One deliberate jump to another entry, as a choice in the finder. The header names it in this
- * update; as soon as that has painted, its text and the panels follow in one commit.
+ * update, with its text where both fit into one frame. The rest follows as soon as that has painted.
  * `navigate` must land the route at once (`flushSync`), or the text would wait for a transition.
  */
 export function jumpTo(target: string, navigate: () => void) {
   flushSync(() => {
-    setActivity({ active: true, deferWorkspace: true });
+    setActivity({ active: true, deferWorkspace: !fitsOneFrame() });
     publishSteppingTarget(target, () => undefined);
     navigate();
   });
