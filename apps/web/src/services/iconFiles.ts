@@ -166,9 +166,11 @@ async function prepare(paths: string[], own: string[]): Promise<void> {
     }
     if (performance.now() >= until) until = await rest();
     if (queue !== own) return;
-    const { bytes, type } = pictures.get(path)!;
+    const picture = pictures.get(path);
+    // A damaged one was dropped the first time: it comes from Bungie.
+    if (!picture) continue;
     const image = new Image();
-    image.src = URL.createObjectURL(new Blob([bytes], { type }));
+    image.src = URL.createObjectURL(new Blob([picture.bytes], { type: picture.type }));
     waits.push(
       new Promise((resolve) => {
         image.onload = () => {
