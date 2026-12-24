@@ -297,7 +297,7 @@ export interface FinderGroup {
    */
   id: string;
   label: string;
-  /** An artifact's icon path, from the generator. */
+  /** The icon path of the group's weapon or artifact. */
   icon?: string;
   entries: Entry[];
   index: Map<string, number>;
@@ -392,6 +392,7 @@ export function groupedSection(
     mine.push(id);
     itemGroups.set(item.hash, mine);
     const group = groups.get(id) ?? { id, label, order, icon, items: [] };
+    group.icon ??= icon;
     group.items.push(item);
     groups.set(id, group);
     if (!firstGroup.has(item.hash)) firstGroup.set(item.hash, id);
@@ -403,7 +404,8 @@ export function groupedSection(
       if (!owners.length) add('0', 'No weapon', 0, item);
       for (const owner of owners) {
         const name = entryOwnerLabel(owner, item, data);
-        add(String(nameIds.get(name) ?? owner), name, 0, item);
+        const id = nameIds.get(name) ?? owner;
+        add(String(id), name, 0, item, item.ownerIcons?.[id]);
       }
     }
   } else if (section.grouping === 'artifact') {

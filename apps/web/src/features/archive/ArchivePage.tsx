@@ -14,6 +14,7 @@ import { FinderIcon } from '../navigation/FinderIcon';
 import { DiffView } from '../history/DiffView';
 import { languageLabel } from '../../languageLabels';
 import { tooltipPath } from '../navigation/stepping';
+import { useCategoryIcons } from '../navigation/useCategoryIcons';
 import { archiveCategoryLabel, archiveIdentity, associateArchive, archiveChanges } from './archive';
 import { When } from '../../ui/When';
 import type { ArchiveRestore } from '../queue/sources';
@@ -41,6 +42,7 @@ export function ArchivePage() {
 
 function ArchiveContents() {
   const { data, status, error, load } = useDataStore();
+  useCategoryIcons(data);
   const user = useAuthStore((state) => state.user);
   const { drafts, hydrated, updateDraft, updateDrafts } = useDraftStore();
   const locked = useSaveState((state) => state.locked);

@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import armourIcons from './exotic-armor-icons.json';
 import { act, createContext, createElement, Profiler, useContext, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1364,6 +1363,8 @@ const perk = (hash: number, name: string, extra = {}) => ({
   ...extra,
 });
 
+const contraverse = '/common/destiny2_content/icons/contraverse.jpg';
+
 const aeonOwners = {
   owners: [796577360, 859709617, 1654461647, 2615220262],
   ownerNames: {
@@ -1386,6 +1387,7 @@ const data = {
       itemName: 'Contraverse Hold',
       owners: [1906093346, 3261527845],
       ownerNames: { 1906093346: 'Contraverse Hold', 3261527845: 'Contraverse Hold' },
+      ownerIcons: { 3261527845: '/common/reissue.jpg', 1906093346: contraverse },
     }),
     // Owner-less in the data: only itemHash/itemName name the piece.
     102: perk(102, 'Praxic Lift', { itemHash: 77, itemName: 'Praxic Vestment' }),
@@ -1455,9 +1457,7 @@ describe('exotic armour in the list', () => {
 
 
 describe('exotic armour row icons', () => {
-  const contraverse = `${armourIcons.source.prefix}${(armourIcons.icons as Record<string, string>)['1906093346']}`;
   it('shows the piece icon for one piece and the perk icon for several', () => {
-    expect(contraverse).toMatch(/^\/common\/destiny2_content\/icons\/\w+\.jpg$/);
     expect(exoticArmourRowIcon(data.items[101])).toBe(contraverse);
     expect(exoticArmourRowIcon(data.items[103])).toBe(
       '/common/destiny2_content/icons/perk-103.png',
@@ -1465,7 +1465,13 @@ describe('exotic armour row icons', () => {
     // Owner-less in the data (itemHash only): an unknown piece keeps an empty box.
     expect(exoticArmourRowIcon(data.items[102])).toBe('');
     expect(
-      exoticArmourRowIcon(perk(7, 'Lone', { icon: '/p.png', itemHash: 1906093346 }) as never),
+      exoticArmourRowIcon(
+        perk(7, 'Lone', {
+          icon: '/p.png',
+          itemHash: 1906093346,
+          ownerIcons: { 1906093346: contraverse },
+        }) as never,
+      ),
     ).toBe(contraverse);
     // Other categories keep the row's own icon.
     expect(exoticArmourRowIcon(data.items[20])).toBeUndefined();
@@ -1476,9 +1482,9 @@ describe('exotic armour row icons', () => {
       icon: '/common/destiny2_content/icons/ae8c3388b411cf880f9dd76de7e79072.png',
       itemHash: 3481695565,
       itemName: 'Eunoia',
+      ownerIcons: { 3481695565: '/common/eunoia.jpg' },
     });
-    const icon = `${armourIcons.source.prefix}${armourIcons.icons['3481695565']}`;
-    expect(icon).toBe('/common/destiny2_content/icons/2964b23eaa7ace60ac320c51dc500198.jpg');
+    const icon = '/common/eunoia.jpg';
     for (const owners of [undefined, []]) {
       const item = { ...eunoia, owners };
       expect(exoticArmourRowIcon(item as never)).toBe(icon);
@@ -1489,7 +1495,7 @@ describe('exotic armour row icons', () => {
     expect(exoticArmourRowIcon(perk(9, 'Unknown', { icon: '/perk.png' }) as never)).toBe('');
   });
 
-  it('leaves the box empty for a piece missing from the icon file, never another icon', () => {
+  it('leaves the box empty for a piece without an icon, never another icon', () => {
     const missing = perk(8, 'Unknown Perk', {
       icon: '/common/destiny2_content/icons/perk-8.png',
       owners: [11, 12],
@@ -1620,7 +1626,6 @@ describe('exotic armour in the editor headings', () => {
   });
 
   it('gives the header the piece icon only for a named single piece', () => {
-    const contraverse = `${armourIcons.source.prefix}${(armourIcons.icons as Record<string, string>)['1906093346']}`;
     expect(previewPieceIcon(data.items[101])).toBe(contraverse);
     // Aeon (several pieces) and other categories: no piece icon; unknown pieces: empty box.
     expect(previewPieceIcon(data.items[103])).toBeUndefined();
@@ -1631,9 +1636,10 @@ describe('exotic armour in the editor headings', () => {
       itemName: 'Blastwave Striders',
       owners: [1188437342],
       ownerNames: { 1188437342: 'Blastwave Striders' },
+      ownerIcons: { 1188437342: '/common/striders.jpg' },
     });
     // A perk named after its piece shows the piece row, so it gets the piece icon too.
-    expect(previewPieceIcon(striders as never)).toMatch(/^\/common\//);
+    expect(previewPieceIcon(striders as never)).toBe('/common/striders.jpg');
   });
 });
 
@@ -1696,7 +1702,7 @@ describe('exotic armour in the finder', () => {
         .querySelector('img')
         ?.getAttribute('src');
     expect(icon('Contraverse Hold')).toBe(
-      `https://www.bungie.net${armourIcons.source.prefix}${(armourIcons.icons as Record<string, string>)['1906093346']}`,
+      `https://www.bungie.net${contraverse}`,
     );
     expect(icon('Sect of Force')).toBe(
       'https://www.bungie.net/common/destiny2_content/icons/perk-103.png',
