@@ -753,21 +753,6 @@ export function ClarityEditor({
   }, [stepping]);
   useLayoutEffect(() => {
     const editor = view.current;
-    if (!editor) return;
-    if (stepping) {
-      const selection = editor.dom.ownerDocument.getSelection();
-      // Retire an old DOM range only when another control owns focus. A focused
-      // editor must keep receiving native text/composition input during a burst.
-      if (
-        !editor.hasFocus &&
-        selection?.anchorNode &&
-        editor.contentDOM.contains(selection.anchorNode)
-      )
-        selection.removeAllRanges();
-    }
-  }, [stepping]);
-  useLayoutEffect(() => {
-    const editor = view.current;
     const container = host.current;
     if (!editor || !container) return;
     const owner = container.ownerDocument;
@@ -1059,6 +1044,22 @@ export function ClarityEditor({
     historyUsed.current = false;
     editor.dom.dataset.tooltipHash = String(tooltipHash ?? '');
   }, [value, lang, globals, readOnly, requireEnglish, tooltipHash, suspended, stepping, cursor]);
+  // After the document swap: reading the selection before it would lay the page out twice.
+  useLayoutEffect(() => {
+    const editor = view.current;
+    if (!editor) return;
+    if (stepping) {
+      const selection = editor.dom.ownerDocument.getSelection();
+      // Retire an old DOM range only when another control owns focus. A focused
+      // editor must keep receiving native text/composition input during a burst.
+      if (
+        !editor.hasFocus &&
+        selection?.anchorNode &&
+        editor.contentDOM.contains(selection.anchorNode)
+      )
+        selection.removeAllRanges();
+    }
+  }, [stepping]);
 
   useLayoutEffect(() => {
     view.current?.dispatch({
