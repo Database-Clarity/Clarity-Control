@@ -187,10 +187,19 @@ async function prepare(paths: string[], own: string[]): Promise<void> {
   await Promise.all(waits);
 }
 
+function start(name: string): Promise<string[]> {
+  let file = loads.get(name);
+  if (!file) {
+    file = load(name).catch((error) => forget(name, error));
+    loads.set(name, file);
+  }
+  return file;
+}
+
 /**
- * Loads files one after the other, and holds the pictures of the files in `open` ready. A newer
- * call takes over: its files come next, in its order. Resolves with whether they are all there. A
- * file that fails is tried again when asked again.
+ * Reads the files in `open` together and holds their pictures ready, and the others one after the
+ * other. A newer call takes over: its files come next, in its order. Resolves with whether they are
+ * all there. A file that fails is tried again when asked again.
  */
 export async function loadIconFiles(
   names: Iterable<string>,
@@ -200,15 +209,13 @@ export async function loadIconFiles(
   const all = !(await (drawsData ??= testData()));
   const current = new Set<string>();
   let complete = true;
+  // A list draws from the bytes, so none of its files waits until another's pictures are ready.
+  const first = new Map(own.filter((name) => open.has(name)).map((name) => [name, start(name)]));
+  for (const file of first.values()) file.catch(() => undefined);
   for (const name of own) {
     if (queue !== own) return false;
-    if (!loads.has(name))
-      loads.set(
-        name,
-        load(name).catch((error) => forget(name, error)),
-      );
     try {
-      const paths = await loads.get(name)!;
+      const paths = await (first.get(name) ?? start(name));
       if (!all && !open.has(name)) continue;
       paths.forEach((path) => current.add(path));
       await prepare([...paths], own);
