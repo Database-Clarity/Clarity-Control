@@ -14,6 +14,7 @@ import {
   useSandboxPerkText,
 } from '../manifest/manifestText';
 import { itemFor } from '../navigation/catalog';
+import { useSteppingActivity } from '../navigation/steppingActivity';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
@@ -267,7 +268,7 @@ export function WithEditorDraft({
   hash,
   enabled,
   place,
-  settled,
+  steps,
   saved,
   children,
 }: {
@@ -278,10 +279,11 @@ export function WithEditorDraft({
   place: boolean;
   /** Its saved English. */
   saved: string;
-  /** Not stepping: only then is the draft itself requested. */
-  settled: boolean;
+  /** The page steps through entries: the draft itself is requested once that rests. */
+  steps: boolean;
   children(offer: DraftOffer): ReactNode;
 }) {
+  const settled = useSteppingActivity((state) => !steps || !state.documentStepping);
   return children(useEditorDraft(hash, enabled, settled, saved, place));
 }
 

@@ -22,9 +22,11 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentType,
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { createStore, useStore, type StoreApi } from 'zustand';
 import { addDraftReferences, replaceDraftBody } from '../editor/numbers/englishStructure';
 import { isDraftUpdate, type EditorDraft } from '../../services/editorDrafts';
 import { EditorView } from '@codemirror/view';
@@ -152,6 +154,30 @@ interface WorkspaceRoute {
   navigate: ReturnType<typeof useNavigate>;
 }
 const StableWorkspace = memo(TooltipWorkspace);
+
+/** The entry whose preview was painted last. */
+type PreviewPaint = StoreApi<{ hash: number }>;
+
+/**
+ * A panel that pauses while the page steps, told by its `flag` prop. It asks for that itself, so
+ * the start and the end of a gesture do not render the whole workspace: a step renders it once,
+ * for its document. `steps` is false on an embedded page (the Archive's detail).
+ */
+function pausing<Props extends object, Flag extends keyof Props>(
+  Panel: ComponentType<Props>,
+  flag: Flag,
+) {
+  return function PausingPanel({ steps, ...props }: Omit<Props, Flag> & { steps: boolean }) {
+    const paused = useSteppingActivity((state) => steps && state.documentStepping);
+    return <Panel {...({ ...props, [flag]: paused } as unknown as Props)} />;
+  };
+}
+const SteppingEditor = pausing(ClarityEditor, 'stepping');
+const SteppingPreview = pausing(PreviewColumn, 'stepping');
+const SteppingAssociations = pausing(AssociationsPanel, 'suspended');
+const SteppingHistory = pausing(HistoryPanel, 'suspended');
+const SteppingBanner = pausing(TranslationBanner, 'suspended');
+const SteppingReports = pausing(PaintedReports, 'suspended');
 
 /**
  * The editor page (variant model D): ONE base editor per item, whatever the role. Enhanced
@@ -288,7 +314,6 @@ function TooltipPageContent({
               hashOverride={hashOverride}
               readOnly={readOnly}
               route={route}
-              suspended={stepping}
             />
           )}
         </SkeletonBoundary>
@@ -302,13 +327,11 @@ function TooltipWorkspace({
   hashOverride,
   readOnly = false,
   route,
-  suspended,
 }: {
   loading: boolean;
   hashOverride?: number;
   readOnly?: boolean;
   route: WorkspaceRoute;
-  suspended: boolean;
 }) {
   const renderStarted = performance.now();
   const committedRoute = useRef(route);
@@ -329,7 +352,15 @@ function TooltipWorkspace({
   // has several enhanced versions, which one. Both are working choices, never saved.
   const [previewMode, setPreviewMode] = useState<PreviewMode | null>(null);
   const [previewPick, setPreviewPick] = useState<{ hash: number; variant: number }>();
-  const [previewPainted, setPreviewPainted] = useState(hashOverride ?? Number(parameter));
+  const steps = hashOverride === undefined;
+  // Only the side panes wait for the preview's paint, so it does not render the page.
+  const [previewPaint] = useState<PreviewPaint>(() =>
+    createStore(() => ({ hash: hashOverride ?? Number(parameter) })),
+  );
+  const onPreviewPaint = useCallback(
+    (hash: number) => previewPaint.setState({ hash }),
+    [previewPaint],
+  );
   const onPreviewVariant = useCallback(
     (variant: number) => setPreviewPick({ hash: hashOverride ?? Number(parameter), variant }),
     [hashOverride, parameter],
@@ -708,7 +739,7 @@ function TooltipWorkspace({
     : selectedView;
   const shownMode = future ? effectiveMode(previewMode, phone, shownView !== undefined) : mode;
   const previews = (
-    <PreviewColumn
+    <SteppingPreview
       hash={hash}
       lang={lang}
       name={nameOf(hash)}
@@ -728,8 +759,8 @@ function TooltipWorkspace({
       onMode={setPreviewMode}
       variant={shownView?.hash}
       onVariant={onPreviewVariant}
-      stepping={suspended}
-      onDocumentPaint={setPreviewPainted}
+      steps={steps}
+      onDocumentPaint={onPreviewPaint}
       loadingContent={loading || upcoming.loading}
       source={upcoming.control}
     />
@@ -762,13 +793,13 @@ function TooltipWorkspace({
       {shared && <NoteRow text={shared} />}
       <ManifestTextRow hash={activeHash} lang={lang} enhancedHash={shownView?.hash} />
       {!readOnly && !batchEditing && (
-        <AssociationsPanel hash={activeHash} lang={lang} suspended={suspended} />
+        <SteppingAssociations hash={activeHash} lang={lang} steps={steps} />
       )}
-      <HistoryPanel
+      <SteppingHistory
         language={lang}
         hash={activeHash}
         readOnly={readOnly || !!batchEditing}
-        suspended={suspended}
+        steps={steps}
         attribution={
           <LanguageSummary
             base={activeBase}
@@ -796,8 +827,10 @@ function TooltipWorkspace({
   ) : user?.role !== 'translator' ? (
     <SteppingCompendium
       base={activeBase}
-      active={suspended || loading}
-      ready={!loading && previewPainted === hash}
+      hash={hash}
+      loading={loading}
+      steps={steps}
+      previewPaint={previewPaint}
     />
   ) : null;
   // Roles that may see reports, in a language they may read, beside another side pane (the tab
@@ -814,7 +847,7 @@ function TooltipWorkspace({
       ? {
           count: openCount(reportIndex, hash, lang),
           pane: (
-            <ReportsPane
+            <SteppingReports
               hash={hash}
               lang={lang}
               user={user}
@@ -822,8 +855,8 @@ function TooltipWorkspace({
               globals={globalsFor(hash)}
               variants={enhancedViews}
               previewHost={previewHost}
-              suspended={suspended}
-              ready={previewPainted === hash}
+              steps={steps}
+              previewPaint={previewPaint}
             />
           ),
         }
@@ -835,10 +868,10 @@ function TooltipWorkspace({
   });
   const overrideTargets = overrides.map(overrideTarget);
   const editing = (variant: number, base: Tooltip) => (
-    <ClarityEditor
+    <SteppingEditor
       key={batchDestination ? `batch:${batchDestination.batchId}` : 'current'}
       pending={loading}
-      stepping={suspended}
+      steps={steps}
       value={textOf(variant)}
       lang={lang}
       globals={globalsFor(variant, batchEditing ? futureGlobals : typedGlobals)}
@@ -1005,7 +1038,7 @@ function TooltipWorkspace({
       hash={activeHash}
       enabled={draftable}
       place={draftPlace}
-      settled={!suspended}
+      steps={steps}
       saved={savedEnglish}
     >
       {(offer) => (
@@ -1186,7 +1219,7 @@ function TooltipWorkspace({
                 lang,
                 enabled: !readOnly && canEditLanguage(user, lang),
                 canInsert: access.reason === null,
-                stepping: suspended,
+                steps,
               }}
             />
           )
@@ -1200,7 +1233,7 @@ function TooltipWorkspace({
               <div className={bannerStyles.row} data-translation-row>
                 <div className={bannerStyles.status}>
                   {!loading && (
-                    <TranslationBanner
+                    <SteppingBanner
                       saved={activeBase}
                       // A batch draft is judged against the batch's own future text.
                       base={batchEditing ? activeBase : drafts[activeHash]?.base}
@@ -1209,7 +1242,7 @@ function TooltipWorkspace({
                       }
                       lang={lang}
                       data={data}
-                      suspended={suspended}
+                      steps={steps}
                       translationRevisions={activeDraft?.translationRevisions}
                       onConfirm={
                         canConfirmTranslation
@@ -1297,13 +1330,20 @@ function typedFrom(shared: MarkupGlobals) {
 /** Lower-priority sheet work starts only after the newest editor/preview paint. */
 function SteppingCompendium({
   base,
-  active,
-  ready,
+  hash,
+  loading,
+  steps,
+  previewPaint,
 }: {
   base: Tooltip;
-  active: boolean;
-  ready: boolean;
+  hash: number;
+  loading: boolean;
+  steps: boolean;
+  previewPaint: PreviewPaint;
 }) {
+  // From the gesture's first frame: the pane hides the entry it still shows at once.
+  const active = useSteppingActivity((state) => steps && state.active) || loading;
+  const ready = useStore(previewPaint, (state) => state.hash === hash) && !loading;
   const [painted, setPainted] = useState(base);
   // `ready` comes from a task after the preview's paint, so the sheet can start right away.
   useEffect(() => {
@@ -1316,6 +1356,15 @@ function SteppingCompendium({
       stepping={active || !ready || painted !== base}
     />
   );
+}
+
+/** The reports are asked for only after the preview's paint, as the sheet. */
+function PaintedReports({
+  previewPaint,
+  ...props
+}: Omit<Parameters<typeof ReportsPane>[0], 'ready'> & { previewPaint: PreviewPaint }) {
+  const ready = useStore(previewPaint, (state) => state.hash === props.hash);
+  return <ReportsPane {...props} ready={ready} />;
 }
 
 /** One line of context under the preview; the full text is the tooltip. */
