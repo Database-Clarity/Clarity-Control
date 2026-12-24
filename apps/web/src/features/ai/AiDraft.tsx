@@ -122,10 +122,8 @@ export function AiDraft(props: AiDraftProps) {
   return <EntryDraft key={entry.id} {...props} onUse={onUse} />;
 }
 
-type EntryDraftProps = AiDraftProps & { onUse(): void };
-
-function EntryDraft(props: EntryDraftProps) {
-  const { hash, editor, canDraft = true, onUse } = props;
+function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
+  const { hash, editor, canDraft = true } = props;
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [notes, setNotes] = useState('');
@@ -137,8 +135,8 @@ function EntryDraft(props: EntryDraftProps) {
   const phone = useMedia(phoneQuery);
 
   useEffect(() => {
-    if (count) onUse();
-  }, [count, hash, onUse]);
+    if (open || count) onUse();
+  }, [open, count, hash, onUse]);
 
   // Leaving the entry waits while changes are undecided (the route blocker shows why).
   useEffect(() => {
@@ -293,8 +291,7 @@ function DraftForm({
   onTiming,
   onPhase,
   onDone,
-  onUse,
-}: EntryDraftProps & {
+}: AiDraftProps & {
   phase: Phase;
   timing: DraftTimingInfo | null;
   onTiming(timing: DraftTimingInfo | null): void;
@@ -314,8 +311,6 @@ function DraftForm({
   const [rewrite, setRewrite] = useState(false);
   const [instruction, setInstruction] = useState('');
   const input = useRef<HTMLInputElement>(null);
-
-  useEffect(onUse, [onUse]);
 
   // Opening the popover loads what the run needs; each piece once per session.
   useEffect(() => {

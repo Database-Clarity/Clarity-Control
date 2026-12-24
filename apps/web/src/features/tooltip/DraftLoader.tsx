@@ -221,9 +221,10 @@ export function useEditorDraft(
     knew = knownDraftIndex() !== undefined;
     setOpened({ hash, knew });
   }
-  const fetching = enabled && settled;
+  const arrived = knownDraft(hash);
+  const fetching = enabled && settled && !arrived;
   useEffect(() => {
-    if (!fetching || knownDraft(hash)) return;
+    if (!fetching) return;
     let live = true;
     const listed = () => (written ? knownDraftUpdates() : knownDraftIndex())?.has(hash);
     const index = knownDraftIndex();
@@ -242,7 +243,7 @@ export function useEditorDraft(
       clearTimeout(timer);
     };
   }, [hash, fetching, written]);
-  const draft = found?.hash === hash ? found.draft : knownDraft(hash);
+  const draft = arrived ?? (found?.hash === hash ? found.draft : undefined);
   const phone = useMedia(phoneQuery);
   const loaded = useDraftStore(
     (state) => !!draft && state.drafts[hash]?.next.text.en?.text === draft.english,

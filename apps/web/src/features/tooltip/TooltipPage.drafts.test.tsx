@@ -919,6 +919,54 @@ describe('a draft for a tooltip that has text', () => {
     await page.unmount();
   });
 
+  it('shows a draft that failed once and then arrived while another tooltip was open', async () => {
+    let fail = true;
+    let answer: (() => void) | undefined;
+    setEditorDraftFetch(async (path) => {
+      requests.push(path);
+      if (path === 'index.json')
+        return Response.json({ schemaVersion: 1, hashes: [], updates: [{ hash: 10, basedOnSha: 'b'.repeat(40), createdAt: stamp }] });
+      if (fail) return new Response('', { status: 429 });
+      await new Promise<void>((resolve) => (answer = resolve));
+      return Response.json(update());
+    });
+    const page = await mount('/t/10');
+    await page.settle();
+    expect(page.trigger()).toBeUndefined();
+    const step = (path: string) => act(async () => void (await page.router.navigate(path)));
+    fail = false;
+    await step('/t/12');
+    await step('/t/10');
+    await act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+    expect(requests).toEqual(['index.json', 'drafts/10.json', 'drafts/10.json']);
+    await step('/t/12');
+    await act(async () => answer!());
+    await page.settle();
+    await step('/t/10');
+    await page.settle();
+    await page.settle();
+    expect(page.trigger()).toBeDefined();
+    await page.unmount();
+  });
+
+  it('closes its popover at a step, also when the next draft is in memory', async () => {
+    setData({ 10: tooltip(10, saved), 11: tooltip(11, saved), 12: tooltip(12, '') });
+    setEditorDraftFetch(async (path) =>
+      path === 'index.json'
+        ? Response.json({ schemaVersion: 1, hashes: [], updates: [10, 11].map((hash) => ({ hash, basedOnSha: 'b'.repeat(40), createdAt: stamp })) })
+        : Response.json(update({ hash: Number(/\d+/.exec(path)![0]) })),
+    );
+    const page = await mount('/t/11');
+    await page.settle();
+    const step = (path: string) => act(async () => void (await page.router.navigate(path)));
+    await step('/t/10');
+    await page.settle();
+    await page.open();
+    await step('/t/11');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await page.unmount();
+  });
+
   it('diffs against unsaved edits', async () => {
     const base = useDataStore.getState().data!.bundle.tooltips[10]!;
     useDraftStore.getState().edit(base, 'en', `${saved}\nTyped.`, 'pat');

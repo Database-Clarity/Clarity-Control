@@ -1076,6 +1076,7 @@ function TooltipWorkspace({
                   offer.draft !== null &&
                   offer.draft?.english !== textOf(activeHash) ? (
                     <DraftLoader
+                      key={activeHash}
                       draft={offer.draft}
                       name={nameOf(activeHash)}
                       categoryLabel={baseCategory?.label}
