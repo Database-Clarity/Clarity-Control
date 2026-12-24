@@ -5,6 +5,7 @@ import { errorMessage } from '../../services/http';
 import { sameUser, useAuthStore } from '../../stores/auth';
 import { laneFacts, matchesLane, type Lane } from './lanes';
 import type { PendingTooltip } from './model';
+import { together } from './together';
 
 /**
  * The published text of every waiting change, loaded once in the background (spec "Review changes
@@ -75,9 +76,16 @@ export function exportedText(tooltip: Tooltip | null, lang: Lang): string {
     : (tooltip.text[lang]?.text ?? '');
 }
 
-function put(hash: number, entry: Entry) {
-  usePublished.setState((state) => ({ byHash: { ...state.byHash, [hash]: entry } }));
-}
+const answers = together<number, Entry>((arrived) =>
+  usePublished.setState((state) => {
+    const next = { ...state.byHash };
+    // A newer request for the same row (another marker or facts) has replaced its entry meanwhile.
+    for (const [hash, entry] of arrived)
+      if (next[hash]?.marker === entry.marker && next[hash]?.facts === entry.facts)
+        next[hash] = entry;
+    return { byHash: next };
+  }),
+);
 
 // ---- device cache (optional: blocked storage only means a request per visit) ----
 interface Stored {
@@ -158,8 +166,8 @@ function pump() {
       .then(
         (result) => {
           if (started !== generation || !wanted()) return;
-          if (!result.matched) return put(hash, { status: 'changed', marker, facts });
-          put(hash, { status: 'ready', tooltip: result.tooltip, marker, facts });
+          if (!result.matched) return answers.add(hash, { status: 'changed', marker, facts });
+          answers.add(hash, { status: 'ready', tooltip: result.tooltip, marker, facts });
           // Only the exact pair is immutable; a server marker newer than ours shows once, unstored.
           if (result.pushedHash === marker.split('@')[0] && result.tooltip)
             void writeStored(hash, { marker, tooltip: result.tooltip });
@@ -167,7 +175,7 @@ function pump() {
         (reason: unknown) => {
           if (started !== generation || !wanted()) return;
           const error = errorMessage(reason);
-          put(
+          answers.add(
             hash,
             /^API HTTP 409\b/.test(error)
               ? { status: 'missing', marker, facts }
@@ -277,5 +285,6 @@ export function resetPublished() {
   generation++;
   running = 0;
   queued.length = 0;
+  answers.clear();
   usePublished.setState({ byHash: {} });
 }
