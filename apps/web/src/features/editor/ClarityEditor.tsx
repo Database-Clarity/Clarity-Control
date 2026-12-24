@@ -90,6 +90,7 @@ import { SuggestChip } from './markupRow/SuggestChip';
 import { linkFieldsExtension, type OpenLink } from './linkFields';
 import { LinkPopover } from './LinkPopover';
 import { chipHost, chipsExtension, type Chip } from './markupRow/chips';
+import { useSteppingActivity } from '../navigation/steppingActivity';
 import { useDataStore } from '../../stores/data';
 import { useSettingsStore, type SuggestAccept } from '../../stores/settings';
 import {
@@ -746,11 +747,12 @@ export function ClarityEditor({
     callback.current = onChange;
     resolveDraftReferences.current = draftReferencesFor;
   }, [onChange, draftReferencesFor]);
+  // Stepping to another entry closes the Changes view at the first step, so it never shows the
+  // previous entry's changes beside a new entry's name. `stepping` comes later, with the document.
+  const leavingDiff = useSteppingActivity((state) => state.active && panel === 'diff');
   useLayoutEffect(() => {
-    // Stepping to another entry closes the Changes view at the first step, so it never shows
-    // the previous entry's changes beside a new entry's name. Closed, this does nothing.
-    if (stepping && diffLive.current.panel === 'diff') setPanel(null);
-  }, [stepping]);
+    if (leavingDiff) setPanel(null);
+  }, [leavingDiff]);
   useLayoutEffect(() => {
     const editor = view.current;
     const container = host.current;
