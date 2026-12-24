@@ -1417,7 +1417,11 @@ function PaintedReports({
 function NoteRow({ text, actions }: { text: string; actions?: ReactNode }) {
   return (
     <PanelRow
-      label={<span title={text}>{text}</span>}
+      label={
+        <span title={text} data-entry-text>
+          {text}
+        </span>
+      }
       actions={actions}
       className={styles.noteRow}
     />
