@@ -31,10 +31,11 @@ export function useCategoryIcons(
       const all = new Set(categories.flatMap(({ icons }) => icons ?? []));
       if (!all.size) return;
       const at = open ? sections.indexOf(open) : -1;
-      const near = at < 0 ? [] : [open, sections[at + 1], sections[at - 1]];
-      const names = near.flatMap((section) => filesOf(section, categories));
-      void loadIconFiles(sparesData() ? names : [...names, ...all]).then((complete) =>
-        complete ? dropOldIconFiles(all) : undefined,
+      const own = at < 0 ? [] : filesOf(open, categories);
+      const near = at < 0 ? [] : [sections[at + 1], sections[at - 1]];
+      const names = [...own, ...near.flatMap((section) => filesOf(section, categories))];
+      void loadIconFiles(sparesData() ? names : [...names, ...all], new Set(own)).then(
+        (complete) => (complete ? dropOldIconFiles(all) : undefined),
       );
     });
     return () => {

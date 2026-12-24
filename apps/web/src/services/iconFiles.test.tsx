@@ -42,7 +42,10 @@ let requests: string[];
 let failing: Set<string>;
 let stored: Map<string, Response>;
 let blobs: Blob[];
+let revoked: string[];
 let bungie: string[];
+/** Whether the made-up browser draws a data address at once, as Chrome does, and Safari does not. */
+let drawsData: boolean;
 let host: HTMLDivElement;
 let root: Root;
 
@@ -54,6 +57,7 @@ beforeEach(() => {
   stored = new Map();
   blobs = [];
   bungie = [];
+  drawsData = false;
   vi.stubGlobal('fetch', async (url: string) => {
     const name = url.slice(address('').length);
     requests.push(name);
@@ -70,6 +74,8 @@ beforeEach(() => {
   });
   // jsdom's own Blob cannot be read back.
   vi.stubGlobal('Blob', NodeBlob);
+  revoked = [];
+  URL.revokeObjectURL = (url) => void revoked.push(url);
   URL.createObjectURL = (blob) => `blob:${blobs.push(blob as Blob) - 1}`;
   vi.stubGlobal(
     'Image',
@@ -77,13 +83,17 @@ beforeEach(() => {
       onload?: () => void;
       onerror?: () => void;
       url = '';
+      get complete() {
+        return drawsData && this.url.startsWith('data:');
+      }
+      naturalWidth = 1;
       get src() {
         return this.url;
       }
       set src(url: string) {
         this.url = url;
-        if (!url.startsWith('blob:')) bungie.push(url);
-        else
+        if (url.startsWith('https:')) bungie.push(url);
+        else if (url.startsWith('blob:'))
           void blobs[Number(url.slice(5))]!.text().then((text) =>
             text === 'broken' ? this.onerror?.() : this.onload?.(),
           );
@@ -98,6 +108,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 const image = () => host.querySelector('img');
 const source = () => image()?.getAttribute('src');
@@ -142,6 +153,7 @@ it('tries a failed file again when asked again, and works without storage', asyn
 
 it('lets a newer call go first, and leaves out what it no longer names', async () => {
   const older = loadIconFiles(['1.trait.bin', '2.mod.bin', '3.super.bin']);
+  await vi.waitFor(() => expect(requests).toHaveLength(1), { interval: 1 });
   const newer = loadIconFiles(['4.ghost.bin', '2.mod.bin']);
   expect(await Promise.all([older, newer])).toEqual([false, true]);
   expect(requests).toEqual(['1.trait.bin', '4.ghost.bin', '2.mod.bin']);
@@ -149,20 +161,21 @@ it('lets a newer call go first, and leaves out what it no longer names', async (
   expect(await loadIconFiles(['3.super.bin'])).toBe(false);
 });
 
-it('stops a file halfway while a newer call loads its own, and then finishes it', async () => {
+it('stops a file halfway for a newer call, and finishes it when it is asked again', async () => {
   // Every look at the clock ends the slice, so each picture is a slice of its own.
   let now = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => (now += 100));
   const older = loadIconFiles(['1.trait.bin']);
-  await loadIconFiles(['4.ghost.bin', '2.mod.bin']);
-  await older;
+  await vi.waitFor(() => expect(blobs).toHaveLength(1), { interval: 1 });
+  await loadIconFiles(['4.ghost.bin']);
+  expect(await older).toBe(false);
+  await loadIconFiles(['1.trait.bin']);
   expect(await Promise.all(blobs.map((blob) => blob.text()))).toEqual([
-    'picture g',
-    'picture m',
     'picture a',
+    'picture g',
     'picture b',
   ]);
-  vi.restoreAllMocks();
+  expect(requests).toEqual(['1.trait.bin', '4.ghost.bin']);
 });
 
 it('prepares what a step shows next first, and asks Bungie for it only while a file downloads', async () => {
@@ -178,6 +191,33 @@ it('prepares what a step shows next first, and asks Bungie for it only while a f
   await loadIconFiles(['1.trait.bin']);
   expectIcons(['/a.png']);
   expect(bungie).toEqual([]);
+});
+
+it('where a data address is drawn at once, holds only the open and the last categories ready', async () => {
+  drawsData = true;
+  const many = (kind: string, count: number) =>
+    iconFile(
+      Object.fromEntries(Array.from({ length: count }, (_, i) => [`/${kind}${i}.png`, kind])),
+    );
+  Object.assign(files, { '5.big.bin': many('big', 500), '6.new.bin': many('new', 200) });
+  const kind = (icon: string) => loadedIcon(icon)!.split(':')[0];
+  await loadIconFiles(['1.trait.bin', '5.big.bin'], new Set(['1.trait.bin']));
+  expect([kind('/a.png'), kind('/big0.png')]).toEqual(['blob', 'data']);
+  expect(loadedIcon('/big0.png')).toBe(`data:image/png;base64,${btoa('big')}`);
+  await loadIconFiles(['5.big.bin'], new Set(['5.big.bin']));
+  expect([kind('/a.png'), kind('/big0.png')]).toEqual(['blob', 'blob']);
+
+  // Above 600, the ones that were used longest ago go. The open category always stays.
+  const gone = loadedIcon('/a.png');
+  await loadIconFiles(['6.new.bin'], new Set(['6.new.bin']));
+  expect([kind('/a.png'), kind('/big0.png'), kind('/big499.png')]).toEqual([
+    'data',
+    'data',
+    'blob',
+  ]);
+  expect([kind('/new0.png'), kind('/new199.png')]).toEqual(['blob', 'blob']);
+  expect(revoked[0]).toBe(gone);
+  expect(revoked).toHaveLength(102);
 });
 
 it('draws a loaded icon with its row, and asks Bungie only for one that no file holds', async () => {
