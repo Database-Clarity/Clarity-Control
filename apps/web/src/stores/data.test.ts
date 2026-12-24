@@ -14,7 +14,14 @@ vi.mock('../features/compendium/manifestFacts', () => ({ manifestFactsLoaded: vi
 vi.mock('../features/marks/store', () => ({
   useMarksStore: { getState: () => ({ load: marksLoad }) },
 }));
-const { marksLoad } = vi.hoisted(() => ({ marksLoad: vi.fn() }));
+const { marksLoad, symbolsAsked } = vi.hoisted(() => ({
+  marksLoad: vi.fn(),
+  symbolsAsked: vi.fn(),
+}));
+vi.mock('../features/preview/symbols.scss', () => {
+  symbolsAsked();
+  throw new Error('offline');
+});
 
 describe('editor data loading', () => {
   beforeEach(() => {
@@ -50,8 +57,11 @@ describe('editor data loading', () => {
     expect(loadGenerator).toHaveBeenCalledTimes(1);
     expect(useMarksStore.getState().load).toHaveBeenCalledTimes(1);
     expect(useDataStore.getState().data).toBeNull();
+    // The text symbols come after the data, never beside it. Without them the editor opens as well.
+    expect(symbolsAsked).not.toHaveBeenCalled();
     resolveCatalog(catalog);
     await loading;
+    await vi.waitFor(() => expect(symbolsAsked).toHaveBeenCalled());
     expect(useDataStore.getState()).toMatchObject({
       status: 'ready',
       data: { ...catalog, bundle },
