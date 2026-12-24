@@ -2391,7 +2391,7 @@ it('backs off receipt reads, and stops while signed out until the account signs 
   await vi.advanceTimersByTimeAsync(10 * 60_000);
   // Status-poll pacing (4 s, then 10 s, 30 s, and 60 s), not a read every 4 s (150).
   expect(reads()).toBeGreaterThan(10);
-  expect(reads()).toBeLessThanOrEqual(40);
+  expect(reads()).toBeLessThanOrEqual(51);
 
   h.api.post.mockRejectedValue(new PublishHttpError(401, 'expired'));
   await vi.advanceTimersByTimeAsync(60_000);
@@ -2448,7 +2448,7 @@ it('stores a rejection seen by status polling as an unread receipt: no Retry, no
   await driver.kickWaiting(op().opId);
   expect(h.api.kick).not.toHaveBeenCalled();
   // Reads back off like any receipt (first POST is the original send).
-  expect(h.api.post.mock.calls.length - 1).toBeLessThanOrEqual(40);
+  expect(h.api.post.mock.calls.length - 1).toBeLessThanOrEqual(51);
 
   // A 401 pauses the reads; a definite 403 after signing in finishes the part with what is known.
   h.api.post.mockRejectedValue(new PublishHttpError(401, 'expired'));
@@ -2776,14 +2776,45 @@ it('polls cheaply: bounded requests over ten minutes, none while the tab is hidd
   await driver.start('1');
   await driver.create(inputs);
   await settle();
-  await vi.advanceTimersByTimeAsync(10 * 60_000);
-  // 4 s polls for 30 s, 10 s until 3 min, then 30 s: well under 40 requests for ten minutes.
-  expect(h.api.status.mock.calls.length).toBeGreaterThan(8);
-  expect(h.api.status.mock.calls.length).toBeLessThan(40);
+  // 4 s polls for 2 min, 10 s until 3 min, then 30 s.
+  const count = () => h.api.status.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(2 * 60_000);
+  expect(count()).toBe(29);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(count()).toBe(35);
+  await vi.advanceTimersByTimeAsync(7 * 60_000);
+  expect(count()).toBe(48);
   const before = h.api.status.mock.calls.length;
   h.visible = false;
   await vi.advanceTimersByTimeAsync(30 * 60_000);
   expect(h.api.status.mock.calls.length).toBe(before);
+});
+
+
+it('shows a publish that lands after a minute within 4 seconds, and never asks twice at once', async () => {
+  const h = harness();
+  const driver = h.make();
+  await driver.start('1');
+  await driver.create(inputs);
+  await settle();
+  const landed = Date.now() + 61_000;
+  let open = 0;
+  let most = 0;
+  // Each answer takes longer than the gap between two requests.
+  h.api.status.mockImplementation(async () => {
+    most = Math.max(most, ++open);
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    open--;
+    return 'pending';
+  });
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(h.api.status.mock.calls.length).toBeGreaterThan(3);
+  expect(most).toBe(1);
+  h.api.status.mockImplementation(async () => (Date.now() >= landed ? 'done' : 'pending'));
+  await vi.advanceTimersByTimeAsync(landed - Date.now());
+  expect(op().status).toBe('pending');
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(op().status).toBe('done');
 });
 
 
