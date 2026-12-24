@@ -53,10 +53,74 @@ it('reports the rows in view once it rests, and draws only the rows a scroll bri
   await act(async () => vi.advanceTimersByTime(settleMs));
   expect(seen).toHaveLength(1);
   expect(seen[0]![0]).toBe('40');
+  // Away and back before it rests: the same rows are not reported again.
+  for (const row of [42, 40])
+    await act(async () => {
+      list.scrollTop = row * 32;
+      list.dispatchEvent(new Event('scroll'));
+    });
+  await act(async () => vi.advanceTimersByTime(settleMs));
+  expect(seen).toHaveLength(1);
   await act(async () => root.unmount());
   expect(seen.at(-1)).toEqual([]);
   host.remove();
   vi.useRealTimers();
+});
+
+it('keeps every row in view when the window gets lower after a scroll', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const watchers: { callback: ResizeObserverCallback; targets: Element[] }[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      targets: Element[] = [];
+      constructor(callback: ResizeObserverCallback) {
+        watchers.push({ callback, targets: this.targets });
+      }
+      observe(target: Element) {
+        this.targets.push(target);
+      }
+      disconnect() {}
+    },
+  );
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const rows = Array.from({ length: 36 }, (_, i) => ({ hash: i, key: String(i), name: `Row ${i}` }));
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <QueueList<ListRow>
+          rows={rows}
+          linkTo={(row) => ({ to: `/t/${row.hash}`, state: null })}
+          secondary={null}
+          rowState={() => ({ text: '', state: '' })}
+          signature="lower"
+          label="Rows"
+        />
+      </MemoryRouter>,
+    ),
+  );
+  const list = host.querySelector<HTMLElement>('ul')!.parentElement!;
+  const resize = (height: number) =>
+    act(async () => {
+      for (const { callback, targets } of watchers)
+        callback(
+          targets.map((target) => ({ target, contentRect: { height: target === list ? height : 32 } })) as never,
+          null as never,
+        );
+    });
+  await resize(24 * 32);
+  await act(async () => {
+    list.scrollTop = 12 * 32;
+    list.dispatchEvent(new Event('scroll'));
+  });
+  await resize(16 * 32);
+  const mounted = [...host.querySelectorAll<HTMLElement>('li')].map((row) => Number(row.dataset.index));
+  for (let row = 12; row < 28; row++) expect(mounted).toContain(row);
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
 });
 
 

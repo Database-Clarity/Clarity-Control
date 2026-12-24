@@ -277,22 +277,34 @@ export function QueueList<Row extends ListRow = QueueRow>({
     () => Float64Array.from({ length: total + 1 }, (_, index) => index * rowHeight),
     [total, rowHeight],
   );
-  const { first: start, last: end } = mountedRows(offsets, viewport.top, viewport.height, true);
+  const { first: start, last: end } = mountedRows(offsets, scrolled.current, viewport.height, true);
   const resting = useRef<ReturnType<typeof setTimeout>>();
+  const reported = useRef<{ rows: readonly Row[]; from: number; to: number }>();
   const reportVisible = useCallback(() => {
     clearTimeout(resting.current);
     if (!onVisible) return;
     resting.current = setTimeout(() => {
       const top = scrolled.current;
       const from = Math.max(0, Math.floor(top / rowHeight));
-      onVisible(rows.slice(from, Math.ceil((top + viewport.height) / rowHeight)));
+      const to = Math.ceil((top + viewport.height) / rowHeight);
+      // Back on the same rows: reporting them again would restart their size requests.
+      const last = reported.current;
+      if (last?.rows === rows && last.from === from && last.to === to) return;
+      reported.current = { rows, from, to };
+      onVisible(rows.slice(from, to));
     }, settleMs);
   }, [onVisible, rows, rowHeight, viewport.height]);
   useEffect(() => {
     reportVisible();
     return () => clearTimeout(resting.current);
   }, [reportVisible]);
-  useEffect(() => () => onVisible?.([]), [onVisible]);
+  useEffect(
+    () => () => {
+      reported.current = undefined;
+      onVisible?.([]);
+    },
+    [onVisible],
+  );
   const latestOpen = useRef(onOpen);
   latestOpen.current = onOpen;
   const leave = useCallback((row: Row, plain: boolean) => {
@@ -336,11 +348,11 @@ export function QueueList<Row extends ListRow = QueueRow>({
           top < view.top ? top : top + rowHeight - view.height,
         ),
       );
+      scrolled.current = destination;
       flushSync(() => {
         setViewport((previous) => ({ ...previous, top: destination }));
         setSelected(target);
       });
-      scrolled.current = destination;
       host.current!.scrollTop = destination;
     } else setSelected(target);
   };

@@ -143,9 +143,8 @@ export function VirtualList<T>({
   const moveTo = useCallback((top: number) => {
     const element = host.current!;
     scrollTop.current = top;
-    flushSync(() =>
-      setViewport((previous) => (previous.top === top ? previous : { ...previous, top })),
-    );
+    // Always drawn: scrolling over ready rows leaves `viewport.top` behind, so equal proves nothing.
+    flushSync(() => setViewport((previous) => ({ ...previous, top })));
     element.scrollTop = top;
   }, []);
 
