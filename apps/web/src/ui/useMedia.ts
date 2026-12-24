@@ -21,6 +21,18 @@ export const driftTabQuery = '(min-width: 1560px)';
 /** Management as a tab too, after Drift (maintainers): first fits at 1630px, plus the same 30px. */
 export const managementTabQuery = '(min-width: 1660px)';
 
+/** Phones, slow lines, and "save data" load only what a person is close to. */
+export function sparesData(): boolean {
+  const { connection } = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  return (
+    !!connection?.saveData ||
+    /^(slow-2g|2g|3g)$/.test(connection?.effectiveType ?? '') ||
+    !!globalThis.matchMedia?.(phoneQuery).matches
+  );
+}
+
 const hasMatchMedia = () =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function';
 

@@ -140,6 +140,8 @@ it('keeps a conflicting draft, reloads the latest base, and restores keyboard fo
   );
   expect(host.querySelector('textarea')?.value).toBe('// {{1:Kommentar}}');
   expect(document.activeElement).toBe(host.querySelector('[data-save]'));
+  // In the form, by its buttons.
+  expect(host.querySelector('form [role=alert] + div [data-save]')).not.toBeNull();
   expect(host.querySelector('[role=alert]')?.textContent).toContain('Reload');
   const latest = { ...base, label: 'Aktuell' };
   vi.mocked(api.getSnippetTranslations).mockResolvedValue({

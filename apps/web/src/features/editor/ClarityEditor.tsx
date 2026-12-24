@@ -85,6 +85,7 @@ import { setTermUsage } from '../terms/usage';
 import { RetiredPanel, retiredIn } from './RetiredPanel';
 import { createCursorPosition } from './cursorPosition';
 import { createTagSelectionStore, tagSelection } from './elementTags';
+import { EditorText } from './markupRow/AllPopover';
 import { MarkupRow } from './markupRow/MarkupRow';
 import { SuggestChip } from './markupRow/SuggestChip';
 import { linkFieldsExtension, type OpenLink } from './linkFields';
@@ -1208,23 +1209,25 @@ export function ClarityEditor({
       data-validation-pending={diagnostics.pending || undefined}
     >
       {rowShown && (
-        <MarkupRow
-          key={lang}
-          lang={lang}
-          view={view}
-          globals={rowGlobals.current}
-          liveGlobals={liveGlobals}
-          usage={usage}
-          rawView={symbols && !docked && !rawControlRef ? rawView : undefined}
-          onRawView={flipRawView}
-          docked={docked}
-          disabled={readOnly && !pending}
-          onSuggest={docked ? suggestHere : undefined}
-          sourceText={lang === 'en' ? undefined : sourceText}
-          tagSelection={tagMode}
-          numbers={numberData ? numberStore : undefined}
-          onNumbers={numberLive.current.openPanel}
-        />
+        <EditorText.Provider value={value}>
+          <MarkupRow
+            key={lang}
+            lang={lang}
+            view={view}
+            globals={rowGlobals.current}
+            liveGlobals={liveGlobals}
+            usage={usage}
+            rawView={symbols && !docked && !rawControlRef ? rawView : undefined}
+            onRawView={flipRawView}
+            docked={docked}
+            disabled={readOnly && !pending}
+            onSuggest={docked ? suggestHere : undefined}
+            sourceText={lang === 'en' ? undefined : sourceText}
+            tagSelection={tagMode}
+            numbers={numberData ? numberStore : undefined}
+            onNumbers={numberLive.current.openPanel}
+          />
+        </EditorText.Provider>
       )}
       <div ref={textArea} className={styles.textArea}>
         <div ref={host} className={styles.host} />

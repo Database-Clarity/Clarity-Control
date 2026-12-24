@@ -2,7 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { loadedIcon, loadIconFiles, sparesData } from '../../../services/iconFiles';
+import { loadedIcon, loadIconFiles } from '../../../services/iconFiles';
+import { sparesData } from '../../../ui/useMedia';
 import type { Entry } from './feedbackFinderCatalog';
 import { ItemIdentity, loadedIcons } from './ItemIdentity';
 import { useReportIcons, type PickerCatalog } from './reportIcons';
@@ -10,6 +11,9 @@ import { useReportIcons, type PickerCatalog } from './reportIcons';
 vi.mock('../../../services/iconFiles', async (original) => ({
   ...(await original<object>()),
   loadIconFiles: vi.fn(async () => false),
+}));
+vi.mock('../../../ui/useMedia', async (original) => ({
+  ...(await original<object>()),
   sparesData: vi.fn(() => false),
 }));
 

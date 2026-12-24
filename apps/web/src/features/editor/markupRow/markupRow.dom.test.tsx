@@ -1911,6 +1911,32 @@ describe('the All popover', () => {
     expect(filtered).toContain('Symbols');
   });
 
+  it('stays open on a step and lists the variables of the entry that is showing', () => {
+    mount('var pulse = 1\nDeals {#{pulse}} <bold damage/>', true);
+    const popover = openAll();
+    const option = (name: string) =>
+      popover.querySelector<HTMLElement>(`[data-all-button][aria-label="${name}"]`);
+    act(() => option('#pulse')!.focus());
+    expect(popover.querySelector('code')?.textContent).toContain('pulse');
+    act(() =>
+      root.render(
+        <ClarityEditor
+          value={'var surge = 2\nDeals {#{surge}} damage'}
+          lang="en"
+          tooltipHash={2}
+          globals={globals}
+          markupRow
+          onChange={() => {}}
+        />,
+      ),
+    );
+    expect(document.body.querySelector('[data-all-popover]')).toBe(popover);
+    expect(option('#surge')).not.toBeNull();
+    expect(option('#pulse')).toBeNull();
+    // The footer does not go on describing an option that is gone.
+    expect(popover.querySelector('code')).toBeNull();
+  });
+
   it('Enter takes the option named as typed before one that only contains the word', () => {
     const view = mount('x ');
     const names = () => {

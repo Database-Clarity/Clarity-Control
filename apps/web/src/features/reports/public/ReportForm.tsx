@@ -61,7 +61,13 @@ import { ItemIdentity } from './ItemIdentity';
 import { Dialog } from '../../../ui/Dialog';
 import { mountHumanCheck, type HumanCheck } from './turnstile';
 import { maxScreenshots, prepareScreenshot, ScreenshotError, type Screenshot } from './screenshots';
-import { lineAt, loadReportRender, type RenderLine, type ReportRender } from './tooltipRender';
+import {
+  hasSymbol,
+  lineAt,
+  loadReportRender,
+  type RenderLine,
+  type ReportRender,
+} from './tooltipRender';
 import { reportCatalog, reportItemCatalog } from './catalogCache';
 import { useReportBase } from './feedbackRoutes';
 import styles from './ReportPage.module.scss';
@@ -69,6 +75,7 @@ import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
 import { counterpartOf, reportVersion } from './versions';
 import { ReportCompare } from './ReportCompare';
+import { loadSymbols, showSymbols } from '../../preview/loadSymbols';
 
 // The original Bungie text stays deferred and uses the existing reserved space.
 const loadExtras = () => import('./FormExtras');
@@ -304,6 +311,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
             );
             return;
           }
+          showSymbols();
           setLoad(next ? { kind: 'ready', render: next, catalog } : { kind: 'unknown' });
           if (next) rememberRecent(viewed);
         },
@@ -350,6 +358,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     setPainted(true);
     onSettled?.();
   }, [onSettled]);
+
+  // On a phone or a slow line, the text comes first.
+  useEffect(() => {
+    if (painted && loaded && hasSymbol(loaded)) loadSymbols('after data');
+  }, [painted, loaded]);
 
   // Open anchors from other players (optional: the form works without them).
   useEffect(() => {

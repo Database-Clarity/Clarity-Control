@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import { snippetContentSchema } from '../../../../../packages/core/src/customSnippets';
 import { focusOnOpen } from '../../ui/focus';
+import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
 import styles from './Snippets.module.scss';
 
@@ -36,6 +37,8 @@ export const deletedMessage =
 export interface SnippetNotice {
   text: string;
   kind: 'done' | 'conflict' | 'error';
+  /** Refused from the open form: it shows there, by its buttons, instead of above the list. */
+  inForm?: boolean;
 }
 
 /** What Reload found out about the open form: `current` is the version saved somewhere else. */
@@ -64,6 +67,19 @@ export function afterReload(
         ? changed
         : { text: changedMessage, current },
   };
+}
+
+/** What came of the last request; a conflict offers Reload. */
+export function NoticeLine({ notice, onReload }: { notice: SnippetNotice; onReload(): void }) {
+  return notice.kind === 'done' ? (
+    <p className={styles.notice} role="status">
+      {notice.text}
+    </p>
+  ) : (
+    <InlineAlert retryLabel="Reload" onRetry={notice.kind === 'conflict' ? onReload : undefined}>
+      {plainError(notice.text)}
+    </InlineAlert>
+  );
 }
 
 /** Beside the words of the open form, where the person decides between the two. */

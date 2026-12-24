@@ -1,11 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import type { EditorView } from '@codemirror/view';
 import type { MarkupGlobals } from '@clarity/core';
 import { Popover } from '../../../ui/Popover';
 import { focusOnOpen, isCoarsePointer } from '../../../ui/focus';
 import { fuzzyScore } from '../suggest/source';
 import type { UsageCorpus } from '../suggest/usage';
-import { switchedOnTag } from '../symbols';
 import { stickyChromeBottom } from './dock';
 import { EntryGlyph } from './EntryGlyph';
 import {
@@ -23,11 +30,15 @@ import {
 import { emptyCatalogue, snippetLang, useSnippetCatalogue } from '../suggest/custom';
 import styles from './MarkupRow.module.scss';
 
+/** The editor's text: another one when a step brings the next entry while the list is open. */
+export const EditorText = createContext('');
+
 function AllList({
   view,
   globals,
   liveGlobals,
   usage,
+  switchedOn,
   close,
   onResult,
   docked,
@@ -37,12 +48,13 @@ function AllList({
   /** What an insertion reads (MarkupRow). */
   liveGlobals: { readonly current: MarkupGlobals };
   usage?: UsageCorpus;
+  switchedOn: string | null;
   close(restoreFocus?: boolean): void;
   onResult(message: string): void;
   docked: boolean;
 }) {
   const [query, setQuery] = useState('');
-  const [current, setCurrent] = useState<MarkupEntry | null>(null);
+  const [currentId, setCurrentId] = useState<string | null>(null);
   const filter = useRef<HTMLInputElement>(null);
   // Typing in the filter is optional, so a touch screen leaves it unfocused until tapped.
   useEffect(() => {
@@ -51,18 +63,16 @@ function AllList({
   // Team and personal snippets for this editor's language (none until loaded, or signed out).
   const lang = view.current?.state.facet(snippetLang);
   const catalogue = useSnippetCatalogue((state) => (lang && state.byLang[lang]) || emptyCatalogue);
-  // Variables are read when the popover opens, so the list is the document as it is now.
+  // The variables of the entry that is showing.
+  const text = useContext(EditorText);
   const entries = useMemo(
     () => [
-      ...markupEntries(
-        globals,
-        view.current?.state.doc.toString() ?? '',
-        establishedSnippets(catalogue, globals),
-      ),
+      ...markupEntries(globals, text, establishedSnippets(catalogue, globals)),
       ...customEntries(catalogue, globals),
     ],
-    [globals, view, catalogue],
+    [globals, text, catalogue],
   );
+  const current = entries.find(({ id }) => id === currentId);
   const groups = useMemo(() => {
     // Unfiltered, the row tools lead in the bar's order; a search keeps its own match order.
     const row = query ? [] : rowEntries(entries).filter((entry) => entry !== rowSeparator);
@@ -114,9 +124,7 @@ function AllList({
     window.addEventListener('keydown', escape, true);
     return () => window.removeEventListener('keydown', escape, true);
   }, [docked, close, view]);
-  // The text cannot change while the popover is open.
-  const tag = view.current ? switchedOnTag(view.current.state) : null;
-  const on = (entry: MarkupEntry) => tag !== null && tagEntryId(tag.name) === entry.id;
+  const on = (entry: MarkupEntry) => switchedOn !== null && tagEntryId(switchedOn) === entry.id;
   const used = current?.usage && usage ? usage.count(current.usage) : undefined;
 
   function insert(entry: MarkupEntry) {
@@ -191,8 +199,8 @@ function AllList({
                   title={`${entry.label}: ${on(entry) ? 'remove the tag, keep the text' : entry.markup}`}
                   aria-label={entry.label}
                   aria-pressed={on(entry) || undefined}
-                  onFocus={() => setCurrent(entry)}
-                  onMouseEnter={() => setCurrent(entry)}
+                  onFocus={() => setCurrentId(entry.id)}
+                  onMouseEnter={() => setCurrentId(entry.id)}
                   onClick={() => insert(entry)}
                 >
                   <EntryGlyph glyph={entry.glyph} />
@@ -236,6 +244,7 @@ export function AllPopover({
   globals,
   liveGlobals,
   usage,
+  switchedOn,
   onResult,
   docked = false,
 }: {
@@ -244,6 +253,8 @@ export function AllPopover({
   /** What an insertion reads (MarkupRow). */
   liveGlobals: { readonly current: MarkupGlobals };
   usage?: UsageCorpus;
+  /** The name of the tag around the caret whose button is switched on. */
+  switchedOn: string | null;
   onResult(message: string): void;
   /** On the docked bar (bottom of the page): flush on the bar, below the sticky chrome. */
   docked?: boolean;
@@ -267,6 +278,7 @@ export function AllPopover({
           globals={globals}
           liveGlobals={liveGlobals}
           usage={usage}
+          switchedOn={switchedOn}
           close={close}
           onResult={onResult}
           docked={docked}

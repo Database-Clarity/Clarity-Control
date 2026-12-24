@@ -380,6 +380,11 @@ it('switches the preview between current and the batch future state', async () =
     expect(page.button('Current')?.getAttribute('aria-pressed')).toBe('true');
     expect(page.host.textContent).toContain('Batch: December patch');
     expect(page.line()).toBe('December patch · Draft · No time set');
+    // All three go with the entry's text while a step already names another one.
+    const badge = page.host.querySelector('[title^="In the open batch"]')!;
+    const line = [...page.host.querySelectorAll('[data-upcoming] p')][0]!;
+    for (const own of [page.button('Current')!, line, badge])
+      expect(own.closest('[data-entry-text]')).not.toBeNull();
     expect(page.preview().dataset.text).toBe('English 10 import 13 from tooltip');
     expect(page.preview().dataset.import).toBe('English 13');
     // Upcoming: members are read once, then the page renders the future state (base, enhanced,

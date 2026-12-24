@@ -217,6 +217,7 @@ export function TeamSection({
         setSearch('');
         setOpen(id);
       }}
+      onLookup={draft.lookup}
       onError={onError}
     />
   );
@@ -801,12 +802,14 @@ function AddPerson({
   language,
   disabled,
   onAdd,
+  onLookup,
   onError,
 }: {
   config: Permissions;
   language: Lang | undefined;
   disabled: boolean;
   onAdd(id: string, access: Access): void;
+  onLookup(running: boolean): void;
   /** Says why nobody was added when the form has closed meanwhile. */
   onError(message: string): void;
 }) {
@@ -828,6 +831,7 @@ function AddPerson({
             close(false);
             onAdd(id, access);
           }}
+          onLookup={onLookup}
           onError={onError}
         />
       )}
@@ -839,11 +843,13 @@ function AddPersonForm({
   config,
   language,
   onAdd,
+  onLookup,
   onError,
 }: {
   config: Permissions;
   language: Lang | undefined;
   onAdd(id: string, access: Access): void;
+  onLookup(running: boolean): void;
   onError(message: string): void;
 }) {
   const [login, setLogin] = useState('');
@@ -859,6 +865,7 @@ function AddPersonForm({
     if (!role) return;
     setBusy(true);
     setError(null);
+    onLookup(true);
     try {
       const account = await resolveGitHubLogin(login);
       if (config.users[String(account.id)])
@@ -873,6 +880,7 @@ function AddPersonForm({
       else onError(`${login} was not added. ${errorMessage(cause)}`);
     } finally {
       setBusy(false);
+      onLookup(false);
     }
   }
   return (

@@ -290,6 +290,13 @@ describe('Compendium pane', () => {
     expect(skeleton?.textContent).not.toContain('Name');
     expect(skeleton?.textContent).not.toMatch(/tab -?\d/);
     expect(skeleton?.textContent).toContain('Snapshot');
+    // The finder names the next entry before the pane hears of it: this one's date goes at once.
+    const hiddenDate = () => skeleton?.querySelector('time')?.closest('[data-entry-text]');
+    const others = () => hiddenDate()?.closest('[data-other-entry]') ?? null;
+    expect(others()).toBeNull();
+    await act(async () => useSteppingActivity.setState({ target: '/t/7' }));
+    expect(others()).not.toBeNull();
+    expect(host.querySelector('[data-pane-skeleton]')).toBe(skeleton);
     expect(skeleton?.querySelector<HTMLButtonElement>('[class*="actions"] button')?.disabled).toBe(
       true,
     );
@@ -314,6 +321,8 @@ describe('Compendium pane', () => {
     expect(skeleton?.querySelector('time')?.getAttribute('datetime')).toBe(
       newest.compendium.snapshotAt,
     );
+    expect(others()).toBeNull();
+    await act(async () => useSteppingActivity.setState({ target: undefined }));
     // The burst is one wait: a newer entry neither restarts the clock nor gets a second grace.
     expect(frames.size).toBe(0);
     await act(async () =>

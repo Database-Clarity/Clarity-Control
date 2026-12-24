@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { generatorSource } from '../../../services/generatorSource';
 import { useCategoryIcons, type IconCategory } from '../../navigation/useCategoryIcons';
-import { loadedIcon, sparesData } from '../../../services/iconFiles';
+import { loadedIcon } from '../../../services/iconFiles';
+import { sparesData } from '../../../ui/useMedia';
 import { loadedIcons } from './ItemIdentity';
 import type { Entry } from './feedbackFinderCatalog';
 import type { ProjectedSection } from './finderProjection';

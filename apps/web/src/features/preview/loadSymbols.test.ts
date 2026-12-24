@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
-import { sparesData } from '../../services/iconFiles';
+import { sparesData } from '../../ui/useMedia';
 
-vi.mock('../../services/iconFiles', () => ({ sparesData: vi.fn() }));
+vi.mock('../../ui/useMedia', () => ({ sparesData: vi.fn() }));
 const { asked, line } = vi.hoisted(() => ({ asked: vi.fn(), line: { offline: false } }));
 // Read anew each time: the module itself is made only once.
 vi.mock('./symbolPictures', () => ({
@@ -71,4 +71,30 @@ it('has them from the start on a later visit, also on a phone, without the data'
   vi.resetModules();
   await import('./loadSymbols');
   await vi.waitFor(() => expect(drawn()).not.toBe(''));
+});
+
+it('asks again with the next data after a failed download, but not after a blocked storage', async () => {
+  vi.mocked(sparesData).mockReturnValue(false);
+  vi.stubGlobal('localStorage', {
+    getItem: () => null,
+    setItem: () => {
+      throw new Error('blocked');
+    },
+  });
+  vi.doMock('./symbolPictures', () => {
+    throw new Error('offline');
+  });
+  const { loadSymbols, showSymbols } = await import('./loadSymbols');
+  loadSymbols('beside data');
+  await settled();
+  vi.doMock('./symbolPictures', () => ({ symbolPictures: { arc: 'data:image/webp;base64,AA' } }));
+  loadSymbols('beside data');
+  await settled();
+  showSymbols();
+  expect(drawn()).toBe('url(data:image/webp;base64,AA)');
+
+  document.documentElement.removeAttribute('style');
+  loadSymbols('beside data');
+  await settled();
+  expect(drawn()).toBe('');
 });

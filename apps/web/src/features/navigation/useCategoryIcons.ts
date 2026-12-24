@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { dropOldIconFiles, loadIconFiles, sparesData } from '../../services/iconFiles';
+import { dropOldIconFiles, loadIconFiles } from '../../services/iconFiles';
+import { sparesData } from '../../ui/useMedia';
 import { afterPaint } from './FinderIcon';
 
 export interface IconCategory {

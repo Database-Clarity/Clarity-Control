@@ -313,8 +313,12 @@ export function DraftSlot({ hash }: { hash: number }) {
  * previewed in a popover with its source; Load puts it in the editor as an ordinary unsaved edit
  * (undo, Discard, and Save work as for typed text; nothing is saved here). A draft for a tooltip
  * with text loads as changes to keep or reject, whose own header control then takes over.
+ *
+ * The button stays from entry to entry, so a step leaves the keyboard focus on it; its popover
+ * belongs to the entry it was opened for.
  */
 export function DraftLoader({
+  hash,
   draft,
   name,
   categoryLabel,
@@ -322,6 +326,7 @@ export function DraftLoader({
   enhancedGlobals,
   onLoad,
 }: {
+  hash: number;
   /** Undefined while it loads. */
   draft: EditorDraft | undefined;
   name: string;
@@ -332,12 +337,16 @@ export function DraftLoader({
   /** False when the editor could not take the draft. */
   onLoad(draft: EditorDraft): boolean;
 }) {
-  if (useAiHunks((state) => (draft ? (state.counts[draft.hash] ?? 0) : 0)))
-    return <DraftSlot hash={draft!.hash} />;
+  const undecided = useAiHunks((state) => (draft ? (state.counts[draft.hash] ?? 0) : 0));
+  const [openFor, setOpenFor] = useState<number | null>(null);
+  if (openFor !== null && (openFor !== hash || undecided)) setOpenFor(null);
+  if (undecided) return <DraftSlot hash={draft!.hash} />;
   return (
     <Popover
       label="Draft for this tooltip"
-      className={pageStyles.ghost}
+      open={openFor === hash}
+      onOpenChange={(open) => setOpenFor(open ? hash : null)}
+      className={`${pageStyles.ghost} ${pageStyles.entryControl}`}
       trigger="Load draft…"
       triggerTitle={`Preview the draft written from this tooltip's ${
         draft && manifestSourced(draft) ? 'in-game description' : 'Compendium entry'

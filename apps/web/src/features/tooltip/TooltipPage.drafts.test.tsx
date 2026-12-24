@@ -204,6 +204,43 @@ async function selectAssociation(page: Awaited<ReturnType<typeof mount>>, name: 
   await act(async () => option!.click());
 }
 
+it('keeps the focus on the button from one drafted tooltip to the next, and closes its draft', async () => {
+  setEditorDraftFetch(async (path) => {
+    if (path === 'index.json')
+      return new Response(JSON.stringify({ schemaVersion: 1, hashes: [10, 12] }));
+    return new Response(JSON.stringify(draft(path === 'drafts/10.json' ? 10 : 12)));
+  });
+  const page = await mount('/t/10');
+  await page.settle();
+  const button = page.trigger()!;
+  button.focus();
+  await page.open();
+  await act(async () => page.router.navigate('/t/12'));
+  await page.settle();
+  expect(page.trigger()).toBe(button);
+  expect(document.activeElement).toBe(button);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect((await page.open()).querySelector('[data-draft-preview]')?.textContent).toBe(
+    'Drafted text 12',
+  );
+  // Back on the first one the popover is not open again by itself.
+  await act(async () => page.router.navigate('/t/10'));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await page.unmount();
+});
+
+it('leaves an open draft closed once AI changes that came meanwhile are decided', async () => {
+  const page = await mount('/t/10');
+  await page.settle();
+  await page.open();
+  await act(async () => useAiHunks.setState({ counts: { 10: 1 } }));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => useAiHunks.setState({ counts: {} }));
+  expect(page.trigger()).toBeDefined();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await page.unmount();
+});
+
 it('offers the draft for an empty tooltip and loads it as an ordinary local edit', async () => {
   setData({ 10: { ...tooltip(10, ''), associated: [keyContext(11)] } });
   const page = await mount('/t/10');
@@ -217,6 +254,8 @@ it('offers the draft for an empty tooltip and loads it as an ordinary local edit
   expect(requests).toEqual(['index.json', 'drafts/10.json']);
   expect(page.slot()).toBeUndefined();
   expect(page.trigger()!.previousElementSibling).toBe(before);
+  // It goes with this entry's text while a step names the next one.
+  expect(page.trigger()!.matches('article [class*="entryControl"]')).toBe(true);
   const dialog = await page.open();
   expect(dialog.querySelector('[data-draft-preview]')?.textContent).toBe('Drafted text 10');
   expect(dialog.textContent).toContain('Weapon Perks');
