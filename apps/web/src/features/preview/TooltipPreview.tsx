@@ -28,6 +28,7 @@ import {
   previewPiece,
   tooltipFor,
 } from '../navigation/catalog';
+import './symbols.scss';
 import styles from './TooltipPreview.module.scss';
 import { Lines, TitleAnchor } from './MarkupRenderer';
 import { useLocalisedManifest } from '../manifest/localisedManifest';

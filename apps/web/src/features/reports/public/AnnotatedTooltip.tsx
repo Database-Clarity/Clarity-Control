@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import type { MarkupSpan } from '../../../../../../packages/core/src/markup/types';
+import { afterPaint } from '../../navigation/FinderIcon';
 import { MarkupLines, PreviewSpan } from '../../preview/MarkupRenderer';
 import preview from '../../preview/TooltipPreview.module.scss';
 import type { PublicAnchor } from '../../../services/reports';
@@ -125,6 +126,8 @@ export const AnnotatedTooltip = memo(function AnnotatedTooltip({
   };
 
   // Touch selection handles: follow the native selection while it settles.
+  // The game's symbols come after the form is there, so that they do not hold it up.
+  useEffect(() => afterPaint(() => void import('../../preview/symbols.scss')), []);
   useEffect(() => {
     if (!annotating) return;
     let timer: ReturnType<typeof setTimeout> | undefined;

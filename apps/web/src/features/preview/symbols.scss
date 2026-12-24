@@ -1,0 +1,28 @@
+// The game's own symbols (Bungie's pictures, pixel for pixel, as lossless WebP). They are part of
+// the stylesheet, so text is never drawn before them. Each is there once: about 28 KB together.
+:root {
+  // DestinyDamageTypeDefinition_3385a924fd3ccb92c343ade19f19a370.png
+  --symbol-kinetic: url('./assets/symbols/kinetic.webp?inline');
+  // DestinyDamageTypeDefinition_092d066688b879c807c3b460afdd61e6.png
+  --symbol-arc: url('./assets/symbols/arc.webp?inline');
+  // DestinyDamageTypeDefinition_2a1773e10968f2d088b97c22b22bba9e.png
+  --symbol-solar: url('./assets/symbols/solar.webp?inline');
+  // DestinyDamageTypeDefinition_ceb2f6197dccf3958bb31cc783eb97a0.png
+  --symbol-void: url('./assets/symbols/void.webp?inline');
+  // DestinyDamageTypeDefinition_530c4c3e7981dc2aefd24fd3293482bf.png
+  --symbol-stasis: url('./assets/symbols/stasis.webp?inline');
+  // DestinyDamageTypeDefinition_b2fe51a94f3533f97079dfa0d27a4096.png
+  --symbol-strand: url('./assets/symbols/strand.webp?inline');
+  // 99f3733354862047493d8550e46a45ec.png
+  --symbol-primary: url('./assets/symbols/primary.webp?inline');
+  // d920203c4fd4571ae7f39eb5249eaecb.png
+  --symbol-special: url('./assets/symbols/special.webp?inline');
+  // 78ef0e2b281de7b60c48920223e0f9b1.png
+  --symbol-heavy: url('./assets/symbols/heavy.webp?inline');
+  // DestinyBreakerTypeDefinition_07b9ba0194e85e46b258b04783e93d5d.png
+  --symbol-barrier: url('./assets/symbols/barrier.webp?inline');
+  // DestinyBreakerTypeDefinition_da558352b624d799cf50de14d7cb9565.png
+  --symbol-overload: url('./assets/symbols/overload.webp?inline');
+  // DestinyBreakerTypeDefinition_825a438c85404efd6472ff9e97fc7251.png
+  --symbol-unstoppable: url('./assets/symbols/unstoppable.webp?inline');
+}
