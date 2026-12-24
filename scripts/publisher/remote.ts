@@ -107,7 +107,8 @@ export class RemoteRepository extends LocalRepository {
     this.remoteGit(['fetch', '--no-tags', this.remote, ref]);
     const oid = this.git(['rev-parse', '--verify', 'FETCH_HEAD']).trim();
     this.git(['update-ref', ref, oid]);
-    this.seen?.oids.set(ref, oid);
+    // Somebody pushed in between: what the answer says about the other branches is older than this.
+    if (oid !== advertisedOid) this.forget();
     return oid;
   }
   override cas(ref: string, old: string | undefined, next: string | undefined) {

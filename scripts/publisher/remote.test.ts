@@ -89,6 +89,24 @@ it("somebody else's save is never overwritten from an old answer, and is known a
   ours.cas(data, saved, next);
   expect(theirs.head(data)).toBe(next);
 });
+it('a push between the answer and the fetch does not pair its new data with the old live branch', () => {
+  const { ours, theirs, base, save } = twoRuns();
+  const first = save(theirs, 'their save');
+  theirs.cas(data, base, first);
+  const [a, b] = [save(theirs, 'their record', first), save(theirs, 'their live', base)];
+  const remoteGit = ours.remoteGit.bind(ours);
+  const spy = vi.spyOn(ours, 'remoteGit').mockImplementation((args) => {
+    if (args[0] === 'fetch') {
+      spy.mockImplementation(remoteGit);
+      theirs.casMany([
+        { ref: data, old: first, next: a },
+        { ref: live, old: base, next: b },
+      ]);
+    }
+    return remoteGit(args);
+  });
+  expect([ours.head(data), ours.head(live)]).toEqual([a, b]);
+});
 it.each([data, live])('an old answer about %s cannot publish: neither branch moves', (moved) => {
   const { ours, theirs, base, save } = twoRuns();
   expect([ours.head(data), ours.head(live)]).toEqual([base, base]);

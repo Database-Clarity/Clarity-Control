@@ -343,8 +343,8 @@ export async function runPipeline(
                   'refs/heads/export-pins*',
                   'refs/remotes/origin/export-pins*',
                 ];
-                gitAt(cwd, ['fetch', '--no-tags', 'origin', `+${theirs}:${seen}`]);
-                gitAt(latest.path, ['fetch', '--no-tags', cwd, `+${seen}:${theirs}`]);
+                gitAt(cwd, ['fetch', '--prune', '--no-tags', 'origin', `+${theirs}:${seen}`]);
+                gitAt(latest.path, ['fetch', '--prune', '--no-tags', cwd, `+${seen}:${theirs}`]);
                 if (needsOutputs(latest, identity)) handoff = identity;
               }
             }
