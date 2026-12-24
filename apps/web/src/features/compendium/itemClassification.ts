@@ -41,7 +41,6 @@ export interface ItemClassification {
   origin: 'owner' | 'manifest' | 'editor';
   priority?: 'required' | 'tentative' | 'optional';
 }
-const facts = loadManifestFacts();
 const members = new Map(triage.members.map((record) => [record.hash, record]));
 const legacy = new Map(triage.legacyNoEquivalent.map((record) => [record.hash, record.name]));
 const attachments = new Set([
@@ -106,7 +105,7 @@ function armorStatListing(item: Pick<Item, 'categoryId'>): string {
 }
 /** The manifest plug category and description of an item, for presentation-only grouping. */
 export function manifestPlug(hash: number): { plug: string | undefined; description: string } {
-  const inventory = facts.items[hash]?.inventory;
+  const inventory = loadManifestFacts().items[hash]?.inventory;
   return {
     plug: inventory?.plug?.plugCategoryIdentifier || undefined,
     description: inventory?.description ?? '',
@@ -236,6 +235,7 @@ function classify(item: Item, authored: boolean, category: string): ItemClassifi
       'Enhanced weapon part: edited with its base; no tooltip of its own needed.',
     );
   if (legacy.get(item.hash) === item.name) return;
+  const fact = loadManifestFacts().items[item.hash];
   const record =
     triageMember(item) ??
     [item.baseHash, item.enhancedHash, ...(item.enhancedHashes ?? [])]
@@ -246,10 +246,10 @@ function classify(item: Item, authored: boolean, category: string): ItemClassifi
           candidate.categoryId === `catalog:${item.categoryId}` &&
           ['effect', 'effect-tentative'].includes(candidate.disposition),
       );
-  let result = inferItemClassification(item, facts.items[item.hash]);
+  let result = inferItemClassification(item, fact);
   if (approvedExoticStat(item, `catalog:${item.categoryId}`))
     result =
-      authored || describesEffect(facts.items[item.hash]?.inventory?.description ?? '')
+      authored || describesEffect(fact?.inventory?.description ?? '')
         ? classification(
             effectCategory,
             'exotic-part-no-weapon-row',
@@ -275,7 +275,7 @@ function classify(item: Item, authored: boolean, category: string): ItemClassifi
       'weapon-mod-excluded',
       'irrelevant',
     ].includes(d);
-    const inv = facts.items[item.hash]?.inventory;
+    const inv = fact?.inventory;
     if (
       recordedExclusion &&
       (!inv ||
