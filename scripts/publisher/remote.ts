@@ -14,6 +14,8 @@ export class RemoteRepository extends LocalRepository {
   protected override preserveModes = true;
   protected override requireCredits = true;
   private readonly remote: string;
+  /** Where the remote's branches stood at `at`. */
+  private seen?: { at: number; oids: Map<string, string | undefined> };
   constructor(
     cache: string,
     private readonly options: RemoteOptions,
@@ -64,20 +66,49 @@ export class RemoteRepository extends LocalRepository {
     )
       throw new Error('Remote ref outside publisher scope');
   }
-  override head(ref: string): string | undefined {
+  /** Ask again: before and after every write of our own, and after a wait. */
+  forget() {
+    this.seen = undefined;
+  }
+  /**
+   * One request names the branches a run keeps asking for, and its answer serves for two seconds.
+   * An answer that is already old can never write: each write asks again first, and its lease
+   * names the exact old commit.
+   */
+  private advertised(ref: string): string | undefined {
     this.validate(ref);
-    const advertised = this.remoteGit(['ls-remote', '--refs', this.remote, ref]).trim();
-    if (!advertised) {
+    if (!this.seen?.oids.has(ref) || performance.now() - this.seen.at > 2000) {
+      const at = performance.now();
+      const live = `refs/heads/${this.options.liveBranch ?? 'converter-v2-test'}`;
+      const oids = new Map<string, string | undefined>(
+        ['refs/heads/editor-data', 'refs/heads/editor-data-bundle', live, ref].map((name) => [
+          name,
+          undefined,
+        ]),
+      );
+      const answer = this.remoteGit(['ls-remote', '--refs', this.remote, ...oids.keys()]).trim();
+      for (const line of answer ? answer.split('\n') : []) {
+        const [oid, name] = line.split('\t');
+        if (!/^[0-9a-f]{40}$/.test(oid) || line !== `${oid}\t${name}` || !oids.has(name))
+          throw new TransportUnresolved('Invalid remote ref advertisement');
+        oids.set(name, oid);
+      }
+      this.seen = { at, oids };
+    }
+    return this.seen.oids.get(ref);
+  }
+  override head(ref: string): string | undefined {
+    const advertisedOid = this.advertised(ref);
+    if (!advertisedOid) {
       this.git(['update-ref', '-d', ref]);
       return undefined;
     }
-    const [advertisedOid] = advertised.split('\t');
-    if (!/^[0-9a-f]{40}$/.test(advertisedOid) || advertised !== `${advertisedOid}\t${ref}`)
-      throw new TransportUnresolved('Invalid remote ref advertisement');
     if (super.head(ref) === advertisedOid) return advertisedOid;
     this.remoteGit(['fetch', '--no-tags', this.remote, ref]);
     const oid = this.git(['rev-parse', '--verify', 'FETCH_HEAD']).trim();
     this.git(['update-ref', ref, oid]);
+    // Somebody pushed in between: what the answer says about the other branches is older than this.
+    if (oid !== advertisedOid) this.forget();
     return oid;
   }
   override cas(ref: string, old: string | undefined, next: string | undefined) {
@@ -88,7 +119,9 @@ export class RemoteRepository extends LocalRepository {
     if (!candidate && (!next || (old && !this.ancestor(old, next))))
       throw new Error('Data/live/bundle refs must advance monotonically');
     // Check the caller's old value, including create-only zero. A lease is exact CAS, never --force.
+    this.forget();
     if (this.head(ref) !== old) throw new RefRace('Remote ref raced');
+    this.forget();
     try {
       const status = this.remoteGit([
         'push',
@@ -119,6 +152,7 @@ export class RemoteRepository extends LocalRepository {
       )
     )
       throw new Error('Atomic publication outside held scope');
+    this.forget();
     for (const { ref, old, next } of updates) {
       this.validate(ref);
       if (
@@ -130,6 +164,7 @@ export class RemoteRepository extends LocalRepository {
         throw new Error('Atomic publication must advance both branches');
       if (this.head(ref) !== old) throw new RefRace('Atomic publication raced');
     }
+    this.forget();
     try {
       this.remoteGit([
         'push',
@@ -139,11 +174,11 @@ export class RemoteRepository extends LocalRepository {
         this.remote,
         ...updates.map(({ ref, next }) => `${next}:${ref}`),
       ]);
-      const confirmed = updates.map(({ ref }) => this.head(ref));
-      if (!updates.every(({ next }, index) => confirmed[index] === next))
+      if (!updates.every(({ ref, next }) => this.advertised(ref) === next))
         throw new TransportUnresolved('Atomic publication requires reconciliation');
     } catch (error) {
       // Reconcile ambiguity, never fall back to separate pushes.
+      this.forget();
       const observed = updates.map(({ ref }) => this.head(ref));
       if (updates.every(({ next }, index) => observed[index] === next)) return;
       if (updates.some(({ old }, index) => observed[index] !== old))

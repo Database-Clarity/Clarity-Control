@@ -14,7 +14,7 @@ import type { LegacyCatalog } from './legacy.js';
 import { lowerConsumerMarkup } from './markup/braces.js';
 import { publishableHash } from './publishableHash.js';
 import { tooltipSchema, type Tooltip, type TooltipInput } from './schemas.js';
-import { validateTextWithReads } from './validation/index.js';
+import { markupImportReads, validateTextWithReads } from './validation/index.js';
 
 export const inactiveMovesPath = 'config/inactive.json';
 export const inactiveHashKey = z
@@ -353,19 +353,12 @@ export function applyInactiveLive(
           }
         const text = imports[key];
         if (!text) continue;
-        const { reads } = validateTextWithReads(
+        const reads = markupImportReads(
           text,
-          language,
-          {
-            imports,
-            variables: imports[2] ?? '',
-            titles: imports[3] ?? '',
-          },
-          false,
-          Number(key),
+          { imports, variables: imports[2] ?? '', titles: imports[3] ?? '' },
           liveAliases,
         );
-        for (const [source, hash] of reads.imports)
+        for (const [source, hash] of reads)
           if (removed.has(hash) || removed.has(Number(source)))
             throw new Error(
               `Tooltip ${key} imports ${removedKind(hash, moves, liveAliases)} tooltip ${hash} (${language}, ${field})`,

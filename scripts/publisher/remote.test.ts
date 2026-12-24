@@ -22,7 +22,158 @@ afterEach(() => {
 });
 const data = 'refs/heads/editor-data';
 const candidate = 'refs/heads/publish-candidate/01K95H00000000000000000001';
-it('uses a fresh remote advertisement but fetches only when the cached ref changes', () => {
+const live = 'refs/heads/converter-v2-test';
+/**
+ * Two runs of the publisher (or a run and a save) on one remote, each with its own copy. The clock
+ * stands still, so an answer only gets newer when the code asks again.
+ */
+function twoRuns() {
+  vi.spyOn(performance, 'now').mockReturnValue(0);
+  const url = pathToFileURL(bare()).href;
+  const [ours, theirs] = [1, 2].map(() => new RemoteRepository(bare(), { fileUrl: url }));
+  const base = ours.commit(undefined, { file: ours.writeBlob('base') }, 'Base');
+  ours.cas(data, undefined, base);
+  ours.cas(live, undefined, base);
+  const save = (repo: RemoteRepository, text: string, on = repo.head(data)!) =>
+    repo.commit(on, { file: repo.writeBlob(text) }, text);
+  return { ours, theirs, base, save };
+}
+const kinds = (repo: RemoteRepository) =>
+  vi.spyOn(repo, 'remoteGit').mock.calls.map(([args]) => args[0]);
+it('one request names the data, live, and bundle branches, and serves for two seconds', () => {
+  const { ours, base } = twoRuns();
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  ours.cas(candidate, undefined, base);
+  expect(kinds(ours)).toEqual([]);
+  for (const ref of [data, live, 'refs/heads/editor-data-bundle', data]) ours.head(ref);
+  expect(kinds(ours)).toEqual(['ls-remote']);
+  now = 2000;
+  expect(ours.head(data)).toBe(base);
+  expect(kinds(ours)).toHaveLength(1);
+  now = 2001;
+  expect(ours.head(data)).toBe(base);
+  expect(kinds(ours)).toHaveLength(2);
+  // A branch outside the answer is asked for, never guessed.
+  expect(ours.head(candidate)).toBe(base);
+  expect(kinds(ours)).toHaveLength(3);
+});
+it('our own write is known at once, also a deletion', () => {
+  const { ours, save } = twoRuns();
+  const next = save(ours, 'ours');
+  ours.cas(data, ours.head(data), next);
+  expect(ours.head(data)).toBe(next);
+  ours.cas(candidate, undefined, next);
+  expect(ours.head(candidate)).toBe(next);
+  ours.cas(candidate, next, undefined);
+  expect(ours.head(candidate)).toBeUndefined();
+  const [a, b] = [save(ours, 'data', next), save(ours, 'live', ours.head(live))];
+  ours.casMany([
+    { ref: data, old: next, next: a },
+    { ref: live, old: ours.head(live)!, next: b },
+  ]);
+  expect([ours.head(data), ours.head(live)]).toEqual([a, b]);
+});
+it("somebody else's save is never overwritten from an old answer, and is known after the refusal", () => {
+  const { ours, theirs, base, save } = twoRuns();
+  expect(ours.head(data)).toBe(base);
+  const saved = save(theirs, 'their save');
+  theirs.cas(data, base, saved);
+  // Within the two seconds the answer is old. The write itself asks again.
+  expect(ours.head(data)).toBe(base);
+  const calls = vi.spyOn(ours, 'remoteGit');
+  expect(() => ours.cas(data, base, save(ours, 'ours', base))).toThrow(RefRace);
+  expect(calls.mock.calls.filter(([args]) => args[0] === 'push')).toEqual([]);
+  expect(ours.head(data)).toBe(saved);
+  const next = save(ours, 'ours, on top');
+  ours.cas(data, saved, next);
+  expect(theirs.head(data)).toBe(next);
+});
+it('a push between the answer and the fetch does not pair its new data with the old live branch', () => {
+  const { ours, theirs, base, save } = twoRuns();
+  const first = save(theirs, 'their save');
+  theirs.cas(data, base, first);
+  const [a, b] = [save(theirs, 'their record', first), save(theirs, 'their live', base)];
+  const remoteGit = ours.remoteGit.bind(ours);
+  const spy = vi.spyOn(ours, 'remoteGit').mockImplementation((args) => {
+    if (args[0] === 'fetch') {
+      spy.mockImplementation(remoteGit);
+      theirs.casMany([
+        { ref: data, old: first, next: a },
+        { ref: live, old: base, next: b },
+      ]);
+    }
+    return remoteGit(args);
+  });
+  expect([ours.head(data), ours.head(live)]).toEqual([a, b]);
+});
+it.each([data, live])('an old answer about %s cannot publish: neither branch moves', (moved) => {
+  const { ours, theirs, base, save } = twoRuns();
+  expect([ours.head(data), ours.head(live)]).toEqual([base, base]);
+  const other = save(theirs, 'other run', theirs.head(moved)!);
+  theirs.cas(moved, base, other);
+  const next = save(ours, 'ours', base);
+  const before = kinds(ours).filter((kind) => kind === 'push').length;
+  expect(() =>
+    ours.casMany([
+      { ref: data, old: base, next },
+      { ref: live, old: base, next },
+    ]),
+  ).toThrow(RefRace);
+  expect(kinds(ours).filter((kind) => kind === 'push')).toHaveLength(before);
+  const now = (ref: string) => (ref === moved ? other : base);
+  expect([ours.head(data), ours.head(live)]).toEqual([now(data), now(live)]);
+});
+it('a branch that moves after the last look is stopped by the lease', () => {
+  const { ours, theirs, base, save } = twoRuns();
+  const next = save(ours, 'ours', base);
+  const saved = save(theirs, 'their save');
+  const remoteGit = ours.remoteGit.bind(ours);
+  let raced = false;
+  vi.spyOn(ours, 'remoteGit').mockImplementation((args) => {
+    if (args[0] === 'push' && !raced) {
+      raced = true;
+      theirs.cas(data, base, saved);
+    }
+    return remoteGit(args);
+  });
+  expect(() =>
+    ours.casMany([
+      { ref: data, old: base, next },
+      { ref: live, old: base, next },
+    ]),
+  ).toThrow(RefRace);
+  expect(raced).toBe(true);
+  expect([ours.head(data), ours.head(live)]).toEqual([saved, base]);
+});
+it('of two runs at the same time, one publishes and the other is refused', () => {
+  const { ours, theirs, base, save } = twoRuns();
+  const [a, b] = [save(ours, 'ours'), save(theirs, 'theirs')];
+  for (const repo of [ours, theirs]) {
+    expect(repo.head(data)).toBe(base);
+    expect(repo.head(candidate)).toBeUndefined();
+  }
+  const updates = (next: string) => [
+    { ref: data, old: base, next },
+    { ref: live, old: base, next },
+  ];
+  ours.cas(candidate, undefined, a);
+  expect(() => theirs.cas(candidate, undefined, b)).toThrow(RefRace);
+  expect(theirs.head(candidate)).toBe(a);
+  ours.casMany(updates(a));
+  expect(() => theirs.casMany(updates(b))).toThrow(RefRace);
+  expect([theirs.head(data), theirs.head(live)]).toEqual([a, a]);
+});
+it.each(['0123\trefs/heads/editor-data', `${'a'.repeat(40)}\trefs/heads/other`, 'nonsense'])(
+  'refuses an invalid answer: %s',
+  (answer) => {
+    const { ours } = twoRuns();
+    vi.spyOn(ours, 'remoteGit').mockReturnValue(answer);
+    ours.forget();
+    expect(() => ours.head(data)).toThrow(TransportUnresolved);
+  },
+);
+it('fetches only when the asked branch changed', () => {
   const upstream = bare();
   const url = pathToFileURL(upstream).href;
   const writer = new RemoteRepository(bare(), { fileUrl: url });
@@ -30,6 +181,8 @@ it('uses a fresh remote advertisement but fetches only when the cached ref chang
   const b = writer.commit(a, { file: writer.writeBlob('two') }, 'second');
   const reader = new RemoteRepository(bare(), { fileUrl: url });
   const calls = vi.spyOn(reader, 'remoteGit');
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 2001));
   writer.cas(candidate, undefined, a);
   expect(reader.head(candidate)).toBe(a);
   expect(reader.head(candidate)).toBe(a);

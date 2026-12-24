@@ -269,6 +269,27 @@ it('keeps the canonical target of a retained alias when an intermediate stub is 
   expect(result[77]).toBeUndefined();
 });
 
+it('finds a removed number that is put together from two variables, or stands only in a translation', () => {
+  const row = (hash: number, main: string, lang = 'en') => ({
+    hash,
+    editor: { en: { main: 'Plain', secondary: '' }, [lang]: { main, secondary: '' } },
+  });
+  const perks = { 42: row(42, 'Gone'), 99: row(99, 'Plain'), 123: row(123, 'Other') };
+  const removed = { 42: moves[42]! };
+  const remove = (main: string, lang?: string) => () =>
+    applyInactiveLive({ ...perks, 99: row(99, main, lang) }, removed, [42], {});
+  const joined = (from: string) =>
+    `var a = 4\nvar b = 2\ntitle Read (\nimport main from ${from}\n)\n<title More [Read] />`;
+  expect(joined('#a#b')).not.toContain('42');
+  expect(remove(joined('#a#b'))).toThrow('Tooltip 99 imports inactive tooltip 42 (en, main)');
+  // One digit off is another tooltip.
+  expect(remove(joined('#b#a'))).not.toThrow();
+  expect(remove('import main from 42', 'de')).toThrow('imports inactive tooltip 42 (de, main)');
+  expect(remove('import main from 123', 'de')).not.toThrow();
+  // The number as plain text is no import.
+  expect(remove('Deals 42 damage.', 'de')).not.toThrow();
+});
+
 it('names a removed perk in refusals, and takes only its own pointers', () => {
   const moves = withDerivedMoves({}, [[42, 'removed']]);
   const row = (hash: number, main: string) => ({ hash, editor: { en: { main, secondary: main } } });
