@@ -13,6 +13,7 @@ import {
 import { loadGenerator, loadSandboxConflicts } from '../services/generator';
 import { loadBundle, type Bundle } from '../services/bundle';
 import { manifestFactsLoaded } from '../features/compendium/manifestFacts';
+import { loadSymbols } from '../features/preview/loadSymbols';
 import { completeBundle, fetchCopies, fillCopies } from '../services/compendiumCopies';
 import { checkDataVersion } from '../services/dataVersion';
 import { errorMessage } from '../services/http';
@@ -163,6 +164,7 @@ export const useDataStore = create<DataState>((set, get) => ({
         loadBundle(undefined, fresh),
         manifestFactsLoaded(),
       ]);
+      loadSymbols();
       checkDataVersion(bundle.dataVersion);
       // The first data shows without its Compendium copies. Later data waits for them, so views
       // that have them never lose them again.

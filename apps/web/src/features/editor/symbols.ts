@@ -47,7 +47,6 @@ import { tagInsertionRefusal } from './tagOracle';
 import { dockedBarHeight } from './markupRow/dock';
 import { hasDiagnosticWorker, requestDiagnostics } from './diagnosticWorker';
 import { nativeTouchSelection } from './selectedText';
-import '../preview/symbols.scss';
 import previewStyles from '../preview/TooltipPreview.module.scss';
 
 /**

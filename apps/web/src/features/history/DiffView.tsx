@@ -22,7 +22,6 @@ import {
   previewSymbol,
   type PartBoundaries,
 } from '../preview/MarkupRenderer';
-import '../preview/symbols.scss';
 import preview from '../preview/TooltipPreview.module.scss';
 import { useRawDiff } from './diffPreference';
 import { rawDiff, type RawLine } from './rawDiff';
