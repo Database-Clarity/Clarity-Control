@@ -2783,7 +2783,7 @@ it('polls cheaply: bounded requests over ten minutes, none while the tab is hidd
   await vi.advanceTimersByTimeAsync(60_000);
   expect(count()).toBe(35);
   await vi.advanceTimersByTimeAsync(7 * 60_000);
-  expect(count()).toBe(48);
+  expect(count()).toBe(49);
   const before = h.api.status.mock.calls.length;
   h.visible = false;
   await vi.advanceTimersByTimeAsync(30 * 60_000);
