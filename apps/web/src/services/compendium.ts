@@ -47,35 +47,72 @@ function fetchSource() {
     },
   );
 }
+/** A request that starts now. The site goes on with the data it has until `adopt`. */
+function fetchTracked() {
+  const id = ++started;
+  const at = Date.now();
+  const source = fetchSource().then(async (value) => {
+    // Everything that compares the sheet with saved copies starts from this data.
+    await whenCopiesReady();
+    const tracked: CompendiumData = {
+      ...value,
+      tabs: value.tabs.filter((tab) => isTrackedCompendiumTab(tab.name)),
+    };
+    const bridge = sourceWorkerFor(value);
+    if (bridge) bindSourceWorker(tracked, bridge);
+    return tracked;
+  });
+  return { id, at, source };
+}
+function adopt(id: number, tracked: CompendiumData, at = Date.now()): CompendiumData {
+  // A slower, older request must not overwrite newer data.
+  if (id > applied) {
+    if (cached) retireSourceWorker(cached.value);
+    applied = id;
+    cached = { value: tracked, at };
+  } else retireSourceWorker(tracked);
+  return tracked;
+}
 export function loadCompendium(force = false): Promise<CompendiumData> {
   if (!force && cached && Date.now() - cached.at < 60_000) return Promise.resolve(cached.value);
   // Only a non-forced call may join a request in flight: a forced reload must be a fetch
   // that starts now, or it could return data from before the refresh it follows.
   if (!force && pending) return pending;
-  const id = ++started;
-  const request: Promise<CompendiumData> = fetchSource()
-    .then(async (value) => {
-      // Everything that compares the sheet with saved copies starts from this data.
-      await whenCopiesReady();
-      const tracked = {
-        ...value,
-        tabs: value.tabs.filter((tab) => isTrackedCompendiumTab(tab.name)),
-      };
-      const bridge = sourceWorkerFor(value);
-      if (bridge) bindSourceWorker(tracked, bridge);
-      // A slower, older request must not overwrite newer data.
-      if (id > applied) {
-        if (cached) retireSourceWorker(cached.value);
-        applied = id;
-        cached = { value: tracked, at: Date.now() };
-      } else retireSourceWorker(tracked);
-      return tracked;
-    })
+  const { id, source } = fetchTracked();
+  const request: Promise<CompendiumData> = source
+    .then((tracked) => adopt(id, tracked))
     .finally(() => {
       if (pending === request) pending = undefined;
     });
   pending = request;
   return request;
+}
+
+/** Fetched while a save review is open, for its Save button only. */
+let ahead: ReturnType<typeof fetchTracked> | undefined;
+/** Starts it, and returns how to give it up when the review closes. */
+export function fetchCompendiumAhead(): () => void {
+  // The page's first load is still under way, or failed: Save asks for itself.
+  if (!cached) return () => {};
+  const mine = fetchTracked();
+  ahead = mine;
+  // Save asks again after a failure, and shows that one.
+  mine.source.catch(() => {});
+  return () => {
+    if (ahead !== mine) return;
+    ahead = undefined;
+    void mine.source.then(retireSourceWorker, () => {});
+  };
+}
+/** The newest Compendium for a save: the one fetched ahead, unless that was a minute ago. */
+export function loadCompendiumForSave(): Promise<CompendiumData> {
+  const mine = ahead;
+  if (!mine || mine.id < applied || Date.now() - mine.at >= 60_000) return loadCompendium(true);
+  ahead = undefined;
+  return mine.source.then(
+    (tracked) => adopt(mine.id, tracked, mine.at),
+    () => loadCompendium(true),
+  );
 }
 
 const refreshRequestSchema = z.object({

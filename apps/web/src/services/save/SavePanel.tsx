@@ -21,7 +21,7 @@ import {
 import { apiUrl, signInAgainMessage, UnauthorizedError, type User } from '../api';
 import { tryAgain } from '../apiAuth';
 import { changeKey, draftKey, isGlobalKey, type DraftKey } from '../draftKeys';
-import { loadCompendium } from '../compendium';
+import { fetchCompendiumAhead, loadCompendiumForSave } from '../compendium';
 import { exactDate } from '../format/date';
 import { errorMessage } from '../http';
 import { sameUser, useAuthStore } from '../../stores/auth';
@@ -388,6 +388,8 @@ function SaveSession({
     if (focusOnOpen(field.current)) field.current?.select();
   }, [visitingTooltip, key]);
   const pending = useSaveState((state) => state.inFlight);
+  const linked = useMemo(() => linksCompendium(changes), [changes]);
+  useEffect(() => (linked ? fetchCompendiumAhead() : undefined), [linked]);
   const rememberRef = useRef(remember);
   rememberRef.current = remember;
   const visitTooltip = useCallback(
@@ -586,11 +588,12 @@ function SaveSession({
       const outdated = outdatedReview(review, changes);
       if (outdated) throw new Error(`${outdated}.`);
       // Saving English text on a linked tooltip records the Compendium cell as reviewed. Fetch
-      // the current source now; if it differs from what the editor was shown, show the new diff
-      // and wait for an explicit tick. What was fetched and ticked is exactly what gets recorded.
+      // the current source, at most a minute old; if it differs from what the editor was shown,
+      // show the new diff and wait for an explicit tick. What was fetched and ticked is exactly
+      // what gets recorded.
       let source: CompendiumData | undefined;
-      if (linksCompendium(changes)) {
-        source = await loadCompendium(true);
+      if (linked) {
+        source = await loadCompendiumForSave();
         if (accountChanged(generation)) return;
         const found = changedSources(changes, useCompendiumStore.getState().data, source);
         checkedSources = found;

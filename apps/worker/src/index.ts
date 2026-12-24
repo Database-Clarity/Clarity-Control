@@ -205,7 +205,7 @@ const worker: {
       );
     }
   },
-  async fetch(request, env) {
+  async fetch(request, env, context) {
     const origin = request.headers.get('Origin');
     const allowed = !origin || [...siteOrigins(env), 'http://localhost:5173'].includes(origin);
     let response: Response;
@@ -214,7 +214,10 @@ const worker: {
       if (request.method === 'OPTIONS') {
         response = new Response(null, { status: 204 });
       } else {
-        response = await route(request, env);
+        const answer = route(request, env);
+        // The page may close meanwhile. A write that has arrived still ends: landed, or refused.
+        if (request.method !== 'GET') context.waitUntil(answer.catch(() => undefined));
+        response = await answer;
       }
     } catch (error) {
       if (error instanceof HttpError) {
