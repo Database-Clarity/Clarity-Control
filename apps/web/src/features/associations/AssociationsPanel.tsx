@@ -23,6 +23,7 @@ import {
 } from './associations';
 import { dismissKeyword, useKeywordSuggestions } from './keywordSuggestions';
 import { PanelRow } from '../../ui/PanelRow';
+import { GameIcon } from '../navigation/FinderIcon';
 import styles from './AssociationsPanel.module.scss';
 
 export function AssociationsPanel({
@@ -73,7 +74,10 @@ export function AssociationsPanel({
   if (!data || !tooltip || hash === showcaseTooltipHash) return null;
   function change(update: (associated: Association[]) => Association[]) {
     if (!editable || !data) return;
-    updateDraft(tooltipFor(hash, data), (next) => ({ ...next, associated: update(next.associated) }));
+    updateDraft(tooltipFor(hash, data), (next) => ({
+      ...next,
+      associated: update(next.associated),
+    }));
   }
   const names = tooltip.associated.map(
     ({ hash }) => itemFor(resolveAlias(hash, data.aliases), data)?.name ?? `Tooltip ${hash}`,
@@ -127,7 +131,7 @@ export function AssociationsPanel({
             const name = entry?.name ?? `Tooltip ${target}`;
             return (
               <li key={authoredHash}>
-                {entry?.icon && <img src={`https://www.bungie.net${entry.icon}`} alt="" />}
+                <GameIcon icon={entry?.icon} />
                 <Link to={`/t/${canonicalHash(target, data)}`}>{name}</Link>
                 {editable ? (
                   <span className={styles.actions}>
@@ -204,7 +208,7 @@ export function AssociationsPanel({
                 };
                 return (
                   <li key={target}>
-                    {entry?.icon && <img src={`https://www.bungie.net${entry.icon}`} alt="" />}
+                    <GameIcon icon={entry?.icon} />
                     <Link to={`/t/${canonicalHash(target, data)}`}>{name}</Link>
                     <span className={styles.actions}>
                       <button

@@ -26,6 +26,7 @@ import styles from './LostText.module.scss';
 import { useLeftQueue } from '../queue/useQueue';
 import { DiffView } from '../history/DiffView';
 import { FinderIcon } from '../navigation/FinderIcon';
+import { useCategoryIcons } from '../navigation/useCategoryIcons';
 
 const parsed = artifactSchema.safeParse(artifact);
 const classes = {
@@ -44,6 +45,7 @@ const CHECKS_PER_FRAME = 80;
 export function LostTextPage() {
   useLeftQueue();
   const data = useDataStore((s) => s.data);
+  useCategoryIcons(data);
   const user = useAuthStore((s) => s.user);
   const { drafts, hydrated } = useDraftStore();
   const locked = useSaveState((s) => s.locked);
@@ -331,9 +333,7 @@ export function LostTextPage() {
             <h2>
               {data.items[selected.hash]?.name ?? selected.name} · {languageLabel(selected.lang)}
             </h2>
-            <p>
-              {classes[selected.classification].join(': ')}.
-            </p>
+            <p>{classes[selected.classification].join(': ')}.</p>
             <p>
               Cleared <When nowrap value={selected.clearingDate} /> by {selected.clearingAuthor}.{' '}
               <a
