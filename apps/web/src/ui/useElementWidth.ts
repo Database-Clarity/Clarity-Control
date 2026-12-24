@@ -1,4 +1,5 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useLayoutEffect, useState, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 
 const widths = new WeakMap<HTMLElement, number>();
 const lastWidths = new Map<string, number>();
@@ -16,7 +17,7 @@ export function useElementWidth(
   const [width, setWidth] = useState<number | undefined>(() =>
     ref.current ? (widths.get(ref.current) ?? last) : last,
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = ref.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
     let active = true;
@@ -26,8 +27,10 @@ export function useElementWidth(
       if (!active || !entry) return;
       const next = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
       widths.set(element, next);
-      if (place !== undefined && next) lastWidths.set(place, next);
-      setWidth(next);
+      if (place === undefined) return setWidth(next);
+      if (next) lastWidths.set(place, next);
+      // Before the paint: the remembered width may be from another window or pane size.
+      flushSync(() => setWidth(next));
     });
     observer.observe(element, { box: 'border-box' });
     return () => {

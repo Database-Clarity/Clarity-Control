@@ -815,6 +815,11 @@ describe('PaneDivider', () => {
     expect(changed[0]).toBe(320);
     expect(changed.at(-1)).toBe(250);
     expect(new Set(again())).toEqual(new Set([250]));
+    // A hidden container reports 0, which is not a width to start from.
+    containerWidth = 0;
+    again();
+    containerWidth = 1000;
+    expect(new Set(again())).toEqual(new Set([250]));
   });
 
   it('measures and observes a container that mounts after measuring resumed (skeleton)', () => {
@@ -2131,9 +2136,28 @@ it('uses delivered resize sizes without forcing layout when a pane mounts', asyn
     await act(async () => root.render(createElement(Pane, { key: 'a', place: 'test-pane' })));
     expect(host.textContent).toBe('Unmeasured');
     await resize(300);
+    await act(async () => root.render(null));
     await act(async () => root.render(createElement(Pane, { key: 'b', place: 'test-pane' })));
     expect(host.textContent).toBe('300');
-    await resize(280);
+    // The real width replaces it inside the report, so before the paint.
+    let reported: string | null = null;
+    await act(async () => {
+      notify(
+        [
+          {
+            target: ref.current!,
+            borderBoxSize: [{ inlineSize: 280, blockSize: 100 }],
+          } as unknown as ResizeObserverEntry,
+        ],
+        {} as ResizeObserver,
+      );
+      reported = host.textContent;
+    });
+    expect(reported).toBe('280');
+    // Hidden (0) is not a width to start from.
+    await resize(0);
+    await act(async () => root.render(null));
+    await act(async () => root.render(createElement(Pane, { key: 'c', place: 'test-pane' })));
     expect(host.textContent).toBe('280');
     expect(read).not.toHaveBeenCalled();
   } finally {
