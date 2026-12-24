@@ -3,7 +3,7 @@ import { parseMarkup, type Lang, type MarkupGlobals } from '@clarity/core';
 import { Popover } from '../../ui/Popover';
 import { TooltipPreview } from '../preview';
 import { compareRenders } from '../preview/compare';
-import { CompareLines } from '../preview/PreviewColumn';
+import { CompareLines } from '../preview/CompareLines';
 import { SourceRef } from '../compendium/SourceRef';
 import { sourceHref } from '../compendium/sourceLocation';
 import { useCompendiumStore } from '../compendium/store';

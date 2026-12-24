@@ -23,6 +23,11 @@ export default defineConfig(async ({ command }) => {
               source: JSON.stringify(projection),
             });
         },
+        // 225 KB that no feedback page uses; one import from an editor file can bring them back.
+        generateBundle(_, bundle) {
+          if (Object.values(bundle).some(({ name }) => name === 'manifest-facts'))
+            this.error('The feedback site must not load the item facts (manifestFacts.ts).');
+        },
       },
     ],
   });

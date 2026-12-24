@@ -3,7 +3,7 @@ import { markupLanguage, type Lang } from '@clarity/core';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { compareRenders } from './compare';
-import { CompareLines } from './PreviewColumn';
+import { CompareLines } from './CompareLines';
 import {
   globalsFor,
   hasNativePopovers,
