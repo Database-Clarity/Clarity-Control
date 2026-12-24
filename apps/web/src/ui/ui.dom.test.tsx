@@ -1763,6 +1763,109 @@ it('survives the list shrinking below the scroll position', async () => {
 });
 
 
+it('scrolls over ready rows without drawing, and never draws a mounted row again', async () => {
+  const list = items(2000);
+  let drawn = 0;
+  await act(async () =>
+    root.render(
+      createElement(VirtualList<Item>, {
+        items: list,
+        heightRem: () => 2,
+        itemKey: (item) => item.key,
+        renderItem: (item) => {
+          drawn++;
+          return createElement('span', { 'data-key': item.key }, item.key);
+        },
+        label: 'List',
+      }),
+    ),
+  );
+  // 640px of 32px rows, and one more: opening mounts no more than it shows.
+  expect(drawn).toBe(21);
+  const viewport = host.querySelector<HTMLElement>('[role="list"]')!;
+  const scrollTo = (top: number) =>
+    act(async () => {
+      viewport.scrollTop = top;
+      viewport.dispatchEvent(new Event('scroll'));
+    });
+  await act(async () =>
+    viewport.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })),
+  );
+  // The hand is over the list: eight rows are ready below, and the first 21 are not drawn again.
+  expect(drawn).toBe(28);
+  // The next four come in together, and serve four rows of scrolling.
+  for (const row of [1, 2, 3, 4]) {
+    await scrollTo(row * 32);
+    expect(drawn).toBe(32);
+  }
+  // On to row 32, one event for each row: only the rows that come in are drawn.
+  for (let row = 5; row <= 32; row++) await scrollTo(row * 32);
+  expect(drawn).toBe(60);
+  const keys = [...host.querySelectorAll<HTMLElement>('[data-key]')].map((row) => Number(row.dataset.key));
+  expect(Math.min(...keys)).toBeLessThanOrEqual(32 - 8);
+  expect(Math.max(...keys)).toBeGreaterThanOrEqual(32 + 19 + 8);
+});
+
+it('draws the rows and the group header of the place it moves to, after a scroll it did not draw', async () => {
+  const seen = { height: 25 * 32 };
+  const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => seen.height);
+  const resized: (() => void)[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        resized.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const show = (list: Item[], reveal?: number) =>
+    act(async () =>
+      root.render(
+        createElement(VirtualList<Item>, {
+          items: list,
+          heightRem: () => 2,
+          itemKey: (item) => item.key,
+          renderItem: (item) => createElement('span', { 'data-key': item.key }, item.key),
+          stickyFor: (item) => createElement('b', { 'data-pin': item.key }),
+          groupStart: (index) => list.slice(0, index + 1).map((item) => !!item.header).lastIndexOf(true),
+          label: 'List',
+          reveal,
+        }),
+      ),
+    );
+  const group = (key: number, rows: number): Item[] =>
+    Array.from({ length: rows + 1 }, (_, i) => ({ key: key + i, header: !i }));
+  const list = () => host.querySelector<HTMLElement>('[role="list"]')!;
+  const scrollTo = (top: number) =>
+    act(async () => {
+      list().scrollTop = top;
+      list().dispatchEvent(new Event('scroll'));
+    });
+  try {
+    // A filter shortens the first group and brings the current row to the top: its header is pinned.
+    await show([...group(0, 60), ...group(100, 60)], 1);
+    await act(async () => list().dispatchEvent(new MouseEvent('pointerover', { bubbles: true })));
+    await scrollTo(64);
+    await show([...group(0, 1), ...group(100, 60)], 1);
+    expect(list().scrollTop).toBe(0);
+    expect(host.querySelector<HTMLElement>('[data-pin]')?.dataset.pin).toBe('0');
+
+    // To the end, a lower window, and back to the top: the first rows are there.
+    await show(group(0, 35));
+    await scrollTo(12 * 32);
+    seen.height = 16 * 32;
+    await act(async () => resized.forEach((callback) => callback()));
+    await show(group(0, 35), 0);
+    expect(list().scrollTop).toBe(0);
+    for (const key of [0, 1, 2, 3, 4]) expect(host.querySelector(`[data-key="${key}"]`)).not.toBeNull();
+  } finally {
+    height.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('reveals a row below the pinned group header, not under it', async () => {
   // Headers every 10 items; revealing 39 then 31 moves up within group 30 (too long to show whole).
   const list = items(500);
