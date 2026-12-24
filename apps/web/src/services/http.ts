@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { takeEarly } from './dataRequests';
 import type { ValidationKind } from './jsonValidation';
-import { startWorker, validateInWorker } from './jsonValidationClient';
+import { validateInWorker } from './jsonValidationClient';
 export { errorMessage } from './httpError';
 
 /**
@@ -25,7 +25,6 @@ export async function fetchJson<T>(
   init?: RequestInit,
 ): Promise<T> {
   const kind = await workerKind(schema);
-  if (kind) startWorker(); // It loads while the file does.
   const response = await (takeEarly(url) ?? fetch(url, init));
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   if (!kind) return schema.parse(await response.json());
