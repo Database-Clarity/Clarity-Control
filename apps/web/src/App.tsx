@@ -161,6 +161,8 @@ export const routes: RouteObject[] = [
   { path: 'management/ui/frame', element: <GalleryFrame /> },
   {
     element: <WorkspaceRouteLayer />,
+    // main.tsx runs it before the first render; the Layout's own call then finds the load running.
+    handle: { preload: () => useDataStore.getState().load() },
     children: [
       { index: true, element: <StartPage /> },
       { path: editorStartPath, element: <StartPage openEditor /> },
