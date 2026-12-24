@@ -76,15 +76,16 @@ export function exportedText(tooltip: Tooltip | null, lang: Lang): string {
     : (tooltip.text[lang]?.text ?? '');
 }
 
-const answers = together<number, Entry>((arrived) =>
-  usePublished.setState((state) => {
-    const next = { ...state.byHash };
-    // A newer request for the same row (another marker or facts) has replaced its entry meanwhile.
-    for (const [hash, entry] of arrived)
-      if (next[hash]?.marker === entry.marker && next[hash]?.facts === entry.facts)
-        next[hash] = entry;
-    return { byHash: next };
-  }),
+const answers = together<number, Entry>(
+  (arrived) =>
+    usePublished.setState((state) => {
+      const next = { ...state.byHash };
+      // A newer request for the same row (another marker or facts) has replaced its entry meanwhile.
+      for (const [hash, entry] of arrived)
+        if (next[hash]?.marker === entry.marker && next[hash]?.facts === entry.facts)
+          next[hash] = entry;
+      return { byHash: next };
+    }),
   // The last request still counts as running while its answer is added.
   () => running === 1 && !queued.length,
 );
