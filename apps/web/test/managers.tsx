@@ -8,6 +8,9 @@ import { useAuthStore } from '../src/stores/auth';
 import { useDataStore, type EditorData } from '../src/stores/data';
 import { createDraftStore, useDraftStore } from '../src/stores/drafts';
 import '../src/ui/global.scss';
+import { manifestFactsLoaded } from '../src/features/compendium/manifestFacts';
+
+await manifestFactsLoaded(); // This page brings its own data, so nothing else waits for them.
 
 // Translation managers render fixture (synthetic data, no network): ?view=translations (the
 // Translators popover), ?view=history (History with the upload rollback), ?view=management.

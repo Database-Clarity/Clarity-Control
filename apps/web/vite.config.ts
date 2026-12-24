@@ -131,9 +131,6 @@ export default defineConfig({
               stages.forEach(visit);
             }
           }
-          // The app waits for the item facts before it starts (manifestFacts.ts).
-          for (const chunk of Object.values(bundle))
-            if (chunk.name === 'manifest-facts' && !moved) visit(chunk.fileName);
           const urls = [...files, ...styles].filter((file) => !html.includes(`href="./${file}"`));
           return [
             {

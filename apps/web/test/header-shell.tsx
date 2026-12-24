@@ -10,6 +10,9 @@ import { createDraftStore, useDraftStore } from '../src/stores/drafts';
 import { watchSystemTheme } from '../src/ui/theme';
 import { useSettingsStore } from '../src/stores/settings';
 import '../src/ui/global.scss';
+import { manifestFactsLoaded } from '../src/features/compendium/manifestFacts';
+
+await manifestFactsLoaded(); // This page brings its own data, so nothing else waits for them.
 
 // The real app shell on synthetic data: roles, counts, long names, errors and drafts are driven
 // from the screenshot script through window.shellFixture. No network.
