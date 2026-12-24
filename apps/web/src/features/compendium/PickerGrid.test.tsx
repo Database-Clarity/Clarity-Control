@@ -118,17 +118,14 @@ function render(props: Partial<Parameters<typeof PickerGrid>[0]> = {}) {
   return { host, root, sheet, rows, handlers, all };
 }
 
-it('opens hidden, mounts the target band first, fills below then above, centres it, then reveals', async () => {
+it('opens empty, then mounts the target with the rows around it and centres it', async () => {
   layout();
   const { sheet, rows } = render();
-  // The opening commit (the route into the Compendium tab) holds no band; the fill's first task
-  // mounts the target's band, hidden.
+  // The opening commit (the route into the Compendium tab) holds no band.
   expect(rows()).toEqual([]);
   expect(sheet.getAttribute('data-grid-filling')).toBe('true');
-  expect((sheet.children[1] as HTMLElement).style.visibility).toBe('hidden');
   await drain();
   expect(sheet.getAttribute('data-grid-filling')).toBe('false');
-  expect((sheet.children[1] as HTMLElement).style.visibility).toBe('');
   const mounted = rows();
   expect(mounted).toContain(15);
   expect(mounted).toEqual([...mounted].sort((a, b) => a - b));
@@ -143,6 +140,23 @@ it('opens hidden, mounts the target band first, fills below then above, centres 
   // Never past the 17-row window around the pick.
   expect(mounted[0]).toBeGreaterThanOrEqual(15 - 8);
   expect(mounted.at(-1)).toBeLessThanOrEqual(15 + 8);
+});
+
+it('fills in a few large parts: the rows around the target, the rest below, the rest above', async () => {
+  layout();
+  const { sheet } = render();
+  // One record per commit that mounted rows: how many were there before it.
+  const parts: number[] = [];
+  const observer = new MutationObserver((records) =>
+    parts.push(...records.map(({ oldValue }) => Number(oldValue))),
+  );
+  observer.observe(sheet, { attributeFilter: ['data-grid-bands'], attributeOldValue: true });
+  await drain();
+  observer.disconnect();
+  // Six rows first, then one part per edge.
+  expect(parts.slice(0, 2)).toEqual([0, 6]);
+  expect(parts.length).toBeLessThanOrEqual(3);
+  expect(sheet.getAttribute('data-grid-complete')).toBe('true');
 });
 
 it('mounts rows as an edge comes near; rows added above keep the view still', async () => {
@@ -214,7 +228,8 @@ it('re-centres on a new target in view without remounting, and remounts for one 
   expect(rows()).toEqual(mounted.filter((row) => row >= near - 8 && row <= near + 8));
   expect(sheet.getAttribute('data-grid-filling')).toBe('false');
   act(() => root.render(createElement(PickerGrid, { ...all, target: { row: 40 } })));
-  expect(rows()).toEqual([40]);
+  // Nothing of the old place stays while the new one is not centred yet.
+  expect(rows()).toEqual([]);
   expect(sheet.getAttribute('data-grid-filling')).toBe('true');
   await drain();
   expect(rows()).toContain(40);
