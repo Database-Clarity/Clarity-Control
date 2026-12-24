@@ -13,7 +13,7 @@ import {
   publishedCell,
   rowIdentity,
 } from './globalsPending';
-import { classifyTooltip, localKind } from './kinds';
+import { classifyRows, classifyTooltip, kindOf, localKind, useKinds } from './kinds';
 import { pendingTooltips, publishableHashes, publishSelection } from './model';
 import { planReviewedPublish, queuePublish, withNeededGlobals } from './publishAction';
 import { publishedRows } from './published';
@@ -601,4 +601,25 @@ it('shows tooltips with the published globals, whatever is pending', async () =>
   const absent = { ...empty, bundle: older };
   expect(publishedText(absent, german, 'de', 'next')).toBe('Deutsch <title a [G_refill] />');
   expect(publishedGlobals(globals, absent, 'en')).toBe(globals);
+});
+
+it('checks a row again when only a global it uses was saved', async () => {
+  const definition = (body: string) => state([row(ids.fresh, 'variables', 'Fresh', 'new', null, body)]);
+  const data = await definition('Brand new');
+  const other = await definition('Other words');
+  // Saving a global leaves every tooltip as it was.
+  const globals = { ...other.bundle.globals!, entries: structuredClone(other.bundle.globals!.entries) };
+  globals.entries[1]!.definitions.en!.body = 'Other words';
+  const saved: EditorData = {
+    ...data,
+    bundle: { ...data.bundle, globals, globalsPending: other.bundle.globalsPending },
+  };
+  const entry = (await pendingTooltips(data)).find(({ tooltip }) => tooltip.hash === 13)!;
+  const published = { status: 'ready' as const, tooltip: make(13, 'Edited with Brand new') };
+  const word = () => kindOf(entry, published, useKinds.getState().byHash)?.kind;
+  useKinds.setState({ byHash: {} });
+  classifyRows([{ entry, published }], data);
+  await expect.poll(word).toBe('No visible change');
+  classifyRows([{ entry, published }], saved);
+  await expect.poll(word).toBe('Text changed');
 });

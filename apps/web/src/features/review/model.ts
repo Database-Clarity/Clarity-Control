@@ -437,8 +437,8 @@ export function stepIndex(index: number, delta: number, length: number): number 
   return Math.max(0, Math.min(Math.max(0, length - 1), index + delta));
 }
 
-/** Prepare the same acknowledged snapshot as Review before the route opens. */
-export async function prepareReviewQueue(data: EditorData) {
+/** Prepare the same acknowledged snapshot as Review before the route opens; undefined when outdated. */
+export async function prepareReviewQueue(data: EditorData): Promise<PendingTooltip[] | undefined> {
   const markers = acknowledgedMarkers(data);
   const settled = acknowledgedGlobals(data);
   const { acknowledgments, globals } = useReviewSession.getState();
@@ -450,18 +450,25 @@ export async function prepareReviewQueue(data: EditorData) {
     useDataStore.getState().data === data &&
     current.acknowledgments === acknowledgments &&
     current.globals === globals
-  )
+  ) {
     publishSidebar(entries);
+    return entries;
+  }
 }
+
+/** How long after the list is ready its texts are read ahead: the site opens first. */
+const readAheadMs = 2000;
 
 // Prepare every saved snapshot equally, independent of the next workspace destination.
 if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
   let queued = false;
+  let ahead: AbortController | undefined;
   const canWarm = () => {
     const role = useAuthStore.getState().user?.role;
     return allowBackgroundCode() && (role === 'editor' || role === 'maintainer');
   };
   const warm = () => {
+    ahead?.abort();
     if (!canWarm()) return;
     // Initialize code while the bundle/catalogue are still loading, without sending data.
     try {
@@ -476,7 +483,17 @@ if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
     window.requestIdleCallback(() => {
       queued = false;
       const data = useDataStore.getState().data;
-      if (data && canWarm()) void prepareReviewQueue(data).catch(() => {});
+      if (data && canWarm())
+        void prepareReviewQueue(data)
+          .then(async (entries) => {
+            if (!entries) return;
+            const { signal } = (ahead = new AbortController());
+            await new Promise((resolve) => setTimeout(resolve, readAheadMs));
+            if (signal.aborted) return;
+            const { readAhead } = await import('./readAhead');
+            readAhead(entries, data, signal);
+          })
+          .catch(() => {});
     });
   };
   useDataStore.subscribe((state, previous) => {

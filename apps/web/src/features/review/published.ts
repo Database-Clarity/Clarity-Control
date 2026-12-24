@@ -85,6 +85,8 @@ const answers = together<number, Entry>((arrived) =>
         next[hash] = entry;
     return { byHash: next };
   }),
+  // The last request still counts as running while its answer is added.
+  () => running === 1 && !queued.length,
 );
 
 // ---- device cache (optional: blocked storage only means a request per visit) ----
@@ -145,6 +147,8 @@ async function writeStored(hash: number, value: Stored) {
 const parallel = 4;
 const queued: Wanted[] = [];
 let running = 0;
+/** Texts are still on their way from the server. */
+export const loadingTexts = () => running > 0;
 /** A reset (account change) frees the slots of requests still out; they finish unheard. */
 let generation = 0;
 

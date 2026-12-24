@@ -19,8 +19,11 @@ changed, No visible change, and Links changed come from the published text (`pub
 loaded once in the background for every published change (a few `GET /history/:hash?live=1` at a
 time; never-published rows send none), kept in memory and on the device in IndexedDB keyed by hash
 and pushed marker, and classified in the rendered-diff worker (Base and Enhanced). A row whose
-published text failed or is still loading has no word, never a guess. Row switches need no request;
-only the open change asks who saved it (its line is reserved).
+published text failed or is still loading has no word, never a guess. For editors and maintainers
+both steps also run ahead of the first visit (`readAhead.ts`): from two seconds after the list is
+ready, a few rows per idle turn, paused by any input, and ended by newer data. The page asks for
+whatever is missing. Row switches need no request; only the open change asks who saved it (its line
+is reserved).
 
 The detail leads with one sentence, then only the evidence the kind needs (the changed rendered
 lines in one column with removed words struck in place, Base and Enhanced side by side only when

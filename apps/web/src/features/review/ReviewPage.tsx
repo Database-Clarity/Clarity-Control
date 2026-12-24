@@ -74,7 +74,12 @@ import {
 } from './publishAction';
 import { usePublishState } from './publishDriver';
 import { publishDriver } from './publisher';
-import { completePairSelection, reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
+import {
+  completePairSelection,
+  neededTexts,
+  reviewEnhancedPairs,
+  reviewPairCandidates,
+} from './publishPairs';
 import { PushConfirm } from './PushConfirm';
 import { matchesFilter, queueView, stepRow, type RowKinds } from './queueModel';
 import { useReviewQueue } from './queueStore';
@@ -314,16 +319,7 @@ export function ReviewPage() {
   const classified = useKinds((state) => state.byHash);
   useEffect(() => {
     // A new snapshot (Refresh) also asks again for rows whose last request failed.
-    if (entries && liveAvailable) {
-      const wanted = publishedRows(entries);
-      void loadPublished(
-        [
-          ...wanted,
-          ...pairCandidates.filter(({ hash }) => !wanted.some((row) => row.hash === hash)),
-        ],
-        true,
-      );
-    }
+    if (entries && liveAvailable) void loadPublished(neededTexts(entries, pairCandidates), true);
   }, [entries, liveAvailable, pairCandidates, user]);
   const comparedEntries = compared?.entries;
   useEffect(() => {

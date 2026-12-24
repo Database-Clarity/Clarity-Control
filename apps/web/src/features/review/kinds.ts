@@ -7,7 +7,7 @@ import { isLane, laneComparison, type LaneEntry } from './lanes';
 import { classifyRendered } from '../history/useRenderedDiff';
 import { publishedOf, rowKey, type RowKey } from './globalRows';
 import type { PendingTooltip } from './model';
-import { exportedText, usePublished, type Published } from './published';
+import { exportedText, loadingTexts, usePublished, type Published } from './published';
 import type { RowKinds } from './queueModel';
 import { together } from './together';
 
@@ -258,7 +258,8 @@ interface Classified {
   saved: Tooltip;
   savedJson: string;
   published: Tooltip | null;
-  tooltips: EditorData['bundle']['tooltips'];
+  /** Everything a check reads: imports, globals, and their published definitions. */
+  bundle: EditorData['bundle'];
   aliases: EditorData['aliases'];
   value: Classification | undefined;
 }
@@ -295,31 +296,34 @@ interface Check {
   data: EditorData;
   saved: Tooltip;
   before: Tooltip;
-  tooltips: EditorData['bundle']['tooltips'];
+  bundle: EditorData['bundle'];
   aliases: EditorData['aliases'];
 }
 /** The latest check asked for per row; an older check's answer never replaces a newer one. */
 const running = new Map<RowKey, Check>();
 
-const checked = together<RowKey, { check: Check; value: Classification | undefined }>((arrived) => {
-  const words: Record<RowKey, Classified> = {};
-  for (const [key, { check, value }] of arrived) {
-    // A newer check for this row (new saved text, published text, or imports) owns the result.
-    if (running.get(key) !== check) continue;
-    running.delete(key);
-    const { saved, before, tooltips, aliases } = check;
-    words[key] = {
-      saved,
-      savedJson: JSON.stringify(saved),
-      published: before,
-      tooltips,
-      aliases,
-      value,
-    };
-  }
-  if (Object.keys(words).length)
-    useKinds.setState((state) => ({ byHash: { ...state.byHash, ...words } }));
-});
+const checked = together<RowKey, { check: Check; value: Classification | undefined }>(
+  (arrived) => {
+    const words: Record<RowKey, Classified> = {};
+    for (const [key, { check, value }] of arrived) {
+      // A newer check for this row (new saved text, published text, or imports) owns the result.
+      if (running.get(key) !== check) continue;
+      running.delete(key);
+      const { saved, before, bundle, aliases } = check;
+      words[key] = {
+        saved,
+        savedJson: JSON.stringify(saved),
+        published: before,
+        bundle,
+        aliases,
+        value,
+      };
+    }
+    if (Object.keys(words).length)
+      useKinds.setState((state) => ({ byHash: { ...state.byHash, ...words } }));
+  },
+  (waiting) => waiting === running.size && !loadingTexts(),
+);
 
 /** Checks not started yet. Each starts on the main thread, so many start in several short tasks. */
 const unstarted: [RowKey, Check][] = [];
@@ -365,10 +369,7 @@ export function classifyRows(
   data: EditorData,
 ) {
   const byHash = useKinds.getState().byHash;
-  const {
-    aliases,
-    bundle: { tooltips },
-  } = data;
+  const { aliases, bundle } = data;
   for (const { entry, published } of rows) {
     if (localKind(entry) || published?.status !== 'ready' || !published.tooltip) continue;
     const saved = entry.tooltip,
@@ -379,7 +380,7 @@ export function classifyRows(
       done &&
       done.saved === saved &&
       done.published === before &&
-      done.tooltips === tooltips &&
+      done.bundle === bundle &&
       done.aliases === aliases
     ) {
       // A return to the checked snapshot supersedes a check still running for another snapshot.
@@ -391,11 +392,11 @@ export function classifyRows(
     if (
       pending?.saved === saved &&
       pending.before === before &&
-      pending.tooltips === tooltips &&
+      pending.bundle === bundle &&
       pending.aliases === aliases
     )
       continue;
-    const check = { entry, data, saved, before, tooltips, aliases };
+    const check = { entry, data, saved, before, bundle, aliases };
     running.set(key, check);
     unstarted.push([key, check]);
   }
