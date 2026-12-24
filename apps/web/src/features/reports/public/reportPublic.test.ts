@@ -277,6 +277,48 @@ describe('loadReportRender', () => {
     // An old translation with a linked number shows its English, as the editor preview does.
     expect(await shown(122)).toBe('Geteilt 2.25.\nDeals 4.5 damage.');
   });
+  it('shows the language that apps show where the catalog says so', async () => {
+    stubFetch();
+    const { fetch: plain } = globalThis;
+    const at = '2026-12-01T00:00:00Z';
+    const file = (en: string, de: string, extra = {}) => ({
+      text: {
+        en: { text: en, updatedAt: at, ...extra },
+        // Old by the older rule, which has no say here.
+        de: { text: de, sourceUpdatedAt: '2026-01-01T00:00:00Z' },
+      },
+    });
+    const files: Record<number, unknown> = {
+      130: file('import main from 131\nDeals 4.5.', 'import main from 131\nVerursacht #{=1}.'),
+      131: file('Shared 2.25.', 'Geteilt #{=1}.'),
+      // Nothing can write its linked number any more.
+      132: file('Deals much.', 'Verursacht #{=1} Schaden 1.5.', {
+        numbers: { ids: [], next: 2, retired: { 1: null } },
+      }),
+      133: file(' ', 'Nur Deutsch.'),
+    };
+    vi.stubGlobal('fetch', async (url: string) => {
+      const hash = Number(/tooltips\/(\d+)\.json$/.exec(url)?.[1]);
+      return files[hash] ? new Response(JSON.stringify(files[hash])) : plain(url);
+    });
+    const items = { ...catalog.items };
+    for (const hash of [130, 131, 132, 133]) items[hash] = { ...catalog.items[100], owner: hash };
+    const shown = async (hash: number, english: Record<string, string[]>) => {
+      const render = await loadReportRender(hash, 'de', { ...catalog, items, english });
+      const { display, lang, seenLang, fallback } = render!;
+      expect({ seenLang, fallback }).toEqual({ seenLang: 'de', fallback: false });
+      return [display, lang];
+    };
+    expect(await shown(130, {})).toEqual(['Geteilt 2,25.\nVerursacht 4,5.', 'de']);
+    expect(await shown(130, { 130: ['de'] })).toEqual(['Shared 2.25.\nDeals 4.5.', 'en']);
+    expect(await shown(130, { 130: ['fr'], 131: ['de'] })).toEqual([
+      'Geteilt 2,25.\nVerursacht 4,5.',
+      'de',
+    ]);
+    expect(await shown(132, {})).toEqual(['Deals much.', 'en']);
+    // Without a saved English text there is nothing else to show.
+    expect(await shown(133, { 133: ['de'] })).toEqual(['Nur Deutsch.', 'de']);
+  });
   it('follows imports for overrides and falls back to English', async () => {
     stubFetch();
     const override = (await loadReportRender(200, 'de', catalog))!;

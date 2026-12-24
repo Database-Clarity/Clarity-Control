@@ -250,6 +250,75 @@ describe('report form states', () => {
     expect(submitted[0]).not.toHaveProperty('seen_lang');
   });
 
+  it('shows and reports the English text where apps show it for an old translation', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://worker.example');
+    mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
+    const submitted: Record<string, unknown>[] = [];
+    const fetch = stubFetch(
+      (_url, init) => {
+        submitted.push(JSON.parse(String(init?.body)));
+        return json({ id: 'r-abcdefgh', status: 'open' });
+      },
+      { catalog: { ...catalog, english: { 100: ['de'] } } as typeof catalog, tooltip },
+    );
+    // A note from before, marked on the German text.
+    const { emptyDraft, anchorFor } = await import('./draft');
+    const mark = { start: 0, end: 8 };
+    const german = tooltip.text.de.text;
+    sessionStorage.setItem(
+      'clarity-report-draft:100',
+      JSON.stringify({
+        ...emptyDraft('de'),
+        notes: [{ id: 'a', category: 'translation', text: 'Old note', mark }],
+        anchors: { a: anchorFor(german, 'b'.repeat(16), [], mark) },
+      }),
+    );
+    const router = await renderForm('/report/100?lang=de');
+    expect(router.state.location.search).toBe('?lang=de');
+    expect(host.querySelector<HTMLSelectElement>('select')!.value).toBe('de');
+    expect(host.textContent).toContain('The German translation is out of date.');
+    expect(host.textContent).toContain('English line one');
+    expect(host.textContent).not.toContain('Deutsche Zeile');
+    expect(host.querySelector('[aria-label="Original English"]')).toBeNull();
+    expect(
+      fetch.mock.calls.filter(([url]) => url.includes('/reports/public')).map(([url]) => url),
+    ).toEqual([expect.stringContaining('lang=en')]);
+    await until(() => draftOf()?.notes[0].mark === null, 'the note without its German mark');
+    expect(draftOf().notes[0]).toMatchObject({ text: 'Old note', remark: 'Deutsche' });
+    await act(async () =>
+      [...host.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Remove note')!
+        .click(),
+    );
+    await markFirstLine();
+    await typeInto(host.querySelector('textarea[id^="field-"]')!, 'Wrong number.');
+    await act(async () => host.querySelector('form')!.requestSubmit());
+    await until(() => router.state.location.pathname.startsWith('/report/r/'), 'the receipt');
+    expect(submitted).toEqual([
+      expect.objectContaining({
+        lang: 'en',
+        seen_lang: 'de',
+        category: 'wrong-value',
+        notes: [
+          expect.objectContaining({
+            category: 'wrong-value',
+            anchor: expect.objectContaining({ exact: 'English line one' }),
+          }),
+        ],
+      }),
+    ]);
+  });
+
+  it('says nothing about a translation that apps show', async () => {
+    stubFetch(() => json({}), {
+      catalog: { ...catalog, english: { 100: ['fr'] } } as typeof catalog,
+      tooltip,
+    });
+    await renderForm('/report/100?lang=de');
+    expect(host.textContent).toContain('Deutsche Zeile');
+    expect(host.textContent).not.toContain('out of date');
+  });
+
   it('retries an unchanged fallback payload across a catalog advance and blocks new unavailable reports', async () => {
     vi.stubEnv('VITE_API_URL', 'https://worker.example');
     mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });

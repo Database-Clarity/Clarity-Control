@@ -3,7 +3,10 @@ import {
   displayRevision,
   displayText,
 } from '../../../../../../packages/core/src/reports/displayText';
-import { reportMarkupInputs } from '../../../../../../packages/core/src/reports/markupInputs';
+import {
+  reportLanguage,
+  reportMarkupInputs,
+} from '../../../../../../packages/core/src/reports/markupInputs';
 import { parseMarkup } from '../../../../../../packages/core/src/markup/parse';
 import type {
   MarkupGlobals,
@@ -30,10 +33,11 @@ type RenderOffsets = Omit<ReturnType<typeof indexMarkup>, 'text'>;
 export interface ReportRender extends RenderOffsets {
   viewed: number;
   item: ReportCatalogItem;
-  /** The language whose text is shown (English when the chosen one has none). */
+  /** The language whose text is shown: English when the chosen one has none, or apps show English. */
   lang: Lang;
   /** The language the reporter chose. */
   seenLang: Lang;
+  /** The chosen language has no text. */
   fallback: boolean;
   display: string;
   rev: string;
@@ -56,8 +60,13 @@ function tooltipFile(commit: string, hash: number): Promise<ReportTooltipFile | 
 
 const textOf = (file: ReportTooltipFile | undefined, lang: Lang) => file?.text[lang]?.text ?? '';
 
+/** Whether English stands in for a translation that is out of date, as in the apps. */
+export const showsEnglishInstead = (render: ReportRender) =>
+  !render.fallback && render.lang !== render.seenLang;
+
 /**
- * Loads the text a consumer sees for `viewed` in `lang` (English when that language has no text),
+ * Loads the text a consumer sees for `viewed` in `lang` (English when that language has no text,
+ * or when the catalog says that apps show English for it),
  * with the globals and every import it reads (up to the converter's five passes), all at the
  * catalog's data commit, and renders it with the core display-text function.
  */
@@ -75,15 +84,17 @@ export async function loadReportRender(
   const override = /^override:(\d+)$/.exec(item.variant);
   const source = override ? Number(override[1]) : item.owner;
   const file = await tooltipFile(commit, source);
+  const tooltip = file as unknown as Tooltip | undefined;
   const fallback = !textOf(file, seenLang).trim();
-  const lang: Lang = fallback ? 'en' : seenLang;
+  const lang = fallback ? 'en' : reportLanguage(tooltip, source, seenLang, catalog.english);
   const text = textOf(file, lang);
   const markupGlobals = await reportMarkupInputs(
-    file as unknown as Tooltip | undefined,
+    tooltip,
     item.type,
     lang,
     async (hash) => (await tooltipFile(commit, hash)) as unknown as Tooltip | undefined,
     (hash) => catalog.items[String(hash)]?.owner ?? hash,
+    catalog.english,
   );
   const display = displayText(text, markupGlobals);
   return {

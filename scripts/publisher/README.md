@@ -407,7 +407,9 @@ item lists (report-items.json and report-items.worker.json, read by the Feedback
 Worker's /reports) on editor-data-bundle, and writes them in one commit for one sourceCommit.
 The lists come from the editor's own code (apps/web/src/features/reports/reportItems.ts): owners,
 variants, and alias-group members as the editor reads them, with the generator's category ids and
-`generatorCommit` = `generatorSha`. They need the generator's categories.json at `generatorSha` in
+`generatorCommit` = `generatorSha`. While the translation age rule is on they also hold `english`:
+per tooltip, the languages that the published file shows in English, so that Feedback shows and
+accepts the same text. They need the generator's categories.json at `generatorSha` in
 config.json as `aliasFacts.categories`, and `aliasFacts.items` with their icons (install.mjs refuses
 a config without them). Without them, or if building them fails, the previous lists carry forward
 unchanged, like every other file of the previous bundle, and the run shows a

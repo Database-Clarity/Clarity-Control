@@ -360,6 +360,26 @@ describe('reports local D1', () => {
     },
   );
 
+  it('takes a report on the English text that apps show, and none on the old translation', async () => {
+    const upstream = globalThis.fetch;
+    // The Worker keeps the lists of a repository for five minutes.
+    fixture.env.GITHUB_REPO = 'english-lists';
+    const lists = { ...pairCatalog, english: { 123: ['de'] } };
+    vi.stubGlobal('fetch', (url: string | URL | Request, init?: RequestInit) =>
+      /report-items(\.worker)?\.json$/.test(String(url))
+        ? Promise.resolve(Response.json(lists))
+        : upstream(url, init),
+    );
+    const input = { ...payload(), notes: [] };
+    expect((await call('/reports', 'POST', { ...input, lang: 'de' })).status).toBe(409);
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM reports').first()).toEqual({ n: 0 });
+    expect((await call('/reports', 'POST', { ...input, seen_lang: 'de' })).status).toBe(201);
+    expect(await db.prepare('SELECT lang,seen_lang FROM reports').first()).toEqual({
+      lang: 'en',
+      seen_lang: 'de',
+    });
+  });
+
   it.each(['owner', 'variant', 'revision', 'quote', 'prefix', 'suffix'] as const)(
     'rejects a mixed note with the wrong %s',
     async (field) => {

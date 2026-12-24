@@ -23,7 +23,11 @@ import {
   type ReportNoteSource,
   type ReportSubmission,
 } from '@clarity/core/reports/compareSchemas';
-import { reportMarkupInputs } from '@clarity/core/reports/markupInputs';
+import {
+  reportLanguage,
+  reportMarkupInputs,
+  type ShownInEnglish,
+} from '@clarity/core/reports/markupInputs';
 import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
 import { historySchema } from './history.js';
 import { reportFileUpload, reportImage, reportImageBody } from './reportsFiles.js';
@@ -176,7 +180,9 @@ const catalogItemSchema = z.object({
   variant: z.string().regex(/^(base|enhanced|override:\d+)$/),
 });
 
-type Catalog = { sourceCommit: string } & ({ items: Record<string, unknown> } | { text: string });
+type Catalog = { sourceCommit: string; english?: ShownInEnglish } & (
+  { items: Record<string, unknown> } | { text: string }
+);
 let catalogCache: { key: string; until: number; data: Catalog } | undefined;
 /** Exact-byte snapshot only; all other producer revisions retain full validation. */
 export async function parseReportCatalog(text: string): Promise<Catalog> {
@@ -195,10 +201,18 @@ function parseCatalogEnvelope(text: string): Catalog {
     !/^[a-f0-9]{40}$/.test(data.sourceCommit) ||
     typeof data.items !== 'object' ||
     data.items === null ||
-    Array.isArray(data.items)
+    Array.isArray(data.items) ||
+    (data.english !== undefined &&
+      (typeof data.english !== 'object' ||
+        data.english === null ||
+        !Object.values(data.english).every(Array.isArray)))
   )
     throw new Error('Invalid report catalog');
-  return { sourceCommit: data.sourceCommit, items: data.items as Record<string, unknown> };
+  return {
+    sourceCommit: data.sourceCommit,
+    ...(data.english !== undefined && { english: data.english as ShownInEnglish }),
+    items: data.items as Record<string, unknown>,
+  };
 }
 export function reportCatalogEntry(catalog: Catalog, hash: number): unknown {
   return 'text' in catalog
@@ -227,6 +241,10 @@ async function catalog(env: Env) {
     throw new HttpError(503, 'Reports are unavailable');
   }
 }
+
+/** The tooltip whose text a rendition shows. */
+const textHash = ({ variant, owner }: { variant: string; owner: number }) =>
+  variant.startsWith('override:') ? Number(variant.slice(9)) : owner;
 
 /** On source-aware routes, use the same pinned rendition as Feedback. */
 async function validateNoteAnchors(
@@ -279,12 +297,12 @@ async function validateNoteAnchors(
           .safeParse(reportCatalogEntry(publicCatalog, source.viewed_hash));
         if (!item.success || item.data.owner !== owner || item.data.variant !== source.variant)
           throw new HttpError(409, 'Tooltip data changed; reload before sending');
-        const hash = source.variant.startsWith('override:')
-          ? Number(source.variant.slice(9))
-          : owner;
+        const hash = textHash(item.data);
         const file = await readFile(hash);
         const text = file?.text[lang]?.text ?? '';
         if (!text.trim()) throw new HttpError(422, 'Invalid note rendition');
+        if (reportLanguage(file, hash, lang, current.english) !== lang)
+          throw new HttpError(409, 'Tooltip data changed; reload before sending');
         const globals = await reportMarkupInputs(
           file,
           item.data.type,
@@ -294,6 +312,7 @@ async function validateNoteAnchors(
             const entry = catalogItemSchema.safeParse(reportCatalogEntry(current, imported));
             return entry.success ? entry.data.owner : imported;
           },
+          current.english,
         );
         const display = displayText(text, globals);
         return { display, rev: await displayRevision(display) };
@@ -500,6 +519,9 @@ async function submit(
   const lang = input.lang;
   if (!item.langs.includes(lang))
     throw new HttpError(422, 'Tooltip has no reportable text in this language');
+  // Apps show English here, so the Feedback page does too: a report belongs to that text.
+  if (item.langs.includes('en') && items.english?.[textHash(item)]?.includes(lang))
+    throw new HttpError(409, 'Tooltip data changed; reload before sending');
   if (!access) {
     // Reserve a human-check attempt before the external call. Failed checks
     // and races cannot repeatedly consume siteverify without spending a limit.

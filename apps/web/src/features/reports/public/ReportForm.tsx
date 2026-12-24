@@ -61,7 +61,13 @@ import { ItemIdentity } from './ItemIdentity';
 import { Dialog } from '../../../ui/Dialog';
 import { mountHumanCheck, type HumanCheck } from './turnstile';
 import { maxScreenshots, prepareScreenshot, ScreenshotError, type Screenshot } from './screenshots';
-import { lineAt, loadReportRender, type RenderLine, type ReportRender } from './tooltipRender';
+import {
+  lineAt,
+  loadReportRender,
+  showsEnglishInstead,
+  type RenderLine,
+  type ReportRender,
+} from './tooltipRender';
 import { reportCatalog, reportItemCatalog } from './catalogCache';
 import { useReportBase } from './feedbackRoutes';
 import styles from './ReportPage.module.scss';
@@ -134,6 +140,8 @@ const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: c
 const sizeText = (size: number) => `${Math.ceil(size / 1024)} KiB`;
 const hasPublishedLanguage = (render: ReportRender) =>
   !render.fallback && render.item.langs.includes(render.seenLang);
+/** The language a new note is about: the text shown, or the chosen language if it has no text. */
+const noteLang = (render: ReportRender) => (render.fallback ? render.seenLang : render.lang);
 const noteRender = (note: DraftNote, primary: ReportRender, other?: ReportRender) => {
   if (!note.source) return primary;
   const { viewed_hash: hash, variant } = note.source;
@@ -391,7 +399,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         if (at >= 0 && loaded.display.indexOf(quote, at + 1) < 0)
           return {
             ...current,
-            notes: markRange([], { start: at, end: at + quote.length }, loaded.seenLang).notes,
+            notes: markRange([], { start: at, end: at + quote.length }, noteLang(loaded)).notes,
           };
       }
       return current;
@@ -511,7 +519,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         const result = markRange(
           current.notes,
           range,
-          render.seenLang,
+          noteLang(render),
           retarget.current ?? undefined,
           source,
           render.viewed,
@@ -874,10 +882,10 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       owner_hash: render.item.owner,
       variant: render.item.variant,
       lang: render.lang,
-      ...(render.fallback ? { seen_lang: render.seenLang } : {}),
+      ...(render.fallback || showsEnglishInstead(render) ? { seen_lang: render.seenLang } : {}),
       rev: render.rev,
       data_commit: render.dataCommit,
-      category: draft.notes[0]?.category ?? defaultCategory(render.seenLang),
+      category: draft.notes[0]?.category ?? defaultCategory(noteLang(render)),
       note: draft.overall.trim(),
       notes: draft.notes.map((note) => ({
         category: note.category,
@@ -1158,6 +1166,12 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                 {draft.pending
                   ? 'Retry your earlier submission or choose a language with published text.'
                   : 'Choose a language with published text to send a report.'}
+              </p>
+            )}
+            {showsEnglishInstead(r) && (
+              <p className={styles.fallback}>
+                The {languageLabel(r.seenLang)} translation is out of date. This page shows the
+                English text, as apps do.
               </p>
             )}
             <p className={styles.hint}>

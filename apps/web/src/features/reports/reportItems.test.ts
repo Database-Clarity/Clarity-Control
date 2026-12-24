@@ -129,6 +129,16 @@ it('lists what each hash shows, with the generator category ids and legacy types
   expect(files['report-items.worker.json']).toBe(JSON.stringify(worker) + '\n');
 });
 
+it('passes on what apps show in English, only with the translation age rule', () => {
+  const lists = (english?: ReportItemsInput['english']) =>
+    Object.values(reportItemFiles({ ...input, english }, 'a'.repeat(40), 'b'.repeat(40)));
+  for (const file of lists({ 1: ['de'] })) expect(JSON.parse(file).english).toEqual({ 1: ['de'] });
+  // An empty list still says that the rule is on.
+  for (const file of lists({})) expect(JSON.parse(file).english).toEqual({});
+  expect(lists()).toEqual(Object.values(reportItemFiles(input, 'a'.repeat(40), 'b'.repeat(40))));
+  for (const file of lists()) expect(JSON.parse(file)).not.toHaveProperty('english');
+});
+
 it('reads items in either category namespace the same way', () => {
   const current = Object.fromEntries(
     Object.entries(input.items).map(([hash, entry]) => [

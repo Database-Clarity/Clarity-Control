@@ -4819,6 +4819,7 @@ export class Publisher {
             aliases: composed.aliases,
             tooltips: bundle.tooltips,
             aliasGroups: composed.groups,
+            english: inPlace.translationAge?.english,
           },
           h,
           this.options.generatorSha,

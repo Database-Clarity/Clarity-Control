@@ -49,6 +49,7 @@ vi.mock('./indexStore', async (original) => ({
 import { ReportsHttpError } from './api';
 import { ReportsDetail, ReportsPane, useReportActivity, type PaneQueue } from './ReportsPane';
 import { useAdvanceSetting } from '../../compendium/advanceSetting';
+import { reportCatalog } from '../public/catalogCache';
 import { useReportsIndex } from './indexStore';
 import { useTooltipReports } from './reportsCache';
 import { useReportsTab } from './tabStore';
@@ -457,14 +458,17 @@ describe('The Reports page around the pane', () => {
       ...patch,
     };
   };
-  async function renderPage(q: PaneQueue, { hash = 10, user = editor } = {}) {
-    useReportsIndex.setState({ open: new Map([[hash, { en: 2 }]]), owner: 'x' });
+  async function renderPage(
+    q: PaneQueue,
+    { hash = 10, user = editor, lang = 'en' as 'en' | 'de' } = {},
+  ) {
+    useReportsIndex.setState({ open: new Map([[hash, { [lang]: 2 }]]), owner: 'x' });
     await act(async () =>
       root.render(
         <ReportsDetail
           key={hash}
           hash={hash}
-          lang="en"
+          lang={lang}
           user={user}
           text="7.5% Light"
           globals={{ variables: '', titles: '' }}
@@ -474,6 +478,30 @@ describe('The Reports page around the pane', () => {
     );
     await settle();
   }
+
+  it('keeps comparing the saved German text where apps already show English', async () => {
+    const item = { owner: 10, langs: ['en', 'de'], variant: 'base', name: 'Perk', icon: '' };
+    const type = { category: 'weapon-trait', type: 'Weapon Trait' };
+    const catalog = {
+      ...{ v: 1, sourceCommit: 'c'.repeat(40), english: { 10: ['de'] } },
+      items: { 10: { ...item, ...type }, 11: { ...item, ...type, variant: 'enhanced' } },
+    };
+    const text = { en: { text: 'English words' }, de: { text: 'Deutsche Worte' } };
+    vi.stubGlobal('fetch', async (url: string) =>
+      Response.json(url.includes('report-items.json') ? catalog : { text }),
+    );
+    // Other tests may have asked for the lists already.
+    await reportCatalog(true);
+    await renderPage(queue(), { lang: 'de' });
+    // The digest of the text and the comparison's code do not wait for the fake timers.
+    const compare = () =>
+      host.querySelector('[aria-label="Compare Base and Enhanced tooltip text"]');
+    vi.useRealTimers();
+    for (let i = 0; i < 100 && !compare(); i++)
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(compare()?.textContent).toContain('Deutsche Worte');
+    expect(host.textContent).not.toContain('English words');
+  });
 
   it('triage moves to the next new report, then tells the page the lane lost one', async () => {
     useAdvanceSetting.setState({ ms: 0 });

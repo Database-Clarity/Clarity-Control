@@ -18,6 +18,8 @@ export const reportCatalogSchema = z.object({
   v: z.literal(1),
   sourceCommit: z.string().check(z.regex(/^[a-f0-9]{40}$/)),
   generatorCommit: z.optional(z.string().check(z.regex(/^[a-f0-9]{40}$/))),
+  /** The languages apps show in English now, per tooltip; only with the translation age rule. */
+  english: z.optional(z.record(z.string(), z.array(z.string()))),
   items: z.pipe(
     z.record(z.string(), catalogItemSchema),
     z.transform((items) => {

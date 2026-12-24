@@ -444,9 +444,11 @@ function ReportsBody({
         const other = counterpartOf(catalog, hash);
         if (other === undefined) return;
         const { loadReportRender } = await import('../public/tooltipRender');
+        // The editor keeps showing a translation of any age; only the Feedback page follows apps.
+        const saved = { ...catalog, english: undefined };
         const [base, enhanced] = await Promise.all([
-          loadReportRender(hash, lang, catalog),
-          loadReportRender(other, lang, catalog),
+          loadReportRender(hash, lang, saved),
+          loadReportRender(other, lang, saved),
         ]);
         if (
           live &&

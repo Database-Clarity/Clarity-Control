@@ -9,6 +9,7 @@ import type { Item } from '../../services/generatorSchema';
 import { canonicalHash } from '../navigation/canonicalHash';
 import { itemFor } from '../navigation/catalogItem';
 import { variantForm, type VariantData } from '../tooltip/variantForm';
+import type { Bundle } from '../../services/bundleSchema';
 
 /** The editor's view of one data head, as the publisher holds it when it bundles that head. */
 export interface ReportItemsInput {
@@ -20,6 +21,8 @@ export interface ReportItemsInput {
   aliases: VariantData['aliases'];
   tooltips: VariantData['bundle']['tooltips'];
   aliasGroups: VariantData['bundle']['aliasGroups'];
+  /** The bundle's list of what apps show in English; absent while the translation age rule is off. */
+  english?: NonNullable<Bundle['translationAge']>['english'];
 }
 
 export const reportItemsFile = 'report-items.json';
@@ -83,6 +86,6 @@ export function reportItemFiles(
     };
   }
   const file = (items: object) =>
-    JSON.stringify({ v: 1, sourceCommit, generatorCommit, items }) + '\n';
+    JSON.stringify({ v: 1, sourceCommit, generatorCommit, english: input.english, items }) + '\n';
   return { [reportItemsFile]: file(picker), [reportItemsWorkerFile]: file(worker) };
 }
