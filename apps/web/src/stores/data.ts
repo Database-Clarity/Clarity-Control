@@ -159,12 +159,13 @@ export const useDataStore = create<DataState>((set, get) => ({
       const navigation = import('../features/navigation/catalog').catch(() => undefined);
       // Entry marks come from the Worker once the sign-in is known; the data never waits for them.
       void useMarksStore.getState().load();
+      loadSymbols('beside data');
       const [catalog, bundle] = await Promise.all([
         loadGenerator(),
         loadBundle(undefined, fresh),
         manifestFactsLoaded(),
       ]);
-      loadSymbols();
+      loadSymbols('after data');
       checkDataVersion(bundle.dataVersion);
       // The first data shows without its Compendium copies. Later data waits for them, so views
       // that have them never lose them again.
