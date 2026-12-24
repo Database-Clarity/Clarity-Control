@@ -230,6 +230,12 @@ export function TooltipPage(props: Parameters<typeof TooltipPageContent>[0]) {
   return <TooltipPageContent {...props} />;
 }
 
+/** The number in the address. One like /t/abc has none and reads as -1, which is no tooltip. */
+function addressHash(parameter: string | undefined): number {
+  const hash = Number(parameter);
+  return Number.isNaN(hash) ? -1 : hash;
+}
+
 function TooltipPageContent({
   hashOverride,
   readOnly = false,
@@ -279,7 +285,7 @@ function TooltipPageContent({
   // and interaction synchronously catches up before the editor handles input.
   const hash =
     data && !readOnly
-      ? canonicalHash(hashOverride ?? Number(route.parameter), data)
+      ? canonicalHash(hashOverride ?? addressHash(route.parameter), data)
       : (hashOverride ?? Number(route.parameter));
   // Keep the workspace context stable while its document is retained. The
   // header leaf subscribes to urgent targets without propagating through it.
@@ -392,7 +398,7 @@ function TooltipWorkspace({
   // Scheduled changes: Current / Upcoming for a member of an open batch (build switch OFF: a
   // constant; nothing renders or is requested).
   // The page edits a base and its versions, so a batch holding any of them counts (base first).
-  const upcomingTarget = hashOverride ?? Number(parameter);
+  const upcomingTarget = hashOverride ?? addressHash(parameter);
   const batchDestination =
     import.meta.env.VITE_SCHEDULED_ENABLED === '1' && work?.mode === 'active'
       ? ((work.queue.destination as BatchDestination | null) ?? undefined)
@@ -501,6 +507,13 @@ function TooltipWorkspace({
   // The loading frame's pane skeletons share the page clock: once painted, the frame stays
   // until their minimum ends, even when the data arrives sooner.
   const frameHeld = useSkeletonVisible(!data, 'frame', true);
+  // Before the loading frame, which cannot show an address without a number.
+  if (
+    hashOverride === undefined &&
+    (!parameter || !/^(0|[1-9]\d*)$/.test(parameter) || Number(parameter) > 0xffffffff)
+  ) {
+    return <h1>Invalid tooltip hash</h1>;
+  }
   if (!data || frameHeld) {
     if (!data && !loading) return null;
     const frame = loadingWorkspace({
@@ -521,12 +534,6 @@ function TooltipWorkspace({
         {frame.left}
       </>
     );
-  }
-  if (
-    hashOverride === undefined &&
-    (!parameter || !/^(0|[1-9]\d*)$/.test(parameter) || Number(parameter) > 0xffffffff)
-  ) {
-    return <h1>Invalid tooltip hash</h1>;
   }
   const requestedHash = hashOverride ?? Number(parameter);
   const canonical = canonicalHash(requestedHash, data);
