@@ -176,7 +176,10 @@ describe('compendium newline preservation per surface', () => {
         onKey: vi.fn(),
       }),
     );
-    expect(multiline(host, 'table').some((node) => node.textContent === TEXT)).toBe(true);
+    // The rows come after the first frame.
+    await vi.waitFor(() =>
+      expect(multiline(host, 'table').some((node) => node.textContent === TEXT)).toBe(true),
+    );
   });
 
   it('CompendiumDetail keeps breaks in candidate cells and lazily opened nearby cells', async () => {
@@ -1478,9 +1481,7 @@ describe('picker presentation without per-cell React reconciliation', () => {
       onCell,
     };
     act(() => root.render(createElement(PickerGrid, { ...props, cells: [] })));
-    await act(async () => {
-      for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    await vi.waitFor(() => expect(host.querySelectorAll('tbody button').length).toBeGreaterThan(1));
     const button = host.querySelectorAll('tbody button')[1] as HTMLButtonElement;
     act(() => (button.querySelector('[data-multiline] span') as HTMLElement).click());
     expect(onCell).toHaveBeenCalledWith({ row: 1, col: 1 }, 'description');
@@ -1766,9 +1767,10 @@ it('the worker returns the same normalized names, identifiers, and section searc
 describe("pickerSeparators", () => {
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-/** Lets the grid's own band tasks (MessageChannel) run to completion. */
+/** Lets the grid's own band tasks (a frame, then timers) run to completion. */
 async function drainBands() {
   await act(async () => {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
     for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
