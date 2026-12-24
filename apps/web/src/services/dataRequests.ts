@@ -12,7 +12,10 @@ const early = new Map<string, Promise<Response>>();
  */
 export function requestData(): void {
   const ask = (url: string, init?: RequestInit) => {
-    const answer = fetch(url, init);
+    // Read to the end: the browser pauses the download of a large body nobody reads.
+    const answer = fetch(url, init).then(
+      async (response) => new Response(await response.arrayBuffer(), response),
+    );
     // The load that takes the answer reports its failure.
     answer.catch(() => undefined);
     early.set(url, answer);
