@@ -24,9 +24,9 @@ import { newOpId } from '../../services/publisher/ulid';
 
 /** Poll cheaply and recover a stalled trigger without sending a kick for each part. */
 export const publishTiming = {
-  /** Status polling: fast while a run is likely starting, then slower. Per pending operation. */
+  /** Status polling: fast while a run usually lands (about a minute), then slower. Per operation. */
   pollMs: (ageMs: number) =>
-    ageMs < 30_000 ? 4_000 : ageMs < 180_000 ? 10_000 : ageMs < 1_800_000 ? 30_000 : 60_000,
+    ageMs < 120_000 ? 4_000 : ageMs < 180_000 ? 10_000 : ageMs < 1_800_000 ? 30_000 : 60_000,
   waitingMs: 180_000,
   autoKickMs: 5 * 60_000,
   autoKickGapMs: 10 * 60_000,
