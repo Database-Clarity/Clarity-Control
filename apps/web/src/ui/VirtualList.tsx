@@ -94,8 +94,9 @@ export function VirtualList<T>({
           );
         });
     };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
+    // The observer reports the first size too, before the first picture. Measuring here as well
+    // would lay the page out twice.
+    if (typeof ResizeObserver === 'undefined') return measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     observer.observe(rem);
