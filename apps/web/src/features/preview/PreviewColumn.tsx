@@ -96,23 +96,14 @@ const labels: Record<PreviewMode, string> = {
 export function PreviewColumn(props: PreviewColumnProps) {
   const [settled, setSettled] = useState(props);
   const changedDocument = settled.hash !== props.hash || settled.lang !== props.lang;
-  // A route change starts with the correct document immediately. Live edits wait
-  // for a short input pause, so skipped text snapshots never parse or relayout.
-  if (changedDocument && !props.stepping) setSettled(props);
+  // A new document renders at once, or, while stepping, right after the editor and the header
+  // have painted (the deferred value below). Live edits wait for a short input pause, so
+  // skipped text snapshots never parse or relayout.
+  if (changedDocument) setSettled(props);
   useEffect(() => {
     if (settled === props) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const settle = () => {
-      timer = setTimeout(() => startTransition(() => setSettled(props)), props.stepping ? 0 : 40);
-    };
-    // Paint the urgent editor and header before parsing the preview. New input
-    // cancels this snapshot instead of queuing intermediate documents.
-    const frame = props.stepping ? requestAnimationFrame(settle) : undefined;
-    if (!props.stepping) settle();
-    return () => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      clearTimeout(timer);
-    };
+    const timer = setTimeout(() => startTransition(() => setSettled(props)), 40);
+    return () => clearTimeout(timer);
   }, [props, settled]);
   const deferred = useDeferredValue(settled);
   // A different document/language must never display the previous one's contents.

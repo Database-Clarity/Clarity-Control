@@ -145,7 +145,12 @@ export async function loadIconFiles(names: Iterable<string>): Promise<boolean> {
         name,
         load(name).then(
           () => true,
-          () => !loads.delete(name),
+          async () => {
+            loads.delete(name);
+            // A stored copy that cannot be read would fail on every visit.
+            await (await openStorage())?.delete(folder + name).catch(() => undefined);
+            return false;
+          },
         ),
       );
     first = name;

@@ -1,8 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchJson = vi.hoisted(() => vi.fn());
+const retire = vi.hoisted(() => vi.fn());
 vi.mock('./http', () => ({ fetchJson }));
 vi.mock('./api', () => ({ apiRequest: vi.fn() }));
+vi.mock('../features/compendium/workerBridge', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../features/compendium/workerBridge')>()),
+  retireSourceWorker: retire,
+}));
 vi.mock('../stores/data', () => ({ whenCopiesReady: async () => {} }));
 
 const data = (fetchedAt: string) => ({ fetchedAt, tabs: [] });
@@ -44,6 +49,102 @@ describe('loadCompendium', () => {
     expect((await stale).fetchedAt).toBe('before refresh');
     expect((await loadCompendium()).fetchedAt).toBe('after refresh');
     expect(fetchJson).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the Compendium fetched while Save is open', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    fetchJson.mockReset();
+    retire.mockReset();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  /** The page has shown 'shown'; Save opens and fetches `ahead`. */
+  async function opened(ahead: Promise<unknown>) {
+    const module = await import('./compendium');
+    fetchJson.mockResolvedValueOnce(data('shown'));
+    const shown = await module.loadCompendium();
+    fetchJson.mockReturnValueOnce(ahead);
+    return { ...module, shown, giveUp: module.fetchCompendiumAhead() };
+  }
+
+  it('is what the save uses, without a request of its own', async () => {
+    const { shown, loadCompendium, loadCompendiumForSave } = await opened(
+      Promise.resolve(data('ahead')),
+    );
+    await vi.advanceTimersByTimeAsync(59_000);
+    // Until the click the page keeps its data, and the worker that belongs to it.
+    expect(await loadCompendium()).toBe(shown);
+    expect(retire).not.toHaveBeenCalled();
+    const saved = await loadCompendiumForSave();
+    expect(saved.fetchedAt).toBe('ahead');
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+    expect(retire.mock.calls).toEqual([[shown]]);
+    // A second click, such as after the question about a changed source, asks again.
+    fetchJson.mockResolvedValueOnce(data('newest'));
+    expect((await loadCompendiumForSave()).fetchedAt).toBe('newest');
+  });
+
+  it('is waited for when the click comes first', async () => {
+    const slow = deferred<unknown>();
+    const { loadCompendiumForSave } = await opened(slow.promise);
+    const saved = loadCompendiumForSave();
+    slow.resolve(data('ahead'));
+    expect((await saved).fetchedAt).toBe('ahead');
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+  });
+
+  it('is fetched again once it is a minute old', async () => {
+    const { loadCompendiumForSave } = await opened(Promise.resolve(data('ahead')));
+    await vi.advanceTimersByTimeAsync(60_000);
+    fetchJson.mockResolvedValueOnce(data('at the click'));
+    expect((await loadCompendiumForSave()).fetchedAt).toBe('at the click');
+  });
+
+  it('never replaces newer data the page loaded meanwhile', async () => {
+    const { loadCompendium, loadCompendiumForSave } = await opened(Promise.resolve(data('ahead')));
+    fetchJson.mockResolvedValueOnce(data('refreshed'));
+    await loadCompendium(true);
+    fetchJson.mockResolvedValueOnce(data('at the click'));
+    expect((await loadCompendiumForSave()).fetchedAt).toBe('at the click');
+  });
+
+  it('is not used while the page fetches newer data', async () => {
+    const { loadCompendium, loadCompendiumForSave } = await opened(Promise.resolve(data('ahead')));
+    const refresh = deferred<unknown>();
+    fetchJson.mockReturnValueOnce(refresh.promise);
+    const refreshed = loadCompendium(true);
+    fetchJson.mockResolvedValueOnce(data('at the click'));
+    expect((await loadCompendiumForSave()).fetchedAt).toBe('at the click');
+    refresh.resolve(data('refreshed'));
+    await refreshed;
+    expect((await loadCompendium()).fetchedAt).toBe('at the click');
+  });
+
+  it('is fetched again after a failure, and that failure is the one shown', async () => {
+    const { loadCompendiumForSave } = await opened(Promise.reject(new Error('offline')));
+    fetchJson.mockRejectedValueOnce(new Error('still offline'));
+    await expect(loadCompendiumForSave()).rejects.toThrow('still offline');
+  });
+
+  it('is given up when the review closes, also before it arrives', async () => {
+    const slow = deferred<unknown>();
+    const { shown, giveUp, loadCompendium, loadCompendiumForSave } = await opened(slow.promise);
+    giveUp();
+    slow.resolve(data('ahead'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(retire.mock.calls.map(([source]) => source.fetchedAt)).toEqual(['ahead']);
+    expect(await loadCompendium()).toBe(shown);
+    fetchJson.mockResolvedValueOnce(data('at the click'));
+    expect((await loadCompendiumForSave()).fetchedAt).toBe('at the click');
+  });
+
+  it('does not start while the page has no Compendium yet', async () => {
+    const { fetchCompendiumAhead } = await import('./compendium');
+    fetchCompendiumAhead()();
+    expect(fetchJson).not.toHaveBeenCalled();
   });
 });
 
