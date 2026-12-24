@@ -4,7 +4,13 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { CompendiumCell, Tooltip } from '@clarity/core';
 import { browserIO, clearMoved, collectSnapshot } from '../features/migrate/storage';
 import { createDraftStore } from '../stores/drafts';
-import { createIndexedDbStorage, draftsSchema, userDraftKey, type Drafts } from './draftStorage';
+import {
+  createIndexedDbStorage,
+  draftsSchema,
+  sameDraftContent,
+  userDraftKey,
+  type Drafts,
+} from './draftStorage';
 import { pendingCell } from './pendingCopy';
 
 // Drafts of globals sit in the tooltip buckets, under `g_<id>`.
@@ -256,4 +262,29 @@ it('takes a draft whose link was filled in after a write for its own', async () 
   pending.next.compendium = undefined;
   await mine.write({ 10: pending });
   expect(await mine.read()).toEqual({ 10: draft(10) });
+});
+
+it('tries a write again when another tab changed only the time of a draft', async () => {
+  const stored = (changedAt: string) => ({ 10: { ...draft(10), changedAt } });
+  await bucket(account, stored('2026-12-01T00:00:00Z'));
+  const state = tab('a').getState;
+  await state().activate(7);
+  await bucket(account, stored('2026-12-02T00:00:00Z'));
+  state().edit(draft(11).base, 'en', 'Mine', 'alice');
+  await state().flush();
+  expect(state()).toMatchObject({ error: null, external: false });
+  expect(await bucket(account)).toMatchObject({
+    10: { changedAt: '2026-12-02T00:00:00Z' },
+    11: { next: { text: { en: { text: 'Mine' } } } },
+  });
+});
+
+it('takes drafts that mark different translations as correct for different ones', () => {
+  const marked = (of: string): Drafts[string] => ({
+    ...draft(10),
+    translationRevisions: { de: { of } } as unknown as Drafts[string]['translationRevisions'],
+  });
+  expect(sameDraftContent(marked('a'), marked('a'))).toBe(true);
+  expect(sameDraftContent(marked('a'), marked('b'))).toBe(false);
+  expect(sameDraftContent(marked('a'), draft(10))).toBe(false);
 });

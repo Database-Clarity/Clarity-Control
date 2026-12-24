@@ -77,26 +77,53 @@ interface DraftUpdateDetail {
   english: string;
   createdAt: string;
 }
+interface CheckedUpdate {
+  text: string;
+  basedOnSha: string;
+  /** The text's digest when it is the text of `basedOnSha`. */
+  english: string | undefined;
+}
+/** The last check per tooltip: it holds for this text and draft only, whoever saved or asks. */
+const checkedUpdates = new Map<number, CheckedUpdate>();
+async function checkUpdate(hash: number, text: string, basedOnSha: string) {
+  const sha = await blobSha(new TextEncoder().encode(text));
+  const checked = { text, basedOnSha, english: sha === basedOnSha ? digest(text) : undefined };
+  checkedUpdates.set(hash, checked);
+  return checked;
+}
 /** Tooltips whose saved English is still the text their draft update was written for. */
 export async function draftUpdateItems(
   data: EditorData,
   rejected: Record<string, string>,
 ): Promise<QueueItem[]> {
   await editorDraftIndex();
-  const encoder = new TextEncoder();
-  const listed = await Promise.all(
-    [...knownDraftUpdates()].map(async ([hash, { basedOnSha, createdAt }]) => {
-      const english = data.bundle.tooltips[hash]?.text.en?.text;
-      if (!english || rejected[hash] === createdAt || !worklistAvailable(hash, data)) return [];
-      if ((await blobSha(encoder.encode(english))) !== basedOnSha) return [];
-      const detail: DraftUpdateDetail = { english: digest(english), createdAt };
-      return savedItems([{ hash, name: editorName(itemFor(hash, data)!) }], data).map((item) => ({
-        ...item,
-        detail,
-      }));
+  const updates = [...knownDraftUpdates()].filter(
+    ([hash, { createdAt }]) =>
+      data.bundle.tooltips[hash]?.text.en?.text &&
+      rejected[hash] !== createdAt &&
+      worklistAvailable(hash, data),
+  );
+  const checked = await Promise.all(
+    updates.map(([hash, { basedOnSha }]) => {
+      const { text } = data.bundle.tooltips[hash]!.text.en!;
+      const last = checkedUpdates.get(hash);
+      return last?.text === text && last.basedOnSha === basedOnSha
+        ? last
+        : checkUpdate(hash, text, basedOnSha);
     }),
   );
-  return listed.flat();
+  return updates.flatMap(([hash, { createdAt }], index) => {
+    const { english } = checked[index]!;
+    if (english === undefined) return [];
+    const detail: DraftUpdateDetail = { english, createdAt };
+    return {
+      hash,
+      name: editorName(itemFor(hash, data)!),
+      key: String(hash),
+      path: editorPathSafe(hash, data),
+      detail,
+    };
+  });
 }
 /** Its English was saved with other text, or the person undid the whole draft. */
 export function draftUpdateDone(
