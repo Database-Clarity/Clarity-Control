@@ -1,4 +1,5 @@
 import { generatorSource } from './generatorSource';
+import { startValidation } from './jsonValidationClient';
 
 /** The tooltips' data file. No schemas in this file: main.tsx asks for the data before it runs any. */
 export const bundleUrl =
@@ -20,6 +21,7 @@ export function requestData(): void {
     answer.catch(() => undefined);
     early.set(url, answer);
   };
+  if (typeof Worker !== 'undefined') startValidation();
   ask(bundleUrl, { cache: 'no-cache' });
   for (const file of ['items', 'aliases', 'categories']) ask(`${generatorSource}/${file}.json`);
 }
