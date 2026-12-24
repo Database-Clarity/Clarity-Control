@@ -252,7 +252,9 @@ export function CompendiumPanel({
   const source = useCompendiumStore((state) => state.data);
   const sourceReady = !!source;
   const decodeGuard = useMemo(createPaneDecodeGuard, []);
+  const incomingHash = useRef(incomingBase.hash);
   useLayoutEffect(() => {
+    incomingHash.current = incomingBase.hash;
     if (sourceReady) decodeGuard.begin(incomingBase.hash);
     else decodeGuard.dispose();
   }, [incomingBase.hash, sourceReady, decodeGuard]);
@@ -272,8 +274,8 @@ export function CompendiumPanel({
       const canonical = (value: string) =>
         data ? canonicalHash(Number(value), data) : Number(value);
       if (!hash || (oldHash && canonical(hash) === canonical(oldHash))) return;
-      // Back on the route of the entry the pane still has, which can be an override of it.
-      const own = retainedBase.current.hash;
+      // Back on the route of the entry the pane was given, which can be an override of it.
+      const own = incomingHash.current;
       decodeGuard.begin(canonical(String(own)) === canonical(hash) ? own : canonical(hash));
     };
     window.addEventListener('hashchange', navigation, true);
