@@ -216,7 +216,9 @@ const worker: {
       } else {
         const answer = route(request, env);
         // The page may close meanwhile. A write that has arrived still ends: landed, or refused.
-        if (request.method !== 'GET') context.waitUntil(answer.catch(() => undefined));
+        // Only an AI draft stops with its page, so that nobody pays for one they cancelled.
+        if (request.method !== 'GET' && !new URL(request.url).pathname.startsWith('/ai/'))
+          context.waitUntil(answer.catch(() => undefined));
         response = await answer;
       }
     } catch (error) {

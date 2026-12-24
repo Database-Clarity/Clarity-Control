@@ -1,4 +1,3 @@
-import { request as httpRequest } from 'node:http';
 import { build } from 'esbuild';
 import { convertV4MiniflareOptions, Miniflare, Response as WorkerResponse } from 'miniflare';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -6,12 +5,24 @@ import { withDataVersion } from '@clarity/core';
 import { signToken } from '../src/crypto.js';
 import { Fixture, makePrivateKey, tooltip } from './fixture.js';
 
-// The built Worker in Cloudflare's runtime, with real connections that are cut.
+// The built Worker in Cloudflare's runtime. A cut connection itself goes unnoticed there, so a
+// second Worker stands in for Cloudflare's edge: it calls the first, and drops the call.
+const edge = `export default {
+  async fetch(request, env) {
+    const closed = new AbortController();
+    const answer = env.API.fetch(request, { signal: closed.signal }).catch(() => undefined);
+    await Promise.race([answer, env.CLOSED.fetch('http://closed')]);
+    closed.abort();
+    return new Response();
+  },
+};`;
 let runtime: Miniflare;
 let fixture: Fixture;
 let key: string;
-/** Stops GitHub's answer to one write until `release`; `reached` tells that it got there. */
-let hold: { write: string; reached(): void; released: Promise<void> } | undefined;
+/** The write to GitHub during which the page closes. */
+let during: string;
+let reached: () => void;
+let closes: Promise<void>;
 
 beforeAll(async () => {
   key = await makePrivateKey();
@@ -24,29 +35,45 @@ beforeAll(async () => {
     target: 'es2022',
     logLevel: 'error',
   });
+  const shared = { modules: true, compatibilityDate: '2025-11-01' };
   runtime = new Miniflare(
     convertV4MiniflareOptions({
-      modules: true,
-      script: outputFiles[0]!.text,
-      compatibilityDate: '2025-11-01',
-      compatibilityFlags: ['global_fetch_strictly_public', 'enable_request_signal'],
       cf: false,
       telemetry: { enabled: false },
-      bindings: { ...fixture.env },
-      async outboundService(request) {
-        const path = `${request.method} ${new URL(request.url).pathname}`;
-        const waits = hold && path.includes(hold.write) ? hold : undefined;
-        if (waits) hold = undefined;
-        const body = request.method === 'GET' ? undefined : await request.text();
-        const answer = await fixture.fetch(request.url, {
-          method: request.method,
-          headers: [...request.headers],
-          ...(body && { body }),
-        });
-        waits?.reached();
-        await waits?.released;
-        return new WorkerResponse(await answer.text(), { status: answer.status });
-      },
+      workers: [
+        {
+          ...shared,
+          name: 'edge',
+          script: edge,
+          serviceBindings: {
+            API: 'api',
+            CLOSED: async () => {
+              await closes;
+              return new WorkerResponse();
+            },
+          },
+        },
+        {
+          ...shared,
+          name: 'api',
+          script: outputFiles[0]!.text,
+          compatibilityFlags: ['global_fetch_strictly_public', 'enable_request_signal'],
+          bindings: { ...fixture.env },
+          async outboundService(request) {
+            const body = request.method === 'GET' ? undefined : await request.text();
+            const answer = await fixture.fetch(request.url, {
+              method: request.method,
+              headers: [...request.headers],
+              ...(body && { body }),
+            });
+            if (`${request.method} ${new URL(request.url).pathname}`.includes(during)) {
+              reached();
+              await pause(500);
+            }
+            return new WorkerResponse(await answer.text(), { status: answer.status });
+          },
+        },
+      ],
     }),
   );
   await runtime.ready;
@@ -57,34 +84,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   fixture = new Fixture(key);
-  hold = undefined;
-});
-
-const change = () =>
-  JSON.stringify({
-    changes: [{ hash: 123, base: tooltip(), next: tooltip('changed') }],
-    message: 'Edit',
-  });
-
-async function open(path: string, length: number) {
-  const token = await signToken(
-    { id: 1, login: 'alice', purpose: 'session', exp: Math.floor(Date.now() / 1000) + 3600 },
-    fixture.env.SIGN_IN_SECRET,
-  );
-  const client = httpRequest(new URL(withDataVersion(path, 'POST'), await runtime.ready), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Origin: fixture.env.SITE_ORIGIN,
-      'Content-Length': length,
-    },
-  });
-  client.on('error', () => {}); // The cut itself.
-  return client;
-}
-const landed = () => ({
-  text: (fixture.current()['tooltips/123.json'] as ReturnType<typeof tooltip>).text.en!.text,
-  commits: fixture.commits.length,
+  closes = new Promise((resolve) => (reached = resolve));
 });
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -93,29 +93,48 @@ it.each([
   ['the commit', 'POST /repos/test-org/scratch/git/commits'],
   ['the branch', 'PATCH /repos/test-org/scratch/git/refs/heads/'],
 ])('lands a save once when its page closes during %s', { timeout: 30_000 }, async (_, write) => {
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => (release = resolve));
-  const reached = new Promise<void>((resolve) => (hold = { write, reached: resolve, released }));
-  const body = change();
-  const client = await open('/save', Buffer.byteLength(body));
-  client.end(body);
-  await reached;
-  client.destroy();
-  // The runtime drops an unprotected request within this time (seen without waitUntil).
-  await pause(500);
-  release();
-  await vi.waitFor(() => expect(landed().text).toBe('changed'), { timeout: 10_000 });
-  await pause(500);
-  expect(landed()).toEqual({ text: 'changed', commits: 1 });
+  during = write;
+  const token = await signToken(
+    { id: 1, login: 'alice', purpose: 'session', exp: Math.floor(Date.now() / 1000) + 3600 },
+    fixture.env.SIGN_IN_SECRET,
+  );
+  await runtime.dispatchFetch(`https://api.example${withDataVersion('/save', 'POST')}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, Origin: fixture.env.SITE_ORIGIN },
+    body: JSON.stringify({
+      changes: [{ hash: 123, base: tooltip(), next: tooltip('changed') }],
+      message: 'Edit',
+    }),
+  });
+  await pause(2000);
+  expect(fixture.current()['tooltips/123.json']).toMatchObject({
+    text: { en: { text: 'changed' } },
+  });
+  expect(fixture.commits).toHaveLength(1);
   expect(fixture.commits[0]).toMatchObject({ author: { name: 'alice' } });
 });
 
 it('writes nothing when the page closes before the whole save has arrived', async () => {
-  const body = change();
-  const client = await open('/save', Buffer.byteLength(body));
-  client.write(body.slice(0, body.length / 2));
-  await pause(500);
-  client.destroy();
-  await pause(1000);
-  expect(landed()).toEqual({ text: 'original', commits: 0 });
+  const half = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"changes":[{"hash":123,'));
+      controller.error(new Error('The connection was lost'));
+    },
+  });
+  expect((await fixture.request('/save', 'POST', half)).status).toBe(502);
+  await Promise.all(fixture.pending);
+  expect(fixture.commits).toHaveLength(0);
+});
+
+it('finishes every kind of write, but lets an AI draft stop with its page', async () => {
+  const kept = async (path: string, method = 'POST') => {
+    fixture.pending = [];
+    await fixture.request(path, method, method === 'GET' ? undefined : {});
+    return fixture.pending.length;
+  };
+  for (const path of ['/save', '/save?phase=land', '/save/stage', '/publish', '/batches'])
+    expect(await kept(path), path).toBe(1);
+  expect(await kept('/marks', 'PUT')).toBe(1);
+  expect(await kept('/me', 'GET')).toBe(0);
+  expect(await kept('/ai/relay/1/v1/messages')).toBe(0);
 });
