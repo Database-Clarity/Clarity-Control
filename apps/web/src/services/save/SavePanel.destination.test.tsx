@@ -389,6 +389,43 @@ describe('Review save destination (scheduled changes)', () => {
     expect(fixture.members.get(batch.id)?.get(200)?.proposed.text.de?.text).toBe('Deutsch');
   });
 
+  it('keeps Save to batch off while the chosen batch refuses, whichever way it was chosen', async () => {
+    const scheduled = async (name: string, hash: number) => {
+      const { batch } = await call('/batches', { name });
+      const next = { ...extra(hash), associated: [{ hash: 5, kind: 'related' as const }] };
+      await call(`/batches/${batch.id}/save`, {
+        revision: batch.revision,
+        changes: [{ hash, base: extra(hash), next }],
+      });
+      const notBefore = '2026-12-03T16:00:00.000Z';
+      await call(`/batches/${batch.id}/schedule`, { revision: 2, notBefore, zone: 'UTC' });
+      return batch.id;
+    };
+    const ids = [await scheduled('December patch', 200), await scheduled('January patch', 201)];
+    const view = await setup('editor');
+    await view.settle(() => Boolean(view.button('Batch') && !view.button('Batch')!.disabled));
+    const off = () => {
+      expect(host.querySelector('[data-scheduled-refusal]')).toBeTruthy();
+      expect(view.button('Save to batch')!.disabled).toBe(true);
+    };
+    await view.click('Batch');
+    off();
+    await view.click('Batch');
+    off();
+    const batches = () => host.querySelector<HTMLSelectElement>('select[aria-label="Batch"]')!;
+    await type(
+      batches(),
+      ids.find((id) => id !== batches().value)!,
+    );
+    off();
+    await view.click('Current');
+    expect(host.querySelector('[data-scheduled-refusal]')).toBeNull();
+    expect(view.button('Save to batch')).toBeUndefined();
+    await view.click('New batch…');
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="New batch name"]')!, 'New');
+    expect(view.button('Save to batch')!.disabled).toBe(false);
+  });
+
   it('adds a tooltip to a batch that already holds fifteen members', async () => {
     const { batch } = await call('/batches', { name: 'Full' });
     const hashes = Array.from({ length: 15 }, (_, i) => 300 + i);

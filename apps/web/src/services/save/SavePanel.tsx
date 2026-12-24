@@ -439,7 +439,6 @@ function SaveSession({
   );
   const chooseDestination = (value: Destination) => {
     setSettings((current) => ({ ...current, destination: value }));
-    setDestinationBlocked(null);
   };
   // Esc, ✕, or a press outside: closes, keeping the drafts. A save in flight keeps it open.
   const dismiss = () => {
