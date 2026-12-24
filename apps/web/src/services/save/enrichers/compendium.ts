@@ -35,7 +35,10 @@ export async function compendiumEnricher({
   compendium?: CompendiumData;
 }): Promise<Tooltip> {
   if (!next.compendium || !recordsCompendiumSnapshot(before, next)) return next;
-  const resolved = resolveCompendiumLink(next.compendium, compendium ?? (await loadCompendium()));
+  const resolved = resolveCompendiumLink(
+    next.compendium,
+    compendium ?? (await loadCompendium(false, { forSave: true })),
+  );
   if (
     resolved.status === 'missing' ||
     resolved.status === 'candidates' ||

@@ -1,3 +1,4 @@
+import type { Tooltip } from '@clarity/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchJson = vi.hoisted(() => vi.fn());
@@ -188,6 +189,25 @@ describe('a save waiting for the Compendium while the pane holds back other answ
     answers[1]();
     await settle();
     expect(other).not.toHaveBeenCalled();
+  });
+
+  it.each(['its own load', 'the load under way'])('of a batch gets %s', async (which) => {
+    const { loadCompendium } = await import('./compendium');
+    const { compendiumEnricher } = await import('./save/enrichers/compendium');
+    await paused();
+    if (which === 'the load under way') {
+      void loadCompendium();
+      answers[0]();
+      await settle();
+    }
+    const link = { tab: 'A', gid: 1, rowKey: 'A', section: '', snapshotAt: '', snapshot: {} };
+    const tooltip = (text: string) =>
+      ({ hash: 1, text: { en: { text } }, compendium: link }) as unknown as Tooltip;
+    const saved = compendiumEnricher({ before: tooltip('Old'), next: tooltip('New') });
+    if (which === 'its own load') answers[0]();
+    // The answer has no rows, so the save is refused, not left waiting.
+    await expect(saved).rejects.toThrow('needs relinking');
+    expect(answers).toHaveLength(1);
   });
 
   it.each(['before', 'after'])('gets the one fetched ahead, arrived %s the click', async (when) => {
