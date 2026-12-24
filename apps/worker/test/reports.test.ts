@@ -1861,6 +1861,26 @@ describe('reports local D1', () => {
     expect(after.status).toBe(200);
     expect(await after.json()).toMatchObject({ open: { 123: { en: 1 } } });
   });
+  it('reads the marker revision once for a first index, and ahead only to compare an ETag', async () => {
+    let reads = 0;
+    fixture.env.REPORTS_DB = {
+      prepare(sql) {
+        if (sql.includes("key='marker_rev'")) reads++;
+        return db.prepare(sql);
+      },
+      batch: (statements) => db.batch(statements),
+    };
+    const index = async (etag?: string) => {
+      reads = 0;
+      const headers = etag ? { 'If-None-Match': etag } : undefined;
+      const response = await call('/reports/index', 'GET', undefined, 1, '192.0.2.1', headers);
+      return { status: response.status, etag: response.headers.get('ETag')!, reads };
+    };
+    const first = await index();
+    expect(first).toEqual({ status: 200, etag: expect.stringMatching(/^"[^"]+"$/), reads: 1 });
+    expect(await index(first.etag)).toEqual({ status: 304, etag: first.etag, reads: 1 });
+    expect(await index('"old"')).toEqual({ status: 200, etag: first.etag, reads: 2 });
+  });
   it('withdraws, redacts selectors, bumps marker revision, and leaves a tombstone on purge', async () => {
     const input = payload(),
       sent = await call('/reports', 'POST', input),

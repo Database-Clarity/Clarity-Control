@@ -69,40 +69,33 @@ it('refuses with 502 when the permissions file is missing', async () => {
     expect((await reads(path)).status).toBe(502);
 });
 
-it('starts the history list beside the access check and hides it from a removed person', async () => {
+it('starts an old version beside the access check and hides it from a removed person', async () => {
   const upstream = globalThis.fetch;
-  let release: (() => void) | undefined;
-  let listed = false;
+  const version = `/history/123?commit=${fixture.dataHead}`;
+  let started = 0;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    // The access read is held until the list has started: one after the other would hang here.
-    if (url === graphql) await new Promise<void>((done) => (listed ? done() : (release = done)));
-    if (url.includes('/commits?')) {
-      listed = true;
-      release?.();
-    }
-    return upstream(input, init);
+    if (String(input).includes('/contents/tooltips/')) started++;
+    const response = upstream(input, init);
+    // The access read is held until the version has started: in turn, this request would hang.
+    if (String(input) === graphql) await vi.waitFor(() => expect(started).toBe(1));
+    return response;
   });
-  expect((await fixture.request('/history/123')).status).toBe(200);
-  const removed = await fixture.request('/history/123', 'GET', undefined, 5);
+  const removed = await fixture.request(version, 'GET', undefined, 5);
   expect(removed.status).toBe(403);
-  expect(await removed.text()).not.toContain('initial');
-  expect((await fixture.request('/history/123?page=0')).status).toBe(400);
-  expect((await fixture.request('/history/123?page=0', 'GET', undefined, 5)).status).toBe(403);
+  expect(await removed.text()).not.toContain('original');
+  expect(await (await fixture.request(version)).json()).toMatchObject({ tooltip: tooltip() });
+  expect((await fixture.request('/history/123?commit=main')).status).toBe(400);
+  expect((await fixture.request('/history/123?commit=main', 'GET', undefined, 5)).status).toBe(403);
 });
 
-it('answers a failed early history read after the access check', async () => {
+it('answers a version that cannot be read after the access check', async () => {
   const upstream = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
-    /\/commits\?|\/contents\/tooltips/.test(String(input))
+    String(input).includes('/contents/tooltips/')
       ? new Response('{}', { status: 500 })
       : upstream(input, init),
   );
   const version = `/history/123?commit=${fixture.dataHead}`;
-  for (const path of ['/history/123', version]) {
-    expect((await fixture.request(path)).status).toBe(502);
-    expect((await fixture.request(path, 'GET', undefined, 5)).status).toBe(403);
-  }
-  vi.stubGlobal('fetch', upstream);
-  expect(await (await fixture.request(version)).json()).toMatchObject({ tooltip: tooltip() });
+  expect((await fixture.request(version)).status).toBe(502);
+  expect((await fixture.request(version, 'GET', undefined, 5)).status).toBe(403);
 });

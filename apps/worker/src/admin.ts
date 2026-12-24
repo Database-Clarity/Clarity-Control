@@ -123,28 +123,16 @@ export async function history(
   const hash = hashParam(rawHash);
   const url = new URL(request.url);
   const commit = url.searchParams.get('commit');
-  const live = url.searchParams.get('live') === '1';
-  const page = Number(url.searchParams.get('page') ?? '1');
-  const path = `tooltips/${hash}.json`;
-  // The version or the list starts beside the access check; nothing of it is sent before that.
+  // A version is fixed by its commit: it starts beside the access check, and waits for its result.
   await github.prepareSaveReads();
   const version =
-    !live && commit && /^[0-9a-f]{40}$/.test(commit) ? github.file(path, commit) : undefined;
-  const list =
-    !live && !commit && Number.isInteger(page) && page >= 1 && page <= 10000
-      ? github.result(
-          `/commits?${new URLSearchParams({
-            sha: github.env.DATA_BRANCH,
-            path,
-            per_page: '30',
-            page: String(page),
-          })}`,
-        )
+    commit && /^[0-9a-f]{40}$/.test(commit)
+      ? github.file(`tooltips/${hash}.json`, commit)
       : undefined;
-  for (const early of [version, list]) early?.catch(() => undefined);
+  version?.catch(() => undefined);
   const { head, config } = await currentPermissions(github);
   requireAccess(config, user, ['maintainer', 'editor', 'trial', 'translator']);
-  if (live) return pushedVersion(github, hash, head);
+  if (url.searchParams.get('live') === '1') return pushedVersion(github, hash, head);
   if (commit) {
     if (!version) throw new HttpError(400, 'Invalid commit SHA');
     const file = await version;
@@ -153,8 +141,19 @@ export async function history(
     if (tooltip.hash !== hash) throw new HttpError(502, 'Stored tooltip hash mismatch');
     return json({ commit, tooltip });
   }
-  if (!list) throw new HttpError(400, 'Invalid page');
-  const commits = historySchema.parse(await list);
+  const page = Number(url.searchParams.get('page') ?? '1');
+  if (!Number.isInteger(page) || page < 1 || page > 10000) throw new HttpError(400, 'Invalid page');
+  const query = new URLSearchParams({
+    sha: head,
+    path: `tooltips/${hash}.json`,
+    per_page: '30',
+    page: String(page),
+  });
+  const commits = historySchema.parse(
+    await github.immutable(JSON.stringify(['commits', head, hash, page]), () =>
+      github.result(`/commits?${query}`),
+    ),
+  );
   return json({
     page,
     commits: commits.map((entry) => ({
