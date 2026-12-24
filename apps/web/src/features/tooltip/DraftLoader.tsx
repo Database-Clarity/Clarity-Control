@@ -337,10 +337,10 @@ export function DraftLoader({
   /** False when the editor could not take the draft. */
   onLoad(draft: EditorDraft): boolean;
 }) {
+  const undecided = useAiHunks((state) => (draft ? (state.counts[draft.hash] ?? 0) : 0));
   const [openFor, setOpenFor] = useState<number | null>(null);
-  if (openFor !== null && openFor !== hash) setOpenFor(null);
-  if (useAiHunks((state) => (draft ? (state.counts[draft.hash] ?? 0) : 0)))
-    return <DraftSlot hash={draft!.hash} />;
+  if (openFor !== null && (openFor !== hash || undecided)) setOpenFor(null);
+  if (undecided) return <DraftSlot hash={draft!.hash} />;
   return (
     <Popover
       label="Draft for this tooltip"

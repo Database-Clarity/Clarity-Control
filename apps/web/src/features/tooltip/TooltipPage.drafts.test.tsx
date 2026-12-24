@@ -229,6 +229,18 @@ it('keeps the focus on the button from one drafted tooltip to the next, and clos
   await page.unmount();
 });
 
+it('leaves an open draft closed once AI changes that came meanwhile are decided', async () => {
+  const page = await mount('/t/10');
+  await page.settle();
+  await page.open();
+  await act(async () => useAiHunks.setState({ counts: { 10: 1 } }));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => useAiHunks.setState({ counts: {} }));
+  expect(page.trigger()).toBeDefined();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await page.unmount();
+});
+
 it('offers the draft for an empty tooltip and loads it as an ordinary local edit', async () => {
   setData({ 10: { ...tooltip(10, ''), associated: [keyContext(11)] } });
   const page = await mount('/t/10');
