@@ -85,6 +85,7 @@ let known: ReadonlySet<number> | undefined;
 export type DraftUpdates = ReadonlyMap<number, { basedOnSha: string; createdAt: string }>;
 let updates: DraftUpdates = new Map();
 const drafts = new Map<number, Promise<EditorDraft | null>>();
+const arrived = new Map<number, EditorDraft>();
 
 /** Tests and browser fixtures supply their own files; `undefined` restores the network. */
 export function setEditorDraftFetch(next: Fetcher | undefined) {
@@ -93,6 +94,7 @@ export function setEditorDraftFetch(next: Fetcher | undefined) {
   known = undefined;
   updates = new Map();
   drafts.clear();
+  arrived.clear();
 }
 
 /**
@@ -121,6 +123,16 @@ export function knownDraftIndex() {
   return known;
 }
 
+/** One tooltip's draft if it has already arrived and is the one the index lists (no request). */
+export function knownDraft(hash: number): EditorDraft | undefined {
+  const draft = arrived.get(hash);
+  if (!draft) return undefined;
+  const listed = isDraftUpdate(draft)
+    ? updates.get(hash)?.createdAt === draft.createdAt
+    : known?.has(hash);
+  return listed ? draft : undefined;
+}
+
 /** Tooltips with text that have a draft update; empty until the index has arrived. */
 export function knownDraftUpdates() {
   return updates;
@@ -143,7 +155,9 @@ export function editorDraft(hash: number): Promise<EditorDraft | null> {
     drafts.set(hash, found);
     // A failure is not remembered: the next open of the tooltip asks again.
     void found.then((draft) => {
-      if (!draft && drafts.get(hash) === found) drafts.delete(hash);
+      if (drafts.get(hash) !== found) return;
+      if (draft) arrived.set(hash, draft);
+      else drafts.delete(hash);
     });
   }
   return found;

@@ -877,6 +877,48 @@ describe('a draft for a tooltip that has text', () => {
     await page.unmount();
   });
 
+  it('is there on the first picture once it is in memory, in the same place', async () => {
+    const page = await mount('/t/10');
+    await page.settle();
+    const asked = [...requests];
+    const place = page.trigger()!.previousElementSibling?.textContent;
+    const step = (path: string) => act(async () => void (await page.router.navigate(path)));
+    await step('/t/12');
+    await step('/t/10');
+    // No timer ran since the step: this is what the first commit drew.
+    expect(page.trigger()!.previousElementSibling?.textContent).toBe(place);
+    expect(page.slot()).toBeUndefined();
+    await page.settle();
+    expect(page.trigger()).toBeDefined();
+    expect(requests).toEqual(asked);
+    // Somebody else saved another text meanwhile: the room stays, the offer goes.
+    await step('/t/12');
+    await act(async () => setData({ 10: tooltip(10, `${saved} Edited.`), 12: tooltip(12, '') }));
+    await step('/t/10');
+    expect(page.trigger()).toBeUndefined();
+    expect(page.slot()).toBeDefined();
+    await page.unmount();
+  });
+
+  it('is gone at once after a sign-out or for an account that may not load it', async () => {
+    const page = await mount('/t/10');
+    await page.settle();
+    expect(page.trigger()).toBeDefined();
+    const step = (path: string) => act(async () => void (await page.router.navigate(path)));
+    for (const user of [
+      null,
+      { id: 3, login: 'l', role: 'translator', languages: ['en', 'de'] },
+      { id: 2, login: 't', role: 'trial' },
+    ]) {
+      await act(async () => useAuthStore.setState({ user: user as User | null }));
+      expect(page.trigger()).toBeUndefined();
+      await step('/t/12');
+      await step('/t/10');
+      expect(page.trigger()).toBeUndefined();
+    }
+    await page.unmount();
+  });
+
   it('diffs against unsaved edits', async () => {
     const base = useDataStore.getState().data!.bundle.tooltips[10]!;
     useDraftStore.getState().edit(base, 'en', `${saved}\nTyped.`, 'pat');

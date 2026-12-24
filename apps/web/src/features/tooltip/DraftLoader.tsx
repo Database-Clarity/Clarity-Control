@@ -21,6 +21,7 @@ import {
   editorDraft,
   editorDraftIndex,
   isDraftUpdate,
+  knownDraft,
   knownDraftIndex,
   knownDraftUpdates,
   manifestSourceChanged,
@@ -199,8 +200,9 @@ export type DraftOffer =
 
 /**
  * Asks for the session's index once, then, only while `settled` (not stepping), for the draft of a
- * tooltip that stays open. `draft` is undefined until it arrives and null when it failed or was
- * written for another text than `saved`. An update holds a hidden slot until that is known.
+ * tooltip that stays open; one that arrived before shows at once. `draft` is undefined until it
+ * arrives and null when it failed or was written for another text than `saved`. An update holds a
+ * hidden slot until that is known.
  */
 export function useEditorDraft(
   hash: number,
@@ -221,7 +223,7 @@ export function useEditorDraft(
   }
   const fetching = enabled && settled;
   useEffect(() => {
-    if (!fetching) return;
+    if (!fetching || knownDraft(hash)) return;
     let live = true;
     const listed = () => (written ? knownDraftUpdates() : knownDraftIndex())?.has(hash);
     const index = knownDraftIndex();
@@ -240,7 +242,7 @@ export function useEditorDraft(
       clearTimeout(timer);
     };
   }, [hash, fetching, written]);
-  const draft = found?.hash === hash ? found.draft : undefined;
+  const draft = found?.hash === hash ? found.draft : knownDraft(hash);
   const phone = useMedia(phoneQuery);
   const loaded = useDraftStore(
     (state) => !!draft && state.drafts[hash]?.next.text.en?.text === draft.english,
