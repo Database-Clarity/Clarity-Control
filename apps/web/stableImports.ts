@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import type { Plugin } from 'vite';
 
 const hash = (text: string) => createHash('sha256').update(text).digest('base64url').slice(0, 8);
 const resolveUrl = 'new URL(dep, importerUrl).href';
+/** The last line of a file that has a source map. It holds the file's own name, so it is no import. */
+const mapLine = /\n\/\/# sourceMappingURL=.*\s*$/;
 
 /**
  * A deploy should cost a visitor only the files that changed. The names of the built files hold a
@@ -55,18 +57,23 @@ export function stableImports(): Plugin {
         const lasting = stable.get(file);
         if (!lasting) continue;
         const path = join(dir!, fileName);
-        const before = readFileSync(path, 'utf8');
+        const text = readFileSync(path, 'utf8');
+        const [line = ''] = mapLine.exec(text) ?? [];
+        const before = text.slice(0, text.length - line.length);
         const code = rename(before, stable);
         // An unchanged file keeps its name: a worker may load the same one.
         const name = code === before ? file : file.replace(/[\w-]{8}\.js$/, `${hash(code)}.js`);
-        writeFileSync(path, code);
+        writeFileSync(path, code + line.replace(file, name));
         renameSync(path, join(dirname(path), name));
+        // Its places stay right: a lasting name is as long as the name it replaces.
+        if (existsSync(`${path}.map`))
+          renameSync(`${path}.map`, join(dirname(path), `${name}.map`));
         final.set(file, name);
         imports.push([`${dirname(fileName)}/${lasting}`, `${dirname(fileName)}/${name}`]);
       }
       for (const { fileName } of files) {
         if (fileName.endsWith('.js') && !stable.has(basename(fileName))) {
-          const worker = readFileSync(join(dir!, fileName), 'utf8');
+          const worker = readFileSync(join(dir!, fileName), 'utf8').replace(mapLine, '');
           if (rename(worker, final) !== worker)
             this.error(`${fileName} names a file of the page that got a new name.`);
         }

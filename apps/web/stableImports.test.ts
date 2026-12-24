@@ -12,7 +12,13 @@ beforeEach(async () => {
 afterEach(() => rm(temp, { recursive: true, force: true }));
 
 /** Page -> main -> page -> leaf, each in a file of its own; `page` also holds a CommonJS module. */
-async function files({ page = 'one', leaf = 'one', folder = 'a', plugins = [stableImports()] }) {
+async function files({
+  page = 'one',
+  leaf = 'one',
+  folder = 'a',
+  plugins = [stableImports()],
+  sourcemap = false,
+}) {
   const root = join(temp, folder);
   const sources = {
     'index.html': '<head></head><script type="module" src="/src/main.js"></script>',
@@ -35,18 +41,19 @@ async function files({ page = 'one', leaf = 'one', folder = 'a', plugins = [stab
     configFile: false,
     logLevel: 'silent',
     plugins,
-    build: { target: 'es2022' },
+    build: { target: 'es2022', sourcemap },
   });
   const assets = join(root, 'dist/assets');
   const names = (await readdir(assets)).filter((name) => name.endsWith('.js'));
   const text = await Promise.all(names.map((name) => readFile(join(assets, name), 'utf8')));
-  return { names, text, html: await readFile(join(root, 'dist/index.html'), 'utf8') };
+  return { assets, names, text, html: await readFile(join(root, 'dist/index.html'), 'utf8') };
 }
 const added = (before: string[], after: string[]) => after.filter((name) => !before.includes(name));
 
 it('renames only the file that changed, in any folder', async () => {
   const before = await files({});
-  expect(await files({ folder: 'b' })).toEqual(before);
+  const { names, text, html } = await files({ folder: 'b' });
+  expect({ ...before, names, text, html }).toEqual(before);
   const leaf = await files({ leaf: 'two', folder: 'c' });
   expect(added(before.names, leaf.names)).toEqual([expect.stringMatching(/^leaf-/)]);
   const page = await files({ page: 'two', folder: 'd' });
@@ -99,6 +106,30 @@ it('tells apart two files of one name that hold no modules', async () => {
   };
   const { names } = await files({ plugins: [twins, stableImports()] });
   expect(names.filter((name) => name.startsWith('twin-'))).toHaveLength(3);
+});
+
+it('gives each file with a source map its own map', async () => {
+  // As the real workers do: it names a file of the page that names no other.
+  const worker: Plugin = {
+    name: 'worker',
+    generateBundle(_, bundle) {
+      const leaf = Object.keys(bundle).find((name) => /leaf-.*\.js$/.test(name))!;
+      const source = `import './${leaf.slice('assets/'.length)}';\n//# sourceMappingURL=worker-12345678.js.map\n`;
+      this.emitFile({ type: 'asset', fileName: 'assets/worker-12345678.js', source });
+    },
+  };
+  const { assets, names, text } = await files({
+    plugins: [worker, stableImports()],
+    sourcemap: true,
+  });
+  const sources: Record<string, string> = { page: 'page.js', leaf: 'leaf.js' };
+  for (const [index, name] of names.entries()) {
+    expect(text[index]!.trimEnd().endsWith(`\n//# sourceMappingURL=${name}.map`)).toBe(true);
+    const source = sources[name.split('-')[0]!];
+    if (!source) continue;
+    const map = JSON.parse(await readFile(join(assets, `${name}.map`), 'utf8'));
+    expect(map.sources).toContainEqual(expect.stringMatching(new RegExp(`src/${source}$`)));
+  }
 });
 
 it('stops the build when a worker names a file that got a new name', async () => {
