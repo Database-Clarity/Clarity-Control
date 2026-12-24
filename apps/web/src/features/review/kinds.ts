@@ -266,6 +266,8 @@ interface Classified {
   /** Everything a check reads: imports, globals, and their published definitions. */
   bundle: EditorData['bundle'];
   aliases: EditorData['aliases'];
+  /** Without a word until the row's Compendium copy is there. */
+  awaitsCopy: boolean;
   value: Classification | undefined;
 }
 interface KindsState {
@@ -303,6 +305,8 @@ interface Check {
   before: Tooltip;
   bundle: EditorData['bundle'];
   aliases: EditorData['aliases'];
+  /** The Compendium copy was still loading: the link holds a stand-in, which looks like a change. */
+  copyPending: boolean;
 }
 /** The latest check asked for per row; an older check's answer never replaces a newer one. */
 const running = new Map<RowKey, Check>();
@@ -315,13 +319,16 @@ const checked = together<RowKey, { check: Check; value: Classification | undefin
       if (running.get(key) !== check) continue;
       running.delete(key);
       const { saved, before, bundle, aliases } = check;
+      // Changed text is certain without the copy, every other word is not.
+      const awaitsCopy = check.copyPending && value?.kind !== 'Text changed';
       words[key] = {
         saved,
         savedJson: JSON.stringify(saved),
         published: before,
         bundle,
         aliases,
-        value,
+        awaitsCopy,
+        value: awaitsCopy ? undefined : value,
       };
     }
     if (Object.keys(words).length)
@@ -367,8 +374,7 @@ async function runCheck(key: RowKey, check: Check) {
 
 /**
  * Classify every row whose published text is in hand and that has no result for it yet. The
- * rendered checks run in the diff worker; the page never waits for them. A row whose Compendium
- * copy is still loading is left out: its link holds a stand-in, which would read as a changed link.
+ * rendered checks run in the diff worker; the page never waits for them.
  */
 export function classifyRows(
   rows: readonly { entry: PendingTooltip; published: Published | undefined }[],
@@ -378,13 +384,14 @@ export function classifyRows(
   const { aliases, bundle } = data;
   for (const { entry, published } of rows) {
     if (localKind(entry) || published?.status !== 'ready' || !published.tooltip) continue;
-    if (isPendingLink(entry.tooltip.compendium)) continue;
     const saved = entry.tooltip,
       before = published.tooltip;
     const key = rowKey(entry);
+    const copyPending = !isLane(entry) && isPendingLink(saved.compendium);
     const done = byHash[key];
     if (
       done &&
+      (!done.awaitsCopy || copyPending) &&
       done.saved === saved &&
       done.published === before &&
       done.bundle === bundle &&
@@ -400,10 +407,11 @@ export function classifyRows(
       pending?.saved === saved &&
       pending.before === before &&
       pending.bundle === bundle &&
-      pending.aliases === aliases
+      pending.aliases === aliases &&
+      pending.copyPending === copyPending
     )
       continue;
-    const check = { entry, data, saved, before, bundle, aliases };
+    const check = { entry, data, saved, before, bundle, aliases, copyPending };
     running.set(key, check);
     unstarted.push([key, check]);
   }

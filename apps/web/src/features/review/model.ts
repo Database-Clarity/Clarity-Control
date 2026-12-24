@@ -10,6 +10,7 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import { fingerprintDigests, prepareFingerprintWorker } from './fingerprints';
+import { settledFolds } from './folds';
 import { isFolded, type GlobalPart } from './globalRows';
 import type { Lane } from './lanes';
 import { derivedRemovals } from './cleared';
@@ -451,7 +452,7 @@ export async function prepareReviewQueue(data: EditorData): Promise<PendingToolt
     current.acknowledgments === acknowledgments &&
     current.globals === globals
   ) {
-    publishSidebar(entries);
+    publishSidebar(settledFolds(entries));
     return entries;
   }
 }

@@ -1093,6 +1093,9 @@ it.each([
     release();
     // 40 also has an association: it stays.
     await waitFor(() => expect(rowKeys()).toEqual(['20', '40']));
+    // The same data is prepared again, as when its Compendium copies arrive.
+    await act(async () => void (await prepareReviewQueue(useDataStore.getState().data!)));
+    expect(rowKeys()).toEqual(['20', '40']);
     expect(host.textContent).toContain('2 translations hidden: translators publish them.');
   },
 );

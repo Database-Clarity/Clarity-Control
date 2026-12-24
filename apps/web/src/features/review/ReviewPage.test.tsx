@@ -19,6 +19,7 @@ import { useDataStore } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { useDraftStore } from '../../stores/drafts';
 import { loadGenerator } from '../../services/generator';
+import { pendingCell } from '../../services/pendingCopy';
 import { loadBundle, type Bundle } from '../../services/bundle';
 import { useReviewSession } from './session';
 import { pendingTooltips, prepareReviewQueue } from './model';
@@ -327,10 +328,7 @@ async function typeSearch(letter: string) {
   const typed = input.value + letter;
   input.focus();
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
-      input,
-      typed,
-    );
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, typed);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   // The field shows the address's query, so the letters stand once the navigation is through.
@@ -559,6 +557,34 @@ it('selects pending changes from the sidebar and restores the selected item afte
   expect(
     host.querySelector('[aria-label="Pending saved changes"] a[aria-current="page"]')?.textContent,
   ).toContain('Tooltip 20');
+});
+
+it('gives a row its word once its Compendium copy arrives on the open page', async () => {
+  const { router, requests } = await mountDelayedReview();
+  try {
+    await waitFor(() => expect(requests).toHaveLength(3));
+    const saved = useDataStore.getState().data!.bundle.tooltips[10]!;
+    const link = {
+      gid: '1',
+      rowKey: 'Perk',
+      section: 'Traits',
+      snapshotAt: '2026-01-01T00:00:00Z',
+    };
+    saved.compendium = { ...link, snapshot: pendingCell('copy') };
+    await act(async () => {
+      useDataStore.setState({ copies: 'loading' });
+      requests.forEach(({ resolve }) => resolve('Saved'));
+    });
+    const word = (hash: number) =>
+      host.querySelector(`a[data-review-hash="${hash}"] small[data-kind]`)?.textContent;
+    await waitFor(() => expect(word(20)).toBe('No visible change'));
+    expect(word(10)).toBeUndefined();
+    saved.compendium = { ...link, snapshot: { plain: 'Copy', runs: [{ text: 'Copy' }] } };
+    await act(async () => useDataStore.setState({ copies: 'ready' }));
+    await waitFor(() => expect(word(10)).toBe('Links changed'));
+  } finally {
+    router.dispose();
+  }
 });
 
 it('lists association changes with a word, filters them, and shows them in the diff look', async () => {

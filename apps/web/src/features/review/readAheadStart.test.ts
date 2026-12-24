@@ -1,6 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { EditorData } from '../../stores/data';
+import { useAuthStore } from '../../stores/auth';
+import { useDataStore, type EditorData } from '../../stores/data';
+import './model';
+import { useReviewSession } from './session';
+
+// model.ts starts reading ahead only where these exist when it loads.
+vi.hoisted(() => {
+  Object.assign(globalThis, {
+    Worker: class {},
+    requestIdleCallback: (run: () => void) => setTimeout(run, 5),
+  });
+});
 
 vi.mock('../../services/history', () => ({ getPushedVersion: () => new Promise(() => {}) }));
 vi.mock('./fingerprints', () => ({
@@ -30,8 +41,7 @@ let runs: AbortController[];
 const live = () => runs.filter(({ signal }) => !signal.aborted);
 const rest = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function open() {
-  vi.resetModules();
+beforeEach(() => {
   runs = [];
   vi.stubGlobal(
     'AbortController',
@@ -42,26 +52,15 @@ async function open() {
       }
     },
   );
-  vi.stubGlobal('Worker', class {});
-  vi.stubGlobal('requestIdleCallback', (run: () => void) => setTimeout(run, 5));
-  const { useAuthStore } = await import('../../stores/auth');
-  const { useDataStore } = await import('../../stores/data');
-  const { useReviewSession } = await import('./session');
-  await import('./model');
-  return { useAuthStore, useDataStore, useReviewSession };
-}
-let stores: Awaited<ReturnType<typeof open>>;
-beforeEach(async () => {
-  stores = await open();
-  stores.useAuthStore.setState({ user: { id: 1, login: 'm', role: 'maintainer' } as never });
+  useAuthStore.setState({ user: { id: 1, login: 'm', role: 'maintainer' } as never });
 });
 afterEach(() => {
-  live().forEach((run) => run.abort());
+  useAuthStore.setState({ user: null });
+  useDataStore.setState({ data: null, copies: 'ready' });
   vi.unstubAllGlobals();
 });
 
 it('keeps one run at a time, and newer data or a sign-out ends it', async () => {
-  const { useAuthStore, useDataStore, useReviewSession } = stores;
   // The new data confirms an own publish: that session change prepares the same data again.
   useReviewSession.setState({
     acknowledgments: { 100: { digest: 'published', previous: 'before' } },
@@ -78,7 +77,6 @@ it('keeps one run at a time, and newer data or a sign-out ends it', async () => 
 });
 
 it('waits for the Compendium copies', async () => {
-  const { useDataStore } = stores;
   useDataStore.setState({ data: data('other'), copies: 'loading' });
   await rest(150);
   expect(runs).toHaveLength(0);
