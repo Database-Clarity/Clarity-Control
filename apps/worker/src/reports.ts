@@ -186,9 +186,9 @@ type Catalog = { sourceCommit: string; english?: ShownInEnglish } & (
 let catalogCache: { key: string; until: number; data: Catalog } | undefined;
 /** Exact-byte snapshot only; all other producer revisions retain full validation. */
 export async function parseReportCatalog(text: string): Promise<Catalog> {
-  return (await reportDigest(text)) === catalogSnapshot.sha256
-    ? { text, sourceCommit: catalogSnapshot.sourceCommit }
-    : parseCatalogEnvelope(text);
+  const { sha256, ...envelope }: { sha256: string } & Omit<Catalog, 'text' | 'items'> =
+    catalogSnapshot;
+  return (await reportDigest(text)) === sha256 ? { text, ...envelope } : parseCatalogEnvelope(text);
 }
 /** The same envelope checks as before, without cold schema evaluation or item traversal. */
 function parseCatalogEnvelope(text: string): Catalog {

@@ -232,6 +232,8 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const [counterpartLoad, setCounterpartLoad] = useState<{
     for: ReportRender;
     render?: ReportRender;
+    /** Set where apps show the other version in another language: one report has one language. */
+    lang?: ReportRender['lang'];
   }>();
   const counterpart = counterpartLoad?.render;
   useEffect(() => {
@@ -245,7 +247,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         if (other && !other.fallback && other.lang === load.render.lang) {
           setDraft((current) => restoreRendition(current, other));
           setCounterpartLoad({ for: load.render, render: other });
-        } else setCounterpartLoad({ for: load.render });
+        } else
+          setCounterpartLoad({
+            for: load.render,
+            lang: other && !other.fallback ? other.lang : undefined,
+          });
       },
       () => {
         if (live) setCounterpartLoad({ for: load.render });
@@ -1187,6 +1193,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                 reserved
                 catalog={load.kind === 'ready' ? load.catalog : undefined}
                 counterpartStatus={counterpartLoad?.for === r ? 'unavailable' : 'loading'}
+                counterpartLang={counterpartLoad?.lang}
                 notes={draft.notes}
                 existing={existing}
                 onTap={(source, line, at) => onTap(line, at, source)}

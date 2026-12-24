@@ -316,6 +316,10 @@ describe('loadReportRender', () => {
       'de',
     ]);
     expect(await shown(132, {})).toEqual(['Deals much.', 'en']);
+    // A version with its own text goes by that text, not by its owner's.
+    items[131] = { ...items[131], owner: 130, variant: 'override:131' };
+    expect(await shown(131, { 130: ['de'] })).toEqual(['Geteilt 2,25.', 'de']);
+    expect(await shown(131, { 131: ['de'] })).toEqual(['Shared 2.25.', 'en']);
     // Without a saved English text there is nothing else to show.
     expect(await shown(133, { 133: ['de'] })).toEqual(['Nur Deutsch.', 'de']);
   });

@@ -212,6 +212,31 @@ describe('report form states', () => {
     expect(draftOf().anchors[draftOf().notes[0].id].exact).toBe('Deutsche Zeile');
   });
 
+  it.each([
+    [100, 100, 'English line one', 'Apps show the Enhanced text in German.'],
+    [100, 101, 'Deutsche Zeile', 'Apps show the Enhanced text in English.'],
+    [101, 101, 'English line one', 'Apps show the Base text in German.'],
+    [101, 100, 'Deutsche Zeile', 'Apps show the Base text in English.'],
+  ])(
+    'shows %i alone while apps show English for %i of the pair',
+    async (viewed, english, shown, status) => {
+      const second = { ...catalog.items['100'], variant: 'override:101' };
+      const items = { ...catalog.items, '101': second };
+      const fetch = stubFetch(() => json({}), {
+        catalog: { ...catalog, items, english: { [english]: ['de'] } } as typeof catalog,
+        tooltip,
+      });
+      const original = fetch.getMockImplementation()!;
+      fetch.mockImplementation(async (url, init) =>
+        url.endsWith('/tooltips/101.json') ? json(tooltip) : original(url, init),
+      );
+      await renderForm(`/report/${viewed}?lang=de`);
+      await until(() => host.textContent!.includes(status), 'the language of the other version');
+      expect(host.querySelector('[data-line]')!.textContent).toContain(shown);
+      expect(host.textContent!.includes('translation is out of date')).toBe(viewed === english);
+    },
+  );
+
   it('keeps the loaded form when only the picker scope changes', async () => {
     const fetch = stubFetch(() => json({}));
     const router = await renderForm('/report/100?lang=en');

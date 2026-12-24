@@ -380,6 +380,65 @@ describe('reports local D1', () => {
     });
   });
 
+  it('judges each version of a pair by the text that it shows', async () => {
+    const upstream = globalThis.fetch;
+    const lists = (english: Record<string, string[]>) => {
+      // The Worker keeps the lists of a repository for five minutes.
+      fixture.env.GITHUB_REPO = `pair-${JSON.stringify(english)}`;
+      const items = {
+        123: pairCatalog.items[123],
+        124: { ...pairCatalog.items[123], variant: 'override:124' },
+      };
+      vi.stubGlobal('fetch', (url: string | URL | Request, init?: RequestInit) => {
+        if (/report-items(\.worker)?\.json$/.test(String(url)))
+          return Promise.resolve(Response.json({ ...pairCatalog, items, english }));
+        const file = /tooltips\/(123|124)\.json$/.exec(String(url));
+        if (!file) return upstream(url, init);
+        const stamp = { updatedAt: '2026-12-01T00:00:00Z', updatedBy: 'fixture' };
+        const numbers = { ids: [], next: 2, retired: { 1: null } };
+        const de = english.retired && file[1] === '124' ? 'Wert #{=1}.' : 'Wert.';
+        return Promise.resolve(
+          Response.json({
+            hash: Number(file[1]),
+            associated: [],
+            text: {
+              en: { text: 'Value.', ...stamp, ...(english.retired && { numbers }) },
+              de: { text: de, ...stamp, sourceUpdatedAt: stamp.updatedAt },
+            },
+          }),
+        );
+      });
+    };
+    let visitor = 0;
+    const send = async (viewed: 123 | 124, lang: string, marked: 123 | 124 = viewed) => {
+      const exact = lang === 'de' ? 'Wert.' : 'Value.';
+      const rev = await displayRevision(exact);
+      const variant = (hash: number) => (hash === 123 ? 'base' : 'override:124');
+      const input = payload();
+      const anchor = { ...input.notes[0].anchor, rev, exact, end: exact.length };
+      const source = { viewed_hash: marked, variant: variant(marked) };
+      const notes = [{ ...input.notes[0], anchor, source }];
+      const rendition = { viewed_hash: viewed, variant: variant(viewed), lang, rev };
+      // One visitor each, so that the limits do not count here.
+      const ip = `192.0.2.${++visitor}`;
+      const report = { ...input, ...rendition, notes };
+      return (await call('/reports', 'POST', report, undefined, ip)).status;
+    };
+    lists({ 124: ['de'] });
+    expect(await send(123, 'de')).toBe(201);
+    expect(await send(124, 'de')).toBe(409);
+    // The report is German, but the marked version shows English.
+    expect(await send(123, 'de', 124)).toBe(409);
+    expect(await send(124, 'en')).toBe(201);
+    lists({ 123: ['de'] });
+    expect(await send(124, 'de')).toBe(201);
+    expect(await send(123, 'de')).toBe(409);
+    // No list names a number that English has removed since.
+    lists({ retired: [] });
+    expect(await send(123, 'de')).toBe(201);
+    expect(await send(124, 'de')).toBe(409);
+  });
+
   it.each(['owner', 'variant', 'revision', 'quote', 'prefix', 'suffix'] as const)(
     'rejects a mixed note with the wrong %s',
     async (field) => {

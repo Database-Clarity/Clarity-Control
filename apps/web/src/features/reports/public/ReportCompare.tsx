@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
-import type { MarkupSpan } from '@clarity/core';
+import type { Lang, MarkupSpan } from '@clarity/core';
+import { languageLabel } from '../../../languageLabels';
 import { CompareLines, type CompareOrigin } from '../../preview/PreviewColumn';
 import preview from '../../preview/TooltipPreview.module.scss';
 import type { PublicAnchor, ReportCatalog } from '../../../services/reports';
@@ -30,6 +31,7 @@ export function ReportCompare({
   existing = [],
   catalog,
   counterpartStatus,
+  counterpartLang,
   onTap,
   onSelect,
   onLineKey,
@@ -43,6 +45,8 @@ export function ReportCompare({
   existing?: PublicAnchor[];
   catalog?: ReportCatalog;
   counterpartStatus?: 'loading' | 'unavailable';
+  /** The other version has text, but apps show it in this other language. */
+  counterpartLang?: Lang;
   reserved?: boolean;
   onMarked?(id: string): void;
   onTap?(render: ReportRender, line: RenderLine, offset: number): void;
@@ -92,7 +96,9 @@ export function ReportCompare({
               <p className={styles.muted} role="status">
                 {counterpartStatus === 'loading'
                   ? `Loading ${label} text…`
-                  : `${label} text is unavailable in this language.`}
+                  : counterpartLang
+                    ? `Apps show the ${label} text in ${languageLabel(counterpartLang)}.`
+                    : `${label} text is unavailable in this language.`}
               </p>
             )}
           </div>

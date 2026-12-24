@@ -41,9 +41,15 @@ for (const [hash, item] of Object.entries(data.items)) {
   )
     throw new Error(`Invalid catalog item ${hash}`);
 }
+// What apps show in English: only there while the translation age rule is on.
+const { english, ...envelope } = data;
 if (
   text.trim() !== JSON.stringify(data) ||
-  Object.keys(data).sort().join(',') !== 'generatorCommit,items,sourceCommit,v' ||
+  Object.keys(envelope).sort().join(',') !== 'generatorCommit,items,sourceCommit,v' ||
+  (english !== undefined &&
+    (typeof english !== 'object' ||
+      english === null ||
+      !Object.values(english).every(Array.isArray))) ||
   data.v !== 1 ||
   !/^[a-f0-9]{40}$/.test(data.generatorCommit)
 )
@@ -53,5 +59,6 @@ writeFileSync(
   JSON.stringify({
     sha256: createHash('sha256').update(text).digest('hex'),
     sourceCommit: data.sourceCommit,
+    english,
   }) + '\n',
 );
