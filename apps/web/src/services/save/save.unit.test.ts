@@ -290,7 +290,12 @@ it('groups text, translations, staged Compendium reviews, and other changes in o
       next: { ...withText(3, 'Same'), compendium: link('b') },
     },
     { hash: 4, base: withText(4, 'Same'), next: { ...withText(4, 'Same'), associated: [{ hash: 9, kind: 'related' as const }] } },
-  ];
+  ].map((change) => ({
+    // As stored drafts are: nothing is shared between the two sides.
+    ...change,
+    base: structuredClone(change.base),
+    next: structuredClone(change.next),
+  }));
   const texts = vi.spyOn(JSON, 'stringify');
   const groups = saveGroups(changes, new Set([3]));
   expect(texts).not.toHaveBeenCalled();
