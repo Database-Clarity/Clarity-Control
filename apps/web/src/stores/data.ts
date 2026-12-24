@@ -12,6 +12,7 @@ import {
 } from '@clarity/core';
 import { loadGenerator, loadSandboxConflicts } from '../services/generator';
 import { loadBundle, type Bundle } from '../services/bundle';
+import { manifestFactsReady } from '../features/compendium/manifestFacts';
 import { completeBundle, fetchCopies, fillCopies } from '../services/compendiumCopies';
 import { checkDataVersion } from '../services/dataVersion';
 import { errorMessage } from '../services/http';
@@ -193,6 +194,7 @@ export const useDataStore = create<DataState>((set, get) => ({
       // Landing work is split into tasks so that none runs long: the responses' parsing above,
       // the aliases, the finder's grouping of the catalog, and the first render of the data after `set`.
       const prepare = (await navigation)?.prepareNavigationGroups;
+      await manifestFactsReady;
       await nextTask();
       const overlay = savedOverlayVersion();
       let data = assemble();
