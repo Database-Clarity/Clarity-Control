@@ -425,6 +425,7 @@ export const MarkupRow = memo(function MarkupRow({
         globals={globals}
         liveGlobals={liveGlobals}
         usage={usage}
+        switchedOn={switchedOn}
         onResult={say}
         docked={docked}
       />
