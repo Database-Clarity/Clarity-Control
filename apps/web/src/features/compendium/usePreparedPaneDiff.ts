@@ -15,6 +15,10 @@ export function usePreparedPaneDiff(
   const [failure, setFailure] = useState<{ pair: typeof pair; error: unknown }>();
   const pending =
     !!pair && mode === 'changes' && (paused || !hasPreparedDiff(pair.before, pair.after));
+  // The cache changes between renders, and React must hear of it: it drops a render in which no
+  // state changed but keeps its effect dependencies, so what waits for `pending` would never run.
+  const [known, setKnown] = useState(pending);
+  if (!paused && known !== pending) setKnown(pending);
   useEffect(() => {
     if (paused) return;
     if (!pair) {

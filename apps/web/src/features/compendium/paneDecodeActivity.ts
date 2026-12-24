@@ -47,6 +47,7 @@ export function onBackgroundDecodeResume(callback: () => void) {
 export function createPaneDecodeGuard() {
   const owner = {};
   let target: number | undefined;
+  let shown: number | undefined;
   let generation = 0;
   let frame: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -64,9 +65,13 @@ export function createPaneDecodeGuard() {
       if (hash === target) return;
       cancel();
       target = hash;
-      pauses.add(owner);
+      // Back on the entry the pane never left (a stopped or undone navigation): it has nothing to
+      // show anew, so nothing would end the pause.
+      if (hash === shown) release();
+      else pauses.add(owner);
     },
     committed(hash: number) {
+      shown = hash;
       if (hash !== target || !pauses.has(owner) || frame !== undefined || timer !== undefined)
         return;
       const current = generation;

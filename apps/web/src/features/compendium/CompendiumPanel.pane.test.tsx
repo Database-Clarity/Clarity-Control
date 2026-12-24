@@ -223,6 +223,26 @@ describe('Compendium pane', () => {
     }
   });
 
+  it('ends the pause when a navigation comes back to the entry the pane still shows', async () => {
+    const original = window.location.hash;
+    try {
+      window.history.replaceState(null, '', '#/t/5');
+      await mount(linked);
+      await vi.waitFor(() => expect(backgroundDecodePaused()).toBe(false));
+      const go = (hash: number) => {
+        window.history.replaceState(null, '', `#/t/${hash}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      };
+      go(11);
+      expect(backgroundDecodePaused()).toBe(true);
+      // Undone before React showed the other entry, as when the leave question stops it.
+      go(5);
+      expect(backgroundDecodePaused()).toBe(false);
+    } finally {
+      window.history.replaceState(null, '', original || '#/');
+    }
+  });
+
   it('lets cold source bootstrap finish, then releases background decode after the pane paints', async () => {
     vi.useFakeTimers();
     const frames = new Map<number, FrameRequestCallback>();

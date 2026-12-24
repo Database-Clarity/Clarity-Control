@@ -25,16 +25,20 @@ export function pendingCompendiumWorker() {
 }
 let started = 0;
 let applied = 0;
-function fetchSource() {
+/** `hurry`: no pause for the pane or for typing holds the answer from then on. */
+function fetchSource(): { answer: Promise<CompendiumData>; hurry(): void } {
   if (typeof Worker === 'undefined')
-    return fetchJson(compendiumDataUrl, compendiumDataSchema, { cache: 'no-cache' });
+    return {
+      answer: fetchJson(compendiumDataUrl, compendiumDataSchema, { cache: 'no-cache' }),
+      hurry() {},
+    };
   const bridge = createWorkerBridge(
     new Worker(new URL('../features/compendium/proposals.worker.ts', import.meta.url), {
       type: 'module',
     }),
   );
   pendingBridge = bridge;
-  return bridge.request<CompendiumData>({ load: { url: compendiumDataUrl } }).then(
+  const answer = bridge.request<CompendiumData>({ load: { url: compendiumDataUrl } }).then(
     (value) => {
       if (pendingBridge === bridge) pendingBridge = undefined;
       bindSourceWorker(value, bridge);
@@ -46,12 +50,14 @@ function fetchSource() {
       throw error;
     },
   );
+  return { answer, hurry: bridge.hurry };
 }
 /** A request that starts now. The site goes on with the data it has until `adopt`. */
 function fetchTracked() {
   const id = ++started;
   const at = Date.now();
-  const source = fetchSource().then(async (value) => {
+  const { answer, hurry } = fetchSource();
+  const source = answer.then(async (value) => {
     // Everything that compares the sheet with saved copies starts from this data.
     await whenCopiesReady();
     const tracked: CompendiumData = {
@@ -62,7 +68,7 @@ function fetchTracked() {
     if (bridge) bindSourceWorker(tracked, bridge);
     return tracked;
   });
-  return { id, at, source };
+  return { id, at, source, hurry };
 }
 function adopt(id: number, tracked: CompendiumData, at = Date.now()): CompendiumData {
   // A slower, older request must not overwrite newer data.
@@ -73,12 +79,13 @@ function adopt(id: number, tracked: CompendiumData, at = Date.now()): Compendium
   } else retireSourceWorker(tracked);
   return tracked;
 }
-export function loadCompendium(force = false): Promise<CompendiumData> {
+export function loadCompendium(force = false, forSave = false): Promise<CompendiumData> {
   if (!force && cached && Date.now() - cached.at < 60_000) return Promise.resolve(cached.value);
   // Only a non-forced call may join a request in flight: a forced reload must be a fetch
   // that starts now, or it could return data from before the refresh it follows.
   if (!force && pending) return pending;
-  const { id, source } = fetchTracked();
+  const { id, source, hurry } = fetchTracked();
+  if (forSave) hurry();
   const request: Promise<CompendiumData> = source
     .then((tracked) => adopt(id, tracked))
     .finally(() => {
@@ -105,14 +112,16 @@ export function fetchCompendiumAhead(): () => void {
   };
 }
 /** The newest Compendium for a save: the one fetched ahead, unless that was a minute ago or the
- * page has asked for a newer one since. */
+ * page has asked for a newer one since. A save waits for it, so no pause may hold it. */
 export function loadCompendiumForSave(): Promise<CompendiumData> {
   const mine = ahead;
-  if (!mine || mine.id < started || Date.now() - mine.at >= 60_000) return loadCompendium(true);
+  if (!mine || mine.id < started || Date.now() - mine.at >= 60_000)
+    return loadCompendium(true, true);
   ahead = undefined;
+  mine.hurry();
   return mine.source.then(
     (tracked) => adopt(mine.id, tracked, mine.at),
-    () => loadCompendium(true),
+    () => loadCompendium(true, true),
   );
 }
 
