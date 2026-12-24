@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import type { CompendiumPosition, CompendiumSheet } from '@clarity/core';
+import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { pickerGridHtml, pickerOccupancy } from './pickerGridMarkup';
 import { columnLabel } from './sourceLocation';
 import styles from './PickerGrid.module.scss';
@@ -191,6 +192,7 @@ export const PickerGrid = memo(function PickerGrid({
   windowBands.current = { first: firstBand, last: lastBand };
   const [complete, setComplete] = useState(false);
   const extending = useRef<() => void>();
+  const phone = useMedia(phoneQuery);
 
   // Geometry, in scroller pixels: where an element sits in the scrolled content.
   const top = (element: Element) =>
@@ -327,13 +329,14 @@ export const PickerGrid = memo(function PickerGrid({
       centre(request);
       extending.current?.();
     };
-    // While the stage opens (its dialog is still closed here) the fill waits for the stage's first
-    // paint. A jump inside the open stage has nothing to wait for.
+    // While a desktop stage opens (its dialog is still closed here) the fill waits for the stage's
+    // first paint. A phone's few cells can still make that paint, and a jump inside the open stage
+    // has nothing to wait for.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const start = () => (timer = setTimeout(fill, 0));
-    const open = viewport.current!.closest('dialog')?.open;
-    const frame = open ? undefined : requestAnimationFrame(start);
-    if (open) start();
+    const wait = !phone && !viewport.current!.closest('dialog')?.open;
+    const frame = wait ? requestAnimationFrame(start) : undefined;
+    if (!wait) start();
     return () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
       clearTimeout(timer);

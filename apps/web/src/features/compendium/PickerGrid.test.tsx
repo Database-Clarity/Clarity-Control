@@ -164,7 +164,7 @@ it('centres a target between tall rows above and short rows below', async () => 
   expect(before.reduce((sum, row) => sum + heightOf(row), top)).toBe(20 + (220 - 40) / 2);
 });
 
-it('waits for the first paint of a stage that opens, but not for a jump inside an open one', async () => {
+it('waits for the first paint of a desktop stage that opens, but not for a jump inside an open one', async () => {
   layout();
   const { host, sheet, rows, root, all } = render();
   // One timer's time: less than a frame.
@@ -181,6 +181,16 @@ it('waits for the first paint of a stage that opens, but not for a jump inside a
   await tasks();
   expect(rows()).toContain(40);
   expect(sheet.getAttribute('data-grid-filling')).toBe('false');
+});
+
+it('does not wait for the first paint of a phone stage', async () => {
+  layout();
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 700px)' }));
+  const { rows } = render();
+  expect(rows()).toEqual([]);
+  await act(async () => void (await vi.advanceTimersByTimeAsync(1)));
+  expect(rows()).toContain(15);
+  vi.unstubAllGlobals();
 });
 
 it('fills in a few large parts: the rows around the target, the rest below, the rest above', async () => {
