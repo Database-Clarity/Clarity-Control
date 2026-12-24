@@ -11,6 +11,7 @@ import type { EditorView } from '@codemirror/view';
 import { acceptChip, dismissChip, markChipShown, type Chip, type ChipKey } from './chips';
 import { EntryGlyph } from './EntryGlyph';
 import { dockedBarHeight } from './dock';
+import { useSteppingActivity } from '../../navigation/steppingActivity';
 import styles from './SuggestChip.module.scss';
 
 interface Placement {
@@ -67,6 +68,8 @@ export function SuggestChip({
 }) {
   const surface = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
+  // Outside the page, so its `data-other-entry` does not reach this offer for the old text.
+  const stepping = useSteppingActivity((state) => state.active);
 
   useLayoutEffect(() => {
     const measure = () => {
@@ -97,7 +100,7 @@ export function SuggestChip({
   const style = {
     '--chip-left': `${placement?.left ?? 0}px`,
     '--chip-top': `${placement?.top ?? 0}px`,
-    visibility: placement ? 'visible' : 'hidden',
+    visibility: placement && !stepping ? 'visible' : 'hidden',
   } as CSSProperties;
   return createPortal(
     <SuggestChipView

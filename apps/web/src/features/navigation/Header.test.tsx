@@ -306,13 +306,14 @@ describe('workspace tabs and More', () => {
 describe('brand', () => {
   it('measures the bar after layout and swaps the lockup for the mark when the finder lacks room', async () => {
     let report: (() => void) | undefined;
+    const observe = vi.fn();
     vi.stubGlobal(
       'ResizeObserver',
       class {
         constructor(callback: ResizeObserverCallback) {
           report = () => callback([], this as unknown as ResizeObserver);
         }
-        observe() {}
+        observe = observe;
         unobserve() {}
         disconnect() {}
       },
@@ -333,12 +334,22 @@ describe('brand', () => {
       expect(rect).toHaveBeenCalled();
       expect(q('header img[alt="Clarity Control"]')).not.toBeNull();
       width = 900;
+      // Neither the tabs nor the account end change with the window: its resize observes them afresh.
+      const tabs = q('nav[aria-label="Workspaces"]');
+      observe.mockClear();
+      window.dispatchEvent(new Event('resize'));
+      expect(observe).toHaveBeenCalledWith(tabs);
       act(() => report!());
       expect(document.querySelector('header img[alt="Clarity Control"]')).toBeNull();
       expect(q('header [role="img"][aria-label="Clarity Control"]')).not.toBeNull();
       width = 1600;
       act(() => report!());
       expect(q('header img[alt="Clarity Control"]')).not.toBeNull();
+      await act(async () => root.unmount());
+      observe.mockClear();
+      window.dispatchEvent(new Event('resize'));
+      expect(observe).not.toHaveBeenCalled();
+      root = createRoot(host);
     } finally {
       bar.mockRestore();
       rect.mockRestore();
@@ -366,6 +377,7 @@ describe('brand on landing', () => {
   let rect: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     vi.stubGlobal('matchMedia', media);
+    vi.stubGlobal('innerWidth', viewport);
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -392,8 +404,8 @@ describe('brand on landing', () => {
 
   it('starts a stored session from the remembered header, without reading layout, until the check settles', async () => {
     localStorage.setItem('clarity-editor-session', token);
-    // The laptop band at 1280px, on the editor: tabs and account 50rem, lockup fits from 100rem.
-    remember({ exact: { '100|/': { reserve: 50, fits: 100 } } });
+    // The laptop band at 1280px, tabs and account 50rem, lockup fits from 100rem.
+    remember({ exact: { '100': { reserve: 50, fits: 100 } } });
     await mount(null, '/', true);
     expect(rect).not.toHaveBeenCalled();
     expect(lockupShown()).toBe(false);
@@ -408,21 +420,20 @@ describe('brand on landing', () => {
 
   it('plans for an editor’s tabs when nothing is remembered (first sign-in, cleared storage)', async () => {
     localStorage.setItem('clarity-editor-session', token);
-    // Editor, Review changes, Compendium, Reports, and More with the account end (~34rem), plus the
-    // lockup and the finder's 41rem: about 88rem, wider than 80rem.
+    // Editor, Review changes, Compendium, Reports, and More with the account end (~40rem), plus the
+    // lockup and the finder's 41rem: about 94rem, wider than 80rem.
     await mount(null, '/', true);
     expect(rect).not.toHaveBeenCalled();
     expect(lockupShown()).toBe(false);
-    // Laid out (this bar has no finder: 25rem), the expected 35rem stands in for the 200px of
-    // signed-out tabs: room at 1280px, none at 1000px, where the live tabs alone would leave room.
+    // Laid out, the expected 40rem stands in for the 200px of signed-out tabs: no room at 1280px,
+    // where the live tabs alone would leave room, and room at 1520px.
     rect.mockReturnValue(new DOMRect(0, 0, 100, 28));
     act(() => report!());
-    expect(lockupShown()).toBe(true);
-    vi.stubGlobal('innerWidth', 1000);
-    bar.mockRestore();
-    bar = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
-    act(() => report!());
     expect(lockupShown()).toBe(false);
+    bar.mockRestore();
+    bar = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1520);
+    act(() => report!());
+    expect(lockupShown()).toBe(true);
   });
 
   it('estimates a band the account never settled in from its remembered role', async () => {
@@ -439,7 +450,7 @@ describe('brand on landing', () => {
     remember({
       account: { role: 'translator', projects: false },
       ratio: 1,
-      exact: { '011|/': { reserve: 22, fits: 76 } },
+      exact: { '011': { reserve: 22, fits: 76 } },
     });
     await mount(null, '/', true);
     expect(lockupShown()).toBe(true);
@@ -452,20 +463,19 @@ describe('brand on landing', () => {
   });
 
   it('keeps the lockup on landing without a stored session, and remembers a settled account', async () => {
-    remember({ exact: { '100|/': { reserve: 40, fits: 100 } } });
+    remember({ exact: { '100': { reserve: 40, fits: 100 } } });
     await mount(null, '/', true);
     expect(lockupShown()).toBe(true);
     act(() => report!());
     expect(lockupShown()).toBe(true);
-    vi.stubGlobal('innerWidth', viewport);
+    // A classic scrollbar's gutter takes 16px of the window beside the bar.
+    vi.stubGlobal('innerWidth', viewport + 16);
     act(() => useAuthStore.setState({ user: person('maintainer'), loading: false }));
     act(() => report!());
     const memory = JSON.parse(localStorage.getItem(memoryKey)!);
-    // Tabs plus account end, 400px at 16px; fits adds the lockup, the finder minimum, and what lies outside the bar.
-    expect(memory.exact['100|/']).toEqual({ reserve: 25, fits: 59.875 });
+    // Tabs plus account end, 400px at 16px; fits adds the lockup, the finder minimum, and the gutter.
+    expect(memory.exact['100']).toEqual({ reserve: 25, fits: 76.875 });
     expect(memory.account).toEqual({ role: 'maintainer', projects: false });
-    expect(memory.finder).toEqual({ '/': false });
-    expect(memory.outside).toBe(0);
     expect(memory.ratio).toBeGreaterThan(0);
   });
 });

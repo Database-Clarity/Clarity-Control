@@ -265,7 +265,11 @@ export function BatchSourceNotice({
   retry?: () => void;
 }) {
   return (
-    <RightPane label="Upcoming English" header={<RightPaneHeader title="Upcoming English" />}>
+    <RightPane
+      label="Upcoming English"
+      header={<RightPaneHeader title="Upcoming English" />}
+      entryText
+    >
       <p className={styles.notice} role="status">
         {reason ?? 'This tooltip is not in the destination batch.'}
       </p>

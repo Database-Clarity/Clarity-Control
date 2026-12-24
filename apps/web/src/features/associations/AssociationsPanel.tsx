@@ -89,7 +89,7 @@ export function AssociationsPanel({
         // A narrow column ellipsises the label (see .panel): the title keeps the full name and count.
         label={
           <span title={`Associated tooltips (${tooltip.associated.length})`}>
-            Associated tooltips ({tooltip.associated.length})
+            Associated tooltips <span data-entry-text>({tooltip.associated.length})</span>
           </span>
         }
         open={open}

@@ -58,6 +58,13 @@ export function InactiveHeaderControl({
 export function InactivePreviewNotice({ hash, phone }: { hash: number; phone: boolean }) {
   const inactive = useMovedInactive(hash);
   return phone && inactive ? (
-    <PanelRow label={<span title={notice}>{notice}</span>} className={styles.previewNotice} />
+    <PanelRow
+      label={
+        <span title={notice} data-entry-text>
+          {notice}
+        </span>
+      }
+      className={styles.previewNotice}
+    />
   ) : null;
 }

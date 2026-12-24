@@ -7,6 +7,18 @@
   min-width: 0;
 }
 
+// The header names another entry before that entry's document is on the page. The old entry's own
+// text goes in that same frame; its boxes, and every control, stay as they are. A clip is the
+// cheapest way: nothing inside is restyled or painted. Name the element itself in this list: a
+// rule that ends in any element (`> *`, `:not()`) restyles the whole page and holds up the header.
+:global([data-other-entry]) {
+  :global([data-entry-text]),
+  :global([data-editor-status] [data-severity]),
+  :global(.cm-scroller) {
+    clip-path: inset(100%);
+  }
+}
+
 .srOnly {
   position: absolute;
   width: 1px;

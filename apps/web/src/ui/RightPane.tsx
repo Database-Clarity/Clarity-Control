@@ -25,6 +25,7 @@ export function RightPane({
   bodyRef,
   className,
   busy,
+  entryText,
 }: {
   label: string;
   header: ReactNode;
@@ -32,6 +33,8 @@ export function RightPane({
   bodyRef?: Ref<HTMLDivElement>;
   className?: string;
   busy?: boolean;
+  /** The body is one tooltip's own text: it goes at once when the page steps to another one. */
+  entryText?: boolean;
 }) {
   return (
     <aside
@@ -40,7 +43,7 @@ export function RightPane({
       aria-busy={busy || undefined}
     >
       {header}
-      <div className={styles.body} ref={bodyRef}>
+      <div className={styles.body} ref={bodyRef} data-entry-text={entryText || undefined}>
         {children}
       </div>
     </aside>

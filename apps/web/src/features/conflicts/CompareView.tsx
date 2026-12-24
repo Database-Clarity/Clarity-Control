@@ -83,6 +83,7 @@ export function CompareView({ data, onClose }: { data: CompareData; onClose(): v
       className={styles.view}
       aria-label="Compare mine, base and theirs"
       data-editor-overlay
+      data-entry-text
       data-conflict-compare
     >
       <div className={styles.bar}>

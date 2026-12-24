@@ -235,6 +235,7 @@ const ReportsPaneMemo = memo(function ReportsPaneInner(props: PaneProps) {
     <RightPane
       label="Reports"
       busy={entry?.loading}
+      entryText
       className={styles.pane}
       header={
         <RightPaneHeader title="Reports">
