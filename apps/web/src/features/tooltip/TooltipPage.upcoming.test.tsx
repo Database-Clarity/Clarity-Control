@@ -340,7 +340,11 @@ it.each(['abc', '12abc', '-5', '1.5'])(
   'says that the address /t/%s is no tooltip',
   async (address) => {
     const page = await mount('maintainer', `/t/${address}`);
+    const { useDataStore } = await import('../../stores/data');
     try {
+      expect(page.host.querySelector('h1')?.textContent).toBe('Invalid tooltip hash');
+      // Opened directly, the address is read before the data is there.
+      await act(async () => useDataStore.setState({ status: 'loading', data: null }));
       expect(page.host.querySelector('h1')?.textContent).toBe('Invalid tooltip hash');
     } finally {
       await page.dispose();
