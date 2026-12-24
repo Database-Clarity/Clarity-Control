@@ -7,18 +7,22 @@ const pending = new Map<
   { resolve(value: ArrayBuffer): void; reject(error: Error): void }
 >();
 
-/** Transfer bytes in both directions so large structured clones cannot block the UI. */
-export function validateInWorker(kind: ValidationKind, bytes: ArrayBuffer): Promise<ArrayBuffer> {
+/** Transfers the checked bytes back, so large structured clones cannot block the UI. */
+export function fetchInWorker(
+  kind: ValidationKind,
+  url: string,
+  cache?: RequestCache,
+): Promise<ArrayBuffer> {
   if (!worker) {
     worker = new Worker(new URL('./jsonValidation.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (
-      event: MessageEvent<{ id: number; bytes?: ArrayBuffer; error?: string }>,
+      event: MessageEvent<{ id: number; bytes?: ArrayBuffer; error?: Error }>,
     ) => {
       const request = pending.get(event.data.id);
       if (!request) return;
       pending.delete(event.data.id);
       if (event.data.bytes) request.resolve(event.data.bytes);
-      else request.reject(new Error(event.data.error ?? 'JSON validation failed'));
+      else request.reject(event.data.error ?? new Error('JSON validation failed'));
     };
     worker.onerror = (event) => {
       for (const request of pending.values())
@@ -32,7 +36,7 @@ export function validateInWorker(kind: ValidationKind, bytes: ArrayBuffer): Prom
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
     try {
-      worker!.postMessage({ id, kind, bytes }, [bytes]);
+      worker!.postMessage({ id, kind, url, cache });
     } catch (error) {
       pending.delete(id);
       reject(error);

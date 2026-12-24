@@ -1,29 +1,22 @@
 import { z } from 'zod';
 import { takeEarly } from './dataRequests';
-import { validateInWorker } from './jsonValidationClient';
+import type { ValidationKind } from './jsonValidation';
+import { fetchInWorker } from './jsonValidationClient';
 export { errorMessage } from './httpError';
 
-async function parseResponse<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
-  if (typeof Worker !== 'undefined') {
-    // Match schema identity, never just a URL: callers cannot accidentally bypass validation.
-    const [{ bundleSchema, copiesSchema }, { itemsSchema }] = await Promise.all([
-      import('./bundleSchema'),
-      import('./generatorSchema'),
-    ]);
-    const kind =
-      (schema as z.ZodType) === bundleSchema
-        ? 'bundle'
-        : (schema as z.ZodType) === itemsSchema
-          ? 'items'
-          : (schema as z.ZodType) === copiesSchema
-            ? 'copies'
-            : undefined;
-    if (kind) {
-      const bytes = await validateInWorker(kind, await response.arrayBuffer());
-      return JSON.parse(new TextDecoder().decode(bytes)) as T;
-    }
-  }
-  return schema.parse(await response.json());
+/**
+ * The large files, which a worker fetches and checks. Matches schema identity, never just a URL:
+ * callers cannot accidentally bypass validation.
+ */
+async function workerKind(schema: z.ZodType): Promise<ValidationKind | undefined> {
+  if (typeof Worker === 'undefined') return;
+  const [{ bundleSchema, copiesSchema }, { itemsSchema }] = await Promise.all([
+    import('./bundleSchema'),
+    import('./generatorSchema'),
+  ]);
+  if (schema === bundleSchema) return 'bundle';
+  if (schema === itemsSchema) return 'items';
+  return schema === copiesSchema ? 'copies' : undefined;
 }
 
 export async function fetchJson<T>(
@@ -31,12 +24,17 @@ export async function fetchJson<T>(
   schema: z.ZodType<T>,
   init?: RequestInit,
 ): Promise<T> {
-  const response = await (takeEarly(url) ?? fetch(url, init));
+  const kind = init?.signal ? undefined : await workerKind(schema);
+  if (kind) {
+    const bytes = await (takeEarly(url) ?? fetchInWorker(kind, url, init?.cache));
+    return JSON.parse(new TextDecoder().decode(bytes)) as T;
+  }
+  const response = await fetch(url, init);
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return parseResponse(response, schema);
+  return schema.parse(await response.json());
 }
 
-/** Like `fetchJson`, but a 404 yields `undefined` (the file is optional). */
+/** Like `fetchJson` for a small file, but a 404 yields `undefined` (the file is optional). */
 export async function fetchOptionalJson<T>(
   url: string,
   schema: z.ZodType<T>,
@@ -45,5 +43,5 @@ export async function fetchOptionalJson<T>(
   const response = await fetch(url, init);
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return parseResponse(response, schema);
+  return schema.parse(await response.json());
 }
