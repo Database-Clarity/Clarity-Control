@@ -258,7 +258,8 @@ const worker: {
           ? 'Authorization, Content-Type, If-None-Match, X-Report-Request-Id'
           : 'Authorization, Content-Type',
       );
-      headers.set('Access-Control-Max-Age', '600');
+      // Two hours, the longest Chrome allows: until then, a request needs no preflight of its own.
+      headers.set('Access-Control-Max-Age', '7200');
       // The editor dates conflict answers by server time (Date), not by the browser clock.
       // Routes may expose their own headers (ETag); keep them.
       const exposed = (headers.get('Access-Control-Expose-Headers') ?? '')
