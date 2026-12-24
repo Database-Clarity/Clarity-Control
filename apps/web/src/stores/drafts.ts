@@ -19,6 +19,7 @@ import {
 import { isCurrentKey, type DraftKey } from '../services/draftKeys';
 import { fillCopies } from '../services/compendiumCopies';
 import { errorMessage } from '../services/http';
+import { sameContent } from '../services/sameContent';
 import { reconcileDrafts } from '../features/conflicts/rebase';
 
 export interface AdoptionResult {
@@ -166,9 +167,8 @@ function withKeys(target: Drafts, keys: readonly string[], source: Drafts): Draf
 const sameDraft = (a: Drafts[string] | undefined, b: Drafts[string] | undefined) =>
   a === b || (!!a && !!b && sameDraftContent(a, b));
 
-/** Exactly as stored: cheap, and never the same for different drafts. */
-const sameBytes = (a: Drafts[string] | undefined, b: Drafts[string] | undefined) =>
-  a === b || JSON.stringify(a) === JSON.stringify(b);
+/** All that is stored of a draft, with when it was changed. */
+const sameStored: typeof sameDraft = sameContent;
 
 /** The keys whose drafts differ. */
 const changedKeys = (a: Drafts, b: Drafts, same: typeof sameDraft) =>
@@ -272,7 +272,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
       const mine = (record ?? get()).drafts;
       const seen = record?.ancestor ?? get().stored;
       const ancestor = merge ? seen : withKeys(seen, answered, theirs);
-      const changed = changedKeys(ancestor, theirs, sameBytes);
+      const changed = changedKeys(ancestor, theirs, sameStored);
       const clashes = changed.filter(
         (key) =>
           !answered.includes(key) &&
@@ -353,7 +353,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
             // The write failed because another tab wrote first: it can succeed now.
             const now = unsaved.get(account.owner)!;
             const stored = withKeys(now.ancestor, now.clashes, now.theirs);
-            if (changedKeys(stored, seen, sameBytes).length) continue;
+            if (changedKeys(stored, seen, sameStored).length) continue;
           } catch (unread) {
             if (unread instanceof UnreadableDrafts) {
               reason = errorMessage(unread).replace(/\.+$/, '');

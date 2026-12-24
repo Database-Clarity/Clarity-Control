@@ -1049,6 +1049,26 @@ it('keeps captured evidence current through schema loading but detects actual te
   else run.bold = true;
   expect(hint(styleChange).stale).toBe(true);
 });
+
+it('resolves a place once per loaded sheet, for every entry that shares it', () => {
+  const sheet = structuredClone(data);
+  let reads = 0;
+  const grid = sheet.tabs[0].grid;
+  Object.defineProperty(sheet.tabs[0], 'grid', { get: () => (reads++, grid) });
+  const [hash, entry] = Object.entries(hints.entries).find(([, { places }]) =>
+    places.some((index) => hints.places[index].gid === sheet.tabs[0].gid),
+  )!;
+  const shared = Object.entries(hints.entries).find(
+    ([other, { places }]) => other !== hash && places.join() === entry.places.join(),
+  )!;
+  const first = researchSuggestions(Number(hash), sheet, entry.category, entry.name);
+  const before = reads;
+  expect(before).toBeGreaterThan(0);
+  expect(researchSuggestions(Number(shared[0]), sheet, shared[1].category, shared[1].name)).toEqual(
+    first,
+  );
+  expect(reads).toBe(before);
+});
 });
 
 describe("reviewCategories", () => {
