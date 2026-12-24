@@ -18,6 +18,8 @@ const at = '2026-11-15T00:00:00Z';
 let state: Marks;
 let host: HTMLDivElement;
 let root: Root;
+/** How often the line was measured from the start. */
+let passes: number;
 const button = (name: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find(
     (element) =>
@@ -26,6 +28,7 @@ const button = (name: string) =>
 const click = (element: HTMLElement | undefined) => act(async () => element!.click());
 
 beforeEach(() => {
+  passes = 0;
   vi.stubGlobal('matchMedia', (media: string) => ({
     matches: false,
     media,
@@ -44,26 +47,21 @@ beforeEach(() => {
         // inside the synchronous act, so the first commit already has it).
         this.report([{ target } as unknown as ResizeObserverEntry]);
       }
-      disconnect() {}
+      disconnect() {
+        passes++;
+      }
     },
   );
   // The marks' names are 200px; the compact "Marks (1)" 50px; the line has 100px.
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
-    const width = (element: Element): number => {
-      const spill = (element as HTMLElement).dataset?.spill;
-      if (spill === 'marksLabels') return 200;
-      if (spill === 'marks') return 50;
-      if (spill === 'discard') return 140;
-      if (element.hasAttribute('data-tool-fit'))
-        return [...element.children].reduce((sum, child) => sum + width(child), 0);
-      return 0;
-    };
-    const value = width(this);
+    // The line is 100px; the sizes come from the header's hidden copy of its tools.
+    const value = this.querySelector(':scope > [data-tool-fit]')
+      ? 100
+      : ({ marksLabels: 200, marks: 50, discard: 140 }[this.dataset.copy ?? ''] ?? 0);
     return { width: value, height: 24, top: 0, left: 0, right: value, bottom: 24 } as DOMRect;
   });
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => 100);
   state = {
     types: [{ id: 'contradiction', label: 'Compendium contradiction', colour: 'red', by: 1, at }],
     entries: { 42: [{ type: 'contradiction', note: 'Burst radius', by: 2, at }] },
@@ -153,6 +151,8 @@ it('puts Discard in More where the line has no room, so the first edit adds no r
     ),
   );
   expect(host.querySelector('[data-spill="discard"]')).toBeNull();
+  // Discard left the line, and that alone asks for no other answer.
+  expect(passes).toBe(1);
   await click(button('More editor tools'));
   expect(button('Discard draft')).toBeDefined();
 });
