@@ -8,7 +8,7 @@ import type { EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { defaultDeviceSettings, defaultSyncedSettings, useSettingsStore } from '../../stores/settings';
 import { FinderSheetContext } from './FinderSheetContext';
-import { TooltipNavigation, TooltipSelectionFinder } from './TooltipNavigation';
+import { TooltipNavigation } from './TooltipNavigation';
 import { useMarksStore } from '../marks/store';
 
 const item = (hash: number, name: string, categoryId: string, extra = {}) => ({
