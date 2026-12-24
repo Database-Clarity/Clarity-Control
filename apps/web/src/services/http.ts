@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { takeEarly } from './dataRequests';
 import { validateInWorker } from './jsonValidationClient';
 export { errorMessage } from './httpError';
 
@@ -30,7 +31,7 @@ export async function fetchJson<T>(
   schema: z.ZodType<T>,
   init?: RequestInit,
 ): Promise<T> {
-  const response = await fetch(url, init);
+  const response = await (takeEarly(url) ?? fetch(url, init));
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return parseResponse(response, schema);
 }

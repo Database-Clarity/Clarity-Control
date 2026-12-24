@@ -9,6 +9,8 @@ import { type EditorData, useDataStore, withSandboxPicks } from '../stores/data'
 import { canonicalHash, navigationGroups, variantHashes } from '../features/navigation/catalog';
 import { tooltipTextSources } from '../features/editor/references';
 import { bundleUrl, inactiveMovesUrl, loadBundle } from './bundle';
+import { requestData } from './dataRequests';
+import { loadGenerator } from './generator';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { categoryGroups, categorySpecs, nonEmptyCategories, presentCategories, previousCategoryLabel, unknownCategoryLabel } from './categoryLabels';
@@ -318,6 +320,45 @@ it('loads authoritative moves for every role without waiting for a rebuilt bundl
   serve({});
   expect((await loadBundle()).inactiveMoves).toEqual({});
   expect(vi.mocked(fetch).mock.calls[1][1]).toMatchObject({ cache: 'no-store' });
+});
+
+
+it('takes each early data answer once: the first load asks for nothing twice, the next asks again', async () => {
+  const asked: [string, RequestCache | undefined][] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const file = url.split('/').pop()!.split('?')[0]!;
+      asked.push([file, init?.cache]);
+      return Response.json(file === 'bundle.json' ? bundle : file === 'categories.json' ? [] : {});
+    }),
+  );
+  const load = () => Promise.all([loadGenerator(), loadBundle()]);
+  const files = [
+    ['aliases.json', undefined],
+    ['bundle.json', 'no-cache'],
+    ['categories.json', undefined],
+    ['inactive.json', 'no-store'],
+    ['items.json', undefined],
+  ];
+  requestData();
+  expect(asked).toHaveLength(4);
+  await load();
+  expect(asked.sort()).toEqual(files);
+  asked.length = 0;
+  await load();
+  expect(asked.sort()).toEqual(files);
+});
+
+it('reports an early request that failed as the load that takes it, then asks again', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))));
+  requestData();
+  await expect(loadBundle()).rejects.toThrow('Failed to fetch');
+  serve({});
+  expect((await loadBundle()).sourceCommit).toBe(bundle.sourceCommit);
+  serve({});
+  // Leave no early answer for another test.
+  await loadGenerator().catch(() => undefined);
 });
 
 

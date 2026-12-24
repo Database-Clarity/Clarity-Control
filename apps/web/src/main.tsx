@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { createHashRouter, RouterProvider } from 'react-router-dom';
 import './ui/global.scss';
+import { requestData } from './services/dataRequests';
 
 // "Moved" build of the old site (VITE_MOVED_MODE=1; off by default, so this block is removed from
 // the normal build): shows the moved screen and never starts the editor.
@@ -9,6 +10,11 @@ if (import.meta.env.VITE_MOVED_MODE === '1') {
   await import('./features/migrate/movedEntry');
   await new Promise<never>(() => undefined);
 }
+
+// Every page inside the Layout loads the data as soon as it shows; the pages outside it load none.
+// The code comes first on a slow connection, so the page's frame does not appear later.
+if (!/^#\/(?:auth|migrate|management\/ui\/frame)(?:[/?]|$)/.test(location.hash))
+  void window.startupCode?.then(requestData);
 
 // Keep vendor initialization and the application/data graph in separate tasks.
 // Every entry route follows the same bootstrap; facts resolve before sync consumers run.

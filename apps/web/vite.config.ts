@@ -108,11 +108,13 @@ export default defineConfig({
           // network round trip before the workspace can start loading data.
           // These modules are required on every route; page chunks stay lazy.
           const files = new Set<string>();
+          const styles = new Set<string>();
           const visit = (file: string) => {
             if (files.has(file)) return;
             const chunk = bundle[file];
             if (chunk?.type !== 'chunk') return;
             files.add(file);
+            chunk.viteMetadata?.importedCss.forEach((css) => styles.add(css));
             chunk.imports.forEach(visit);
           };
           for (const chunk of Object.values(bundle)) {
@@ -122,13 +124,15 @@ export default defineConfig({
             ) {
               chunk.dynamicImports.forEach(visit);
             }
+            // The app waits for the item facts before it starts (manifestFacts.ts).
+            if (chunk.type === 'chunk' && chunk.name === 'manifest-facts') visit(chunk.fileName);
           }
-          const urls = [...files].filter((file) => !html.includes(`href="./${file}"`));
+          const urls = [...files, ...styles].filter((file) => !html.includes(`href="./${file}"`));
           return [
             {
               tag: 'script',
-              attrs: { type: 'module' },
-              children: `if (!/^#\\/report(?:[/?]|$)/.test(location.hash)) { for (const href of ${JSON.stringify(urls)}) { const link = document.createElement('link'); link.rel = 'modulepreload'; link.crossOrigin = ''; link.href = './' + href; document.head.append(link); } }`,
+              // Fetch the styles too, but leave applying them, in order, to Vite.
+              children: `if (!/^#\\/report(?:[/?]|$)/.test(location.hash)) { window.startupCode = Promise.all(${JSON.stringify(urls)}.map((href) => new Promise((done) => { const link = document.createElement('link'); if (href.endsWith('.css')) { link.rel = 'preload'; link.as = 'style'; } else link.rel = 'modulepreload'; link.crossOrigin = ''; link.onload = link.onerror = done; link.href = './' + href; document.head.append(link); }))); }`,
               injectTo: 'head' as const,
             },
           ];
