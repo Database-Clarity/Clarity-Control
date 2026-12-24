@@ -594,6 +594,10 @@ describe('tooltip finder combobox', () => {
     expect(await moved(404)).toBe(2);
     expect(await moved(400)).toBe(8);
     expect(await moved(401)).toBe(2);
+    // Downward the elements that left come back at the end.
+    const before = new Set(options());
+    await scrollTo(405);
+    expect(options().every((option) => before.has(option))).toBe(true);
     // A jump fills the elements it has, in place.
     expect(await moved(700)).toBe(0);
     expect(await moved(200)).toBe(0);
