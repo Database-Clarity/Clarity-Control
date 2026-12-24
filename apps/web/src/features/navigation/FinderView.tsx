@@ -8,7 +8,6 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { flushSync } from 'react-dom';
 import { EnhancedArrow } from '../../ui/EnhancedArrow';
 import { FinderIcon } from './FinderIcon';
 import { retainedFinderRows } from './finderWindow';
@@ -241,45 +240,26 @@ export function FinderHint({
   }, [list]);
   useEffect(() => {
     const element = list.current;
-    const moved = activeId !== opened.current;
+    const row = activeId && activeId !== opened.current ? document.getElementById(activeId) : null;
     opened.current = undefined;
-    if (!element || !activeId || !moved) {
+    const parts = row?.querySelectorAll<HTMLElement>(
+      `.${styles.name}, small, .${styles.perk}, .${styles.tail}`,
+    );
+    const area = element?.offsetParent;
+    if (!row || !area || ![...parts!].some((part) => part.scrollWidth > part.clientWidth + 1)) {
       setHint(undefined);
       return;
     }
-    const measure = () => {
-      const row = document.getElementById(activeId);
-      const parts = row?.querySelectorAll<HTMLElement>(
-        `.${styles.name}, small, .${styles.perk}, .${styles.tail}`,
-      );
-      const area = element.offsetParent;
-      if (!row || !area || ![...parts!].some((part) => part.scrollWidth > part.clientWidth + 1)) {
-        setHint(undefined);
-        return;
-      }
-      const at = row.getBoundingClientRect();
-      const top = area.getBoundingClientRect().top;
-      // Below the row, or above it when the list's end is too close.
-      const above = at.bottom + 3 * at.height > element.getBoundingClientRect().bottom;
-      setHint({
-        name: row.querySelector(`.${styles.name}`)?.textContent ?? '',
-        context: row.querySelector('small')?.textContent ?? '',
-        top: (above ? at.top : at.bottom) - top,
-        above,
-      });
-    };
-    if (typeof ResizeObserver === 'undefined') {
-      measure();
-      return;
-    }
-    // Measuring here would lay out the new rows an extra time. The observer first reports in this
-    // frame, once they are laid out and before they are painted.
-    const observer = new ResizeObserver(() => {
-      observer.disconnect();
-      flushSync(measure);
+    const at = row.getBoundingClientRect();
+    const top = area.getBoundingClientRect().top;
+    // Below the row, or above it when the list's end is too close.
+    const above = at.bottom + 3 * at.height > element.getBoundingClientRect().bottom;
+    setHint({
+      name: row.querySelector(`.${styles.name}`)?.textContent ?? '',
+      context: row.querySelector('small')?.textContent ?? '',
+      top: (above ? at.top : at.bottom) - top,
+      above,
     });
-    observer.observe(element);
-    return () => observer.disconnect();
   }, [list, activeId]);
   if (!hint) return null;
   return (
