@@ -112,6 +112,12 @@ function currentScaleFactor(): number {
 }
 
 /**
+ * The last measured width of each pair's container. A page that opens again starts from it, so its
+ * columns are right in the first layout; the observer replaces it before the paint if it changed.
+ */
+const lastContainerWidths = new Map<string, number>();
+
+/**
  * One behaviour for every resizable pair. The saved size is the size the user chose; what is shown is
  * that size clamped to the limits and the space available, so a narrow window never overwrites it.
  */
@@ -141,7 +147,12 @@ export function usePaneDivider(options: PaneDividerOptions): PaneDividerHandle {
       },
     } as RefObject<HTMLDivElement>;
   }, []);
-  const [containerWidth, setContainerWidth] = useState(0);
+  const [containerWidth, setContainerWidth] = useState(
+    () => lastContainerWidths.get(storeKey) ?? 0,
+  );
+  // The shell changes its key at every tab switch; its container stays observed.
+  const place = useRef(storeKey);
+  place.current = storeKey;
   const savedPane = useSettingsStore((state) => state.device.panes[storeKey]);
   const [memory, setMemory] = useState<PaneState | undefined>();
   const saved = persist ? savedPane : memory;
@@ -170,8 +181,10 @@ export function usePaneDivider(options: PaneDividerOptions): PaneDividerHandle {
     const observer = new ResizeObserver(([entry] = []) => {
       const size = entry?.borderBoxSize?.[0];
       flushSync(() => {
-        if (size) setContainerWidth(size.inlineSize);
-        else measure();
+        if (size) {
+          if (size.inlineSize) lastContainerWidths.set(place.current, size.inlineSize);
+          setContainerWidth(size.inlineSize);
+        } else measure();
       });
     });
     observer.observe(element, { box: 'border-box' });
