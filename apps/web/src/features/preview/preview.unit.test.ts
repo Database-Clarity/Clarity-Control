@@ -1,7 +1,8 @@
 import { describe, expect, it, test } from 'vitest';
 import { type MarkupGlobals, type MarkupLine, parseMarkup } from '@clarity/core';
+import { markupIcons } from '../../../../../packages/core/src/markup/syntax';
 import { compareRenders } from './compare';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TooltipPreview } from './TooltipPreview';
@@ -198,6 +199,21 @@ describe('tooltip preview palette', () => {
     expect(css).toMatch(
       /\.enhancedArrow > span \{[^}]*font-size: 0;[^}]*\}\s*\.enhancedArrow::before \{[^}]*background: var\(--enhanced-arrow-paint\);[^}]*mask: var\(--enhanced-arrow-mask\);/,
     );
+  });
+
+  it('has a picture for every symbol', () => {
+    const folder = 'apps/web/src/features/preview/';
+    const files = readFileSync(`${folder}symbolPictures.ts`, 'utf8');
+    for (const name of markupIcons.filter((name) => name !== 'arrow')) {
+      const rule = new RegExp(`^\\.${name} \\{[^}]*?(symbol\\(|url\\('\\./)([^',)]+)`, 'm').exec(css);
+      expect(rule, name).not.toBeNull();
+      const file =
+        rule![1] === 'symbol('
+          ? new RegExp(`from '\\./(assets/symbols/${rule![2]}\\.webp)\\?inline'`).exec(files)?.[1]
+          : rule![2];
+      expect(file, name).toContain(name);
+      expect(existsSync(`${folder}${file}`), name).toBe(true);
+    }
   });
 
   it('is a separate light palette, not the dark one inverted', () => {

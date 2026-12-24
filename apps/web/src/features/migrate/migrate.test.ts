@@ -839,6 +839,7 @@ describe('storage census', () => {
     'features/exports/TooltipSearch.tsx',
     'features/manifest/ManifestTextRow.tsx',
     'features/navigation/Header.tsx',
+    'features/preview/loadSymbols.ts',
     'features/queue/keptDrafts.ts',
     'features/queue/store.ts',
     'features/queue/worklists.ts',
