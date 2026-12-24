@@ -486,7 +486,7 @@ const PaneContents = memo(function PaneContents({
   const scale = useSettingsStore((state) => state.device.compendiumScale);
   const [diffMode, setDiffMode] = useCompendiumDiffMode();
   const bodyRef = useRef<HTMLDivElement>(null);
-  const width = useElementWidth(bodyRef);
+  const width = useElementWidth(bodyRef, 'compendium-pane');
   // Unmeasured (no layout) counts as roomy; a narrow pane puts the switch above the diff instead.
   // Touch-sized controls (phone, coarse pointer) are wider than the measure below allows for.
   const phone = useMedia(phoneQuery);

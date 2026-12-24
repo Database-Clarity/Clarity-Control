@@ -2,16 +2,33 @@ import { create } from 'zustand';
 import { flushSync } from 'react-dom';
 
 /** Lower-priority sheet/history work waits while editor and preview step live. */
-export const useSteppingActivity = create<{
+interface SteppingActivity {
   active: boolean;
   deferWorkspace: boolean;
+  /**
+   * True from the first document a gesture shows until the gesture ends. The panels around the
+   * text pause with that document: before it, they still belong to the entry they show.
+   */
+  documentStepping: boolean;
   target?: string;
-}>(() => ({
+}
+export const useSteppingActivity = create<SteppingActivity>(() => ({
   active: false,
   deferWorkspace: false,
+  documentStepping: false,
 }));
+function setActivity(next: Partial<Pick<SteppingActivity, 'active' | 'deferWorkspace'>>) {
+  useSteppingActivity.setState((state) => {
+    const { active, deferWorkspace } = { ...state, ...next };
+    return { ...next, documentStepping: active && (state.documentStepping || !deferWorkspace) };
+  });
+}
 let previousFrameWork = 0;
 let workspaceWork = 0;
+/** What the last document cost, kept between gestures: the best guess for the next one. */
+let documentWork = 0;
+/** The last header overran a frame, or the last document took two: this machine is slow. */
+const slowFrames = () => previousFrameWork > 16 || documentWork > 32;
 let lastInputAt = -Infinity;
 let fastInput = false;
 let burst = false;
@@ -118,8 +135,8 @@ function catchUp() {
     return;
   }
   const started = performance.now();
-  flushSync(() => useSteppingActivity.setState({ deferWorkspace: false }));
-  previousFrameWork = performance.now() - started;
+  flushSync(() => setActivity({ deferWorkspace: false }));
+  previousFrameWork = documentWork = performance.now() - started;
 }
 
 /** A fresh packet cancels this handoff, so only the newest route can paint. */
@@ -170,7 +187,7 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
       if (activityFrame !== frame) return;
       activityFrame = undefined;
       if (!burst) return;
-      if (!useSteppingActivity.getState().active) useSteppingActivity.setState({ active: true });
+      if (!useSteppingActivity.getState().active) setActivity({ active: true });
       if (useSteppingActivity.getState().deferWorkspace) catchUp();
     });
     activityFrame = frame;
@@ -192,7 +209,7 @@ export function settleStepping() {
   const land = landLatest;
   landLatest = undefined;
   resumeLatest = undefined;
-  useSteppingActivity.setState({ active: false, deferWorkspace: false });
+  setActivity({ active: false, deferWorkspace: false });
   land?.();
   clearSteppingTarget();
 }
@@ -204,21 +221,18 @@ export function beginSteppingFrame() {
   const deferWorkspace =
     firstFrame ||
     inputPending() ||
-    ((previousFrameWork > 16 || workspaceWork > 16 || fastInput) &&
-      started - lastInputAt < admissionGap());
-  useSteppingActivity.setState({
-    active: true,
-    deferWorkspace,
-  });
+    ((slowFrames() || workspaceWork > 16 || fastInput) && started - lastInputAt < admissionGap());
+  setActivity({ active: true, deferWorkspace });
   const first = firstFrame;
   return () => {
     firstFrame = false;
     previousFrameWork = performance.now() - started;
     // A gesture's next packet reaches the page only after the frame that follows this one.
-    // When this first frame already overran a frame, keep that next frame free of document
-    // work, and the gesture open, so a fast gesture's second packet is not queued behind a
-    // document it would skip. A single notch gets its document one frame later.
-    if (first && previousFrameWork > 16 && useSteppingActivity.getState().deferWorkspace) {
+    // When this first frame already overran a frame, or the last document took two, keep that
+    // next frame free of document work, and the gesture open, so a fast gesture's second packet
+    // is not queued behind a document it would skip. A single notch gets its document one frame
+    // later.
+    if (first && slowFrames() && useSteppingActivity.getState().deferWorkspace) {
       holdFirstDocument = true;
       extendQuiet(24);
     }
@@ -274,8 +288,9 @@ export function disposeSteppingActivity() {
   cancelCatchUp();
   landLatest = undefined;
   resumeLatest = undefined;
-  previousFrameWork = workspaceWork = 0;
+  previousFrameWork = workspaceWork = documentWork = 0;
   lastInputAt = -Infinity;
   fastInput = firstFrame = false;
-  useSteppingActivity.setState({ active: false, deferWorkspace: false, target: undefined });
+  setActivity({ active: false, deferWorkspace: false });
+  useSteppingActivity.setState({ target: undefined });
 }

@@ -5,6 +5,7 @@ import { ReadingTooltip } from '../preview/ReadingTooltip';
 import type { PreviewMode } from '../preview/previewMode';
 import { NumberEnglishSource } from './NumberEnglishSource';
 import { EnglishDiffContent } from '../translations/EnglishDiff';
+import { useSteppingActivity } from '../navigation/steppingActivity';
 import { useSettingsStore } from '../../stores/settings';
 import { RightPane, RightPaneHeader, Segmented } from '../../ui/RightPane';
 import { EnglishRaw } from './EnglishRaw';
@@ -35,7 +36,7 @@ export function TranslationSource({
    * Official game names over the current English (TR2): `enabled` for a language the account may
    * translate (its names file loads lazily), `canInsert` while the translation can be edited.
    */
-  terms?: { lang: Lang; enabled: boolean; canInsert: boolean; stepping: boolean };
+  terms?: { lang: Lang; enabled: boolean; canInsert: boolean; steps: boolean };
   actions?: ReactNode;
 }) {
   const remembered = useSettingsStore((state) => state.device.remembered.englishSource);
@@ -43,6 +44,7 @@ export function TranslationSource({
   const chosenVersion = useSettingsStore((state) => state.device.remembered.englishVersion);
   const raw = useSettingsStore((state) => state.device.remembered.englishRaw) ?? true;
   const remember = useSettingsStore((state) => state.remember);
+  const stepping = useSteppingActivity((state) => !!terms?.steps && state.documentStepping);
   const showChanges = Boolean(diff) && (remembered ?? fallback) === 'changes';
   const version: PreviewMode = enhanced ? (chosenVersion ?? 'compare') : 'base';
 
@@ -132,7 +134,7 @@ export function TranslationSource({
           text={text}
           enabled={terms.enabled}
           canInsert={terms.canInsert}
-          stepping={terms.stepping}
+          stepping={stepping}
           raw={raw && !showChanges}
           hasEnhanced={Boolean(enhanced)}
           version={version}

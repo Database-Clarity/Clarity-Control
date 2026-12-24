@@ -1746,6 +1746,36 @@ describe('find and replace persistence', () => {
     expect(view.hasFocus).toBe(true);
     expect(changed).not.toHaveBeenCalled();
   });
+  it('reads the page selection only after the new text is in, so a step lays out once', () => {
+    const show = (value: string, hash: number, stepping: boolean) =>
+      act(() =>
+        root.render(
+          <ClarityEditor
+            value={value}
+            tooltipHash={hash}
+            lang="en"
+            globals={globals}
+            onChange={() => {}}
+            stepping={stepping}
+          />,
+        ),
+      );
+    show('Previous item', 10, false);
+    const content = host.querySelector('.cm-content')!;
+    const selection = document.getSelection()!;
+    selection.setBaseAndExtent(content.querySelector('.cm-line')!, 0, content, 1);
+    const shown: string[] = [];
+    const read = vi.spyOn(document, 'getSelection').mockImplementation(() => {
+      shown.push(content.textContent ?? '');
+      return selection;
+    });
+    show('Newest item', 20, true);
+    read.mockRestore();
+    expect(shown.length).toBeGreaterThan(0);
+    expect(new Set(shown)).toEqual(new Set(['Newest item']));
+    // Another control owns the focus: the old range is gone.
+    expect(selection.rangeCount).toBe(0);
+  });
   it('keeps the caret and selection when a step ends on the text it began on', () => {
     const show = (stepping: boolean) =>
       act(() =>

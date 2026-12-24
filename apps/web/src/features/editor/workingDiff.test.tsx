@@ -7,6 +7,7 @@ import type { Lang, Tooltip } from '@clarity/core';
 import { ClarityEditor } from './ClarityEditor';
 import { WORKING_DIFF_DELAY } from './WorkingDiffPanel';
 import { hasWorkingChanges, inView } from './workingDiff';
+import { disposeSteppingActivity, useSteppingActivity } from '../navigation/steppingActivity';
 
 const diffWords = vi.hoisted(() => vi.fn());
 vi.mock('../../ui/diff/diffWords', async (original) => {
@@ -36,12 +37,10 @@ function Harness({
   base = saved,
   start = base,
   lang = 'en',
-  stepping = false,
 }: {
   base?: Tooltip;
   start?: Tooltip;
   lang?: Lang;
-  stepping?: boolean;
 }) {
   const [draft, setDraft] = useState({ base, current: start });
   const current = draft.base === base ? draft.current : start;
@@ -52,7 +51,6 @@ function Harness({
       lang={lang}
       globals={{ variables: '', titles: '' }}
       tooltipHash={base.hash}
-      stepping={stepping}
       workingDiff={{ saved: base, current }}
       onChange={(text) =>
         setDraft({
@@ -88,6 +86,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  disposeSteppingActivity();
   host.remove();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -237,7 +236,7 @@ describe('working diff (changes since the last save)', () => {
     // The first step of a navigation burst closes it, before the next entry has loaded.
     act(() => changes().click());
     expect(panel()).not.toBeNull();
-    mount({ base: other, start: edited, lang: 'fr', stepping: true });
+    act(() => useSteppingActivity.setState({ active: true, deferWorkspace: true }));
     expect(panel()).toBeNull();
   });
 });

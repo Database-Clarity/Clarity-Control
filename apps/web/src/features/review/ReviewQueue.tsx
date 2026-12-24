@@ -1,17 +1,9 @@
-import {
-  memo,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FinderSheetCloseContext } from '../navigation/FinderSheetContext';
 import { flushSync } from 'react-dom';
 import { useHref, useLocation, useNavigate } from 'react-router-dom';
 import { languageLabel } from '../../languageLabels';
+import { mountedRows } from '../../ui/VirtualList';
 import styles from './ReviewQueue.module.scss';
 import { editorLabel, editorPath, rowKey } from './globalRows';
 import { rowIdentity } from './globalsPending';
@@ -31,7 +23,6 @@ const countFormat = new Intl.NumberFormat('en');
 
 const defaultRowHeight = 32;
 const defaultHeaderHeight = 24;
-const overscan = 1;
 
 const QueueRow = memo(function QueueRow({
   entry,
@@ -231,19 +222,6 @@ export function ReviewQueue({
     return result;
   }, [items, rowHeight, headerHeight]);
   const total = offsets[items.length]!;
-  const indexAt = useCallback(
-    (top: number) => {
-      let low = 0;
-      let high = Math.max(0, items.length - 1);
-      while (low < high) {
-        const mid = (low + high) >> 1;
-        if (offsets[mid + 1]! <= top) low = mid + 1;
-        else high = mid;
-      }
-      return low;
-    },
-    [items.length, offsets],
-  );
   // Resolve the router/base hrefs once per window, rather than querying <base> per row.
   const href = useHref('/review');
   const editorHref = useHref('/').replace(/\/$/, '');
@@ -275,55 +253,21 @@ export function ReviewQueue({
   }));
   const observedViewport = useRef(viewport);
   observedViewport.current = viewport;
-  const restoredTop = useRef(viewport.top);
+  const [near, setNear] = useState(false);
+  // Where the list is now. Scrolling renders only for new rows, so `viewport.top` can be older.
+  const scrolled = useRef(viewport.top);
   useLayoutEffect(() => {
-    if (restoredTop.current) host.current!.scrollTop = restoredTop.current;
+    if (scrolled.current) host.current!.scrollTop = scrolled.current;
   }, []);
   const lastView = useRef(viewKey);
   lastView.current = viewKey;
   useLayoutEffect(
     () => () => {
       rememberedView = lastView.current;
-      useReviewQueue.setState({ scrollTop: observedViewport.current.top });
+      useReviewQueue.setState({ scrollTop: scrolled.current });
     },
     [],
   );
-  const wheelFrame = useRef<number>();
-  const wheelTarget = useRef(0);
-  const cancelWheel = useCallback(() => {
-    if (wheelFrame.current !== undefined) cancelAnimationFrame(wheelFrame.current);
-    wheelFrame.current = undefined;
-  }, []);
-  useLayoutEffect(() => {
-    const element = host.current!;
-    const wheel = (event: WheelEvent) => {
-      if (event.ctrlKey || event.shiftKey || !event.deltaY) return;
-      const current = observedViewport.current;
-      const top = wheelFrame.current === undefined ? current.top : wheelTarget.current;
-      const unit = event.deltaMode === 1 ? rowHeight : event.deltaMode === 2 ? current.height : 1;
-      const next = Math.max(0, Math.min(total - current.height, top + event.deltaY * unit));
-      // Retain ordinary scroll chaining only once this pane is already at its edge.
-      if (next === top && wheelFrame.current === undefined) return;
-      event.preventDefault();
-      wheelTarget.current = next;
-      if (wheelFrame.current !== undefined) return;
-      wheelFrame.current = requestAnimationFrame(() => {
-        wheelFrame.current = undefined;
-        const top = wheelTarget.current;
-        if (top === observedViewport.current.top) return;
-        // Render the destination before moving the native viewport: compositor
-        // scrolling must not run ahead of a bounded React window and expose blanks.
-        flushSync(() => setViewport((previous) => ({ ...previous, top })));
-        element.scrollTop = top;
-      });
-    };
-    element.addEventListener('wheel', wheel, { passive: false });
-    return () => {
-      element.removeEventListener('wheel', wheel);
-      if (wheelFrame.current !== undefined) cancelAnimationFrame(wheelFrame.current);
-      wheelFrame.current = undefined;
-    };
-  }, [total, rowHeight]);
   useLayoutEffect(() => {
     if (typeof ResizeObserver !== 'undefined') return;
     // Older browsers without an observer still need exact scaled row bounds.
@@ -381,7 +325,6 @@ export function ReviewQueue({
     [items, selectedHash],
   );
   useLayoutEffect(() => {
-    cancelWheel();
     // Returning to the same list restores its scroll even if the user had scrolled away from
     // the open change. A subsequent navigation within the list reveals the new selection.
     if (restoring.current === viewKey) return;
@@ -391,7 +334,7 @@ export function ReviewQueue({
     const bottom = offsets[selectedIndex + 1]!;
     // ResizeObserver and scroll events already supply these bounds. Reading DOM
     // geometry here flushes the entire newly mounted workspace's layout.
-    const viewport = observedViewport.current;
+    const viewport = { top: scrolled.current, height: observedViewport.current.height };
     if (top < viewport.top || bottom > viewport.top + viewport.height) {
       // Show the group's header with the row when the row is its first, so it reads in context.
       const context =
@@ -404,31 +347,34 @@ export function ReviewQueue({
       pendingReveal.current = destination;
       setViewport((previous) => ({ ...previous, top: destination }));
     }
-  }, [cancelWheel, items, offsets, selectedIndex, total, viewKey, viewport.height]);
+  }, [items, offsets, selectedIndex, total, viewKey, viewport.height]);
   // A shorter list or a taller viewport can leave the window past the native scroll limit.
   // A reveal of the selected row in this same commit already chose an in-range destination.
   useLayoutEffect(() => {
     if (pendingReveal.current !== undefined) return;
     const max = Math.max(0, total - viewport.height);
-    if (observedViewport.current.top <= max) return;
+    if (scrolled.current <= max) return;
     pendingReveal.current = max;
     setViewport((previous) => ({ ...previous, top: max }));
   }, [total, viewport.height]);
   useLayoutEffect(() => {
     if (pendingReveal.current !== viewport.top) return;
     pendingReveal.current = undefined;
+    scrolled.current = viewport.top;
     host.current!.scrollTop = viewport.top;
-  }, [viewport.top]);
+  }, [viewport]);
   useEffect(() => {
     if (focusIndex === undefined) return;
     const item = host.current?.querySelector(`[data-index="${focusIndex}"]`);
     if (item && !item.contains(document.activeElement))
       item.querySelector<HTMLElement>('a, button')?.focus({ preventScroll: true });
   }, [focusIndex, viewport.top]);
-  const start = Math.max(0, Math.min(items.length - 1, indexAt(viewport.top)) - overscan);
-  let end = start;
-  while (end < items.length && offsets[end]! < viewport.top + viewport.height) end++;
-  end = Math.min(items.length, end + overscan);
+  const { first: start, last: end } = mountedRows(
+    offsets,
+    pendingReveal.current ?? scrolled.current,
+    viewport.height,
+    near,
+  );
   const indices = Array.from({ length: end - start }, (_, offset) => start + offset);
   // A wheel scroll must not unmount the focused control and silently move focus to <body>.
   if (focusIndex !== undefined && focusIndex < items.length && !indices.includes(focusIndex))
@@ -501,7 +447,8 @@ export function ReviewQueue({
         event.preventDefault();
         open(link.dataset.reviewHash!);
       }}
-      onPointerDownCapture={cancelWheel}
+      // A wheel or a finger reaches the list only through this: its rows are ready by then.
+      onPointerEnter={() => setNear(true)}
       onFocusCapture={(event) => {
         const row = (event.target as Element).closest<HTMLElement>('[data-index]');
         if (row) setFocusIndex(Number(row.dataset.index));
@@ -544,17 +491,18 @@ export function ReviewQueue({
           next = index + (event.shiftKey ? -1 : 1);
           if (next < 0 || next >= items.length) return;
         } else return;
-        cancelWheel();
         event.preventDefault();
         const element = event.currentTarget;
         const top = offsets[next]!;
         const bottom = offsets[next + 1]!;
-        if (top < viewport.top || bottom > viewport.top + viewport.height) {
+        const from = scrolled.current;
+        if (top < from || bottom > from + viewport.height) {
           const destination = Math.max(
             0,
-            Math.min(total - viewport.height, top < viewport.top ? top : bottom - viewport.height),
+            Math.min(total - viewport.height, top < from ? top : bottom - viewport.height),
           );
-          // Keyboard jumps need the same render-before-scroll ordering as wheels.
+          // Render the destination before moving to it.
+          scrolled.current = destination;
           flushSync(() => {
             setViewport((previous) => ({ ...previous, top: destination }));
             setFocusIndex(next);
@@ -564,23 +512,21 @@ export function ReviewQueue({
       }}
       onScroll={(event) => {
         const top = event.currentTarget.scrollTop;
-        // Controlled wheel frames already committed this position. A no-op
-        // flushSync can still drain unrelated updates during an input burst.
-        if (top === observedViewport.current.top) return;
-        // Commit the small window in this scroll turn, before the browser paints
-        // its new position. This needs only one buffer row in either direction.
-        flushSync(() =>
-          setViewport((previous) => (previous.top === top ? previous : { ...previous, top })),
-        );
+        if (top === scrolled.current) return;
+        scrolled.current = top;
+        const next = mountedRows(offsets, top, viewport.height, true);
+        if (next.first === start && next.last === end) return;
+        // Commit new rows in this scroll turn, before the browser paints its new position.
+        flushSync(() => {
+          setNear(true);
+          setViewport((previous) => ({ ...previous, top }));
+        });
       }}
     >
       <span ref={sizer} className={styles.rowSizer} aria-hidden="true" data-review-row-size="" />
       <span ref={headerSizer} className={styles.headerSizer} aria-hidden="true" />
       <div style={{ height: total }} aria-hidden="true" />
-      <ul
-        className={styles.list}
-        style={{ top: offsets[start], height: offsets[end]! - offsets[start]! }}
-      >
+      <ul className={styles.list} style={{ top: 0, height: total }}>
         {indices.map((index) => (
           <li
             key={itemKey(items[index]!)}
@@ -589,7 +535,7 @@ export function ReviewQueue({
             data-index={index}
             data-kind={items[index]!.kind}
             style={{
-              top: offsets[index]! - offsets[start]!,
+              top: offsets[index],
               height: offsets[index + 1]! - offsets[index]!,
             }}
           >

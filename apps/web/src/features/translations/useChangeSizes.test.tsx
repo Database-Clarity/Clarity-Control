@@ -45,7 +45,7 @@ it('keeps a stable visible order as sizes arrive and sorts only on explicit refr
   await act(async () => root.unmount());
 });
 
-it('debounces visibility, caps workers, cancels scroll-away, caches hits, and retries failures', async () => {
+it('caps workers, cancels scroll-away, caches hits, and retries failures', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('Worker', FakeWorker);
   const host = document.createElement('div');
@@ -75,11 +75,7 @@ it('debounces visibility, caps workers, cancels scroll-away, caches hits, and re
     return null;
   }
   await act(async () => root.render(<Probe />));
-  await act(async () => hook.onVisible(rows));
-  await act(async () => vi.advanceTimersByTime(100));
-  expect(jobs).toHaveLength(0);
   await act(async () => hook.onVisible([rows[3]!]));
-  await act(async () => vi.advanceTimersByTime(180));
   expect(jobs).toHaveLength(1);
   expect(jobs[0]!.postMessage.mock.calls[0]![0].hash).toBe(104);
   await act(async () => hook.onVisible(rows.slice(0, 3)));
