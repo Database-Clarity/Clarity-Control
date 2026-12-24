@@ -24,13 +24,13 @@ export function finderActiveIndex(
 }
 
 /**
- * Half a viewport either side of the visible rows, or eight rows for short lists. It moves four
- * rows at a time: one redraw instead of four, and at most two rows less on one side.
+ * Half a viewport either side of the visible rows, or eight rows for short lists. It moves two
+ * rows at a time: one redraw instead of two, and at most one row less on one side.
  */
 export function finderWindow(total: number, rowHeight: number, height: number, top: number) {
   const overscan = Math.max(8, Math.ceil(height / rowHeight / 2));
   const size = Math.min(total, Math.ceil(height / rowHeight) + 2 * overscan);
-  const near = Math.round(top / rowHeight / 4) * 4;
+  const near = Math.round(top / rowHeight / 2) * 2;
   const start = Math.max(0, Math.min(total - size, near - overscan));
   return { start, end: start + size };
 }
