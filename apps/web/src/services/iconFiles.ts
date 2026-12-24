@@ -12,9 +12,22 @@ const storage = 'clarity-icons-v1';
 /** Milliseconds of work in one go, so that a key press never waits longer. */
 const slice = 8;
 
-/** By icon path. While the page keeps the picture, a new `<img>` of it is drawn in its first frame. */
-const pictures = new Map<string, HTMLImageElement>();
-const loads = new Map<string, Promise<boolean>>();
+/** Pictures held ready besides those of the open category. Chrome takes some 55 KB for each. */
+const maxReady = 600;
+
+interface Picture {
+  bytes: Uint8Array<ArrayBuffer>;
+  type: string;
+  url?: string;
+}
+/** By icon path, as they are in the files: about 16 MB for all of them. */
+const pictures = new Map<string, Picture>();
+/** The ones a new `<img>` can draw in its first frame without any work, the last used at the end. */
+const ready = new Map<string, HTMLImageElement>();
+const loads = new Map<string, Promise<string[]>>();
+/** Whether this browser also draws a data address in its first frame. Safari does not. */
+let drawsData: Promise<boolean> | undefined;
+let dataDraws = false;
 
 /** What a step shows next. It is prepared first, and asked from Bungie while its file downloads. */
 let next = new Set<string>();
@@ -43,9 +56,28 @@ export function bungieIcon(icon: string | undefined): string | undefined {
   return /^https:\/\//i.test(url) ? url : undefined;
 }
 
-/** The address of a picture that is ready to be drawn, if it is. */
+/** An address that a new `<img>` draws in its first frame, if this icon has one. */
 export function loadedIcon(icon: string | undefined): string | undefined {
-  return icon ? pictures.get(icon)?.src : undefined;
+  if (!icon) return undefined;
+  const image = ready.get(icon);
+  if (image) return image.src;
+  const picture = dataDraws ? pictures.get(icon) : undefined;
+  return picture && (picture.url ??= dataUrl(picture));
+}
+function dataUrl({ bytes, type }: Picture): string {
+  let text = '';
+  // In parts: a call takes only so many arguments.
+  for (let at = 0; at < bytes.length; at += 8192)
+    text += String.fromCharCode(...bytes.subarray(at, at + 8192));
+  return `data:${type};base64,${btoa(text)}`;
+}
+async function testData(): Promise<boolean> {
+  const image = new Image();
+  image.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=';
+  // The microtasks after a commit run before its frame is drawn.
+  await null;
+  await null;
+  return (dataDraws = image.complete && image.naturalWidth > 0);
 }
 
 /** Phones, slow lines, and "save data" load only what a person is close to. */
@@ -96,66 +128,100 @@ async function read(name: string): Promise<ArrayBuffer> {
   }
 }
 
-async function load(name: string): Promise<void> {
+async function load(name: string): Promise<string[]> {
   const file = await read(name);
   let at = 4 + new DataView(file).getUint32(0, true);
-  const list = (
-    JSON.parse(new TextDecoder().decode(new Uint8Array(file, 4, at - 4))) as [string, number][]
-  ).map(([path, bytes]) => ({ path, bytes: new Uint8Array(file, (at += bytes) - bytes, bytes) }));
-  list.sort((a, b) => Number(next.has(b.path)) - Number(next.has(a.path)));
-  const ready: Promise<void>[] = [];
-  let until = await rest();
-  for (const { path, bytes } of list) {
-    if (performance.now() >= until) {
-      // A file that is wanted sooner goes first.
-      while (first && first !== name) await new Promise((resolve) => setTimeout(resolve, 20));
-      until = await rest();
-    }
+  const list = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 4, at - 4))) as [
+    path: string,
+    bytes: number,
+  ][];
+  for (const [path, bytes] of list) {
     const type = path.endsWith('.png') ? 'image/png' : 'image/jpeg';
-    const image = new Image();
-    image.src = URL.createObjectURL(new Blob([bytes], { type }));
-    ready.push(
-      new Promise((resolve) => {
-        image.onload = () => {
-          pictures.set(path, image);
-          resolve();
-        };
-        image.onerror = () => resolve();
-      }),
-    );
+    pictures.set(path, { bytes: new Uint8Array(file, at, bytes), type });
+    at += bytes;
   }
-  await Promise.all(ready);
   asked.clear();
+  return list.map(([path]) => path);
+}
+
+/** A stored copy that cannot be read would fail on every visit. */
+async function forget(name: string, error: unknown): Promise<never> {
+  loads.delete(name);
+  await (await openStorage())?.delete(folder + name).catch(() => undefined);
+  throw error;
 }
 
 let queue: string[] = [];
-/** The file that the newest call waits for. */
-let first: string | undefined;
+
+/** Makes pictures ready, the next ones first, until a newer call of `loadIconFiles` takes over. */
+async function prepare(paths: string[], own: string[]): Promise<void> {
+  const waits: Promise<void>[] = [];
+  let until = 0;
+  for (const path of paths.sort((a, b) => Number(next.has(b)) - Number(next.has(a)))) {
+    const kept = ready.get(path);
+    if (kept) {
+      ready.delete(path);
+      ready.set(path, kept);
+      continue;
+    }
+    if (performance.now() >= until) until = await rest();
+    if (queue !== own) return;
+    const picture = pictures.get(path);
+    // A damaged one was dropped the first time: it comes from Bungie.
+    if (!picture) continue;
+    const image = new Image();
+    image.src = URL.createObjectURL(new Blob([picture.bytes], { type: picture.type }));
+    waits.push(
+      new Promise((resolve) => {
+        image.onload = () => {
+          ready.set(path, image);
+          resolve();
+        };
+        image.onerror = () => {
+          pictures.delete(path);
+          resolve();
+        };
+      }),
+    );
+  }
+  await Promise.all(waits);
+}
+
 /**
- * Loads files one after the other. A newer call takes over: its files come next, in its order.
- * Resolves with whether they are all there. A file that fails is tried again when asked again.
+ * Loads files one after the other, and holds the pictures of the files in `open` ready. A newer
+ * call takes over: its files come next, in its order. Resolves with whether they are all there. A
+ * file that fails is tried again when asked again.
  */
-export async function loadIconFiles(names: Iterable<string>): Promise<boolean> {
+export async function loadIconFiles(
+  names: Iterable<string>,
+  open: ReadonlySet<string> = new Set(),
+): Promise<boolean> {
   const own = (queue = [...new Set(names)]);
+  const all = !(await (drawsData ??= testData()));
+  const current = new Set<string>();
   let complete = true;
   for (const name of own) {
     if (queue !== own) return false;
     if (!loads.has(name))
       loads.set(
         name,
-        load(name).then(
-          () => true,
-          async () => {
-            loads.delete(name);
-            // A stored copy that cannot be read would fail on every visit.
-            await (await openStorage())?.delete(folder + name).catch(() => undefined);
-            return false;
-          },
-        ),
+        load(name).catch((error) => forget(name, error)),
       );
-    first = name;
-    if (!(await loads.get(name))) complete = false;
-    if (first === name) first = undefined;
+    try {
+      const paths = await loads.get(name)!;
+      if (!all && !open.has(name)) continue;
+      paths.forEach((path) => current.add(path));
+      await prepare([...paths], own);
+    } catch {
+      complete = false;
+    }
+  }
+  if (queue !== own) return false;
+  for (const [path, image] of ready) {
+    if (all || ready.size <= maxReady) break;
+    if (current.has(path)) continue;
+    ready.delete(path);
+    URL.revokeObjectURL(image.src);
   }
   return complete;
 }
@@ -170,7 +236,10 @@ export async function dropOldIconFiles(current: ReadonlySet<string>): Promise<vo
 /** Tests only. */
 export function resetIconFilesForTests(): void {
   pictures.clear();
+  ready.clear();
   loads.clear();
+  drawsData = undefined;
+  dataDraws = false;
   asked.clear();
   next.clear();
 }
