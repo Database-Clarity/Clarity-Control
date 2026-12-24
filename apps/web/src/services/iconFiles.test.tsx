@@ -31,7 +31,7 @@ function iconFile(icons: Record<string, string>): Uint8Array<ArrayBuffer> {
   return file;
 }
 const address = (name: string) => `${generatorSource}/icons/${name}`;
-const files = {
+const files: Record<string, Uint8Array<ArrayBuffer>> = {
   '1.trait.bin': iconFile({ '/a.png': 'picture a', '/b.jpg': 'picture b' }),
   '2.mod.bin': iconFile({ '/m.png': 'picture m' }),
   '3.super.bin': iconFile({ '/s.png': 'broken' }),
@@ -62,7 +62,7 @@ beforeEach(() => {
     const name = url.slice(address('').length);
     requests.push(name);
     if (failing.has(name)) return new Response('', { status: 404 });
-    return new Response(files[name as keyof typeof files]);
+    return new Response(files[name]);
   });
   vi.stubGlobal('caches', {
     open: async () => ({
@@ -174,6 +174,14 @@ it('lets a newer call go first, and leaves out what it no longer names', async (
   expect(requests).toEqual(['1.trait.bin', '4.ghost.bin', '2.mod.bin']);
   failing.add('3.super.bin');
   expect(await loadIconFiles(['3.super.bin'])).toBe(false);
+});
+
+it('still prepares the others of a file that holds a damaged picture, each time', async () => {
+  files['5.mixed.bin'] = iconFile({ '/broken.png': 'broken', '/ok.png': 'picture ok' });
+  expect(await loadIconFiles(['5.mixed.bin'])).toBe(true);
+  expect(await loadIconFiles(['5.mixed.bin'])).toBe(true);
+  expect(loadedIcon('/broken.png')).toBeUndefined();
+  expect(loadedIcon('/ok.png')).toMatch('blob:');
 });
 
 it('stops a file halfway for a newer call, and finishes it when it is asked again', async () => {
