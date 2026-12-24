@@ -16,7 +16,6 @@ import { useAuthStore } from './stores/auth';
 import { manifestFactsLoaded } from './features/compendium/manifestFacts';
 import { useEffect } from 'react';
 import { canPublishTranslations } from './features/auth/permissions';
-import { seesReports } from './features/reports/pane/indexStore';
 import { editorStartPath, visibleLinks } from './features/navigation/links';
 import { preloadWorkspaces, workspacePage } from './workspacePreload';
 import { reviewRoute } from './features/review/route';
@@ -78,8 +77,8 @@ const loadGalleryFrame = () =>
     .then(() => import('./features/gallery/GalleryFrame'))
     .then((module) => ({ default: module.GalleryFrame }));
 const GalleryFrame = () => <AppLazyPage load={loadGalleryFrame} />;
-// The Reports page (role holders; spec r1128-reports-list-design): its own lazy chunk, fetched in
-// idle time like the other tabs, so nothing of it loads with the editor.
+// The Reports page (role holders; spec r1128-reports-list-design): its own lazy chunk, never
+// preloaded, so nothing of it loads with the editor.
 const loadReportsQueuePage = workspacePage(() =>
   import('./features/reports/queue/ReportsQueuePage').then((module) => ({
     default: module.ReportsQueuePage,
@@ -108,12 +107,11 @@ function WorkspaceRouteLayer() {
   const ready = useDataStore((state) => state.status === 'ready');
   useEffect(() => {
     if (!ready || loading) return;
-    const { user } = useAuthStore.getState();
-    const loaders = visibleLinks(role ? { ...user, role } : null)
-      .map(({ to }) => workspaceLoaders[to])
-      .filter((load) => load !== undefined);
-    // Reports is its own header entry, not one of the visible links.
-    return preloadWorkspaces(seesReports(user) ? [...loaders, loadReportsQueuePage] : loaders);
+    return preloadWorkspaces(
+      visibleLinks(role ? { ...useAuthStore.getState().user, role } : null)
+        .map(({ to }) => workspaceLoaders[to])
+        .filter((load) => load !== undefined),
+    );
   }, [role, translator, ready, loading]);
   return <Layout />;
 }
