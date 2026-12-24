@@ -149,9 +149,11 @@ export function TooltipPreview({
         />
         {bar}
       </div>
-      <div className={styles.description}>{children ?? <Lines lines={parsed?.lines ?? []} />}</div>
+      <div className={styles.description} data-entry-text>
+        {children ?? <Lines lines={parsed?.lines ?? []} />}
+      </div>
       {!children && parsed && parsed.diagnostics.length > 0 && (
-        <details className={styles.diagnostics}>
+        <details className={styles.diagnostics} data-entry-text>
           <summary>{parsed.diagnostics.length} markup issue(s)</summary>
           <ul>
             {parsed.diagnostics.map((issue, index) => (
@@ -353,7 +355,7 @@ function AssociatedTooltips({
   // One compact line of icons and names (wrapping only when it must); a name shows its preview
   // below the line, which links to the tooltip itself.
   return (
-    <section className={styles.associated} aria-label="Associated tooltip previews">
+    <section className={styles.associated} aria-label="Associated tooltip previews" data-entry-text>
       {(['key-context', 'related'] as const).map((kind) => {
         const group = associated.filter(([, targetKind]) => targetKind === kind);
         if (!group.length) return null;

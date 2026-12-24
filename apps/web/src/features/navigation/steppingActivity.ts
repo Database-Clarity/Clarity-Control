@@ -23,6 +23,11 @@ function setActivity(next: Partial<Pick<SteppingActivity, 'active' | 'deferWorks
     return { ...next, documentStepping: active && (state.documentStepping || !deferWorkspace) };
   });
 }
+/** The entry in a published stepping target (`/t/<hash>?…`). */
+export function steppingTargetHash(target: string | undefined) {
+  const hash = target && /^\/t\/(\d+)/.exec(target)?.[1];
+  return hash ? Number(hash) : undefined;
+}
 let previousFrameWork = 0;
 let workspaceWork = 0;
 /** What the last document cost, kept between gestures: the best guess for the next one. */

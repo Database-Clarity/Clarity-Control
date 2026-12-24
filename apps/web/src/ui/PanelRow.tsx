@@ -30,6 +30,8 @@ export function PanelRow({
     onOpenChange?.(!open);
     if (controlled === undefined) setOwn(!open);
   };
+  // A fixed label stays while the page steps to another entry; one with content of its own goes.
+  const ofEntry = typeof label === 'string' ? undefined : { 'data-entry-text': true };
   const expandable = children !== undefined && children !== null && children !== false;
   return (
     <div className={`${styles.row} ${className ?? ''}`} data-open={open || undefined}>
@@ -43,18 +45,26 @@ export function PanelRow({
             onClick={toggle}
           >
             <span className={styles.chevron} aria-hidden="true" />
-            <span className={styles.label}>{label}</span>
+            <span className={styles.label} {...ofEntry}>
+              {label}
+            </span>
           </button>
         ) : (
           <span className={styles.toggle}>
-            <span className={styles.label}>{label}</span>
+            <span className={styles.label} {...ofEntry}>
+              {label}
+            </span>
           </span>
         )}
-        {summary !== undefined && <span className={styles.summary}>{summary}</span>}
+        {summary !== undefined && (
+          <span className={styles.summary} data-entry-text>
+            {summary}
+          </span>
+        )}
         {actions && <span className={styles.actions}>{actions}</span>}
       </div>
       {open && expandable && (
-        <div id={body} className={styles.body}>
+        <div id={body} className={styles.body} data-entry-text>
           {children}
         </div>
       )}

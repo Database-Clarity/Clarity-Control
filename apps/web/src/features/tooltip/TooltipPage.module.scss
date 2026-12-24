@@ -7,6 +7,21 @@
   min-width: 0;
 }
 
+// The header names another entry before that entry's document is on the page. The old entry's own
+// text goes in that same frame; its boxes, and every control, stay as they are. `opacity` costs
+// neither a layout nor the styles of what is inside.
+:global([data-other-entry]) {
+  :global([data-entry-text]),
+  :global([data-entry-body] > :not([data-entry-controls])),
+  :global([data-translation-row] > *),
+  :global([data-editor-status] [data-severity]),
+  :global(.cm-gutters),
+  :global(.cm-content),
+  :global(.cm-layer) {
+    opacity: 0;
+  }
+}
+
 .srOnly {
   position: absolute;
   width: 1px;
