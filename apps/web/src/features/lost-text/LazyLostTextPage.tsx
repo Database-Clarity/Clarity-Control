@@ -1,8 +1,10 @@
 import { SkeletonSuspense } from '../../ui/Skeleton';
 import { Component, lazy, useState, type ComponentType, type ReactNode } from 'react';
+import { loadedWorkspacePage, workspacePage } from '../../workspacePreload';
 
-const loadPage = () =>
-  import('./LostTextPage').then((module) => ({ default: module.LostTextPage }));
+export const loadLostTextPage = workspacePage(() =>
+  import('./LostTextPage').then((module) => ({ default: module.LostTextPage })),
+);
 
 class LoadBoundary extends Component<{ children: ReactNode; retry(): void }, { failed: boolean }> {
   state = { failed: false };
@@ -25,17 +27,17 @@ class LoadBoundary extends Component<{ children: ReactNode; retry(): void }, { f
 }
 
 export function LazyLostTextPage({
-  load = loadPage,
+  load = loadLostTextPage,
 }: {
   load?: () => Promise<{ default: ComponentType }>;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const [Page, setPage] = useState(() => lazy(load));
+  const [Page, setPage] = useState(() => loadedWorkspacePage(load) ?? lazy(load));
   return (
     <LoadBoundary
       key={attempt}
       retry={() => {
-        setPage(() => lazy(load));
+        setPage(() => loadedWorkspacePage(load) ?? lazy(load));
         setAttempt((value) => value + 1);
       }}
     >

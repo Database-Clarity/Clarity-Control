@@ -6,13 +6,17 @@ import { useDataStore } from './stores/data';
 import { navigationGroups } from './features/navigation/catalog';
 import { AuthCallback } from './features/auth/AuthCallback';
 import { Layout } from './features/navigation/Layout';
-import { LazyLostTextPage as LostTextPage } from './features/lost-text/LazyLostTextPage';
+import {
+  LazyLostTextPage as LostTextPage,
+  loadLostTextPage,
+} from './features/lost-text/LazyLostTextPage';
 import { SettingsRedirect } from './features/settings/SettingsRedirect';
 import { PlaceholderPage } from './ui/PlaceholderPage';
 import { useAuthStore } from './stores/auth';
 import { manifestFactsLoaded } from './features/compendium/manifestFacts';
 import { useEffect } from 'react';
 import { canPublishTranslations } from './features/auth/permissions';
+import { seesReports } from './features/reports/pane/indexStore';
 import { editorStartPath, visibleLinks } from './features/navigation/links';
 import { preloadWorkspaces, workspacePage } from './workspacePreload';
 import { reviewRoute } from './features/review/route';
@@ -52,14 +56,17 @@ const loadMigratePage = () =>
 const MigratePage = () => <AppLazyPage load={loadMigratePage} />;
 // Export pages (spec section 8): their own lazy chunks, never preloaded with the workspaces, so
 // the editor's initial graph does not grow.
-const loadExportsPage = () =>
-  import('./features/exports/ExportsPage').then((module) => ({ default: module.ExportsPage }));
+const loadExportsPage = workspacePage(() =>
+  import('./features/exports/ExportsPage').then((module) => ({ default: module.ExportsPage })),
+);
 const ExportsPage = () => <AppLazyPage load={loadExportsPage} />;
-const loadExportProjectPage = () =>
-  import('./features/exports/ProjectPage').then((module) => ({ default: module.ProjectPage }));
+const loadExportProjectPage = workspacePage(() =>
+  import('./features/exports/ProjectPage').then((module) => ({ default: module.ProjectPage })),
+);
 const ExportProjectPage = () => <AppLazyPage load={loadExportProjectPage} />;
-const loadPublishedTooltipsPage = () =>
-  import('./features/exports/TooltipsPage').then((module) => ({ default: module.TooltipsPage }));
+const loadPublishedTooltipsPage = workspacePage(() =>
+  import('./features/exports/TooltipsPage').then((module) => ({ default: module.TooltipsPage })),
+);
 const PublishedTooltipsPage = () => <AppLazyPage load={loadPublishedTooltipsPage} />;
 // UI gallery (maintainers, no data): its own lazy chunks, never preloaded, so the editor's graph
 // does not grow. The frame route sits outside the Layout so the preview loads no workspace data.
@@ -71,12 +78,13 @@ const loadGalleryFrame = () =>
     .then(() => import('./features/gallery/GalleryFrame'))
     .then((module) => ({ default: module.GalleryFrame }));
 const GalleryFrame = () => <AppLazyPage load={loadGalleryFrame} />;
-// The Reports page (role holders; spec r1128-reports-list-design): its own lazy chunk, never
-// preloaded, so nothing of it loads with the editor.
-const loadReportsQueuePage = () =>
+// The Reports page (role holders; spec r1128-reports-list-design): its own lazy chunk, fetched in
+// idle time like the other tabs, so nothing of it loads with the editor.
+const loadReportsQueuePage = workspacePage(() =>
   import('./features/reports/queue/ReportsQueuePage').then((module) => ({
     default: module.ReportsQueuePage,
-  }));
+  })),
+);
 const ReportsQueuePage = () => <AppLazyPage load={loadReportsQueuePage} />;
 const ReportPage = () => (
   <AppLazyPage load={() => import('./features/reports/public/ReportPublicPage')} />
@@ -87,7 +95,7 @@ const workspaceLoaders: Record<string, () => Promise<unknown>> = {
   '/compendium': () => import('./features/compendium/CompendiumTab'),
   '/translations': loadTranslationsPage,
   '/drift': loadDriftPage,
-  '/lost-text': () => import('./features/lost-text/LostTextPage'),
+  '/lost-text': loadLostTextPage,
   '/sandbox-perks': loadSandboxPerksPage,
   '/archive': loadArchivePage,
   '/management': loadAdminPage,
@@ -100,11 +108,12 @@ function WorkspaceRouteLayer() {
   const ready = useDataStore((state) => state.status === 'ready');
   useEffect(() => {
     if (!ready || loading) return;
-    return preloadWorkspaces(
-      visibleLinks(role ? { ...useAuthStore.getState().user, role } : null)
-        .map(({ to }) => workspaceLoaders[to])
-        .filter((load) => load !== undefined),
-    );
+    const { user } = useAuthStore.getState();
+    const loaders = visibleLinks(role ? { ...user, role } : null)
+      .map(({ to }) => workspaceLoaders[to])
+      .filter((load) => load !== undefined);
+    // Reports is its own header entry, not one of the visible links.
+    return preloadWorkspaces(seesReports(user) ? [...loaders, loadReportsQueuePage] : loaders);
   }, [role, translator, ready, loading]);
   return <Layout />;
 }
