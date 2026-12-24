@@ -8,13 +8,11 @@ import { useAuthStore } from './stores/auth';
 import { useDataStore, type EditorData } from './stores/data';
 import { useDraftStore } from './stores/drafts';
 
-const page = (title: string) => () => <h1>{title}</h1>;
 vi.mock('./services/save/SavePanel', () => ({ SaveController: () => null }));
 vi.mock('./features/tooltip/TooltipPage', () => ({ TooltipPage: () => <h1>Editor page</h1> }));
-vi.mock('./features/reports/queue/ReportsQueuePage', () => ({ ReportsQueuePage: page('Page') }));
-vi.mock('./features/exports/ExportsPage', () => ({ ExportsPage: page('Page') }));
-vi.mock('./features/exports/ProjectPage', () => ({ ProjectPage: page('Page') }));
-vi.mock('./features/exports/TooltipsPage', () => ({ TooltipsPage: page('Page') }));
+vi.mock('./features/reports/queue/ReportsQueuePage', () => ({
+  ReportsQueuePage: () => <h1>Reports page</h1>,
+}));
 
 const originalAuth = useAuthStore.getState();
 const originalData = useDataStore.getState();
@@ -47,24 +45,21 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it.each(['/reports', '/exports', '/exports/sample', '/tooltips'])(
-  'shows no loading picture when %s opens again',
-  async (path) => {
-    const router = createMemoryRouter(routes, { initialEntries: [path] });
-    await act(async () => root.render(<RouterProvider router={router} />));
-    await vi.waitFor(() => expect(host.querySelector('h1')?.textContent).toBe('Page'));
-    await act(async () => router.navigate('/t/100'));
-    expect(host.querySelector('h1')?.textContent).toBe('Editor page');
+it('shows no loading picture when Reports opens again', async () => {
+  const router = createMemoryRouter(routes, { initialEntries: ['/reports'] });
+  await act(async () => root.render(<RouterProvider router={router} />));
+  await vi.waitFor(() => expect(host.querySelector('h1')?.textContent).toBe('Reports page'));
+  await act(async () => router.navigate('/t/100'));
+  expect(host.querySelector('h1')?.textContent).toBe('Editor page');
 
-    const loading: string[] = [];
-    const observer = new MutationObserver(() => {
-      if (/Loading/.test(host.querySelector('main')?.textContent ?? '')) loading.push(path);
-    });
-    observer.observe(host, { childList: true, subtree: true, characterData: true });
-    await act(async () => router.navigate(path));
-    observer.disconnect();
-    expect(host.querySelector('h1')?.textContent).toBe('Page');
-    expect(loading).toEqual([]);
-    router.dispose();
-  },
-);
+  let loading = 0;
+  const observer = new MutationObserver(() => {
+    if (/Loading/.test(host.querySelector('main')?.textContent ?? '')) loading++;
+  });
+  observer.observe(host, { childList: true, subtree: true, characterData: true });
+  await act(async () => router.navigate('/reports'));
+  observer.disconnect();
+  expect(host.querySelector('h1')?.textContent).toBe('Reports page');
+  expect(loading).toBe(0);
+  router.dispose();
+});

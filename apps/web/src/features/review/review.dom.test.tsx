@@ -413,20 +413,13 @@ it('bounds a long queue, reveals deep URL selections, and keeps keyboard access 
 });
 
 
-it('coalesces wheel deltas before scrolling, preserves zoom/chaining, and cancels superseded input', async () => {
+it('leaves the wheel to the browser, and draws only the rows that a scroll brings in', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  const frames = new Map<number, FrameRequestCallback>();
-  let sequence = 0;
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-    frames.set(++sequence, callback);
-    return sequence;
-  });
-  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
   vi.stubGlobal('ResizeObserver', undefined);
   const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
   const bounds = vi
     .spyOn(Element.prototype, 'getBoundingClientRect')
-    .mockReturnValue({ height: 64 } as DOMRect);
+    .mockReturnValue({ height: 40 } as DOMRect);
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -435,7 +428,6 @@ it('coalesces wheel deltas before scrolling, preserves zoom/chaining, and cancel
     name: `Tooltip ${hash}`,
     category: 'Perk',
   }));
-  let unmounted = false;
   try {
     await act(async () =>
       root.render(
@@ -447,83 +439,41 @@ it('coalesces wheel deltas before scrolling, preserves zoom/chaining, and cancel
     const scroller = host.querySelector<HTMLElement>(
       '[aria-label="Scroll pending saved changes"]',
     )!;
-    let physicalTop = 0;
-    let inspectMove = true;
-    const movedWindows: { first: number; last: number; top: number }[] = [];
-    Object.defineProperty(scroller, 'scrollTop', {
-      get: () => physicalTop,
-      set: (top: number) => {
-        if (inspectMove) {
-          const rows = [...scroller.querySelectorAll<HTMLElement>('li')];
-          movedWindows.push({
-            first:
-              Number.parseFloat(host.querySelector<HTMLElement>('ul')!.style.top) +
-              Math.min(...rows.map((row) => Number.parseFloat(row.style.top))),
-            last:
-              Number.parseFloat(host.querySelector<HTMLElement>('ul')!.style.top) +
-              Math.max(
-                ...rows.map(
-                  (row) => Number.parseFloat(row.style.top) + Number.parseFloat(row.style.height),
-                ),
-              ),
-            top,
-          });
-        }
-        physicalTop = top;
-      },
-    });
-    const wheel = (deltaY: number, ctrlKey = false) => {
-      const event = new WheelEvent('wheel', { deltaY, ctrlKey, bubbles: true, cancelable: true });
-      scroller.dispatchEvent(event);
-      return event;
-    };
-    expect(wheel(200).defaultPrevented).toBe(true);
-    wheel(300);
-    wheel(-100);
-    expect(frames.size).toBe(1);
-    expect(scroller.scrollTop).toBe(0);
-    await act(async () => {
-      const [id, callback] = [...frames][0];
-      frames.delete(id);
-      callback(1);
-    });
-    expect(scroller.scrollTop).toBe(400);
-    expect(movedWindows).toHaveLength(1);
-    expect(movedWindows[0].first).toBeLessThanOrEqual(400);
-    expect(movedWindows[0].last).toBeGreaterThanOrEqual(800);
-    inspectMove = false;
-    expect(host.querySelector('li')?.getAttribute('data-index')).toBe('5');
-    expect(wheel(100, true).defaultPrevented).toBe(false);
-    const horizontal = new WheelEvent('wheel', {
-      deltaY: 100,
-      shiftKey: true,
-      cancelable: true,
-    });
-    scroller.dispatchEvent(horizontal);
-    expect(horizontal.defaultPrevented).toBe(false);
-    expect(frames.size).toBe(0);
-    const anchor = host.querySelector<HTMLAnchorElement>('li a')!;
+    const mounted = () => [...host.querySelectorAll<HTMLElement>('li[data-index]')];
+    const scrollTo = (top: number) =>
+      act(async () => {
+        scroller.scrollTop = top;
+        scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
+      });
+    const wheel = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
+    scroller.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+
+    await scrollTo(4000);
+    const before = mounted();
+    const tops = before.map((row) => Number.parseFloat(row.style.top));
+    // The rows in view, and at least eight more beyond each edge.
+    expect(Math.min(...tops)).toBeLessThanOrEqual(4000 - 8 * 40);
+    expect(Math.max(...tops) + 40).toBeGreaterThanOrEqual(4400 + 8 * 40);
+    // Two rows on: the same rows, each still in its place.
+    await scrollTo(4080);
+    const after = mounted();
+    expect(after.filter((row) => !before.includes(row)).length).toBeLessThanOrEqual(4);
+    for (const row of after)
+      if (before.includes(row))
+        expect(Number.parseFloat(row.style.top)).toBe(tops[before.indexOf(row)]);
+
+    // A focused row stays mounted when it is scrolled away, and the keys go on from there.
+    const anchor = after[0]!.querySelector('a')!;
     await act(async () => anchor.focus());
-    wheel(100);
-    expect(frames.size).toBe(1);
+    await scrollTo(20000);
+    expect(document.activeElement).toBe(anchor);
     await act(async () =>
       anchor.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })),
     );
-    expect(frames.size).toBe(0);
     expect(document.activeElement?.getAttribute('href')).toBe('/review?hash=999');
-    await act(async () => {
-      scroller.scrollTop = 0;
-      scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
-    });
-    expect(wheel(-100).defaultPrevented).toBe(false);
-    expect(frames.size).toBe(0);
-    wheel(100);
-    expect(frames.size).toBe(1);
-    await act(async () => root.unmount());
-    unmounted = true;
-    expect(frames.size).toBe(0);
   } finally {
-    if (!unmounted) await act(async () => root.unmount());
+    await act(async () => root.unmount());
     host.remove();
     height.mockRestore();
     bounds.mockRestore();

@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useLayoutEffect,
   useMemo,
@@ -10,7 +11,12 @@ import {
 import { flushSync } from 'react-dom';
 import styles from './VirtualList.module.scss';
 
-const overscan = 1;
+/** Rows kept beyond each edge while nobody scrolls: opening a list mounts no more than it shows. */
+const restSpare = 1;
+/** With the hand over the list, the browser can move it before the page hears of it. */
+const nearSpare = 8;
+/** The window then moves this many rows at a time, not with each row that passes the edge. */
+const step = 4;
 
 /** First index whose bottom edge is below `top` (offsets[i] is the top of item i; last entry is the total). */
 function indexAt(offsets: Float64Array, top: number): number {
@@ -23,6 +29,35 @@ function indexAt(offsets: Float64Array, top: number): number {
   }
   return Math.max(0, low);
 }
+
+/** The mounted rows at a scroll position, with more ready beyond the edges when the hand is `near`. */
+export function mountedRows(offsets: Float64Array, top: number, height: number, near: boolean) {
+  const count = offsets.length - 1;
+  const from = indexAt(offsets, top);
+  let to = from;
+  while (to < count && offsets[to] < top + height) to++;
+  if (!near) return { first: Math.max(0, from - restSpare), last: Math.min(count, to + restSpare) };
+  return {
+    first: Math.max(0, Math.floor((from - nearSpare) / step) * step),
+    last: Math.min(count, Math.ceil((to + nearSpare) / step) * step),
+  };
+}
+
+interface ItemProps<T> {
+  item: T;
+  index: number;
+  top: number;
+  height: number;
+  renderItem(item: T, index: number): ReactNode;
+}
+/** One row at its fixed place in the list: scrolling mounts and drops rows, and redraws none. */
+const Item = memo(function Item<T>({ item, index, top, height, renderItem }: ItemProps<T>) {
+  return (
+    <div className={styles.item} style={{ top, height }}>
+      {renderItem(item, index)}
+    </div>
+  );
+}) as <T>(props: ItemProps<T>) => JSX.Element;
 
 export interface VirtualListProps<T> {
   items: readonly T[];
@@ -46,7 +81,7 @@ export interface VirtualListProps<T> {
 
 /**
  * Fixed-height-per-kind virtual list: a flat item model (rows and group headers), a bounded DOM
- * window, and render-before-scroll so native scrolling never outruns the rendered rows.
+ * window, and spare rows beyond the edges so native scrolling does not outrun the rendered rows.
  */
 export function VirtualList<T>({
   items,
@@ -67,6 +102,7 @@ export function VirtualList<T>({
   const sizer = useRef<HTMLSpanElement>(null);
   const [unit, setUnit] = useState(16);
   const [viewport, setViewport] = useState({ top: 0, height: 640 });
+  const [near, setNear] = useState(false);
   const latest = useRef({ unit, viewport });
   latest.current = { unit, viewport };
   // The native scroll position, which can be ahead of the committed window.
@@ -105,7 +141,8 @@ export function VirtualList<T>({
   const moveTo = useCallback((top: number) => {
     const element = host.current!;
     scrollTop.current = top;
-    flushSync(() => setViewport((previous) => (previous.top === top ? previous : { ...previous, top })));
+    // Always drawn: scrolling over ready rows leaves `viewport.top` behind, so equal proves nothing.
+    flushSync(() => setViewport((previous) => ({ ...previous, top })));
     element.scrollTop = top;
   }, []);
 
@@ -141,13 +178,13 @@ export function VirtualList<T>({
     moveTo(Math.max(0, Math.min(Math.max(0, totalRef.current - view.height), destination)));
   }, [reveal, offsets, items.length, groupStart, moveTo, sticky]);
 
-  const first = Math.max(0, indexAt(offsets, viewport.top) - overscan);
-  let last = first;
-  while (last < items.length && offsets[last] < viewport.top + viewport.height) last++;
-  last = Math.min(items.length, last + overscan);
+  // The position itself, not the one of the last render: scrolling renders only for new rows.
+  const { first, last } = mountedRows(offsets, scrollTop.current, viewport.height, near);
   const indices: number[] = [];
   for (let i = first; i < last; i++) indices.push(i);
-  const stickyIndex = stickyFor && groupStart ? groupStart(indexAt(offsets, viewport.top)) : -1;
+  const pinnedAt = (top: number) =>
+    stickyFor && groupStart ? groupStart(indexAt(offsets, top)) : -1;
+  const stickyIndex = pinnedAt(scrollTop.current);
 
   return (
     <div
@@ -161,12 +198,17 @@ export function VirtualList<T>({
       onKeyDown={onKeyDown}
       onScroll={(event) => {
         const top = event.currentTarget.scrollTop;
-        const previous = scrollTop.current;
+        if (top === scrollTop.current) return;
         scrollTop.current = top;
-        // The window and the pinned group depend only on the first visible item.
-        if (indexAt(offsets, top) === indexAt(offsets, previous)) return;
-        flushSync(() => setViewport((view) => ({ ...view, top })));
+        const next = mountedRows(offsets, top, viewport.height, true);
+        if (next.first === first && next.last === last && pinnedAt(top) === stickyIndex) return;
+        flushSync(() => {
+          setNear(true);
+          setViewport((view) => ({ ...view, top }));
+        });
       }}
+      // A wheel or a finger reaches the list only through this: its rows are ready by then.
+      onPointerEnter={() => setNear(true)}
     >
       <span ref={sizer} className={styles.sizer} aria-hidden="true" />
       {stickyFor && stickyIndex >= 0 && stickyIndex < items.length && (
@@ -177,19 +219,17 @@ export function VirtualList<T>({
         </div>
       )}
       <div className={styles.track} style={{ height: total }} aria-hidden="true" />
-      <div className={styles.window} style={{ top: offsets[first], height: offsets[last] - offsets[first] }}>
-        {indices.map((index) => {
-          const item = items[index];
-          return (
-            <div
-              key={itemKey(item)}
-              className={styles.item}
-              style={{ top: offsets[index] - offsets[first], height: heightRem(item) * unit }}
-            >
-              {renderItem(item, index)}
-            </div>
-          );
-        })}
+      <div className={styles.window} style={{ height: total }}>
+        {indices.map((index) => (
+          <Item
+            key={itemKey(items[index])}
+            item={items[index]}
+            index={index}
+            top={offsets[index]}
+            height={offsets[index + 1] - offsets[index]}
+            renderItem={renderItem}
+          />
+        ))}
       </div>
     </div>
   );
