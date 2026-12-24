@@ -5,10 +5,12 @@ import { loadBundle } from '../services/bundle';
 import { loadGenerator } from '../services/generator';
 import { prepareNavigationGroups } from '../features/navigation/catalog';
 import { useMarksStore } from '../features/marks/store';
+import { manifestFactsLoaded } from '../features/compendium/manifestFacts';
 
 vi.mock('../services/bundle', () => ({ loadBundle: vi.fn() }));
 vi.mock('../services/generator', () => ({ loadGenerator: vi.fn() }));
 vi.mock('../features/navigation/catalog', () => ({ prepareNavigationGroups: vi.fn() }));
+vi.mock('../features/compendium/manifestFacts', () => ({ manifestFactsLoaded: vi.fn() }));
 vi.mock('../features/marks/store', () => ({
   useMarksStore: { getState: () => ({ load: marksLoad }) },
 }));
@@ -85,6 +87,28 @@ describe('editor data loading', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+  it('shows no data without the item facts, and loads both again on retry', async () => {
+    const bundle = {
+      sourceCommit: 'abc',
+      generatedAt: '2026-10-27T00:00:00Z',
+      tooltips: {},
+      permissions: { users: {} },
+      pushed: {},
+    };
+    vi.mocked(loadGenerator).mockResolvedValue({ categories: [], items: {}, aliases: {} });
+    vi.mocked(loadBundle).mockResolvedValue(bundle);
+    vi.mocked(manifestFactsLoaded).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await useDataStore.getState().load();
+    expect(useDataStore.getState()).toMatchObject({
+      status: 'error',
+      data: null,
+      error: expect.stringMatching(/^Could not reach the server/),
+    });
+    await useDataStore.getState().load();
+    expect(useDataStore.getState()).toMatchObject({ status: 'ready', error: null });
+    expect(manifestFactsLoaded).toHaveBeenCalledTimes(2);
+    expect(loadBundle).toHaveBeenCalledTimes(2);
   });
   it('applies saves made during fetch resolution and retires them on a newer bundle', async () => {
     const at = Date.parse('2026-11-01T00:00:00Z');

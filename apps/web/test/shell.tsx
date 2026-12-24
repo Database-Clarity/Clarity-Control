@@ -16,6 +16,9 @@ import { useSettingsStore } from '../src/stores/settings';
 import { useSaveNotice } from '../src/services/save/notice';
 import { anthropicStream } from '../src/features/ai/stubProvider.testSupport';
 import '../src/ui/global.scss';
+import { manifestFactsLoaded } from '../src/features/compendium/manifestFacts';
+
+await manifestFactsLoaded(); // This page brings its own data, so nothing else waits for them.
 
 // The real app shell on synthetic data: roles, counts, long names, errors and drafts are driven
 // from the screenshot script through window.shellFixture. No network.

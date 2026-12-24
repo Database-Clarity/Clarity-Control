@@ -7,6 +7,9 @@ import { useAuthStore } from '../src/stores/auth';
 import { useDataStore, type EditorData } from '../src/stores/data';
 import { useDraftStore } from '../src/stores/drafts';
 import '../src/ui/global.scss';
+import { manifestFactsLoaded } from '../src/features/compendium/manifestFacts';
+
+await manifestFactsLoaded(); // This page brings its own data, so nothing else waits for them.
 
 window.fetch = async () => {
   throw new Error('Network blocked by translator regression fixture');
