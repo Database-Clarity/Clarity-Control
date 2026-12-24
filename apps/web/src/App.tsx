@@ -6,10 +6,7 @@ import { useDataStore } from './stores/data';
 import { navigationGroups } from './features/navigation/catalog';
 import { AuthCallback } from './features/auth/AuthCallback';
 import { Layout } from './features/navigation/Layout';
-import {
-  LazyLostTextPage as LostTextPage,
-  loadLostTextPage,
-} from './features/lost-text/LazyLostTextPage';
+import { LazyLostTextPage as LostTextPage } from './features/lost-text/LazyLostTextPage';
 import { SettingsRedirect } from './features/settings/SettingsRedirect';
 import { PlaceholderPage } from './ui/PlaceholderPage';
 import { useAuthStore } from './stores/auth';
@@ -94,7 +91,7 @@ const workspaceLoaders: Record<string, () => Promise<unknown>> = {
   '/compendium': () => import('./features/compendium/CompendiumTab'),
   '/translations': loadTranslationsPage,
   '/drift': loadDriftPage,
-  '/lost-text': loadLostTextPage,
+  '/lost-text': () => import('./features/lost-text/LostTextPage'),
   '/sandbox-perks': loadSandboxPerksPage,
   '/archive': loadArchivePage,
   '/management': loadAdminPage,

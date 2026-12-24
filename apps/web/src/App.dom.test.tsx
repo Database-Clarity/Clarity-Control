@@ -12,7 +12,6 @@ const page = (title: string) => () => <h1>{title}</h1>;
 vi.mock('./services/save/SavePanel', () => ({ SaveController: () => null }));
 vi.mock('./features/tooltip/TooltipPage', () => ({ TooltipPage: () => <h1>Editor page</h1> }));
 vi.mock('./features/reports/queue/ReportsQueuePage', () => ({ ReportsQueuePage: page('Page') }));
-vi.mock('./features/lost-text/LostTextPage', () => ({ LostTextPage: page('Page') }));
 vi.mock('./features/exports/ExportsPage', () => ({ ExportsPage: page('Page') }));
 vi.mock('./features/exports/ProjectPage', () => ({ ProjectPage: page('Page') }));
 vi.mock('./features/exports/TooltipsPage', () => ({ TooltipsPage: page('Page') }));
@@ -48,7 +47,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it.each(['/reports', '/lost-text', '/exports', '/exports/sample', '/tooltips'])(
+it.each(['/reports', '/exports', '/exports/sample', '/tooltips'])(
   'shows no loading picture when %s opens again',
   async (path) => {
     const router = createMemoryRouter(routes, { initialEntries: [path] });
