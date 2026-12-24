@@ -65,7 +65,8 @@ beforeEach(() => {
       match: async (url: string) => stored.get(url)?.clone(),
       put: async (url: string, response: Response) => void stored.set(url, response),
       keys: async () => [...stored.keys()].map((url) => ({ url })),
-      delete: async ({ url }: { url: string }) => stored.delete(url),
+      delete: async (key: string | { url: string }) =>
+        stored.delete(typeof key === 'string' ? key : key.url),
     }),
   });
   // jsdom's own Blob cannot be read back.
@@ -138,6 +139,20 @@ it('tries a failed file again when asked again, and works without storage', asyn
   await loadIconFiles(['1.trait.bin']);
   expect(loadedIcon('/a.png')).toBeDefined();
   expect(requests).toEqual(['1.trait.bin', '2.mod.bin', '1.trait.bin']);
+});
+
+it('uses a file that storage has no room for', async () => {
+  const full = { match: async () => undefined, put: async () => Promise.reject(new Error('full')) };
+  vi.stubGlobal('caches', { open: async () => full });
+  expect(await loadIconFiles(['1.trait.bin'])).toBe(true);
+  expect(loadedIcon('/a.png')).toBeDefined();
+});
+
+it('downloads a file again whose stored copy is cut off', async () => {
+  stored.set(address('1.trait.bin'), new Response(files['1.trait.bin'].slice(0, -3)));
+  expect(await loadIconFiles(['1.trait.bin'])).toBe(false);
+  expect(await loadIconFiles(['1.trait.bin'])).toBe(true);
+  expect(requests).toEqual(['1.trait.bin']);
 });
 
 it('lets a newer call go first, and leaves out what it no longer names', async () => {

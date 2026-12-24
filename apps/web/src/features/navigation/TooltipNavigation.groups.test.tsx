@@ -6,9 +6,14 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import { defaultDeviceSettings, defaultSyncedSettings, useSettingsStore } from '../../stores/settings';
+import {
+  defaultDeviceSettings,
+  defaultSyncedSettings,
+  useSettingsStore,
+} from '../../stores/settings';
 import { FinderSheetContext } from './FinderSheetContext';
 import { TooltipNavigation } from './TooltipNavigation';
+import * as iconFiles from '../../services/iconFiles';
 import { useMarksStore } from '../marks/store';
 
 const item = (hash: number, name: string, categoryId: string, extra = {}) => ({
@@ -254,6 +259,31 @@ describe('Exotic Weapons stepping', () => {
     expect(select('Weapon')!.dataset.value).toBe('all');
   });
 
+  it('loads the icons of the open category first, and prepares those of the next steps', async () => {
+    const load = vi.spyOn(iconFiles, 'loadIconFiles').mockResolvedValue(false);
+    const expected = vi.spyOn(iconFiles, 'expectIcons').mockImplementation(() => {});
+    const files: Record<string, string> = {
+      'weapon-trait-exotic': 'weapons.bin',
+      'armor-mod-general': 'mods.bin',
+    };
+    await mount('/t/102?g=all', false, {
+      ...data,
+      categories: data.categories.map((category) => ({
+        ...category,
+        icons: files[category.id] ? [files[category.id]!] : [],
+      })),
+      items: {
+        ...data.items,
+        101: { ...data.items[101], icon: '/previous.png' },
+        103: { ...data.items[103], icon: '/next.png' },
+        12: { ...data.items[12], icon: '/other-category.png' },
+      },
+    } as EditorData);
+    await rest();
+    expect([...new Set(load.mock.lastCall![0])]).toEqual(['weapons.bin', 'mods.bin']);
+    expect([...new Set(expected.mock.lastCall![0])]).toEqual(['/next.png', '/previous.png']);
+  });
+
   it('Alt+Shift+wheel moves one weapon and stops at the last', async () => {
     await mount('/t/101');
     await wheel({ shiftKey: true, altKey: true });
@@ -494,7 +524,9 @@ describe('Exotic Weapons list', () => {
       expect(trigger.dataset.value).toBe('mark.retest');
       await act(async () => trigger.click());
       const listbox = document.getElementById(trigger.getAttribute('aria-controls') ?? '')!;
-      const option = listbox.querySelector<HTMLElement>('[role="option"][data-value="mark.verify"]')!;
+      const option = listbox.querySelector<HTMLElement>(
+        '[role="option"][data-value="mark.verify"]',
+      )!;
       // A real mouse click fires pointerdown before mousedown and click.
       await act(async () => {
         option.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
