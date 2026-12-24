@@ -9,6 +9,9 @@ import { useDataStore, type EditorData } from '../src/stores/data';
 import { createDraftStore, useDraftStore } from '../src/stores/drafts';
 import { useSaveState } from '../src/services/save/state';
 import '../src/ui/global.scss';
+import { manifestFactsLoaded } from '../src/features/compendium/manifestFacts';
+
+await manifestFactsLoaded(); // This page brings its own data, so nothing else waits for them.
 
 window.fetch = async () => {
   throw new Error('Network blocked by translator markup fixture');
