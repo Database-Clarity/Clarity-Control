@@ -1305,17 +1305,10 @@ function SteppingCompendium({
   ready: boolean;
 }) {
   const [painted, setPainted] = useState(base);
+  // `ready` comes from a task after the preview's paint, so the sheet can start right away.
   useEffect(() => {
-    if (!ready || painted === base) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => startTransition(() => setPainted(base)), 0);
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(timer);
-    };
-  }, [base, painted, ready]);
+    if (ready) startTransition(() => setPainted(base));
+  }, [base, ready]);
   return (
     <CompendiumPanel
       base={painted}
