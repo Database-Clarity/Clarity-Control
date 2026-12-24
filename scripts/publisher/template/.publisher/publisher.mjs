@@ -32973,7 +32973,7 @@ function reportItemFiles(input2, sourceCommit, generatorCommit) {
       type: categories.find(({ id }) => id === item.categoryId)?.legacyType ?? category2
     };
   }
-  const file2 = (items2) => JSON.stringify({ v: 1, sourceCommit, generatorCommit, items: items2 }) + "\n";
+  const file2 = (items2) => JSON.stringify({ v: 1, sourceCommit, generatorCommit, english: input2.english, items: items2 }) + "\n";
   return { [reportItemsFile]: file2(picker), [reportItemsWorkerFile]: file2(worker) };
 }
 
@@ -44105,7 +44105,8 @@ var Publisher = class _Publisher {
             categories: aliasFacts.categories,
             aliases: composed.aliases,
             tooltips: bundle.tooltips,
-            aliasGroups: composed.groups
+            aliasGroups: composed.groups,
+            english: inPlace.translationAge?.english
           },
           h,
           this.options.generatorSha
