@@ -1776,7 +1776,7 @@ it('scrolls over ready rows without drawing, and never draws a mounted row again
 });
 
 it('draws the rows and the group header of the place it moves to, after a scroll it did not draw', async () => {
-  const seen = { height: 24 * 32 };
+  const seen = { height: 25 * 32 };
   const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => seen.height);
   const resized: (() => void)[] = [];
   vi.stubGlobal(
