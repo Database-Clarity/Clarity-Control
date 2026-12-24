@@ -355,7 +355,7 @@ export function StatusBarView({
           onClick={() => toggle('terms')}
         >
           {terms.missing ? (
-            <span>
+            <span data-entry-text>
               ⚠ {terms.missing}
               <span className={styles.word}>
                 {' '}
@@ -363,7 +363,7 @@ export function StatusBarView({
               </span>
             </span>
           ) : terms.count > 0 ? (
-            <span>
+            <span data-entry-text>
               {terms.count}
               <span className={styles.word}> {terms.count === 1 ? 'term' : 'terms'}</span>
             </span>
