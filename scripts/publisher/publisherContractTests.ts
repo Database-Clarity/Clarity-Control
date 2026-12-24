@@ -12,7 +12,7 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RemoteRepository } from './remote.js';
 import { tmpdir } from 'node:os';
@@ -322,11 +322,13 @@ export function registerPublisherContractTests(
       );
       let saved: string | undefined;
       let failing = during === 'failure';
+      const copies = new Set<string>();
       const remoteGit = RemoteRepository.prototype.remoteGit;
       const spy = vi.spyOn(RemoteRepository.prototype, 'remoteGit').mockImplementation(function (
         this: RemoteRepository,
         args,
       ) {
+        copies.add(basename(this.path));
         const publish = args[0] === 'push' && args.includes('--atomic');
         if (publish && failing) {
           failing = false;
@@ -368,8 +370,12 @@ export function registerPublisherContractTests(
         if (during === 'failure') {
           await expect(run()).rejects.toThrow('Rejected push');
           expect(upstream.tree(upstream.head(D)!)[paths(A).log]).toBeUndefined();
+          // After a failure the copy may lack what GitHub has: only then a second one is made.
+          expect([...copies]).toEqual(['initial.git', 'catch-up.git']);
+          copies.clear();
         }
         await run();
+        expect([...copies]).toEqual(['initial.git']);
         lookAgain(f.git);
         const log = f.pub.read(f.git.tree(f.git.head(D)!), paths(A).log);
         expect(log).toMatchObject({
@@ -441,7 +447,7 @@ export function registerPublisherContractTests(
     }
 
     it('a fault in the new text of any row stops the publish', async () => {
-      const f = await withLive({ 123: row(123, 'Fine.'), 201: row(201, 'import main from 123') });
+      const f = await withLive({ 123: row(123, 'Fine.') });
       const live = f.git.head(L);
       f.tooltip.text.en!.text = 'A new FAULT.';
       f.change(D, { 'tooltips/123.json': f.tooltip });

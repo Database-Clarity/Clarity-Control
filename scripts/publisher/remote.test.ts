@@ -81,7 +81,9 @@ it("somebody else's save is never overwritten from an old answer, and is known a
   theirs.cas(data, base, saved);
   // Within the two seconds the answer is old. The write itself asks again.
   expect(ours.head(data)).toBe(base);
+  const calls = vi.spyOn(ours, 'remoteGit');
   expect(() => ours.cas(data, base, save(ours, 'ours', base))).toThrow(RefRace);
+  expect(calls.mock.calls.filter(([args]) => args[0] === 'push')).toEqual([]);
   expect(ours.head(data)).toBe(saved);
   const next = save(ours, 'ours, on top');
   ours.cas(data, saved, next);
