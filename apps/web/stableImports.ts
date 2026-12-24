@@ -34,10 +34,12 @@ export function stableImports(): Plugin {
         if (chunk.type !== 'chunk') continue;
         // The path of a CommonJS module starts with a zero character. Without it, the path is
         // relative too, so that the name does not depend on the folder of the build.
-        const modules = chunk.moduleIds.map((id) =>
-          relative(root, id.replace('\0', '')).replaceAll('\\', '/'),
+        const path = (id: string) => relative(root, id.replace('\0', '')).replaceAll('\\', '/');
+        // A file can hold no modules, and only lead to the file that has them: then the module it
+        // stands for tells it apart.
+        const own = hash(
+          [path(chunk.facadeModuleId ?? root), ...chunk.moduleIds.map(path).sort()].join('\n'),
         );
-        const own = hash(modules.sort().join('\n'));
         stable.set(basename(chunk.fileName), `${chunk.name}.${own}.js`);
       }
       if (new Set(stable.values()).size < stable.size)
