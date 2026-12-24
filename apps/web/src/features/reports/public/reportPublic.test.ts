@@ -14,6 +14,7 @@ import {
   type DraftNote,
 } from './draft';
 import { pickerEntries, searchEntries } from './ReportPicker';
+import { warmFeedbackItemRoute } from './ReportPublicPage';
 import { loadReportRender, renderLines } from './tooltipRender';
 import { loadReportCatalog, type ReportCatalog } from '../../../services/reports';
 import { requestReportCatalog } from '../../../services/reportCatalogRequest';
@@ -257,6 +258,21 @@ describe('the catalog asked for while the form loads', () => {
     await loadReportCatalog();
     expect(fetch).toHaveBeenCalledTimes(2);
     for (const [, init] of fetch.mock.calls) expect(init).toEqual({ cache: 'no-cache' });
+  });
+
+  it('is asked for at once on an item address, and nowhere else', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(catalog));
+    vi.stubGlobal('fetch', fetch);
+    for (const other of ['', '/mine', '/r/abc', '/3640170453/x'])
+      warmFeedbackItemRoute(`#/feedback${other}`);
+    expect(fetch).not.toHaveBeenCalled();
+    for (const item of ['', '/', '?lang=de']) {
+      fetch.mockClear();
+      warmFeedbackItemRoute(`#/feedback/3640170453${item}`);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      await loadReportCatalog();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('reports its failure to that load, and the next load asks again', async () => {

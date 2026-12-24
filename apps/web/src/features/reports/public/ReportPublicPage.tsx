@@ -20,7 +20,8 @@ const ReportReceipt = lazy(() =>
 import styles from './ReportPage.module.scss';
 
 export function warmFeedbackItemRoute(hash: string) {
-  if (!/^#\/feedback\/\d+(?:[/?]|$)/.test(hash)) return;
+  // Only the form's own address: elsewhere nobody would take the early catalog.
+  if (!/^#\/feedback\/\d+\/?(?:\?|$)/.test(hash)) return;
   requestReportCatalog();
   void loadForm().catch(() => undefined);
 }
