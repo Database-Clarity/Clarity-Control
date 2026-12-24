@@ -185,18 +185,27 @@ it('lets a newer call go first, and leaves out what it no longer names', async (
   expect(await loadIconFiles(['3.super.bin'])).toBe(false);
 });
 
-it('reads all files of the open category before their pictures are ready, and the others in turn', async () => {
+it('reads the stored files of the open category before their pictures are ready', async () => {
   drawsData = true;
-  const open = ['6.big.bin', '1.trait.bin', '3.super.bin'];
-  failing.add('3.super.bin');
+  const open = ['6.big.bin', '1.trait.bin'];
+  await loadIconFiles(open);
+  resetIconFilesForTests();
   const done = loadIconFiles([...open, '4.ghost.bin'], new Set(open));
   await vi.waitFor(() => expect(kind('/a.png')).toBe('data'), { interval: 1 });
   expect(kind('/big499.png')).toBe('data');
-  expect(requests).toEqual(open);
-  // The one that failed is asked for once, and does not hold up the others.
-  expect(await done).toBe(false);
-  expect(requests).toEqual([...open, '4.ghost.bin']);
+  expect(await done).toBe(true);
   expect(['/a.png', '/big499.png', '/g.png'].map(kind)).toEqual(['blob', 'blob', 'data']);
+  expect(requests).toEqual([...open, '4.ghost.bin']);
+});
+
+it('downloads the files of the open category in turn', async () => {
+  drawsData = true;
+  const open = ['6.big.bin', '1.trait.bin'];
+  const done = loadIconFiles(open, new Set(open));
+  await vi.waitFor(() => expect(kind('/big499.png')).toBe('data'), { interval: 1 });
+  expect(requests).toEqual(['6.big.bin']);
+  expect(await done).toBe(true);
+  expect(requests).toEqual(open);
 });
 
 it('leaves a damaged picture to Bungie, and still prepares the others of its file, each time', async () => {
