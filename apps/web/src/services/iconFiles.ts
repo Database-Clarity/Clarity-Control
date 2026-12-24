@@ -88,7 +88,7 @@ export function sparesData(): boolean {
   return (
     !!connection?.saveData ||
     /^(slow-2g|2g|3g)$/.test(connection?.effectiveType ?? '') ||
-    !!window.matchMedia?.(phoneQuery).matches
+    !!globalThis.matchMedia?.(phoneQuery).matches
   );
 }
 

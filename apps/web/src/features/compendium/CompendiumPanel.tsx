@@ -38,6 +38,7 @@ import { initializeCompendiumDiffWorker, prepareCompendiumDiff } from './compend
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
+import { useDraftsBesideText } from './draftsBesideText';
 import { useSettingsStore } from '../../stores/settings';
 import { apiUrl } from '../../services/api';
 import { isPendingLink } from '../../services/pendingCopy';
@@ -279,7 +280,7 @@ export function CompendiumPanel({
       decodeGuard.dispose();
     };
   }, [sourceReady, decodeGuard]);
-  const drafts = useDraftStore((state) => state.drafts);
+  const drafts = useDraftsBesideText();
   const userId = useAuthStore((state) => state.user?.id);
   const diffMode = useSettingsStore((state) => state.device.remembered.compendiumDiff);
   // One subscription supplies both the incoming preparation and displayed row.

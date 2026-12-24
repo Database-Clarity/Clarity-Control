@@ -155,6 +155,9 @@ interface WorkspaceRoute {
   navigate: ReturnType<typeof useNavigate>;
 }
 const StableWorkspace = memo(TooltipWorkspace);
+// Neither follows the text being typed.
+const StillManifestText = memo(ManifestTextRow);
+const StillCompendium = memo(SteppingCompendium);
 
 /** The entry whose preview was painted last. */
 type PreviewPaint = StoreApi<{ hash: number }>;
@@ -168,10 +171,10 @@ function pausing<Props extends object, Flag extends keyof Props>(
   Panel: ComponentType<Props>,
   flag: Flag,
 ) {
-  return function PausingPanel({ steps, ...props }: Omit<Props, Flag> & { steps: boolean }) {
+  return memo(function PausingPanel({ steps, ...props }: Omit<Props, Flag> & { steps: boolean }) {
     const paused = useSteppingActivity((state) => steps && state.documentStepping);
     return <Panel {...({ ...props, [flag]: paused } as unknown as Props)} />;
-  };
+  });
 }
 const SteppingEditor = pausing(ClarityEditor, 'stepping');
 const SteppingPreview = pausing(PreviewColumn, 'stepping');
@@ -799,7 +802,7 @@ function TooltipWorkspace({
       )}
       {owner && <NoteRow text={owner} />}
       {shared && <NoteRow text={shared} />}
-      <ManifestTextRow hash={activeHash} lang={lang} enhancedHash={shownView?.hash} />
+      <StillManifestText hash={activeHash} lang={lang} enhancedHash={shownView?.hash} />
       {!readOnly && !batchEditing && (
         <SteppingAssociations hash={activeHash} lang={lang} steps={steps} />
       )}
@@ -833,7 +836,7 @@ function TooltipWorkspace({
   ) : readOnly || isShowcase ? null : lang !== 'en' ? (
     <SavedCompendiumPane base={activeBase} name={item?.name} />
   ) : user?.role !== 'translator' ? (
-    <SteppingCompendium
+    <StillCompendium
       base={activeBase}
       hash={hash}
       loading={loading}

@@ -4,6 +4,7 @@ import { useCompendiumStore } from './store';
 import { prepareCompendiumChanges, preparedCompendiumCount } from './tracking';
 import { useDisplayMatches } from './useDisplayMatches';
 import { useDraftStore } from '../../stores/drafts';
+import { useDraftsBesideText } from './draftsBesideText';
 import { useAuthStore } from '../../stores/auth';
 import { groupManifestItems } from './manifestItems';
 import { preparedEvidence, warmPreparedProposals, reviewedEntries } from './reviewViewCache';
@@ -82,7 +83,7 @@ export function useCompendiumCount(loads = true): CompendiumCount {
 export function CompendiumWarmup() {
   const editor = useDataStore((state) => state.data);
   const data = useCompendiumStore((state) => state.data);
-  const drafts = useDraftStore((state) => state.drafts);
+  const drafts = useDraftsBesideText();
   const userId = useAuthStore((state) => state.user?.id);
   const { prepared } = useDisplayMatches(editor, data, drafts, userId);
   useEffect(() => {
