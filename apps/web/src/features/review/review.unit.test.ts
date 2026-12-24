@@ -521,6 +521,37 @@ it('keeps the answer for the latest imports when they change during a running ch
 });
 
 
+it('checks many rows in few updates and gives each its own word', async () => {
+  const rows = Array.from({ length: 300 }, (_, index) => {
+    const hash = 1000 + index;
+    const saved = { ...tooltip('Same'), hash };
+    const before = index % 2 ? saved.text.en!.text : 'Old';
+    return {
+      entry: { ...entry(saved), tooltip: saved },
+      published: { status: 'ready' as const, tooltip: { ...tooltip(before), hash } },
+    };
+  });
+  const data = {
+    bundle: { tooltips: Object.fromEntries(rows.map(({ entry: row }) => [row.tooltip.hash, row.tooltip])) },
+    items: {},
+    aliases: {},
+    categories: [],
+  } as unknown as EditorData;
+  useKinds.setState({ byHash: {} });
+  let updates = 0;
+  const stop = useKinds.subscribe(() => updates++);
+  classifyRows(rows, data);
+  // Asked again while they run (the page draws again): no second check.
+  classifyRows(rows, data);
+  await expect.poll(() => Object.keys(useKinds.getState().byHash).length).toBe(300);
+  stop();
+  expect(updates).toBeLessThan(40);
+  const words = rows.map(
+    ({ entry: row, published }) => kindOf(row, published, useKinds.getState().byHash)?.kind,
+  );
+  expect(words).toEqual(rows.map((_, index) => (index % 2 ? 'No visible change' : 'Text changed')));
+});
+
 it('refreshes Review output when an alias alone changes its fallback source', async () => {
   const before = tooltip('Same');
   const fresh = { ...before.text.en!, sourceUpdatedAt: before.text.en!.updatedAt };
