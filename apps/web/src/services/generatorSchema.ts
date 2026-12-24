@@ -15,6 +15,8 @@ export const categorySchema = z.object({
   legacyType: z.string().optional(),
   /** Artifact Perks only: the current artifacts, newest first, with the perks their sockets offer. */
   artifacts: z.array(artifactSchema).optional(),
+  /** The files that hold the icons of the category's items (services/iconFiles.ts). */
+  icons: z.array(z.string()).optional(),
 });
 export const itemSchema = z.object({
   hash: hashSchema,
@@ -40,6 +42,8 @@ export const itemSchema = z.object({
   /** All owning exotic items; present only for perks shared by two or more exotics. */
   owners: z.array(hashSchema).optional(),
   ownerNames: z.record(z.string(), z.string()).optional(),
+  /** Icon paths of the owning exotic items (`owners`, else `itemHash`). */
+  ownerIcons: z.record(z.string(), z.string()).optional(),
 });
 export const itemsSchema = z
   .record(z.string(), itemSchema)
