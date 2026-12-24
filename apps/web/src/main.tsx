@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { createHashRouter, RouterProvider } from 'react-router-dom';
+import { requestData } from './services/dataRequests';
 import './ui/global.scss';
 
 // "Moved" build of the old site (VITE_MOVED_MODE=1; off by default, so this block is removed from
@@ -9,6 +10,9 @@ if (import.meta.env.VITE_MOVED_MODE === '1') {
   await import('./features/migrate/movedEntry');
   await new Promise<never>(() => undefined);
 }
+
+// Every page inside the Layout loads the data as soon as it shows; the pages outside it load none.
+if (!/^#\/(?:auth|migrate|management\/ui\/frame)(?:[/?]|$)/.test(location.hash)) requestData();
 
 // Keep vendor initialization and the application/data graph in separate tasks.
 // Every entry route follows the same bootstrap.

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { hashSchema } from '@clarity/core';
+import { workerChecked } from './workerChecked';
 
 const artifactSchema = z.object({
   hash: hashSchema,
@@ -47,5 +48,6 @@ export const itemsSchema = z
     (items) => Object.entries(items).every(([key, item]) => key === String(item.hash)),
     'Item keys must match their hashes',
   );
+workerChecked.set(itemsSchema, 'items');
 export type Category = z.infer<typeof categorySchema>;
 export type Item = z.infer<typeof itemSchema>;

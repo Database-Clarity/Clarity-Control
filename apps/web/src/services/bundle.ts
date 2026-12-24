@@ -1,14 +1,14 @@
 import { inactiveMovesSchema } from '@clarity/core';
 import { fetchJson, fetchOptionalJson } from './http';
 import { bundleSchema, type Bundle } from './bundleSchema';
+import { bundleUrl } from './dataRequests';
 export { bundleSchema, type Bundle } from './bundleSchema';
 
 /** Why a tooltip in the bundle's `unreadable` list cannot be edited or saved. */
 export const unreadableMessage =
   'this version of the site cannot read it. Reload the page to edit it.';
 
-export const bundleUrl =
-  'https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database/editor-data-bundle/bundle.json';
+export { bundleUrl };
 
 export const inactiveMovesUrl =
   'https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database/editor-data/config/inactive.json';

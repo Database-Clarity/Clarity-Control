@@ -7,8 +7,8 @@ const pending = new Map<
   { resolve(value: ArrayBuffer): void; reject(error: Error): void }
 >();
 
-/** Transfer bytes in both directions so large structured clones cannot block the UI. */
-export function validateInWorker(kind: ValidationKind, bytes: ArrayBuffer): Promise<ArrayBuffer> {
+/** Opens the worker, which takes a moment, before there is anything to check. */
+export function startValidation(): Worker {
   if (!worker) {
     worker = new Worker(new URL('./jsonValidation.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (
@@ -28,11 +28,16 @@ export function validateInWorker(kind: ValidationKind, bytes: ArrayBuffer): Prom
       worker = undefined;
     };
   }
+  return worker;
+}
+
+/** Transfer bytes in both directions so large structured clones cannot block the UI. */
+export function validateInWorker(kind: ValidationKind, bytes: ArrayBuffer): Promise<ArrayBuffer> {
   const id = ++nextId;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
     try {
-      worker!.postMessage({ id, kind, bytes }, [bytes]);
+      startValidation().postMessage({ id, kind, bytes }, [bytes]);
     } catch (error) {
       pending.delete(id);
       reject(error);

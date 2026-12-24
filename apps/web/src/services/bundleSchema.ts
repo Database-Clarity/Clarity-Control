@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { pendingCell } from './pendingCopy';
 import { readTolerant, tolerant } from './tolerant';
 import { translationPublishSchema } from './translationPublish';
+import { workerChecked } from './workerChecked';
 
 const tooltipKey = z.string().regex(/^\d+$/);
 /** The file, with its tooltips still unread: they are read one by one below. */
@@ -127,6 +128,8 @@ export const bundleSchema: z.ZodType<Bundle> = tolerant(fileSchema).transform((f
 
 /** The copies file beside it (compendiumCopies.ts). */
 export const copiesSchema = tolerant(compendiumCopiesSchema);
+
+workerChecked.set(bundleSchema, 'bundle').set(copiesSchema, 'copies');
 
 function readTooltip(value: unknown, linkValue: unknown): Tooltip | undefined {
   if (linkValue === undefined) return readTolerant(tooltipSchema, value).data;
