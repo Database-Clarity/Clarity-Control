@@ -98,7 +98,7 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
   const category = finderCategoryId(params.get('category') ?? '');
   const section = catalog?.sections.find(({ id }) => id === category);
   const group = section?.groups?.find(({ id }) => id === params.get('group'));
-  useReportIcons(catalog, section, open);
+  useReportIcons(catalog, section, open, embedded);
   const scope = `${section?.id ?? ''}:${group?.id ?? ''}`;
 
   useEffect(() => {

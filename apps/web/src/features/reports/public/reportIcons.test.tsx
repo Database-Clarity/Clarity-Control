@@ -31,15 +31,22 @@ const fetch = vi.fn();
 let root: Root;
 const asked = () => vi.mocked(loadIconFiles).mock.calls.map(([names]) => [...names]);
 
-function Picker({ ready, at, open }: { ready: boolean; at?: number; open: boolean }) {
+interface Props {
+  ready: boolean;
+  at?: number;
+  open: boolean;
+  embedded?: boolean;
+}
+function Picker({ ready, at, open, embedded = false }: Props) {
   useReportIcons(
     ready ? catalog : undefined,
     at === undefined ? undefined : catalog.sections[at],
     open,
+    embedded,
   );
   return null;
 }
-const show = async (props: Parameters<typeof Picker>[0]) => {
+const show = async (props: Props) => {
   await act(async () => root.render(<Picker {...props} />));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
 };
@@ -55,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   vi.clearAllMocks();
+  vi.mocked(sparesData).mockReturnValue(false);
   vi.unstubAllGlobals();
 });
 
@@ -74,6 +82,36 @@ it('loads the others once the list of all categories opens, but not on a phone',
   vi.mocked(sparesData).mockReturnValue(true);
   await show({ ready: true, at: 3, open: true });
   expect(asked().at(-1)).toEqual(['ghost.bin', 'super.bin']);
+});
+
+it('loads nothing above a form on a phone until the picker is used', async () => {
+  await show({ ready: true, open: false, embedded: true });
+  expect(asked()).toEqual([['trait.bin', 'mod.bin']]);
+  vi.mocked(loadIconFiles).mockClear();
+  vi.mocked(sparesData).mockReturnValue(true);
+  act(() => root.unmount());
+  root = createRoot(document.createElement('div'));
+  await show({ ready: true, open: false, embedded: true });
+  expect(asked().flat()).toEqual([]);
+  await show({ ready: true, open: true, embedded: true });
+  expect(asked().at(-1)).toEqual(['trait.bin', 'mod.bin']);
+  // Closing the list must not stop what it started.
+  const calls = asked().length;
+  await show({ ready: true, open: false, embedded: true });
+  expect(asked()).toHaveLength(calls);
+});
+
+it('skips damaged entries of the list of files', async () => {
+  fetch.mockResolvedValue(
+    Response.json([
+      null,
+      { id: 'mod', icons: 5 },
+      { id: 'super' },
+      { id: 'trait', icons: ['trait.bin'] },
+    ]),
+  );
+  await show({ ready: true, open: false });
+  expect(asked()).toEqual([['trait.bin']]);
 });
 
 it('leaves the icons to Bungie when the list of files cannot be read', async () => {
