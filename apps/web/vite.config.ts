@@ -231,6 +231,12 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
-    rollupOptions: { output: { entryFileNames: 'assets/[name]-[hash].js' } },
+    rollupOptions: {
+      output: {
+        entryFileNames: 'assets/[name]-[hash].js',
+        // As in the page's own build: a data file that both use is then one file, loaded once.
+        generatedCode: { constBindings: true },
+      },
+    },
   },
 });
