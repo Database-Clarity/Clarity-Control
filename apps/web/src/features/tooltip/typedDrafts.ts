@@ -15,8 +15,14 @@ export function typed(edit: () => void) {
     typing = false;
   }
 }
-/** Milliseconds since the last typed edit. */
-export const sinceTyped = () => performance.now() - typedAt;
+/**
+ * What is left of the rest that the preview and the text check wait for after a key. The page
+ * renders a frame after the key, so the rest counts from the key and not from that render.
+ */
+export function restAfterTyping(rest = 40) {
+  const since = performance.now() - typedAt;
+  return since < 200 ? Math.max(0, rest - since) : rest;
+}
 
 const interactions = ['pointerdown', 'keydown'] as const;
 

@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { useDraftStore } from '../../stores/drafts';
-import { typed, useDraftsAfterTyping } from './typedDrafts';
+import { restAfterTyping, typed, useDraftsAfterTyping } from './typedDrafts';
 
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 const stamp = { updatedAt: '2026-12-24T00:00:00Z', updatedBy: 'owner' };
@@ -79,4 +79,16 @@ it('forgets a pending render when the page leaves', () => {
   act(() => vi.advanceTimersByTime(100));
   expect(shown).toEqual([]);
   root = createRoot(document.createElement('div'));
+});
+
+it('counts the rest of the preview and the text check from the key, not from the render', () => {
+  vi.advanceTimersByTime(1000);
+  expect(restAfterTyping()).toBe(40);
+  press('a');
+  vi.advanceTimersByTime(25);
+  expect(restAfterTyping()).toBe(15);
+  vi.advanceTimersByTime(100);
+  expect(restAfterTyping()).toBe(0);
+  vi.advanceTimersByTime(100);
+  expect(restAfterTyping()).toBe(40);
 });

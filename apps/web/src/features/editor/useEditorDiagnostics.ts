@@ -12,6 +12,7 @@ import { translationParity } from './parity';
 import { blockEndIssues } from './blockEnd';
 import { linkIssues } from './links';
 import { numberVariableIssues } from './numbers/diagnostics';
+import { restAfterTyping } from '../tooltip/typedDrafts';
 
 const empty: DiagnosticResult = { issues: [], glyphs: [], retired: [], parity: [] };
 
@@ -90,7 +91,7 @@ export function useEditorDiagnostics(input: DiagnosticInput, active = true) {
             ),
         );
       },
-      sameDocument ? 40 : 0,
+      sameDocument ? restAfterTyping() : 0,
     );
     return () => {
       current = false;
