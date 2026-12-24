@@ -44,6 +44,32 @@ export function readAhead(entries: PendingTooltip[], data: EditorData, signal: A
   }
 }
 
+/** How long the page must have stayed the same: the site has opened, and nobody works in it. */
+const restMs = 2000;
+
+/** Resolves once the page rests, or its snapshot is outdated. */
+export function pageRests(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    let changed = performance.now();
+    const seen = new MutationObserver(() => {
+      changed = performance.now();
+    });
+    seen.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+    const look = () => {
+      const left = changed + restMs - performance.now();
+      if (left > 0 && !signal.aborted) return void setTimeout(look, left);
+      seen.disconnect();
+      resolve();
+    };
+    look();
+  });
+}
+
 /** Resolves once none of these texts is on its way any more. */
 function answered(hashes: readonly number[]): Promise<void> {
   const done = () => {

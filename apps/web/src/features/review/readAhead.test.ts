@@ -13,7 +13,7 @@ import {
   resetPublished,
   usePublished,
 } from './published';
-import { readAhead } from './readAhead';
+import { pageRests, readAhead } from './readAhead';
 
 vi.mock('../../services/history', () => ({ getPushedVersion: vi.fn() }));
 
@@ -151,4 +151,20 @@ it('asks again for a row that was published in between', async () => {
   expect(word(next)).toBeUndefined();
   readAhead([next], snapshot([next]), new AbortController().signal);
   await vi.waitFor(() => expect(word(next)).toBe('No visible change'));
+});
+
+it('begins only when the page has stayed the same for two seconds', async () => {
+  vi.useFakeTimers();
+  try {
+    let resting = false;
+    void pageRests(controller.signal).then(() => (resting = true));
+    await vi.advanceTimersByTimeAsync(1500);
+    document.body.append('The site is still opening');
+    await vi.advanceTimersByTimeAsync(1900);
+    expect(resting).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resting).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

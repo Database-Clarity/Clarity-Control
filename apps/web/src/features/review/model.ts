@@ -456,9 +456,6 @@ export async function prepareReviewQueue(data: EditorData): Promise<PendingToolt
   }
 }
 
-/** How long after the list is ready its texts are read ahead: the site opens first. */
-const readAheadMs = 2000;
-
 // Prepare every saved snapshot equally, independent of the next workspace destination.
 if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
   let queued = false;
@@ -488,9 +485,8 @@ if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
           .then(async (entries) => {
             if (!entries) return;
             const { signal } = (ahead = new AbortController());
-            await new Promise((resolve) => setTimeout(resolve, readAheadMs));
-            if (signal.aborted) return;
-            const { readAhead } = await import('./readAhead');
+            const { pageRests, readAhead } = await import('./readAhead');
+            await pageRests(signal);
             readAhead(entries, data, signal);
           })
           .catch(() => {});
