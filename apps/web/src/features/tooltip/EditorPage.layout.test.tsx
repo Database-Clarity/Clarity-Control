@@ -397,7 +397,6 @@ it('shows the Compendium after the preview of a single step, and at the end of a
   const pane = host.querySelector('[data-compendium]')!;
   const state = () => [pane.getAttribute('data-compendium'), pane.hasAttribute('data-stepping')];
   const step = async (path: string) => {
-    await act(async () => void vi.advanceTimersToNextFrame());
     await act(async () => {
       pulseStepping();
       publishSteppingTarget(path, () => {});
@@ -416,9 +415,11 @@ it('shows the Compendium after the preview of a single step, and at the end of a
   await act(async () => vi.advanceTimersByTimeAsync(100));
   expect(state()).toEqual(['20', false]);
 
+  await act(async () => void vi.advanceTimersToNextFrame());
   await step('/t/10');
   expect(useSteppingActivity.getState().active).toBe(true);
   expect(state()).toEqual(['10', false]);
+  // The next notch comes before the quiet is over.
   await step('/t/20');
   expect(state()[1]).toBe(true);
   await act(async () => vi.advanceTimersByTimeAsync(100));
