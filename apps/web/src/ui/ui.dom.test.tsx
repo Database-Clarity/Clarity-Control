@@ -791,6 +791,32 @@ describe('PaneDivider', () => {
     expect(geometry).not.toHaveBeenCalled();
   });
 
+  it('opens again at the width last measured there, and follows a window that changed since', () => {
+    const storeKey = 'test:return';
+    const defaultWidth = (width: number) => width / 4;
+    render({ storeKey, defaultWidth });
+    expect(shown()).toBe(320);
+    const again = () => {
+      act(() => root.unmount());
+      root = createRoot(host);
+      const first: number[] = [];
+      function First() {
+        const pane = usePaneDivider({ storeKey, sizes: 'start', min: 0, max: 999, defaultWidth });
+        first.push(pane.width);
+        return <div ref={pane.containerRef} data-width={pane.width} />;
+      }
+      act(() => root.render(<First />));
+      return first;
+    };
+    // The first render has the width already: nothing is laid out for another width first.
+    expect(new Set(again())).toEqual(new Set([320]));
+    containerWidth = 1000;
+    const changed = again();
+    expect(changed[0]).toBe(320);
+    expect(changed.at(-1)).toBe(250);
+    expect(new Set(again())).toEqual(new Set([250]));
+  });
+
   it('measures and observes a container that mounts after measuring resumed (skeleton)', () => {
     useSettingsStore.getState().setPane(key, { width: 600, collapsed: false });
     const defaultWidth = (width: number) => (width ? Math.round(width / 3) : 280);
@@ -2076,8 +2102,8 @@ it('uses delivered resize sizes without forcing layout when a pane mounts', asyn
   const host = document.createElement('div'),
     root = createRoot(host),
     ref = createRef<HTMLDivElement>();
-  function Pane() {
-    const width = useElementWidth(ref);
+  function Pane({ place }: { place?: string }) {
+    const width = useElementWidth(ref, place);
     return createElement('div', { ref }, width ?? 'Unmeasured');
   }
   try {
@@ -2099,6 +2125,16 @@ it('uses delivered resize sizes without forcing layout when a pane mounts', asyn
     expect(host.textContent).toBe('384');
     await resize(240);
     expect(host.textContent).toBe('240');
+    // Another element without a place starts unmeasured; a named place starts from its last width.
+    await act(async () => root.render(createElement(Pane, { key: 'other' })));
+    expect(host.textContent).toBe('Unmeasured');
+    await act(async () => root.render(createElement(Pane, { key: 'a', place: 'test-pane' })));
+    expect(host.textContent).toBe('Unmeasured');
+    await resize(300);
+    await act(async () => root.render(createElement(Pane, { key: 'b', place: 'test-pane' })));
+    expect(host.textContent).toBe('300');
+    await resize(280);
+    expect(host.textContent).toBe('280');
     expect(read).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
