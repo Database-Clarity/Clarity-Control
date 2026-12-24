@@ -42681,7 +42681,7 @@ var RemoteRepository = class extends LocalRepository {
     this.remoteGit(["fetch", "--no-tags", this.remote, ref]);
     const oid5 = this.git(["rev-parse", "--verify", "FETCH_HEAD"]).trim();
     this.git(["update-ref", ref, oid5]);
-    this.seen?.oids.set(ref, oid5);
+    if (oid5 !== advertisedOid) this.forget();
     return oid5;
   }
   cas(ref, old, next) {
@@ -42978,8 +42978,8 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
                   "refs/heads/export-pins*",
                   "refs/remotes/origin/export-pins*"
                 ];
-                gitAt(cwd, ["fetch", "--no-tags", "origin", `+${theirs}:${seen}`]);
-                gitAt(latest2.path, ["fetch", "--no-tags", cwd, `+${seen}:${theirs}`]);
+                gitAt(cwd, ["fetch", "--prune", "--no-tags", "origin", `+${theirs}:${seen}`]);
+                gitAt(latest2.path, ["fetch", "--prune", "--no-tags", cwd, `+${seen}:${theirs}`]);
                 if (needsOutputs(latest2, identity)) handoff2 = identity;
               }
             }
