@@ -1,5 +1,7 @@
 import { sparesData } from '../../services/iconFiles';
 
+/** Set once a visit has loaded the pictures: they are in the browser's cache from then on. */
+const cached = 'clarity-symbols-cached';
 let pictures: Record<string, string> | undefined;
 let wanted = false;
 function show() {
@@ -18,17 +20,30 @@ function show() {
 export function loadSymbols(when: 'beside data' | 'after data'): void {
   if (wanted || typeof document === 'undefined') return;
   if (when === 'beside data' && sparesData()) return;
-  import('./symbolPictures').then(
-    ({ symbolPictures }) => {
+  load();
+}
+function load(): void {
+  import('./symbolPictures')
+    .then(({ symbolPictures }) => {
       pictures = symbolPictures;
       show();
-    },
-    () => undefined,
-  );
+      localStorage.setItem(cached, '1');
+    })
+    .catch(() => undefined);
 }
 
 /** Goes with the commit that shows the data: a change of its own would cost one more frame. */
 export function showSymbols(): void {
   wanted = true;
   show();
+}
+
+// A later visit has them at the very start, for the symbol buttons of the first screen as well.
+try {
+  if (localStorage.getItem(cached)) {
+    wanted = true;
+    load();
+  }
+} catch {
+  // No storage, or a blocked one: this visit is like the first.
 }

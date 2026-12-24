@@ -11,6 +11,11 @@ beforeEach(() => {
   vi.resetModules();
   asked.mockReset();
   document.documentElement.removeAttribute('style');
+  const notes = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => notes.get(key) ?? null,
+    setItem: (key: string, value: string) => void notes.set(key, value),
+  });
   vi.doMock('./symbolPictures', () => {
     asked();
     return { symbolPictures: { arc: 'data:image/webp;base64,AA' } };
@@ -49,4 +54,17 @@ it('leaves the symbols to Bungie when they cannot be loaded', async () => {
   showSymbols();
   await settled();
   expect(drawn()).toBe('');
+});
+
+it('has them from the start on a later visit, also on a phone, without the data', async () => {
+  vi.mocked(sparesData).mockReturnValue(true);
+  const first = await import('./loadSymbols');
+  first.loadSymbols('after data');
+  first.showSymbols();
+  await vi.waitFor(() => expect(drawn()).not.toBe(''));
+
+  document.documentElement.removeAttribute('style');
+  vi.resetModules();
+  await import('./loadSymbols');
+  await vi.waitFor(() => expect(drawn()).not.toBe(''));
 });
