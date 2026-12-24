@@ -5,6 +5,7 @@ import {
 } from '../../../../../../packages/core/src/reports/displayText';
 import { reportMarkupInputs } from '../../../../../../packages/core/src/reports/markupInputs';
 import { parseMarkup } from '../../../../../../packages/core/src/markup/parse';
+import { markupIcons } from '../../../../../../packages/core/src/markup/syntax';
 import type {
   MarkupGlobals,
   MarkupLine,
@@ -16,6 +17,7 @@ import {
   type ReportCatalogItem,
   type ReportTooltipFile,
 } from '../../../services/reports';
+import { loadSymbols } from '../../preview/loadSymbols';
 
 /** One display line (a paragraph, or one table row whose cells are joined by a tab). */
 export interface RenderLine {
@@ -53,6 +55,10 @@ function tooltipFile(commit: string, hash: number): Promise<ReportTooltipFile | 
   return file;
 }
 
+/** Finds a symbol in a text (`<arc/>`) and in its parsed lines, which have those of imports too. */
+const symbol = new RegExp(`[<"](?:${markupIcons.join('|')})\\b`);
+export const hasSymbol = ({ markup }: ReportRender) => symbol.test(JSON.stringify(markup));
+
 const textOf = (file: ReportTooltipFile | undefined, lang: Lang) => file?.text[lang]?.text ?? '';
 
 /**
@@ -77,6 +83,7 @@ export async function loadReportRender(
   const fallback = !textOf(file, seenLang).trim();
   const lang: Lang = fallback ? 'en' : seenLang;
   const text = textOf(file, lang);
+  if (symbol.test(text)) loadSymbols('beside data');
   const markupGlobals = await reportMarkupInputs(
     text,
     item.type,
