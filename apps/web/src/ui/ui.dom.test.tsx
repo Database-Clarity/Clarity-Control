@@ -1732,6 +1732,48 @@ it('survives the list shrinking below the scroll position', async () => {
 });
 
 
+it('scrolls over ready rows without drawing, and never draws a mounted row again', async () => {
+  const list = items(2000);
+  let drawn = 0;
+  await act(async () =>
+    root.render(
+      createElement(VirtualList<Item>, {
+        items: list,
+        heightRem: () => 2,
+        itemKey: (item) => item.key,
+        renderItem: (item) => {
+          drawn++;
+          return createElement('span', { 'data-key': item.key }, item.key);
+        },
+        label: 'List',
+      }),
+    ),
+  );
+  // 640px of 32px rows, and one more: opening mounts no more than it shows.
+  expect(drawn).toBe(21);
+  const viewport = host.querySelector<HTMLElement>('[role="list"]')!;
+  const scrollTo = (top: number) =>
+    act(async () => {
+      viewport.scrollTop = top;
+      viewport.dispatchEvent(new Event('scroll'));
+    });
+  await act(async () =>
+    viewport.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })),
+  );
+  // The hand is over the list: ten more rows below, in steps of four, and the first 21 not again.
+  expect(drawn).toBe(32);
+  await scrollTo(32);
+  await scrollTo(64);
+  expect(drawn).toBe(32);
+  // 30 rows on, one event for each: only the rows that come in are drawn.
+  for (let row = 3; row <= 32; row++) await scrollTo(row * 32);
+  expect(drawn).toBe(64);
+  const keys = [...host.querySelectorAll<HTMLElement>('[data-key]')].map((row) => Number(row.dataset.key));
+  expect(Math.min(...keys)).toBeLessThanOrEqual(32 - 8);
+  expect(Math.max(...keys)).toBeGreaterThanOrEqual(32 + 20 + 8);
+});
+
+
 it('reveals a row below the pinned group header, not under it', async () => {
   // Headers every 10 items; revealing 39 then 31 moves up within group 30 (too long to show whole).
   const list = items(500);
