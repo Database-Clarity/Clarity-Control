@@ -27,7 +27,7 @@ import {
   RightPaneTabsContext,
   type RightPaneTabs,
 } from '../../ui/RightPane';
-import { useSteppingActivity } from '../navigation/steppingActivity';
+import { endStep, useSteppingActivity } from '../navigation/steppingActivity';
 import { TooltipPreview } from '../preview/TooltipPreview';
 import { ShellSlot } from '../navigation/ShellSlots';
 import { useShellColumn } from '../navigation/ShellColumnContext';
@@ -247,6 +247,7 @@ function Workspace({
   /** Changes the view; `entry` moves to another stable-ID path ('' is the first entry). */
   function update(values: Record<string, string>, replace = false) {
     const { entry: id, ...rest } = values;
+    endStep();
     if (id === undefined) {
       setParams(
         (previous) => {
@@ -430,7 +431,10 @@ function Workspace({
           lang={lang}
           globals={sharedGlobals}
           referenceSources={referenceSources}
-          onOpenTooltip={(target) => navigateTo(definitionPath(target, data))}
+          onOpenTooltip={(target) => {
+            endStep();
+            navigateTo(definitionPath(target, data));
+          }}
           markupRow={markupRow.open}
           readOnly={!editable}
           readOnlyReason={access.reason}

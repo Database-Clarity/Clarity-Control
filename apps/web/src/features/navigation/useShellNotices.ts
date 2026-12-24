@@ -9,6 +9,7 @@ import { isGlobalKey, type DraftKey } from '../../services/draftKeys';
 import { useNavigate } from 'react-router-dom';
 import { useConflictStore, useOpenConflicts } from '../../stores/conflicts';
 import { tooltipPath } from './stepping';
+import { endStep } from './steppingActivity';
 import { reconcileDrafts } from '../conflicts/rebase';
 import { signInAgainMessage } from '../../services/apiAuth';
 import { useSaveNotice } from '../../services/save/notice';
@@ -245,6 +246,7 @@ export function useShellNotices(): ShellNotice[] {
           label: 'Open',
           onClick: () => {
             const { hash, global } = rowConflicts[0]!;
+            endStep();
             navigate(global ? `/globals/${global}` : tooltipPath(hash, ''));
           },
         },
@@ -301,6 +303,7 @@ export function useShellNotices(): ShellNotice[] {
                 label: 'Review changes',
                 onClick: () => {
                   dismissSaveNotice();
+                  endStep();
                   navigate(`/review?hash=${encodeURIComponent(saveReview.key)}`);
                 },
               },
@@ -317,7 +320,13 @@ export function useShellNotices(): ShellNotice[] {
       text: attentionText(publishAttention),
       onDismiss: dismissPublishAttention,
       actions: [
-        { label: 'Review changes', onClick: () => navigate(attentionTarget(publishAttention)) },
+        {
+          label: 'Review changes',
+          onClick: () => {
+            endStep();
+            navigate(attentionTarget(publishAttention));
+          },
+        },
       ],
     });
   if (savingDrafts)

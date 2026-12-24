@@ -15,6 +15,7 @@ import { useAuthStore } from '../../stores/auth';
 import type { WorklistEntry } from '../../../../../packages/core/src/worklists';
 import { FinderSheetCloseContext } from '../navigation/FinderSheetContext';
 import { afterPaint } from '../navigation/FinderIcon';
+import { endStep } from '../navigation/steppingActivity';
 import { DraftWorklistsPanel, WorklistPicker } from './WorklistsMenu';
 import type { DraftGroup } from './savedSources';
 import { startQueue } from './start';
@@ -309,6 +310,7 @@ function FinderDrafts({ onCancel }: { onCancel(): void }) {
         focus: true,
       });
       closeSheet?.();
+      endStep();
       navigate(target.to, { state: target.state });
     } catch {
       setStatus('Drafts could not be opened. Try again.');

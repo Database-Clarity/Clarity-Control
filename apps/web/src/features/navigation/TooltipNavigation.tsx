@@ -84,6 +84,7 @@ import {
   clearSteppingTarget,
   holdSteppingKey,
   jumpTo,
+  onEndStep,
   pulseStepping,
   publishSteppingTarget,
   useSteppingActivity,
@@ -1236,6 +1237,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       if (state.stopped !== before.stopped) stepping.cancel();
     });
     element.addEventListener('wheel', wheel, { passive: false });
+    const stopEnding = onEndStep(stepping.commit);
     window.addEventListener('popstate', pop);
     document.addEventListener('click', explicit, true);
     document.addEventListener('change', change, true);
@@ -1245,6 +1247,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       document.removeEventListener('click', explicit, true);
       document.removeEventListener('change', change, true);
       stopWatching();
+      stopEnding();
       stepping.cancel();
     };
   }, [stepping, wheelStepper, selecting]);
@@ -1311,7 +1314,6 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   }, [variant, sheetOpen]);
 
   function choose(target: number, scopeParam?: string | null, global?: GlobalDefinition) {
-    stepping.commit();
     const path = global
       ? declarationPath(global, location.search)
       : tooltipPath(target, location.search, scopeParam);

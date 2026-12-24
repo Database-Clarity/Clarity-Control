@@ -243,12 +243,28 @@ export function settleStepping() {
   clearSteppingTarget();
 }
 
+const pendingSteps = new Set<() => void>();
+/** A finder's own way to write its pending step into the history. Returns the way to take it back. */
+export function onEndStep(end: () => void) {
+  pendingSteps.add(end);
+  return () => void pendingSteps.delete(end);
+}
+/**
+ * Writes a pending step into the history at once. Call it right before a navigation from code: the
+ * step's own timer would otherwise bring its entry back a moment later. Links need no call, the
+ * finder sees their click.
+ */
+export function endStep() {
+  for (const end of pendingSteps) end();
+}
+
 /**
  * One deliberate jump to another entry, as a choice in the finder. The header names it in this
  * update, with its text where both fit into one frame. The rest follows as soon as that has painted.
  * `navigate` must land the route at once (`flushSync`), or the text would wait for a transition.
  */
 export function jumpTo(target: string, navigate: () => void) {
+  endStep();
   flushSync(() => {
     setActivity({ active: true, deferWorkspace: !fitsOneFrame() });
     publishSteppingTarget(target, () => undefined);

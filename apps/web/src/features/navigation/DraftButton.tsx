@@ -14,6 +14,7 @@ import { Dialog } from '../../ui/Dialog';
 import { itemFor } from './catalog';
 import { DraftList, draftRows } from './DraftList';
 import { ShellOverlay } from './ShellOverlay';
+import { endStep } from './steppingActivity';
 import { changeKey, isGlobalKey, type DraftKey } from '../../services/draftKeys';
 import { rowPath } from '../../services/save/saveGroups';
 import styles from './DraftButton.module.scss';
@@ -129,6 +130,7 @@ export function DraftsContent({ onClose }: { onClose(): void }) {
     (key: DraftKey) => {
       // Close first, then go: the leave guard may answer with its own prompt, which then owns focus.
       onClose();
+      endStep();
       if (data)
         navigate(rowPath(isGlobalKey(key) ? key : resolveAlias(Number(key), data.aliases), data));
       else navigate(isGlobalKey(key) ? `/globals/${key}` : `/t/${key}`);

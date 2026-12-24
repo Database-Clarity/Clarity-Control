@@ -131,6 +131,7 @@ import { groupDriftOf } from '../drift/groupDrift';
 import { GroupRemoveControl } from './GroupRemoveControl';
 import styles from './TooltipPage.module.scss';
 import {
+  endStep,
   jumpTo,
   mayRestOn,
   recordSteppingWorkspaceWork,
@@ -426,6 +427,7 @@ function TooltipWorkspace({
   const work = hashOverride === undefined ? workThrough : null;
   function changeLanguage(next: Lang) {
     setRemembered(next);
+    endStep();
     if (
       import.meta.env.VITE_SCHEDULED_ENABLED === '1' &&
       work?.mode === 'active' &&

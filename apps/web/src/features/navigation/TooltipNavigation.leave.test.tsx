@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
+import type { TooltipTarget } from '../editor/referenceActions';
 import { TooltipPage } from '../tooltip/TooltipPage';
 import { Layout } from './Layout';
 import { useAuthStore } from '../../stores/auth';
@@ -26,7 +27,13 @@ vi.mock('../compendium/CompendiumBadge', () => ({
   CompendiumWarmup: () => null,
   useCompendiumCount: () => ({ state: 'ready', count: 0 }),
 }));
-vi.mock('../editor', () => ({ ClarityEditor: () => null }));
+const editor = vi.hoisted(() => ({ open: (() => {}) as (target: TooltipTarget) => void }));
+vi.mock('../editor', () => ({
+  ClarityEditor: (props: { onOpenTooltip(target: TooltipTarget): void }) => {
+    editor.open = props.onOpenTooltip;
+    return null;
+  },
+}));
 vi.mock('../preview', () => ({ PreviewColumn: () => null, TooltipPreview: () => null }));
 vi.mock('../compendium/CompendiumPanel', () => ({ CompendiumPanel: () => null }));
 vi.mock('../history/HistoryPanel', () => ({ HistoryPanel: () => null }));
@@ -219,6 +226,28 @@ describe('leaving an edited tooltip whose preview was never shown', () => {
     await click(option);
     expect(route()).toBe('/t/102');
     expect(dialog()).toBeNull();
+  });
+});
+
+describe('opening a definition within a second of a step', () => {
+  it('stays on it, and Back returns to the entry stepped to, then to the one before', async () => {
+    await mount();
+    await press('ArrowDown');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(route()).toBe('/t/101');
+    await act(async () => editor.open({ type: 'tooltip', hash: 102, lang: 'en', line: 1 }));
+    expect(route()).toBe('/t/102');
+    // The step's own history timer (one second) must not bring its entry back.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(route()).toBe('/t/102');
+    await act(async () => router.navigate(-1));
+    expect(route()).toBe('/t/101');
+    await act(async () => router.navigate(-1));
+    expect(route()).toBe('/t/100');
   });
 });
 

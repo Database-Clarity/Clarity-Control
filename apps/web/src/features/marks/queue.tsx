@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useMemo } from 'react';
 import type { EditorData } from '../../stores/data';
 import { tooltipPath } from '../navigation/stepping';
+import { endStep } from '../navigation/steppingActivity';
 import type { WorkQueue } from '../queue/model';
 import { startQueue } from '../queue/start';
 import { markTypeFromGroup } from './finder';
@@ -70,6 +71,7 @@ export function MarkedWorkThrough({
           },
           focus: true,
         });
+        endStep();
         navigate(target.to, { state: target.state });
         onStart?.();
       }}

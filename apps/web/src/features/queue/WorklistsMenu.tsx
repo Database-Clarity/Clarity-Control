@@ -24,6 +24,7 @@ import {
   type DraftGroup,
 } from './savedSources';
 import { startQueue } from './start';
+import { endStep } from '../navigation/steppingActivity';
 import { useRejectedDrafts } from '../ai/rejectedDrafts';
 import type { QueueItem } from './model';
 import type {
@@ -298,6 +299,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
       focus: true,
     });
     close(false);
+    endStep();
     navigate(target.to, { state: target.state });
   };
   const update = (id: string, op: WorklistOperation) => {

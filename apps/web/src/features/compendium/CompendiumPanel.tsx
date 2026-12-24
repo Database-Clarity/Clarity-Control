@@ -69,7 +69,7 @@ import { linkLocation, matchLocation } from './sourceLocation';
 import { SourceRef } from './SourceRef';
 import { usePaneStatus } from './paneStatus';
 import { createPaneDecodeGuard } from './paneDecodeActivity';
-import { steppingTargetHash, useSteppingActivity } from '../navigation/steppingActivity';
+import { endStep, steppingTargetHash, useSteppingActivity } from '../navigation/steppingActivity';
 import { combinedDraftBase, openDraftSaveReview } from '../../services/save/openReview';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
@@ -550,6 +550,7 @@ const PaneContents = memo(function PaneContents({
     return warmLinkPicker(compendium, warmCategory, warmName, link);
   }, [canEdit, saving, compendium, warmCategory, warmName, link]);
   const openRelink = async () => {
+    endStep();
     // An enhanced override may be selected only in editor state. Put it in the
     // origin URL so the picker and browser both return to the same editor.
     if (data) {
