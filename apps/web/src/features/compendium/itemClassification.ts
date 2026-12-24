@@ -199,6 +199,13 @@ export function inferItemClassification(
 }
 /** Enhanced weapon parts are edited with their base and never need a tooltip of their own (owner 2026-11-09). */
 export const enhancedPartCategory = 'weapon-perk-enhanced';
+interface Classified {
+  authored: boolean;
+  category: string;
+  result: ItemClassification | undefined;
+}
+/** Each item's last answer: catalogue items never change, and the rest it depends on is kept with it. */
+const classified = new WeakMap<Item, Classified>();
 export function classifyItem(
   item: Item,
   tooltip?: Tooltip,
@@ -206,6 +213,16 @@ export function classifyItem(
 ): ItemClassification | undefined {
   const inactive = inactiveOverride(item.hash, moves);
   if (inactive) return inactive;
+  const authored = !!tooltip && hasAuthoredText(tooltip);
+  const category = historicalCategoryKey(tooltip?.custom?.categoryId ?? '');
+  const last = classified.get(item);
+  if (last?.authored === authored && last.category === category) return last.result;
+  const result = classify(item, authored, category);
+  classified.set(item, { authored, category, result });
+  return result;
+}
+/** `authored`: its tooltip has text. `category`: its tooltip's own category ('' for none). */
+function classify(item: Item, authored: boolean, category: string): ItemClassification | undefined {
   if (isPairedEnhancedMod(item))
     return classification(
       item.categoryId,
@@ -232,8 +249,7 @@ export function classifyItem(
   let result = inferItemClassification(item, facts.items[item.hash]);
   if (approvedExoticStat(item, `catalog:${item.categoryId}`))
     result =
-      (tooltip && hasAuthoredText(tooltip)) ||
-      describesEffect(facts.items[item.hash]?.inventory?.description ?? '')
+      authored || describesEffect(facts.items[item.hash]?.inventory?.description ?? '')
         ? classification(
             effectCategory,
             'exotic-part-no-weapon-row',
@@ -346,12 +362,7 @@ export function classifyItem(
       );
   }
   // A manifest rule never lists an item with tooltip text as stat-only (owner 2026-11-11).
-  if (
-    result?.ruleId === attachmentCategory &&
-    result.origin === 'manifest' &&
-    tooltip &&
-    hasAuthoredText(tooltip)
-  )
+  if (result?.ruleId === attachmentCategory && result.origin === 'manifest' && authored)
     result = classification(
       effectCategory,
       'attachment-saved-text',
@@ -361,7 +372,7 @@ export function classifyItem(
       'required',
     );
   if (
-    historicalCategoryKey(tooltip?.custom?.categoryId ?? '') === attachmentCategory &&
+    category === attachmentCategory &&
     result &&
     [attachmentCategory, effectCategory].includes(result.categoryId)
   )
@@ -373,7 +384,7 @@ export function classifyItem(
       'editor',
     );
   if (
-    historicalCategoryKey(tooltip?.custom?.categoryId ?? '') === effectCategory &&
+    category === effectCategory &&
     result &&
     [attachmentCategory, effectCategory].includes(result.categoryId)
   )
@@ -385,10 +396,7 @@ export function classifyItem(
       'editor',
       'required',
     );
-  if (
-    historicalCategoryKey(tooltip?.custom?.categoryId ?? '') === armorModCategory &&
-    result?.categoryId === armorStatCategory
-  )
+  if (category === armorModCategory && result?.categoryId === armorStatCategory)
     // An editor move back to Armor Mods changes the listing only; the matching scope stays.
     return { ...result, categoryId: armorModCategory };
   return result;
