@@ -110,14 +110,14 @@ it('keeps every row in view when the window gets lower after a scroll', async ()
           null as never,
         );
     });
-  await resize(24 * 32);
+  await resize(25 * 32);
   await act(async () => {
-    list.scrollTop = 12 * 32;
+    list.scrollTop = 11 * 32;
     list.dispatchEvent(new Event('scroll'));
   });
   await resize(16 * 32);
   const mounted = [...host.querySelectorAll<HTMLElement>('li')].map((row) => Number(row.dataset.index));
-  for (let row = 12; row < 28; row++) expect(mounted).toContain(row);
+  for (let row = 11; row < 27; row++) expect(mounted).toContain(row);
   await act(async () => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
