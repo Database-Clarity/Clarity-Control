@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Tooltip } from '@clarity/core';
+import { globalDocument, type Tooltip } from '@clarity/core';
 import { type EditorData, useDataStore } from '../../../stores/data';
 import { useDraftStore } from '../../../stores/drafts';
+import { newGlobalBase } from '../../../services/draftKeys';
 import { entryFor, FindClient } from './client';
 import { type FindEntry, FindIndex, type FindOptions, resultLimit, snippetFor } from './index';
 import { EditorState } from '@codemirror/state';
@@ -30,6 +31,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+
+/** A worker that answers from a real index; returns every message sent to it. */
+function findWorker() {
+  const messages: { type: string; entries: FindEntry[]; removed: number[] }[] = [];
+  class WorkerMock {
+    index = new FindIndex();
+    onmessage?: (event: { data: unknown }) => void;
+    postMessage(message: {
+      type: string;
+      entries: Parameters<FindIndex['update']>[0];
+      removed: number[];
+      id: number;
+      options: Parameters<FindIndex['query']>[0];
+    }) {
+      messages.push(message);
+      if (message.type === 'update') this.index.update(message.entries, message.removed);
+      else
+        queueMicrotask(() =>
+          this.onmessage?.({ data: { id: message.id, ...this.index.query(message.options) } }),
+        );
+    }
+    terminate() {}
+  }
+  vi.stubGlobal('Worker', WorkerMock);
+  return messages;
+}
 
 it('reports a worker startup failure to a query opened after the failed idle build', async () => {
   vi.useFakeTimers();
@@ -70,27 +97,7 @@ it('uses the view language or English, and preserves deliberately empty translat
 
 it('builds off the input path, overlays drafts, and refreshes results after discard', async () => {
   vi.useFakeTimers();
-  const messages: unknown[] = [];
-  class WorkerMock {
-    index = new FindIndex();
-    onmessage?: (event: { data: unknown }) => void;
-    postMessage(message: {
-      type: string;
-      entries: Parameters<FindIndex['update']>[0];
-      removed: number[];
-      id: number;
-      options: Parameters<FindIndex['query']>[0];
-    }) {
-      messages.push(message);
-      if (message.type === 'update') this.index.update(message.entries, message.removed);
-      else
-        queueMicrotask(() =>
-          this.onmessage?.({ data: { id: message.id, ...this.index.query(message.options) } }),
-        );
-    }
-    terminate() {}
-  }
-  vi.stubGlobal('Worker', WorkerMock);
+  const messages = findWorker();
   useDataStore.setState({ data });
   const client = new FindClient('en');
   const receive = vi.fn();
@@ -111,6 +118,106 @@ it('builds off the input path, overlays drafts, and refreshes results after disc
   useDraftStore.setState({ drafts: {} });
   await vi.runAllTimersAsync();
   expect(receive).toHaveBeenLastCalledWith(expect.objectContaining({ results: [] }));
+  client.destroy();
+});
+
+it('reads only what changed again, and always finds the newest text', async () => {
+  vi.useFakeTimers();
+  findWorker();
+  // Counts how often a tooltip is classified (each reading asks for its item once).
+  let read: number[] = [];
+  const items = new Proxy({} as EditorData['items'], {
+    get: (_target, hash) => void read.push(Number(hash)),
+  });
+  const written = (hash: number, text: string, name = `Entry ${hash}`): Tooltip => ({
+    ...tooltip,
+    hash,
+    custom: { name, categoryId: 'perk' },
+    text: { en: { ...tooltip.text.en!, text } },
+  });
+  const saved = { 1: written(1, 'one'), 4: written(4, 'four'), 5: written(5, 'five') };
+  const load = (tooltips: Record<string, Tooltip>) =>
+    useDataStore.setState({ data: { ...data, items, bundle: { tooltips } } as EditorData });
+  load(saved);
+  const client = new FindClient('en');
+  const find = async (search: string) => {
+    let names: string[] = [];
+    client.query({ search, caseSensitive: false, wholeWord: false, raw: true }, ({ results }) => {
+      names = results.map(({ name }) => name);
+    });
+    await vi.runAllTimersAsync();
+    return names;
+  };
+  expect(await find('four')).toEqual(['Entry 4']);
+  expect(read).toEqual([1, 4, 5]);
+
+  // Your own draft, one more key, and a discard: only that tooltip is read.
+  read = [];
+  const draft = (text: string) =>
+    useDraftStore.setState({ drafts: { 4: { base: saved[4], next: written(4, text) } } });
+  draft('fourth');
+  expect(await find('fourth')).toEqual(['Entry 4']);
+  draft('fourteen');
+  expect(await find('fourth')).toEqual([]);
+  expect(await find('fourteen')).toEqual(['Entry 4']);
+  useDraftStore.setState({ drafts: {} });
+  expect(await find('fourteen')).toEqual([]);
+  expect(await find('four')).toEqual(['Entry 4']);
+  expect(read).toEqual([4, 4, 4]);
+
+  // A draft typed while the last change is still being read.
+  draft('first');
+  await vi.advanceTimersByTimeAsync(200);
+  draft('second');
+  expect(await find('second')).toEqual(['Entry 4']);
+  expect(await find('first')).toEqual([]);
+  useDraftStore.setState({ drafts: {} });
+
+  // Somebody else's save, with a new name, a new entry, and a removed one.
+  load({ 1: written(1, 'one, saved elsewhere', 'Renamed'), 4: saved[4], 6: written(6, 'six') });
+  expect(await find('elsewhere')).toEqual(['Renamed']);
+  expect(await find('six')).toEqual(['Entry 6']);
+  expect(await find('five')).toEqual([]);
+
+  // An entry that loses its text, and gets it back.
+  useDraftStore.setState({ drafts: { 4: { base: saved[4], next: { ...saved[4], text: {} } } } });
+  expect(await find('four')).toEqual([]);
+  useDraftStore.setState({ drafts: {} });
+  expect(await find('four')).toEqual(['Entry 4']);
+  client.destroy();
+});
+
+it('finds a drafted global where the previews read it', async () => {
+  vi.useFakeTimers();
+  findWorker();
+  useDataStore.setState({ data: { ...data, bundle: { tooltips: {} } } as unknown as EditorData });
+  const id = 'g_12345678';
+  const global = (body: string) =>
+    globalDocument({
+      version: 1,
+      revision: '',
+      nameHistory: [],
+      id,
+      kind: 'variables',
+      name: 'Harm',
+      definitions: { en: { body, revision: '', updatedAt: tooltip.text.en!.updatedAt, updatedBy: 'test' } },
+    });
+  const client = new FindClient('en');
+  const find = async (search: string) => {
+    let hashes: number[] = [];
+    client.query({ search, caseSensitive: false, wholeWord: false, raw: true }, ({ results }) => {
+      hashes = results.map(({ hash }) => hash);
+    });
+    await vi.runAllTimersAsync();
+    return hashes;
+  };
+  for (const body of ['20%', '25%']) {
+    useDraftStore.setState({
+      drafts: { [id]: { base: newGlobalBase(2), next: global(body) } },
+    });
+    expect(await find(`Harm = ${body}`)).toEqual([2]);
+  }
+  expect(await find('20%')).toEqual([]);
   client.destroy();
 });
 });

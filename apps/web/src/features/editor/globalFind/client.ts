@@ -41,7 +41,11 @@ export class FindClient {
   private stop: (() => void)[] = [];
   private generation = 0;
   private serial = 0;
-  private entries = new Map<number, FindEntry>();
+  /** What the worker holds, and what each entry was read from: only a change there reads it again. */
+  private entries = new Map<
+    number,
+    { tooltip: Tooltip; data: EditorData; entry: FindEntry | undefined }
+  >();
   private pending: { options: FindOptions; receive: (response: FindResponse) => void } | undefined;
   private receivers = new Map<number, (response: FindResponse) => void>();
   private dirty = true;
@@ -111,29 +115,33 @@ export class FindClient {
       const slice = () => {
         if (mine !== this.generation) return;
         const batch: FindEntry[] = [];
+        const removed: number[] = [];
         const until = performance.now() + 3;
         let next = iterator.next();
         while (!next.done) {
-          const tooltip = drafts[next.value]?.next ?? data.bundle.tooltips[next.value];
-          const entry = tooltip && entryFor(tooltip, data, this.lang);
-          if (entry) {
-            seen.add(entry.hash);
-            const old = this.entries.get(entry.hash);
-            if (
-              !old ||
-              old.text !== entry.text ||
-              old.name !== entry.name ||
-              old.categoryId !== entry.categoryId ||
-              old.lang !== entry.lang
-            ) {
-              batch.push(entry);
-              this.entries.set(entry.hash, entry);
+          const tooltip: Tooltip | undefined =
+            drafts[next.value]?.next ?? data.bundle.tooltips[next.value];
+          if (tooltip) {
+            const { hash } = tooltip;
+            seen.add(hash);
+            const old = this.entries.get(hash);
+            if (!old || old.tooltip !== tooltip || old.data !== data) {
+              const entry = entryFor(tooltip, data, this.lang);
+              this.entries.set(hash, { tooltip, data, entry });
+              if (!entry) removed.push(hash);
+              else if (
+                old?.entry?.text !== entry.text ||
+                old.entry.name !== entry.name ||
+                old.entry.categoryId !== entry.categoryId ||
+                old.entry.lang !== entry.lang
+              )
+                batch.push(entry);
             }
           }
           if (performance.now() >= until) break;
           next = iterator.next();
         }
-        this.worker!.postMessage({ type: 'update', entries: batch, removed: [] });
+        this.worker!.postMessage({ type: 'update', entries: batch, removed });
         if (!next.done) this.idle(slice);
         else {
           const removed = [...this.entries.keys()].filter((hash) => !seen.has(hash));
