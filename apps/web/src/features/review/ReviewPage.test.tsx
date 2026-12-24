@@ -587,6 +587,35 @@ it('gives a row its word once its Compendium copy arrives on the open page', asy
   }
 });
 
+it('keeps the change a link names under a kind filter while its Compendium copy loads', async () => {
+  const { router, requests } = await mountDelayedReview();
+  const address = '?kind=Links+changed&hash=30';
+  const checked = (hash: number) =>
+    Object.values(useKinds.getState().byHash).find(({ saved }) => saved.hash === hash);
+  try {
+    await waitFor(() => expect(requests).toHaveLength(3));
+    const saved = useDataStore.getState().data!.bundle.tooltips[30]!;
+    const link = {
+      gid: '1',
+      rowKey: 'Perk',
+      section: 'Traits',
+      snapshotAt: '2026-01-01T00:00:00Z',
+    };
+    saved.compendium = { ...link, snapshot: pendingCell('copy') };
+    await act(async () => useDataStore.setState({ copies: 'loading' }));
+    await act(async () => router.navigate(`/review${address}`));
+    await act(async () => requests.forEach(({ resolve }) => resolve('Saved')));
+    await waitFor(() => expect(checked(30)?.awaitsCopy).toBe(true));
+    expect(router.state.location.search).toBe(address);
+    saved.compendium = { ...link, snapshot: { plain: 'Copy', runs: [{ text: 'Copy' }] } };
+    await act(async () => useDataStore.setState({ copies: 'ready' }));
+    await waitFor(() => expect(checked(30)?.value?.kind).toBe('Links changed'));
+    expect(router.state.location.search).toBe(address);
+  } finally {
+    router.dispose();
+  }
+});
+
 it('lists association changes with a word, filters them, and shows them in the diff look', async () => {
   bundle.tooltips[10]!.associated = [{ hash: 20, kind: 'key-context' }];
   // Tooltip 20 changes its text and its associations; 30 only its text.

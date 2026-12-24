@@ -362,11 +362,12 @@ export function ReviewPage() {
     // Without a connection nothing loads, so nothing gets checked.
     if (!version && !liveAvailable) return undefined;
     if (version && ['error', 'missing', 'changed'].includes(version.status)) return undefined;
-    // Checked without a result: the check failed.
+    // Checked without a result: the check failed, unless it still waits for the Compendium copy.
     const done = classified[rowKey(row)];
     return version?.status === 'ready' &&
       done?.published === version.tooltip &&
-      done.saved === row.tooltip
+      done.saved === row.tooltip &&
+      !done.awaitsCopy
       ? undefined
       : row;
   }, [routedHash, rows, query, published, liveAvailable, kindFilter, kinds, classified]);
