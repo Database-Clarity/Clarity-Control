@@ -12,7 +12,13 @@ import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useAuthStore } from '../../stores/auth';
 import { useSaveState } from '../../services/save/state';
-import { useSteppingActivity } from '../navigation/steppingActivity';
+import {
+  beginSteppingFrame,
+  holdSteppingKey,
+  publishSteppingTarget,
+  pulseStepping,
+  useSteppingActivity,
+} from '../navigation/steppingActivity';
 import { useCompendiumStore } from '../compendium/store';
 import { getInactiveMoves, putInactiveMove } from '../../services/inactiveMoves';
 
@@ -376,6 +382,47 @@ it('retains skipped content, paints the latest admitted document, and completes 
   expect(host.querySelector('[data-compendium]')).toBe(pane);
   expect(pane?.hasAttribute('data-stepping')).toBe(false);
   expect(host.querySelector('article[aria-busy=true]')).toBeNull();
+});
+
+it('shows the Compendium after the preview of a single step, and at the end of a longer gesture', async () => {
+  vi.useFakeTimers();
+  useDataStore.setState({
+    data: {
+      ...data,
+      items: { ...data.items, 20: item(20, 'Next perk', 'trait') },
+      bundle: { ...data.bundle, tooltips: { ...data.bundle.tooltips, 20: tip(20, 'Next text') } },
+    },
+  });
+  await render();
+  const pane = host.querySelector('[data-compendium]')!;
+  const state = () => [pane.getAttribute('data-compendium'), pane.hasAttribute('data-stepping')];
+  const step = async (path: string) => {
+    await act(async () => void vi.advanceTimersToNextFrame());
+    await act(async () => {
+      pulseStepping();
+      publishSteppingTarget(path, () => {});
+      beginSteppingFrame()();
+    });
+    expect(state()[1]).toBe(true);
+    await act(async () => navigateRoute(path));
+    // The document's frame, then the preview's paint, all before the 40 ms of quiet are over.
+    for (let ms = 0; ms < 38; ms++) await act(async () => vi.advanceTimersByTimeAsync(1));
+  };
+  const release = holdSteppingKey('ArrowDown');
+  await step('/t/20');
+  expect(useSteppingActivity.getState().active).toBe(true);
+  expect(state()).toEqual(['20', true]);
+  await act(async () => release());
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(state()).toEqual(['20', false]);
+
+  await step('/t/10');
+  expect(useSteppingActivity.getState().active).toBe(true);
+  expect(state()).toEqual(['10', false]);
+  await step('/t/20');
+  expect(state()[1]).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(state()).toEqual(['20', false]);
 });
 
 describe('inline conflicts on the page', () => {

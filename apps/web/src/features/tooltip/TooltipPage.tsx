@@ -131,9 +131,9 @@ import { groupDriftOf } from '../drift/groupDrift';
 import { GroupRemoveControl } from './GroupRemoveControl';
 import styles from './TooltipPage.module.scss';
 import {
+  mayRestOn,
   recordSteppingWorkspaceWork,
   settleStepping,
-  steppingRestsOn,
   useSteppingActivity,
 } from '../navigation/steppingActivity';
 import { LivePreviewIdentity, previewIdentityFor } from '../preview/LivePreviewIdentity';
@@ -966,8 +966,7 @@ function TooltipWorkspace({
     canPushLive(user) &&
     activeHash > 3;
   // A draft is for an empty tooltip, or for its saved text: never over typed text.
-  const draftable =
-    draftPlace && (/\S/.test(savedEnglish) || !/\S/.test(textOf(activeHash)));
+  const draftable = draftPlace && (/\S/.test(savedEnglish) || !/\S/.test(textOf(activeHash)));
   // Draft with AI: English, an editable text, and a user with AI access (spec 4).
   const aiDraftable =
     !readOnly &&
@@ -1350,12 +1349,11 @@ function SteppingCompendium({
   previewPaint: PreviewPaint;
 }) {
   const ready = useStore(previewPaint, (state) => state.hash === hash) && !loading;
-  // From the gesture's first frame: the pane hides the entry it still shows at once. It may show
-  // the entry a slower gesture rests on between two steps.
+  // From the gesture's first frame: the pane hides the entry it still shows at once. After a
+  // single step it follows the preview; a longer gesture shows it at its end.
   const active =
-    useSteppingActivity(
-      (state) => steps && state.active && !(ready && steppingRestsOn(state, hash)),
-    ) || loading;
+    useSteppingActivity((state) => steps && state.active && !(ready && mayRestOn(state, hash))) ||
+    loading;
   const [painted, setPainted] = useState(base);
   // `ready` comes from a task after the preview's paint, so the sheet can start right away.
   useEffect(() => {

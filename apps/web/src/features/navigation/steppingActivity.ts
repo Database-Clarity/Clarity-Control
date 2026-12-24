@@ -30,20 +30,10 @@ let documentWork = 0;
 /** The last header overran a frame, or the last document took two: this machine is slow. */
 const slowFrames = () => previousFrameWork > 16 || documentWork > 32;
 
-/**
- * The gesture rests on this entry for now, on a machine with room between its steps: the side pane
- * may follow without waiting for the gesture's end. The next step's first frame takes that back.
- */
-export function steppingRestsOn(state: SteppingActivity, hash: number) {
-  return (
-    !state.deferWorkspace &&
-    !slowFrames() &&
-    (state.target === undefined || state.target.split(/[/?]/)[2] === String(hash))
-  );
-}
 let lastInputAt = -Infinity;
 let fastInput = false;
 let burst = false;
+let firstStep = false;
 let firstFrame = false;
 let holdFirstDocument = false;
 let activityFrame: number | undefined;
@@ -175,6 +165,7 @@ function extendQuiet(room: number) {
 const holds = new Map<symbol, () => void>();
 export function pulseStepping(land?: () => void, resume?: () => void) {
   const continuing = burst;
+  firstStep = !continuing;
   if (!continuing) {
     firstFrame = true;
     workspaceWork = previousFrameWork = 0;
@@ -207,6 +198,19 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
   clearTimeout(quiet);
   quiet = undefined;
   if (!holds.size) armQuiet(now + 40);
+}
+
+/**
+ * Whether the gesture may well end on this entry: it shows the document of its only step so far.
+ * The Compendium pane then follows the preview without waiting for the quiet that ends the gesture.
+ * A second step takes that back with its first frame, and fast turns wait for their end.
+ */
+export function mayRestOn(state: SteppingActivity, hash: number) {
+  return (
+    firstStep &&
+    !state.deferWorkspace &&
+    (state.target === undefined || state.target.split(/[/?]/)[2] === String(hash))
+  );
 }
 
 export function settleStepping() {
