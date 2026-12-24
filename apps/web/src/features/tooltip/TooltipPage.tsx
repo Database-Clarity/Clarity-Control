@@ -131,6 +131,7 @@ import { groupDriftOf } from '../drift/groupDrift';
 import { GroupRemoveControl } from './GroupRemoveControl';
 import styles from './TooltipPage.module.scss';
 import {
+  mayRestOn,
   recordSteppingWorkspaceWork,
   settleStepping,
   steppingTargetHash,
@@ -1383,9 +1384,12 @@ function SteppingCompendium({
   steps: boolean;
   previewPaint: PreviewPaint;
 }) {
-  // From the gesture's first frame: the pane hides the entry it still shows at once.
-  const active = useSteppingActivity((state) => steps && state.active) || loading;
   const ready = useStore(previewPaint, (state) => state.hash === hash) && !loading;
+  // From the gesture's first frame: the pane hides the entry it still shows at once. After a
+  // single step it follows the preview; a longer gesture shows it at its end.
+  const active =
+    useSteppingActivity((state) => steps && state.active && !(ready && mayRestOn(state, hash))) ||
+    loading;
   const [painted, setPainted] = useState(base);
   // `ready` comes from a task after the preview's paint, so the sheet can start right away.
   useEffect(() => {
