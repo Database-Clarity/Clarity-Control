@@ -10,6 +10,7 @@ import { LazyLostTextPage as LostTextPage } from './features/lost-text/LazyLostT
 import { SettingsRedirect } from './features/settings/SettingsRedirect';
 import { PlaceholderPage } from './ui/PlaceholderPage';
 import { useAuthStore } from './stores/auth';
+import { manifestFactsLoaded } from './features/compendium/manifestFacts';
 import { useEffect } from 'react';
 import { canPublishTranslations } from './features/auth/permissions';
 import { editorStartPath, visibleLinks } from './features/navigation/links';
@@ -66,7 +67,9 @@ const loadGalleryPage = () =>
   import('./features/gallery/GalleryPage').then((module) => ({ default: module.GalleryPage }));
 const GalleryPage = () => <AppLazyPage load={loadGalleryPage} />;
 const loadGalleryFrame = () =>
-  import('./features/gallery/GalleryFrame').then((module) => ({ default: module.GalleryFrame }));
+  manifestFactsLoaded()
+    .then(() => import('./features/gallery/GalleryFrame'))
+    .then((module) => ({ default: module.GalleryFrame }));
 const GalleryFrame = () => <AppLazyPage load={loadGalleryFrame} />;
 // The Reports page (role holders; spec r1128-reports-list-design): its own lazy chunk, never
 // preloaded, so nothing of it loads with the editor.
