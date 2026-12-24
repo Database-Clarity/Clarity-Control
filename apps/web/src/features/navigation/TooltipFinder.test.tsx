@@ -588,10 +588,10 @@ describe('tooltip finder combobox', () => {
       return nodes.length;
     };
     await scrollTo(400);
-    expect(await moved(400.5)).toBe(0);
-    expect(await moved(402)).toBe(4);
-    expect(await moved(400)).toBe(4);
-    expect(await moved(398)).toBe(4);
+    expect(await moved(401)).toBe(2);
+    expect(await moved(405)).toBe(8);
+    expect(await moved(404)).toBe(2);
+    expect(await moved(400)).toBe(8);
     // A jump fills the elements it has, in place; only the highlighted row far above is new.
     expect(await moved(700)).toBe(2);
     expect(await moved(200)).toBe(2);
