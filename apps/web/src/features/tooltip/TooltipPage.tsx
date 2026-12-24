@@ -170,8 +170,10 @@ type PreviewPaint = StoreApi<{ hash: number }>;
  */
 const useOtherEntry = (hash: number, steps: boolean) =>
   useSteppingActivity((state) => {
-    const named = steps ? steppingTargetHash(state.target) : undefined;
-    if (named === undefined) return false;
+    if (!steps || state.target === undefined) return false;
+    const named = steppingTargetHash(state.target);
+    // A global: its page is still to come.
+    if (named === undefined) return true;
     const data = useDataStore.getState().data;
     return (data ? canonicalHash(named, data) : named) !== hash;
   });

@@ -34,8 +34,11 @@ let workspaceWork = 0;
 let documentWork = 0;
 /** What the last frame with the name alone cost. */
 let headerWork = 0;
-/** The name and the document fit into one frame, by what each cost last. Unknown costs do not. */
-const fitsOneFrame = () => documentWork > 0 && headerWork + documentWork <= 16;
+/**
+ * The name and the document fit into one frame, by what each cost last. Unknown costs do not.
+ * 24, not a frame's 16: one late frame is seen less than an editor that is empty now and then.
+ */
+const fitsOneFrame = () => documentWork > 0 && headerWork + documentWork <= 24;
 /** The last header overran a frame, or the last document took two: this machine is slow. */
 const slowFrames = () => previousFrameWork > 16 || documentWork > 32;
 let lastInputAt = -Infinity;

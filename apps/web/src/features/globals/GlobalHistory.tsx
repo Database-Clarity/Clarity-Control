@@ -97,7 +97,7 @@ export function GlobalHistory({
   }, [reader, entry.id, key, page, attempt]);
   const commits = state?.key === key ? state.commits : [];
   return (
-    <div className={styles.paneBody}>
+    <div className={styles.paneBody} data-entry-text>
       {state?.error && (
         <InlineAlert onRetry={() => setAttempt((count) => count + 1)}>{state.error}</InlineAlert>
       )}

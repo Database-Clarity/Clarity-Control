@@ -2071,8 +2071,8 @@ describe('a first frame that overran a frame', () => {
 
   it.each([
     ['shows the document in the first frame when the last name and document fit into one', 3, 10, false],
-    ['shows the name alone when the last document filled a frame', 3, 20, true],
-    ['shows the name alone when both together overran a frame', 8, 10, true],
+    ['still does when both together took a little longer than a frame', 8, 14, false],
+    ['shows the name alone when both together took much longer than a frame', 8, 20, true],
   ])('%s', (_, name, document, alone) => {
     vi.useFakeTimers();
     const nextFrame = frames();

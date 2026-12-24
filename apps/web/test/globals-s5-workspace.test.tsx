@@ -20,6 +20,7 @@ import { globalUsageStampInputs } from '../src/features/globals/usageStamp';
 import { bundleGlobalUsages } from '../src/features/globals/usages';
 import type { GlobalActor, GlobalEntry } from '../src/services/globals';
 import { fixtureHead, globalFixtureSnapshot } from './globals-entries-fixture';
+import { useSteppingActivity } from '../src/features/navigation/steppingActivity';
 import { useDataStore, type EditorData } from '../src/stores/data';
 import { clearSavedOverlay } from '../src/stores/savedOverlay';
 import { applyHeadToData } from '../src/stores/conflicts';
@@ -164,6 +165,28 @@ it('opens the entry named by the stable-ID path and keeps selection in the path'
   });
   expect(path).toBe('/globals/g_title00001?lang=de');
   expect(host.querySelector('h1')!.textContent).toBe('Reload');
+});
+
+it("hides its own text from the frame that names another entry until that one's page is there", async () => {
+  load();
+  await mount('/globals/g_title00001');
+  const hidden = () => host.querySelector('article')!.hasAttribute('data-other-entry');
+  const name = (target: string | undefined) =>
+    act(async () => useSteppingActivity.setState({ target }));
+  expect(hidden()).toBe(false);
+  await name('/globals/g_title00001?lang=en');
+  expect(hidden()).toBe(false);
+  await name('/globals/g_damage0001?lang=en');
+  expect(hidden()).toBe(true);
+  expect(host.querySelector('[data-other-entry] [data-entry-text]')).not.toBeNull();
+  await act(async () => navigate('/globals/g_damage0001?lang=en'));
+  expect(host.querySelector('h1')!.textContent).not.toBe('Reload');
+  expect(hidden()).toBe(false);
+  // A step onto a tooltip.
+  await name('/t/20');
+  expect(hidden()).toBe(true);
+  await name(undefined);
+  expect(hidden()).toBe(false);
 });
 
 it('opens an export body at hash 1 and preserves its draft through typing and discard', async () => {
