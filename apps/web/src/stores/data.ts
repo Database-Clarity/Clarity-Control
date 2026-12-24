@@ -12,6 +12,7 @@ import {
 } from '@clarity/core';
 import { loadGenerator, loadSandboxConflicts } from '../services/generator';
 import { loadBundle, type Bundle } from '../services/bundle';
+import { manifestFactsLoaded } from '../features/compendium/manifestFacts';
 import { completeBundle, fetchCopies, fillCopies } from '../services/compendiumCopies';
 import { checkDataVersion } from '../services/dataVersion';
 import { errorMessage } from '../services/http';
@@ -157,7 +158,11 @@ export const useDataStore = create<DataState>((set, get) => ({
       const navigation = import('../features/navigation/catalog').catch(() => undefined);
       // Entry marks come from the Worker once the sign-in is known; the data never waits for them.
       void useMarksStore.getState().load();
-      const [catalog, bundle] = await Promise.all([loadGenerator(), loadBundle(undefined, fresh)]);
+      const [catalog, bundle] = await Promise.all([
+        loadGenerator(),
+        loadBundle(undefined, fresh),
+        manifestFactsLoaded(),
+      ]);
       checkDataVersion(bundle.dataVersion);
       // The first data shows without its Compendium copies. Later data waits for them, so views
       // that have them never lose them again.
