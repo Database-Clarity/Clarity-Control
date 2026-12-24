@@ -1,5 +1,5 @@
 /** How long the answers after the first one are collected. */
-export const togetherMs = 100;
+const togetherMs = 100;
 
 /**
  * Hands many small answers on together. Each answer on its own would draw the whole page again,

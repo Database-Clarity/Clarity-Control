@@ -165,7 +165,7 @@ it('drops an answer that waits while the account changes or a newer marker is as
   await loadPublished(rows);
   // The first answer is shown; the others wait to be handed on together.
   await vi.waitFor(() => expect(state(1, 'm')).toMatchObject({ status: 'ready' }));
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(state(2, 'm')).toMatchObject({ status: 'loading' });
   vi.mocked(getPushedVersion).mockImplementationOnce(
     (hash) =>
