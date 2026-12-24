@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { EditorView } from '@codemirror/view';
 import { validateText, type Association, type CompendiumLink } from '@clarity/core';
@@ -112,7 +112,20 @@ type Phase =
  * changes are an ordinary unsaved draft.
  */
 export function AiDraft(props: AiDraftProps) {
-  const { hash, editor, canDraft = true } = props;
+  const { hash } = props;
+  // Stepping keeps the button. Once it holds anything of its entry (its form was opened, or changes
+  // wait), the next entry gets a new one: nothing of a run, its notes, or its choices goes along.
+  const [entry, setEntry] = useState({ hash, id: 0, used: false });
+  if (entry.hash !== hash)
+    setEntry({ hash, id: entry.used ? entry.id + 1 : entry.id, used: false });
+  const onUse = useCallback(() => setEntry((now) => ({ ...now, used: true })), []);
+  return <EntryDraft key={entry.id} {...props} onUse={onUse} />;
+}
+
+type EntryDraftProps = AiDraftProps & { onUse(): void };
+
+function EntryDraft(props: EntryDraftProps) {
+  const { hash, editor, canDraft = true, onUse } = props;
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [notes, setNotes] = useState('');
@@ -122,6 +135,10 @@ export function AiDraft(props: AiDraftProps) {
   const { pathname } = useLocation();
   // A phone has a shorter button, and no Next change: each change is decided in its own row.
   const phone = useMedia(phoneQuery);
+
+  useEffect(() => {
+    if (count) onUse();
+  }, [count, hash, onUse]);
 
   // Leaving the entry waits while changes are undecided (the route blocker shows why).
   useEffect(() => {
@@ -276,7 +293,8 @@ function DraftForm({
   onTiming,
   onPhase,
   onDone,
-}: AiDraftProps & {
+  onUse,
+}: EntryDraftProps & {
   phase: Phase;
   timing: DraftTimingInfo | null;
   onTiming(timing: DraftTimingInfo | null): void;
@@ -296,6 +314,8 @@ function DraftForm({
   const [rewrite, setRewrite] = useState(false);
   const [instruction, setInstruction] = useState('');
   const input = useRef<HTMLInputElement>(null);
+
+  useEffect(onUse, [onUse]);
 
   // Opening the popover loads what the run needs; each piece once per session.
   useEffect(() => {

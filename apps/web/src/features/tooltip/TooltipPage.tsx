@@ -1095,7 +1095,6 @@ function TooltipWorkspace({
                 {(aiDraftable || draftable) && (
                   <AiDraft
                     canDraft={aiDraftable}
-                    key={activeHash}
                     hash={activeHash}
                     enhancedHash={
                       activeHash === hash && selectedView && selectedView.hash !== hash
