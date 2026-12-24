@@ -291,7 +291,10 @@ it('groups text, translations, staged Compendium reviews, and other changes in o
     },
     { hash: 4, base: withText(4, 'Same'), next: { ...withText(4, 'Same'), associated: [{ hash: 9, kind: 'related' as const }] } },
   ];
+  const texts = vi.spyOn(JSON, 'stringify');
   const groups = saveGroups(changes, new Set([3]));
+  expect(texts).not.toHaveBeenCalled();
+  texts.mockRestore();
   expect(groups.map((group) => [group.title, group.rows.length])).toEqual([
     ['Tooltip text', 1],
     ['German translations', 1],
