@@ -490,7 +490,7 @@ $queue-needed: 56.9rem;
     }
   }
 }
-.paneRight + .paneToggles {
+.paneRight ~ .paneToggles {
   margin-left: 0;
 }
 

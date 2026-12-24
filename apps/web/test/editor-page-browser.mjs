@@ -231,6 +231,14 @@ try {
           // 701-850: the pane header toggles the main slot; nothing stacks under the editor.
           const toggles = await page.locator('[data-toggles] button').allTextContents();
           assert.ok(toggles.includes('Compendium'), `${label}: Compendium toggle (${toggles})`);
+          // The tools stand beside the toggles, one header gap away; the free room is on their left.
+          const [between, gap] = await page.evaluate(() => {
+            const right = document.querySelector('[data-toggles]').getBoundingClientRect();
+            const tools = document.querySelector('[data-tool-fit]');
+            const { columnGap } = getComputedStyle(tools.parentElement);
+            return [right.left - tools.getBoundingClientRect().right, parseFloat(columnGap)];
+          });
+          assert.ok(Math.abs(between - gap) < 0.6, `${label}: ${between}px beside the toggles`);
           await page.screenshot({ path: out(`${name}-${width}`) });
           const before = await page.locator('.cm-content').first().boundingBox();
           await page.getByRole('button', { name: 'Compendium', exact: true }).click();

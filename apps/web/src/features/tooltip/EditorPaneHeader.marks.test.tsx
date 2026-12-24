@@ -18,7 +18,7 @@ const at = '2026-11-15T00:00:00Z';
 let state: Marks;
 let host: HTMLDivElement;
 let root: Root;
-/** How often the line was measured from the start. */
+/** How often the observer started again, each time with a new measurement. */
 let passes: number;
 const button = (name: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find(
