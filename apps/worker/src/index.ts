@@ -215,9 +215,10 @@ const worker: {
         response = new Response(null, { status: 204 });
       } else {
         const answer = route(request, env);
-        // The page may close meanwhile. A write that has arrived still ends: landed, or refused.
-        // Only an AI draft stops with its page, so that nobody pays for one they cancelled.
-        if (request.method !== 'GET' && !new URL(request.url).pathname.startsWith('/ai/'))
+        // The page may close meanwhile. A write that has arrived still goes on (Cloudflare gives
+        // it 30 more seconds). Only a request to an AI provider stops with its page, so that
+        // nobody pays for one they cancelled.
+        if (request.method !== 'GET' && !new URL(request.url).pathname.startsWith('/ai/relay/'))
           context.waitUntil(answer.catch(() => undefined));
         response = await answer;
       }

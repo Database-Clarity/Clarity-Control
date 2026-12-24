@@ -18,7 +18,10 @@ vi.mock('../api', async (importOriginal) => ({
   save: mocks.save,
 }));
 vi.mock('../session', () => ({ sessionToken: () => 'token-a' }));
-vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
+vi.mock('./SaveSummary', () => ({
+  SaveSummary: ({ issues }: { issues: { message: string }[] }) =>
+    createElement('p', null, issues.map(({ message }) => message).join()),
+}));
 vi.mock('../../features/navigation/ShellOverlay', () => ({
   ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
 }));
@@ -197,7 +200,8 @@ it('ignores a completion after closing and validates a later review', async () =
 it('checks nothing while a save is under way, and checks again when it fails', async () => {
   let fail!: (error: Error) => void;
   mocks.save.mockReturnValue(new Promise((_, reject) => (fail = reject)));
-  mocks.validate.mockResolvedValue([]);
+  const warning = { severity: 'warning', hash: 123, lang: 'en', message: 'Look again', from: 0 };
+  mocks.validate.mockResolvedValue([warning]);
   await act(async () => root.render(createElement(SaveController)));
   const next = { ...unwritten, associated: [{ hash: 30, kind: 'related' as const }] };
   useDraftStore.setState({ drafts: { 123: { base: unwritten, next } } });
@@ -209,6 +213,7 @@ it('checks nothing while a save is under way, and checks again when it fails', a
   const data = editorData();
   await act(async () => useDataStore.setState({ data }));
   expect(mocks.validate).toHaveBeenCalledTimes(before);
+  expect(host.textContent).toContain('Look again');
   expect(saveButton().disabled).toBe(true);
   let complete!: (issues: unknown[]) => void;
   mocks.validate.mockReturnValue(new Promise((resolve) => (complete = resolve)));

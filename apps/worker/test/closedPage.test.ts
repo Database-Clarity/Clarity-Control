@@ -126,13 +126,20 @@ it('writes nothing when the page closes before the whole save has arrived', asyn
   expect(fixture.commits).toHaveLength(0);
 });
 
-it('finishes every kind of write, but lets an AI draft stop with its page', async () => {
+it('finishes every kind of write, but lets a request to an AI provider stop with its page', async () => {
   const kept = async (path: string, method = 'POST') => {
     fixture.pending = [];
     await fixture.request(path, method, method === 'GET' ? undefined : {});
     return fixture.pending.length;
   };
-  for (const path of ['/save', '/save?phase=land', '/save/stage', '/publish', '/batches'])
+  for (const path of [
+    '/save',
+    '/save?phase=land',
+    '/save/stage',
+    '/publish',
+    '/batches',
+    '/ai/proposals',
+  ])
     expect(await kept(path), path).toBe(1);
   expect(await kept('/marks', 'PUT')).toBe(1);
   expect(await kept('/me', 'GET')).toBe(0);

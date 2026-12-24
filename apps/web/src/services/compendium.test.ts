@@ -111,6 +111,18 @@ describe('the Compendium fetched while Save is open', () => {
     expect((await loadCompendiumForSave()).fetchedAt).toBe('at the click');
   });
 
+  it('is not used while the page fetches newer data', async () => {
+    const { loadCompendium, loadCompendiumForSave } = await opened(Promise.resolve(data('ahead')));
+    const refresh = deferred<unknown>();
+    fetchJson.mockReturnValueOnce(refresh.promise);
+    const refreshed = loadCompendium(true);
+    fetchJson.mockResolvedValueOnce(data('at the click'));
+    expect((await loadCompendiumForSave()).fetchedAt).toBe('at the click');
+    refresh.resolve(data('refreshed'));
+    await refreshed;
+    expect((await loadCompendium()).fetchedAt).toBe('at the click');
+  });
+
   it('is fetched again after a failure, and that failure is the one shown', async () => {
     const { loadCompendiumForSave } = await opened(Promise.reject(new Error('offline')));
     fetchJson.mockRejectedValueOnce(new Error('still offline'));

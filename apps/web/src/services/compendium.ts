@@ -104,10 +104,11 @@ export function fetchCompendiumAhead(): () => void {
     void mine.source.then(retireSourceWorker, () => {});
   };
 }
-/** The newest Compendium for a save: the one fetched ahead, unless that was a minute ago. */
+/** The newest Compendium for a save: the one fetched ahead, unless that was a minute ago or the
+ * page has asked for a newer one since. */
 export function loadCompendiumForSave(): Promise<CompendiumData> {
   const mine = ahead;
-  if (!mine || mine.id < applied || Date.now() - mine.at >= 60_000) return loadCompendium(true);
+  if (!mine || mine.id < started || Date.now() - mine.at >= 60_000) return loadCompendium(true);
   ahead = undefined;
   return mine.source.then(
     (tracked) => adopt(mine.id, tracked, mine.at),
