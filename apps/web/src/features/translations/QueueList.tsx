@@ -1,6 +1,9 @@
 import {
+  memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -8,12 +11,13 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigationType } from 'react-router-dom';
+import { mountedRows } from '../../ui/VirtualList';
 import { behindLabel, type QueueRow } from './queue';
+import { settleMs } from './useChangeSizes';
 
 import styles from './TranslationsPage.module.scss';
 
 const defaultRowHeight = 32;
-const overscan = 6;
 
 /**
  * Where each filtered view was left, so Back lands on the same rows. Keyed by the view itself, not
@@ -64,6 +68,92 @@ const queueRowState = (row: QueueRow): RowState => ({
         : undefined,
 });
 
+interface LineProps<Row extends ListRow> {
+  row: Row;
+  index: number;
+  total: number;
+  top: number;
+  selected: boolean;
+  linkTo(row: Row): { to: string; state: unknown };
+  onSelect(key: string): void;
+  onLeave(row: Row, plain: boolean): void;
+  secondary: ((row: Row) => string) | null;
+  rowState(row: Row): RowState;
+  title(row: Row): string;
+  extra?(row: Row): ReactNode;
+}
+
+/** One row at its fixed place: scrolling mounts and drops rows, and redraws none. */
+const Line = memo(function Line<Row extends ListRow>({
+  row,
+  index,
+  total,
+  top,
+  selected,
+  linkTo,
+  onSelect,
+  onLeave,
+  secondary,
+  rowState,
+  title,
+  extra,
+}: LineProps<Row>) {
+  const shown = rowState(row);
+  const detail = extra?.(row);
+  return (
+    <li
+      className={styles.row}
+      data-extra={extra ? '' : undefined}
+      data-single={secondary ? undefined : ''}
+      data-index={index}
+      aria-posinset={index + 1}
+      aria-setsize={total}
+      style={{ top }}
+    >
+      <Link
+        {...linkTo(row)}
+        tabIndex={selected ? 0 : -1}
+        data-selected={selected ? '' : undefined}
+        data-perf-navigation="true"
+        title={title(row)}
+        onFocus={() => onSelect(row.key)}
+        // Safari does not focus a link on click; the opened row is still the one to return to.
+        onClick={(event) =>
+          // A new tab or window (a modified click) is an ordinary visit.
+          onLeave(
+            row,
+            event.button === 0 &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.shiftKey &&
+              !event.altKey,
+          )
+        }
+      >
+        <span className={styles.name}>{row.name}</span>
+        {secondary && (
+          <span className={styles.category} title={secondary(row)}>
+            {secondary(row)}
+          </span>
+        )}
+        <span
+          className={styles.state}
+          data-state={shown.state}
+          data-exported={shown.exported ? '' : undefined}
+          title={shown.title}
+        >
+          {shown.text}
+        </span>
+      </Link>
+      {detail != null && <span className={styles.extra}>{detail}</span>}
+    </li>
+  );
+}) as <Row extends ListRow>(props: LineProps<Row>) => JSX.Element;
+
+const rowCategory = (row: ListRow) => (row as QueueRow).category;
+const currentState = (row: ListRow) => queueRowState(row as QueueRow);
+const rowTitle = (row: ListRow) => `${row.name} · ${row.hash}`;
+
 /**
  * Fixed-height rows in a bounded window: a few dozen DOM rows however long the queue. One tab
  * stop; arrows, Home, End and Page keys move the selection, Enter opens it.
@@ -75,9 +165,9 @@ export function QueueList<Row extends ListRow = QueueRow>({
   restored,
   label,
   signature,
-  secondary = (row) => (row as unknown as QueueRow).category,
-  rowState = (row) => queueRowState(row as unknown as QueueRow),
-  title = (row) => `${row.name} · ${row.hash}`,
+  secondary = rowCategory,
+  rowState = currentState,
+  title = rowTitle,
   extra,
   onVisible,
 }: {
@@ -93,6 +183,7 @@ export function QueueList<Row extends ListRow = QueueRow>({
   /** The row's tooltip text (default: name and hash). */
   title?(row: Row): string;
   extra?(row: Row): ReactNode;
+  /** The rows in view, once the list rests. */
   onVisible?(rows: readonly Row[]): void;
   /** Leave from that queue: the position and row to come back to. */
   restored?: { top: number; selected: string | null };
@@ -182,14 +273,44 @@ export function QueueList<Row extends ListRow = QueueRow>({
   );
 
   const total = rows.length;
-  const start = Math.max(0, Math.floor(viewport.top / rowHeight) - overscan);
-  const end = Math.min(total, Math.ceil((viewport.top + viewport.height) / rowHeight) + overscan);
-  const visibleStart = Math.max(0, Math.floor(viewport.top / rowHeight));
-  const visibleEnd = Math.min(total, Math.ceil((viewport.top + viewport.height) / rowHeight));
+  const offsets = useMemo(
+    () => Float64Array.from({ length: total + 1 }, (_, index) => index * rowHeight),
+    [total, rowHeight],
+  );
+  const { first: start, last: end } = mountedRows(offsets, scrolled.current, viewport.height, true);
+  const resting = useRef<ReturnType<typeof setTimeout>>();
+  const reported = useRef<{ rows: readonly Row[]; from: number; to: number }>();
+  const reportVisible = useCallback(() => {
+    clearTimeout(resting.current);
+    if (!onVisible) return;
+    resting.current = setTimeout(() => {
+      const top = scrolled.current;
+      const from = Math.max(0, Math.floor(top / rowHeight));
+      const to = Math.ceil((top + viewport.height) / rowHeight);
+      // Back on the same rows: reporting them again would restart their size requests.
+      const last = reported.current;
+      if (last?.rows === rows && last.from === from && last.to === to) return;
+      reported.current = { rows, from, to };
+      onVisible(rows.slice(from, to));
+    }, settleMs);
+  }, [onVisible, rows, rowHeight, viewport.height]);
   useEffect(() => {
-    onVisible?.(rows.slice(visibleStart, visibleEnd));
-    return () => onVisible?.([]);
-  }, [rows, visibleStart, visibleEnd, onVisible]);
+    reportVisible();
+    return () => clearTimeout(resting.current);
+  }, [reportVisible]);
+  useEffect(
+    () => () => {
+      reported.current = undefined;
+      onVisible?.([]);
+    },
+    [onVisible],
+  );
+  const latestOpen = useRef(onOpen);
+  latestOpen.current = onOpen;
+  const leave = useCallback((row: Row, plain: boolean) => {
+    opened.current = row.key;
+    if (plain) latestOpen.current?.(row, scrolled.current);
+  }, []);
   const indices: number[] = [];
   for (let index = start; index < end; index++) indices.push(index);
   // The selected row keeps its place in the tab order and focus, even when scrolled away.
@@ -227,11 +348,11 @@ export function QueueList<Row extends ListRow = QueueRow>({
           top < view.top ? top : top + rowHeight - view.height,
         ),
       );
+      scrolled.current = destination;
       flushSync(() => {
         setViewport((previous) => ({ ...previous, top: destination }));
         setSelected(target);
       });
-      scrolled.current = destination;
       host.current!.scrollTop = destination;
     } else setSelected(target);
   };
@@ -260,10 +381,10 @@ export function QueueList<Row extends ListRow = QueueRow>({
         onScroll={(event) => {
           const top = event.currentTarget.scrollTop;
           scrolled.current = top;
-          // Only a change of first row needs a new window; commit it in the scroll turn itself,
-          // so a flick never outruns the rows.
-          if (Math.floor(top / rowHeight) === Math.floor(observed.current.viewport.top / rowHeight))
-            return;
+          reportVisible();
+          const next = mountedRows(offsets, top, viewport.height, true);
+          if (next.first === start && next.last === end) return;
+          // Commit new rows in the scroll turn itself, so a flick never outruns them.
           flushSync(() => setViewport((previous) => ({ ...previous, top })));
         }}
       >
@@ -276,58 +397,22 @@ export function QueueList<Row extends ListRow = QueueRow>({
         >
           {indices.map((index) => {
             const row = rows[index]!;
-            const isSelected = index === kept;
-            const shown = rowState(row);
-            const detail = extra?.(row);
             return (
-              <li
+              <Line
                 key={row.key}
-                className={styles.row}
-                data-extra={extra ? '' : undefined}
-                data-single={secondary ? undefined : ''}
-                data-index={index}
-                aria-posinset={index + 1}
-                aria-setsize={total}
-                style={{ top: index * rowHeight }}
-              >
-                <Link
-                  {...linkTo(row)}
-                  tabIndex={isSelected ? 0 : -1}
-                  data-selected={isSelected ? '' : undefined}
-                  data-perf-navigation="true"
-                  title={title(row)}
-                  onFocus={() => setSelected(index)}
-                  // Safari does not focus a link on click; the opened row is still the one to return to.
-                  onClick={(event) => {
-                    opened.current = row.key;
-                    // A new tab or window (a modified click) is an ordinary visit.
-                    if (
-                      event.button === 0 &&
-                      !event.ctrlKey &&
-                      !event.metaKey &&
-                      !event.shiftKey &&
-                      !event.altKey
-                    )
-                      onOpen?.(row, scrolled.current);
-                  }}
-                >
-                  <span className={styles.name}>{row.name}</span>
-                  {secondary && (
-                    <span className={styles.category} title={secondary(row)}>
-                      {secondary(row)}
-                    </span>
-                  )}
-                  <span
-                    className={styles.state}
-                    data-state={shown.state}
-                    data-exported={shown.exported ? '' : undefined}
-                    title={shown.title}
-                  >
-                    {shown.text}
-                  </span>
-                </Link>
-                {detail != null && <span className={styles.extra}>{detail}</span>}
-              </li>
+                row={row}
+                index={index}
+                total={total}
+                top={index * rowHeight}
+                selected={index === kept}
+                linkTo={linkTo}
+                onSelect={setSelectedId}
+                onLeave={leave}
+                secondary={secondary}
+                rowState={rowState}
+                title={title}
+                extra={extra}
+              />
             );
           })}
         </ul>
