@@ -60,7 +60,7 @@ export function TranslationBannerView({
       data-level={update ? (update.exportedInEnglish ? 'published' : 'behind') : undefined}
       data-action={Boolean(onConfirm || onUndo) || undefined}
     >
-      <p role="status" className={styles.message} title={full}>
+      <p role="status" className={styles.message} title={full} data-entry-text>
         <span className={styles.full}>{full}</span>
         <span className={styles.short}>{short}</span>
         <span className={styles.narrow}>

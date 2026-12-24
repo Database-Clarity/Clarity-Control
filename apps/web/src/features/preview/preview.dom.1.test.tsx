@@ -782,7 +782,7 @@ describe('PreviewColumn', () => {
     }
   });
 
-  it('keeps the shown text through the urgent frame of a step, and never shows a skipped one', async () => {
+  it('keeps the shown text in place but hidden through the urgent frame of a step, and never shows a skipped one', async () => {
     const painted = vi.fn();
     const step = (hash: number, baseText: string) =>
       flushSync(() =>
@@ -805,7 +805,10 @@ describe('PreviewColumn', () => {
       );
     const shown = () => host.querySelector('[class*="description"]')?.textContent;
     const busy = () => host.querySelector('section[data-tooltip-hash]')?.getAttribute('aria-busy');
+    const hidden = () =>
+      host.querySelector('[data-other-entry] [class*="description"][data-entry-text]') !== null;
     await render({ hash: 10, baseText: 'Previous content', enhanced: [], mode: 'base' });
+    expect(hidden()).toBe(false);
     // Every text the page holds at any time, also between two renders.
     const seen = new Set<string | null | undefined>();
     const watch = new MutationObserver(() => seen.add(shown()));
@@ -813,12 +816,14 @@ describe('PreviewColumn', () => {
     await act(async () => {
       step(11, 'Skipped content');
       expect(shown()).toBe('Previous content');
+      expect(hidden()).toBe(true);
       expect(busy()).toBe('true');
       step(12, 'Newest content');
       expect(shown()).toBe('Previous content');
       expect(painted).not.toHaveBeenCalled();
     });
     expect(shown()).toBe('Newest content');
+    expect(hidden()).toBe(false);
     expect(busy()).toBeNull();
     await act(async () => vi.waitFor(() => expect(painted).toHaveBeenCalledWith(12)));
     expect(painted).not.toHaveBeenCalledWith(11);

@@ -43,7 +43,7 @@ export function RightPane({
       aria-busy={busy || undefined}
     >
       {header}
-      <div className={styles.body} ref={bodyRef} data-entry-body={entryText || undefined}>
+      <div className={styles.body} ref={bodyRef} data-entry-text={entryText || undefined}>
         {children}
       </div>
     </aside>

@@ -77,7 +77,6 @@ export function TranslationSource({
   return (
     <RightPane
       label="English source"
-      entryText
       header={
         <RightPaneHeader title="English">
           {diff && (
@@ -103,7 +102,7 @@ export function TranslationSource({
       {!showChanges && text && (
         // Its own row under the header: the header also holds the pane tabs, and a 384px pane
         // cannot fit both (visual review 2026-11-14).
-        <div className={styles.englishBar} data-entry-controls>
+        <div className={styles.englishBar}>
           <Segmented<PreviewMode>
             label="English version"
             value={version}
@@ -144,7 +143,7 @@ export function TranslationSource({
           {content}
         </NumberEnglishSource>
       ) : (
-        content()
+        <div data-entry-text>{content()}</div>
       )}
     </RightPane>
   );
