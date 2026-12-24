@@ -1,0 +1,1 @@
+const r="https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database/editor-data-bundle/report-items.json";let a;async function e(){const t=await fetch(r,{cache:"no-cache"});return new Response(await t.arrayBuffer(),t)}function o(){a=e(),a.catch(()=>{})}function n(){const t=a??e();return a=void 0,t}export{o as a,n as r};

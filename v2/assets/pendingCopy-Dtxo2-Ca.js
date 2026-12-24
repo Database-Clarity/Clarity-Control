@@ -1,1 +1,0 @@
-const i="The saved Compendium copy is still loading.",e=n=>({plain:i,runs:[{text:i}],pendingCopy:n}),s=n=>n!==void 0&&"pendingCopy"in n.snapshot;function o(n){if(typeof n=="string"&&n.includes('"pendingCopy":'))throw new Error("The saved Compendium copies are still loading, so nothing was sent. Try again in a moment.")}export{o as a,s as i,e as p};
