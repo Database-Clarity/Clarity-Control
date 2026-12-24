@@ -513,6 +513,25 @@ describe('Unsaved work in Management', () => {
   const alerts = () =>
     [...document.querySelectorAll('[role=alert]')].map((item) => item.textContent).join(' ');
 
+  it('says in the form, by its buttons, that a snippet was not saved', async () => {
+    vi.mocked(snippetsApi.saveTeamSnippet).mockRejectedValue(new Error('Not today'));
+    await mount('/management/snippets');
+    await click('Edit Editor note');
+    await type(field('Text'), '// changed');
+    await click('Save changes');
+    const alert = document.querySelector('[role=alert]');
+    expect(alert?.textContent).toContain('Not today');
+    expect(document.querySelector('form [role=alert] + div [data-save]')).not.toBeNull();
+    // The list's own actions still answer above the list.
+    await click('Add the starter snippets');
+    expect(alerts()).toContain('Not today');
+    expect(document.querySelector('form [role=alert]')).toBeNull();
+    // Closed, the form takes its message along.
+    await click('Save changes');
+    await click('Cancel');
+    expect(document.querySelector('[role=alert]')).toBeNull();
+  });
+
   it('Reload after a snippet conflict keeps the text and shows the newer version', async () => {
     vi.mocked(snippetsApi.saveTeamSnippet).mockRejectedValue(conflict());
     await mount('/management/snippets');
@@ -605,6 +624,43 @@ describe('Unsaved work in Management', () => {
     await click('Add person');
     await act(async () => fail());
     expect(alerts()).toContain('Neu was not added. Offline');
+  });
+
+  it('asks before leaving while a person is still being looked up', async () => {
+    let found!: (account: { id: number; login: string }) => void;
+    let fail!: () => void;
+    vi.mocked(permissionsApi.resolveGitHubLogin).mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          found = resolve;
+          fail = () => reject(new Error('Offline'));
+        }),
+    );
+    await mount('/management/team');
+    const add = async () => {
+      await click('Add person');
+      const login = document.querySelector<HTMLInputElement>('input[aria-label="GitHub login"]')!;
+      await type(login, 'Neu');
+      await click('Trial editor');
+      await act(async () => login.form!.requestSubmit());
+    };
+    await add();
+    expect(unloadAsks()).toBe(true);
+    await click('Translations');
+    expect(dialog()?.textContent).toContain('1 unsaved permission change');
+    expect(path()).toBe('/management/team');
+    // Nobody was found: nothing is left to lose.
+    await act(async () => fail());
+    expect(dialog()).toBeNull();
+    expect(unloadAsks()).toBe(false);
+    await click('Add person');
+    await add();
+    await click('Translations');
+    // The answer comes under the question, which stays: the person is a change now.
+    await act(async () => found({ id: 9, login: 'Neu' }));
+    expect(dialog()?.textContent).toContain('1 unsaved permission change');
+    await click('Stay');
+    expect(people()).toContain('Neu');
   });
 
   it('signing out asks before it drops a form or permission changes', async () => {

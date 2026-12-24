@@ -146,6 +146,10 @@ export function EditorPaneHeader({
   );
 }
 
+/** An entry's marks go with its text (TooltipPage.module.scss); "Marks" alone is every entry's. */
+const marksClass = (count: number) =>
+  count ? `${styles.ghost} ${styles.entryControl}` : styles.ghost;
+
 function RawMarkupButton({ control }: { control: RawMarkupControl | null }) {
   return (
     <button {...rawButton(control)} className={styles.ghost}>
@@ -392,7 +396,12 @@ function DesktopToolRow({
   const inMore = new Set(tools.filter((tool) => fit.names.includes(tool)));
   const marksCount = inMore.delete('marksLabels') || !!activeOverride;
   const marksControl = marksShown && markHash !== undefined && (
-    <MarksControl hash={markHash} language={lang} className={styles.ghost} compact={marksCount} />
+    <MarksControl
+      hash={markHash}
+      language={lang}
+      className={marksClass(marked.length)}
+      compact={marksCount}
+    />
   );
   const markupWords = (
     // One flex item: the button's gap must not land between the two words.
@@ -676,9 +685,9 @@ function PhoneToolRow({
   loading,
 }: Parameters<typeof EditorPaneHeader>[0]) {
   const reserveDraft = reserve || (!!activeOverride && !reason);
-  const { shown: marksShown } = useHeaderMarks(markHash, lang);
+  const { marks: marked, shown: marksShown } = useHeaderMarks(markHash, lang);
   const marksControl = marksShown && markHash !== undefined && (
-    <MarksControl hash={markHash} language={lang} className={styles.ghost} compact />
+    <MarksControl hash={markHash} language={lang} className={marksClass(marked.length)} compact />
   );
   return (
     <>

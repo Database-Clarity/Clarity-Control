@@ -29,6 +29,7 @@ import {
   afterReload,
   blankSnippet as blank,
   ChangedNotice,
+  NoticeLine,
   deletedMessage,
   draftOf,
   SnippetFields,
@@ -202,7 +203,7 @@ function TeamList({
   );
   const chosen = copyable.find((entry) => entry.snippet.id === source) ?? copyable[0];
 
-  async function run(action: () => Promise<void>, done: string) {
+  async function run(action: () => Promise<void>, done: string, inForm = false) {
     setBusy(true);
     setNotice(null);
     try {
@@ -213,8 +214,8 @@ function TeamList({
     } catch (error) {
       setNotice(
         error instanceof SnippetConflictError
-          ? { text: conflictMessage, kind: 'conflict' }
-          : { text: saveError(error), kind: 'error' },
+          ? { text: conflictMessage, kind: 'conflict', inForm }
+          : { text: saveError(error), kind: 'error', inForm },
       );
       return false;
     } finally {
@@ -252,6 +253,7 @@ function TeamList({
     const ok = await run(
       () => write(editing === 'new' ? null : editing, next),
       editing === 'new' ? `Saved “${next.label}”.` : `Updated “${next.label}”.`,
+      true,
     );
     if (ok) {
       setEditing(null);
@@ -288,6 +290,7 @@ function TeamList({
           }}
         />
         <ChangedNotice changed={changed} />
+        {notice?.inForm && <NoticeLine notice={notice} onReload={() => void reload()} />}
         <div className={styles.actions}>
           <button type="submit" data-primary data-save disabled={busy}>
             {busy && !notice ? 'Saving…' : editing === 'new' ? 'Save snippet' : 'Save changes'}
@@ -312,7 +315,7 @@ function TeamList({
                   aria-label={`Delete “${editing.label}”`}
                   disabled={busy}
                   onClick={() =>
-                    void run(() => write(editing, null), `Deleted “${editing.label}”.`).then(
+                    void run(() => write(editing, null), `Deleted “${editing.label}”.`, true).then(
                       (ok) => {
                         if (!ok) return;
                         setEditing(null);
@@ -405,19 +408,7 @@ function TeamList({
           New snippet
         </button>
       </div>
-      {notice &&
-        (notice.kind === 'done' ? (
-          <p className={styles.notice} role="status">
-            {notice.text}
-          </p>
-        ) : (
-          <InlineAlert
-            retryLabel="Reload"
-            onRetry={notice.kind === 'conflict' ? () => void reload() : undefined}
-          >
-            {plainError(notice.text)}
-          </InlineAlert>
-        ))}
+      {notice && !notice.inForm && <NoticeLine notice={notice} onReload={() => void reload()} />}
       {loadError && (
         <InlineAlert onRetry={() => void reload()}>{plainError(loadError)}</InlineAlert>
       )}

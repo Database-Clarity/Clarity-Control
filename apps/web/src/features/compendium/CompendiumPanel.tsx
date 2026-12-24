@@ -109,6 +109,7 @@ function PaneDisplay({
   bodyHash,
   loading = false,
   skeleton,
+  skeletonHash,
   lockHeader,
 }: {
   pane: ReturnType<typeof RightPane>;
@@ -116,6 +117,8 @@ function PaneDisplay({
   bodyHash?: number;
   loading?: boolean;
   skeleton?: ReactNode;
+  /** The entry the skeleton was made for: it follows a flick later than the finder does. */
+  skeletonHash?: number;
   lockHeader?: () => ReactNode;
 }) {
   const published = useSteppingActivity((state) => steppingTargetHash(state.target));
@@ -146,7 +149,12 @@ function PaneDisplay({
       <>
         {sheet}
         <SkeletonStatus>Loading Compendium…</SkeletonStatus>
-        {skeleton}
+        <div
+          style={{ display: 'contents' }}
+          data-other-entry={skeletonHash !== current || undefined}
+        >
+          {skeleton}
+        </div>
       </>
     ) : (
       sheet
@@ -1022,6 +1030,7 @@ const PaneContents = memo(function PaneContents({
       target={target}
       bodyHash={previous?.hash}
       loading
+      skeletonHash={pendingBase.hash}
       skeleton={
         showSkeleton && (
           <CompendiumPaneSkeleton

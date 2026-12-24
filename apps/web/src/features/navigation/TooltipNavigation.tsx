@@ -757,11 +757,13 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     pathname: location.pathname,
     search: location.search,
     state: location.state as unknown,
+    key: location.key,
   });
   current.current = {
     pathname: location.pathname,
     search: location.search,
     state: location.state as unknown,
+    key: location.key,
   };
   // Stepping lands plain paths; a route a worklist gesture stepped to keeps its queue visit in the
   // history entry's state. The first route of a gesture adds its history entry (stepping.replaces).
@@ -805,6 +807,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const openRef = useRef(open);
   openRef.current = open;
   const leftState = useRef<unknown>(null);
+  const goingBack = useRef<ReturnType<typeof setTimeout>>();
   const [stepping] = useState(() =>
     createStepping(
       (target, options) => {
@@ -842,15 +845,25 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
             },
           }
         : undefined,
-      // Only where both entries are the same: a list step back onto a queue's item is not. And not
-      // under a dialog, which Back closes (the phone's finder, Settings, Worklists).
+      // Only where both entries are the same: a list step back onto a queue's item is not. Back
+      // closes a dialog (the phone's finder, Settings, Worklists), so an open one is waited for.
       () => {
-        if (
-          JSON.stringify(leftState.current) === JSON.stringify(current.current.state ?? null) &&
-          !workspaceShortcutsBlocked(new Event('stepping')) &&
-          !document.querySelector('[role="dialog"]:not([hidden] *)')
-        )
-          navigateRef.current(-1);
+        const { key } = current.current;
+        const back = () => {
+          if (
+            stepping.target ||
+            current.current.key !== key ||
+            JSON.stringify(leftState.current) !== JSON.stringify(current.current.state ?? null)
+          )
+            return;
+          if (
+            workspaceShortcutsBlocked(new Event('stepping')) ||
+            document.querySelector('[role="dialog"]:not([hidden] *)')
+          )
+            goingBack.current = setTimeout(back, 1000);
+          else navigateRef.current(-1);
+        };
+        back();
       },
     ),
   );
@@ -1256,6 +1269,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       stopWatching();
       stopEnding();
       stepping.cancel();
+      clearTimeout(goingBack.current);
     };
   }, [stepping, wheelStepper, selecting]);
 

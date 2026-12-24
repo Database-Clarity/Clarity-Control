@@ -113,10 +113,13 @@ it('keeps the compact Marks popover open with Undo when its only mark is resolve
   // The names did not fit: the line shows the count, and More holds nothing.
   const trigger = button('Entry marks')!;
   expect(trigger.textContent).toBe('Marks (1)');
+  // Goes with this entry's text while a step names the next one; "Marks" alone is every entry's.
+  expect(trigger.matches('[class*="entryControl"]')).toBe(true);
   expect(button('More editor tools')).toBeUndefined();
   await click(trigger);
   await click(button('Resolve Compendium contradiction'));
   expect(useMarksStore.getState().index.get(42)).toBeUndefined();
+  expect(trigger.matches('[class*="entryControl"]')).toBe(false);
   // Still open, in place, with Undo (the control was not remounted into More).
   expect(document.querySelector('[data-entry-marks-popup] [data-resolved]')).not.toBeNull();
   expect(button('More editor tools')).toBeUndefined();

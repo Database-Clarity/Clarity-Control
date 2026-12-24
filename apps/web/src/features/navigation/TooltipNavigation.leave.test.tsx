@@ -340,8 +340,26 @@ describe('the history within a second of a step', () => {
     expect(route()).toBe('/t/102');
   });
 
+  it('an entry opened from a dialog after such a gesture stays open', async () => {
+    await mount('/t/100');
+    await shiftWheel();
+    await shiftWheel(-100);
+    await click(
+      [...document.querySelectorAll('button')].find((b) => b.textContent === 'Worklists'),
+    );
+    await wait(1200);
+    await act(async () => router.navigate('/t/102'));
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await wait(2200);
+    expect(document.querySelector('[role="dialog"][aria-label="Worklists"]')).toBeNull();
+    expect(route()).toBe('/t/102');
+  });
+
   it('a step back to where the gesture began closes nothing opened meanwhile', async () => {
-    await mount();
+    await mount('/t/102');
+    await act(async () => router.navigate('/t/100'));
     await shiftWheel();
     await shiftWheel(-100);
     const key = router.state.location.key;
@@ -352,6 +370,16 @@ describe('the history within a second of a step', () => {
     // A popover closes when the page goes back, so the page must not.
     expect(document.querySelector('[role="dialog"][aria-label="Worklists"]')).not.toBeNull();
     expect(router.state.location.key).toBe(key);
+    // Once it is closed, the second entry goes, so one Back leaves.
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await wait(1200);
+    expect(document.querySelector('[role="dialog"][aria-label="Worklists"]')).toBeNull();
+    expect(router.state.location.key).not.toBe(key);
+    expect(route()).toBe('/t/100');
+    await back();
+    expect(route()).toBe('/t/102');
   });
 });
 

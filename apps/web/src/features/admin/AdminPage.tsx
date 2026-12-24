@@ -41,6 +41,8 @@ export interface PermissionsDraft {
   set(next: Permissions): void;
   /** Adds a person looked up on GitHub; during a save or a reload it waits for the end of it. */
   add(id: string, access: Access): void;
+  /** A GitHub lookup starts or has ended: the person is an unsaved change all the while. */
+  lookup(running: boolean): void;
   /** AI grants as loaded and as edited; undefined when the Worker does not send them yet. */
   grants?: AiGrants;
   originalGrants?: AiGrants;
@@ -68,6 +70,7 @@ export function AdminPage() {
   const kept = useRef<{ base: Edited; mine: Edited } | null>(null);
   /** People whose GitHub lookup has ended, not in `config` yet. */
   const [added, setAdded] = useState<{ id: string; access: Access }[]>([]);
+  const [lookups, setLookups] = useState(0);
   const permitted = user?.role === 'maintainer';
   useEffect(() => {
     if (!permitted || !apiUrl) return;
@@ -123,12 +126,14 @@ export function AdminPage() {
           grants && aiGrants(config, grants),
         )
       : 0;
+  // With the people still being looked up, or waiting for the end of a save.
+  const unsaved = changes + lookups + added.length;
   // Leaving Management with unsaved permission edits asks first (owner 2026-11-30); its own
   // sections keep that draft, but an open Marks or Snippets form only stays in its section. A tab
   // close or reload gets the browser's prompt.
   useEffect(() => {
-    const permissionWork = changes
-      ? `${changes} unsaved permission ${changes === 1 ? 'change' : 'changes'}`
+    const permissionWork = unsaved
+      ? `${unsaved} unsaved permission ${unsaved === 1 ? 'change' : 'changes'}`
       : null;
     // Signed out, the page shows none of it.
     if (!permitted || (!permissionWork && !formWork)) return;
@@ -151,7 +156,7 @@ export function AdminPage() {
       setUnsavedWork(null);
       window.removeEventListener('beforeunload', beforeUnload);
     };
-  }, [permitted, changes, formWork, section]);
+  }, [permitted, unsaved, formWork, section]);
 
   // Reading the same sign-in again keeps the page, with whatever is being typed in it.
   const checking = authLoading && !user;
@@ -282,6 +287,7 @@ export function AdminPage() {
             setNotice(null);
           },
           add: (id, access) => setAdded((people) => [...people, { id, access }]),
+          lookup: (running) => setLookups((count) => count + (running ? 1 : -1)),
           grants,
           originalGrants: loadedGrants?.users,
           setGrant: (id, granted) => {

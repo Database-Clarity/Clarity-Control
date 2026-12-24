@@ -19,6 +19,7 @@ import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
 import {
   afterReload,
   ChangedNotice,
+  NoticeLine,
   deletedMessage,
   draftOf,
   sameDraft,
@@ -233,10 +234,11 @@ export function SnippetWords({
       invalidateSnippetCatalogue();
     } catch (error) {
       setFocus(retry);
+      const inForm = retry === '[data-save]';
       setNotice(
         error instanceof SnippetConflictError
-          ? { text: conflictMessage, kind: 'conflict' }
-          : { text: saveError(error), kind: 'error' },
+          ? { text: conflictMessage, kind: 'conflict', inForm }
+          : { text: saveError(error), kind: 'error', inForm },
       );
     } finally {
       setBusy(false);
@@ -306,19 +308,7 @@ export function SnippetWords({
         words; snippets without a current translation show in English, marked EN. Change only the
         words: tags, fields, references, names, and line breaks stay as in English.
       </p>
-      {notice &&
-        (notice.kind === 'done' ? (
-          <p className={styles.notice} role="status">
-            {notice.text}
-          </p>
-        ) : (
-          <InlineAlert
-            retryLabel="Reload"
-            onRetry={notice.kind === 'conflict' ? () => void reload() : undefined}
-          >
-            {plainError(notice.text)}
-          </InlineAlert>
-        ))}
+      {notice && !notice.inForm && <NoticeLine notice={notice} onReload={() => void reload()} />}
       {loadError && (
         <InlineAlert onRetry={() => void reload()}>{plainError(loadError)}</InlineAlert>
       )}
@@ -369,6 +359,9 @@ export function SnippetWords({
                         }}
                       />
                       <ChangedNotice changed={changed} />
+                      {notice?.inForm && (
+                        <NoticeLine notice={notice} onReload={() => void reload()} />
+                      )}
                       <div className={styles.actions}>
                         <button type="submit" data-primary data-save disabled={busy}>
                           {busy && !notice ? 'Saving…' : 'Save translation'}
