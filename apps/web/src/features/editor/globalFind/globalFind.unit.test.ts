@@ -184,6 +184,23 @@ it('reads only what changed again, and always finds the newest text', async () =
   expect(await find('four')).toEqual([]);
   useDraftStore.setState({ drafts: {} });
   expect(await find('four')).toEqual(['Entry 4']);
+
+  // A pass cut short: it read a draft that is gone again before the next one starts.
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 5));
+  read = [];
+  useDraftStore.setState({
+    drafts: {
+      4: { base: saved[4], next: written(4, 'cut short') },
+      6: { base: written(6, 'six'), next: written(6, 'never read') },
+    },
+  });
+  while (!read.length) await vi.advanceTimersByTimeAsync(1);
+  expect(read).toEqual([4]);
+  useDraftStore.setState({ drafts: {} });
+  expect(await find('cut short')).toEqual([]);
+  expect(await find('four')).toEqual(['Entry 4']);
+  clock.mockRestore();
   client.destroy();
 });
 
