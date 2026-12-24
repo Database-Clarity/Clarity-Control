@@ -378,7 +378,7 @@ it('retains skipped content, paints the latest admitted document, and completes 
   expect(host.querySelector('article[aria-busy=true]')).toBeNull();
 });
 
-it('shows the document of a jump in the frame after its name, with one render of the page', async () => {
+it('shows the text of a jump right after its name has painted, with one render of the page', async () => {
   vi.useFakeTimers();
   useDataStore.setState({
     data: {
@@ -398,10 +398,10 @@ it('shows the document of a jump in the frame after its name, with one render of
   expect(host.querySelector('article[aria-busy=true]')).not.toBeNull();
   expect(host.querySelector('[data-compendium]')?.getAttribute('data-stepping')).toBe('true');
   expect(pageRenders.calls).toHaveLength(0);
-  // The first frame paints the name; the second brings the text.
-  await act(async () => vi.advanceTimersByTimeAsync(16));
+  // The first frame paints the name; the text comes right after that paint.
+  await act(async () => vi.advanceTimersToNextFrame());
   expect(editors()[0].textContent).toBe(BASE);
-  await act(async () => vi.advanceTimersByTimeAsync(16));
+  await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(editors()[0].textContent).toBe('Next text');
   expect(host.querySelector('article[aria-busy=true]')).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(200));

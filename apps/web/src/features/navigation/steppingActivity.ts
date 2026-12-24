@@ -216,8 +216,8 @@ export function settleStepping() {
 
 /**
  * One deliberate jump to another entry, as a choice in the finder. The header names it in this
- * update; once that has painted, its document and panels follow in one commit.
- * `navigate` must land the route at once (`flushSync`), or the document would wait for a transition.
+ * update; as soon as that has painted, its text and the panels follow in one commit.
+ * `navigate` must land the route at once (`flushSync`), or the text would wait for a transition.
  */
 export function jumpTo(target: string, navigate: () => void) {
   flushSync(() => {
@@ -227,9 +227,10 @@ export function jumpTo(target: string, navigate: () => void) {
   });
   pulseStepping();
   cancelActivityFrame();
-  // The first frame paints the header, the second shows the rest.
   activityFrame = requestAnimationFrame(() => {
-    activityFrame = requestAnimationFrame(settleStepping);
+    activityFrame = undefined;
+    // A timer started in a frame runs after that frame's paint.
+    if (!holds.size) armQuiet(0);
   });
 }
 
