@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import type { Plugin } from 'vite';
 
 const hash = (text: string) => createHash('sha256').update(text).digest('base64url').slice(0, 8);
@@ -34,17 +34,18 @@ export function stableImports(): Plugin {
         if (chunk.type !== 'chunk') continue;
         const modules = chunk.moduleIds.map((id) => relative(root, id).replaceAll('\\', '/'));
         const own = hash([chunk.facadeModuleId ? 'entry' : '', ...modules.sort()].join('\n'));
-        stable.set(chunk.fileName.split('/').pop()!, `${chunk.name}.${own}.js`);
+        stable.set(basename(chunk.fileName), `${chunk.name}.${own}.js`);
       }
       if (new Set(stable.values()).size < stable.size)
         this.error('Two files share a lasting name.');
       const rename = (text: string, names: ReadonlyMap<string, string>) =>
         text.replace(/[\w.-]+\.js\b/g, (name) => names.get(name) ?? name);
 
+      const files = Object.values(bundle);
       const final = new Map<string, string>();
-      const imports: Record<string, string> = {};
-      for (const { fileName } of Object.values(bundle)) {
-        const file = fileName.split('/').pop()!;
+      const imports: [lasting: string, file: string][] = [];
+      for (const { fileName } of files) {
+        const file = basename(fileName);
         const lasting = stable.get(file);
         if (!lasting) continue;
         const path = join(dir!, fileName);
@@ -55,15 +56,20 @@ export function stableImports(): Plugin {
         writeFileSync(path, code);
         renameSync(path, join(dirname(path), name));
         final.set(file, name);
-        imports[`./${dirname(fileName)}/${lasting}`] = `./${dirname(fileName)}/${name}`;
+        imports.push([`${dirname(fileName)}/${lasting}`, `${dirname(fileName)}/${name}`]);
       }
-      const page = join(dir!, 'index.html');
-      const map = `<script type="importmap">${JSON.stringify({ imports })}</script>\n    `;
-      // Browsers read the map only before the first module.
-      writeFileSync(
-        page,
-        rename(readFileSync(page, 'utf8'), final).replace('<script', `${map}<script`),
-      );
+      for (const { fileName } of files) {
+        if (!fileName.endsWith('.html')) continue;
+        const up = '../'.repeat(fileName.split('/').length - 1) || './';
+        const map = Object.fromEntries(imports.map((pair) => pair.map((file) => up + file)));
+        const page = rename(readFileSync(join(dir!, fileName), 'utf8'), final);
+        // Browsers read the map only before the first module.
+        const script = `<script type="importmap">${JSON.stringify({ imports: map })}</script>`;
+        writeFileSync(
+          join(dir!, fileName),
+          page.replace('<script', () => `${script}\n    <script`),
+        );
+      }
     },
   };
 }
