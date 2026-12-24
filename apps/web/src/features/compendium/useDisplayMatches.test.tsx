@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useEffect, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { flushSync } from 'react-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Drafts } from '../../services/draftStorage';
 import { guidedFixture } from '../../../test/guided-fixture';
 import { bundleUrl } from '../../services/bundle';
@@ -359,4 +360,73 @@ it('keeps factual review content through local link edits while withholding old 
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+describe('matches that arrive between renders', () => {
+  type Shown = ReturnType<typeof useDisplayMatches>;
+  /** One part of the page has asked for the matches; `arrive` is the moment they reach the page. */
+  async function asked(userId: string) {
+    vi.stubEnv('DEV', false);
+    vi.stubGlobal('localStorage', { getItem: () => null });
+    const idle: IdleRequestCallback[] = [];
+    vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback) => idle.push(callback));
+    vi.stubGlobal('cancelIdleCallback', () => undefined);
+    const f = guidedFixture();
+    const value = { matches: new Map(), decisions: new Map() };
+    calls.display.mockReset().mockResolvedValue(value);
+    const heard = vi.fn();
+    let resize!: (width: number) => void;
+    const seen: Record<string, Shown> = {};
+    function Part({ name, onLayout }: { name: string; onLayout?: () => void }) {
+      const [, setWidth] = useState(384);
+      if (name === 'header') resize = setWidth;
+      const shown = useDisplayMatches(f.editor, f.source, {}, userId);
+      seen[name] = shown;
+      const { loading } = shown;
+      useEffect(() => {
+        if (!loading) heard(name);
+      }, [name, loading]);
+      useLayoutEffect(() => onLayout?.(), [onLayout]);
+      return null;
+    }
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(<Part key="header" name="header" />));
+    expect(seen.header.loading).toBe(true);
+    const arrive = () => idle.splice(0).forEach((run) => run({} as IdleDeadline));
+    return { root, Part, seen, heard, value, arrive, resize: () => resize };
+  }
+
+  it('shows them in a part of the page that rendered just before', async () => {
+    const { root, Part, seen, value, arrive } = await asked('between-render-and-effect');
+    try {
+      // The pane has rendered without them; its effect, which runs after this, finds them there.
+      await act(async () =>
+        root.render([
+          <Part key="header" name="header" />,
+          <Part key="pane" name="pane" onLayout={arrive} />,
+        ]),
+      );
+      expect(seen.header.prepared).toBe(value);
+      expect(seen.pane).toMatchObject({ loading: false, prepared: value });
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it('tells what waits for them, also after a render that changes nothing', async () => {
+    const { root, seen, heard, arrive, resize } = await asked('dropped-render');
+    try {
+      await act(async () => {
+        arrive();
+        flushSync(() => {
+          resize()(400);
+          resize()(384);
+        });
+      });
+      expect(seen.header.loading).toBe(false);
+      expect(heard).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
 });
