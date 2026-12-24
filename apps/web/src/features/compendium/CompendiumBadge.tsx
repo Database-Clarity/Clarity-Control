@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useDataStore } from '../../stores/data';
 import { useCompendiumStore } from './store';
 import { prepareCompendiumChanges, preparedCompendiumCount } from './tracking';
-import { useDisplayMatches } from './useDisplayMatches';
+import { useDisplayMatches, useDraftEvidence } from './useDisplayMatches';
 import { useDraftStore } from '../../stores/drafts';
 import { useAuthStore } from '../../stores/auth';
 import { groupManifestItems } from './manifestItems';
@@ -76,15 +76,15 @@ export function useCompendiumCount(loads = true): CompendiumCount {
 }
 
 /**
- * Speculative review preparation subscribes to drafts. Callers of useCompendiumCount render
- * it beside their content, so a keystroke re-renders this null component, not the header.
+ * Speculative review preparation. Callers of useCompendiumCount render it beside their content,
+ * so a change of the matching re-renders this null component, not the header.
  */
 export function CompendiumWarmup() {
   const editor = useDataStore((state) => state.data);
   const data = useCompendiumStore((state) => state.data);
-  const drafts = useDraftStore((state) => state.drafts);
+  const evidence = useDraftEvidence(editor);
   const userId = useAuthStore((state) => state.user?.id);
-  const { prepared } = useDisplayMatches(editor, data, drafts, userId);
+  const { prepared } = useDisplayMatches(editor, data, evidence, userId);
   useEffect(() => {
     if (!editor || !data || !prepared) return;
     // Prepare the entire review model fairly, regardless of viewport, selection or route.

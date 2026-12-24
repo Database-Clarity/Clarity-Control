@@ -8,7 +8,7 @@ import { bundleUrl } from '../../services/bundle';
 import { compendiumDataUrl } from '../../services/compendium';
 import { emptyProgress, reviewStorageKey } from './reviewProgress';
 import { notifyCompendiumInputs } from './inputEvents';
-import { useDisplayMatches } from './useDisplayMatches';
+import { draftEvidence, useDisplayMatches } from './useDisplayMatches';
 import * as sourceService from '../../services/compendium';
 
 const calls = vi.hoisted(() => ({ display: vi.fn(), prioritize: vi.fn(), prewarm: vi.fn() }));
@@ -61,7 +61,7 @@ it.each(['linked', 'custom'] as const)(
     const drafts = { [base.hash]: { base, next } };
     calls.display.mockReset().mockReturnValue(new Promise(() => undefined));
     function Probe({ data, drafts }: { data: typeof editor; drafts: Drafts }) {
-      useDisplayMatches(data, f.source, drafts, `first-metadata-${kind}`);
+      useDisplayMatches(data, f.source, draftEvidence(data, drafts), `first-metadata-${kind}`);
       return null;
     }
     const root = createRoot(document.createElement('div'));
@@ -115,7 +115,7 @@ it('publishes a priority reply from idle and cancels stale queued publications',
   calls.display.mockReset().mockReturnValue(new Promise(() => undefined));
   let latest: ReturnType<typeof useDisplayMatches>;
   function Probe({ hash }: { hash: number }) {
-    latest = useDisplayMatches(f.editor, f.source, {}, 'idle-priority', hash);
+    latest = useDisplayMatches(f.editor, f.source, draftEvidence(f.editor, {}), 'idle-priority', hash);
     return null;
   }
   const root = createRoot(document.createElement('div'));
@@ -162,7 +162,7 @@ it('holds priority and full results through editor input until a quiet idle gap'
   );
   let latest: ReturnType<typeof useDisplayMatches>;
   function Probe() {
-    latest = useDisplayMatches(f.editor, f.source, {}, 'typing-quiet', 100);
+    latest = useDisplayMatches(f.editor, f.source, draftEvidence(f.editor, {}), 'typing-quiet', 100);
     return null;
   }
   const editor = document.createElement('div');
@@ -223,7 +223,7 @@ it('queues the current tooltip before source hydration and publishes only after 
   calls.display.mockReset().mockReturnValue(new Promise(() => undefined));
   let latest: ReturnType<typeof useDisplayMatches>;
   function Probe({ source }: { source: typeof f.source | null }) {
-    latest = useDisplayMatches(f.editor, source, {}, 'early-intent', 100);
+    latest = useDisplayMatches(f.editor, source, draftEvidence(f.editor, {}), 'early-intent', 100);
     return null;
   }
   const host = document.createElement('div');
@@ -262,7 +262,7 @@ it('reuses content through typing/focus and withholds old matches when local dec
   calls.display.mockReset().mockResolvedValue(first);
   let latest: ReturnType<typeof useDisplayMatches>;
   function Probe({ drafts }: { drafts: Drafts }) {
-    latest = useDisplayMatches(fixture.editor, fixture.source, drafts, 'content-regression');
+    latest = useDisplayMatches(fixture.editor, fixture.source, draftEvidence(fixture.editor, drafts), 'content-regression');
     return null;
   }
   const host = document.createElement('div');
@@ -326,7 +326,7 @@ it('keeps factual review content through local link edits while withholding old 
   calls.display.mockReset().mockResolvedValue(first);
   let latest: ReturnType<typeof useDisplayMatches>;
   function Probe({ drafts }: { drafts: Drafts }) {
-    latest = useDisplayMatches(fixture.editor, fixture.source, drafts, 'local-link-regression');
+    latest = useDisplayMatches(fixture.editor, fixture.source, draftEvidence(fixture.editor, drafts), 'local-link-regression');
     return null;
   }
   const host = document.createElement('div');

@@ -1,6 +1,7 @@
 import { startTransition, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CompendiumData } from '@clarity/core';
 import { useDataStore, type EditorData } from '../../stores/data';
+import { useDraftStore } from '../../stores/drafts';
 import { isGlobalKey } from '../../services/draftKeys';
 import type { Drafts } from '../../services/draftStorage';
 import { apiUrl } from '../../services/api';
@@ -32,7 +33,8 @@ function remember(editor: EditorData, source: CompendiumData, entry: Remembered)
 
 const evidenceByDrafts = new WeakMap<EditorData, WeakMap<Drafts, string>>();
 const evidenceByEntry = new WeakMap<EditorData, WeakMap<Drafts[string], string>>();
-function draftEvidence(editor: EditorData | null, drafts: Drafts) {
+/** What the matching takes from the drafts, as one text: a text edit does not change it. */
+export function draftEvidence(editor: EditorData | null, drafts: Drafts) {
   if (!editor) return '[]';
   let byDrafts = evidenceByDrafts.get(editor);
   if (!byDrafts) evidenceByDrafts.set(editor, (byDrafts = new WeakMap()));
@@ -75,10 +77,18 @@ function draftEvidence(editor: EditorData | null, drafts: Drafts) {
   return value;
 }
 
+/** The evidence of the current drafts. Its reader is drawn again only when that changes. */
+export function useDraftEvidence(editor: EditorData | null) {
+  // Drafts made before the copies loaded are matching evidence only once they hold theirs.
+  const copiesReady = useDataStore((state) => state.copies === 'ready');
+  return useDraftStore(({ drafts }) => (copiesReady ? draftEvidence(editor, drafts) : '[]'));
+}
+
 export function useDisplayMatches(
   editor: EditorData | null,
   source: CompendiumData | null,
-  drafts: Drafts,
+  /** From `useDraftEvidence`. */
+  evidence: string,
   userId?: string | number,
   priorityHash?: number,
   /** The Compendium tab's current entry: its review is asked for ahead of the catalog. */
@@ -97,9 +107,7 @@ export function useDisplayMatches(
       document.removeEventListener('input', input, true);
     };
   }, []);
-  // Drafts made before the copies loaded are matching evidence only once they hold theirs.
   const copiesReady = useDataStore((state) => state.copies === 'ready');
-  const evidence = copiesReady ? draftEvidence(editor, drafts) : '[]';
   const matchingDrafts = useMemo(
     () => Object.fromEntries(JSON.parse(evidence)) as Drafts,
     [evidence],

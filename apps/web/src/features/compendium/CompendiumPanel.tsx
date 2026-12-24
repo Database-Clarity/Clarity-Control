@@ -62,7 +62,7 @@ import { scaledPx } from '../../ui/scale';
 import styles from './Compendium.module.scss';
 import { confirmCompendiumSelection } from './selection';
 import { mayDraftLink } from './reviewQueue';
-import { useDisplayMatches } from './useDisplayMatches';
+import { useDisplayMatches, useDraftEvidence } from './useDisplayMatches';
 import { preparedDecisions } from './reviewViewCache';
 import { linkLocation, matchLocation } from './sourceLocation';
 import { SourceRef } from './SourceRef';
@@ -71,6 +71,7 @@ import { createPaneDecodeGuard } from './paneDecodeActivity';
 import { useSteppingActivity } from '../navigation/steppingActivity';
 import { combinedDraftBase, openDraftSaveReview } from '../../services/save/openReview';
 import { plainError } from '../../services/httpError';
+import { sameContent } from '../../services/sameContent';
 import { InlineAlert } from '../../ui/InlineAlert';
 import { warmLinkPicker } from './LinkPicker';
 
@@ -227,7 +228,20 @@ function usePaneFrame(
   return [displayed, scheduledFor === base] as const;
 }
 
-export function CompendiumPanel({
+/** What the pane shows of a tooltip's draft: the same object until that changes. */
+function useDraftLink(hash: number) {
+  const kept = useRef<{ link: Tooltip['compendium']; staged: boolean }>();
+  return useDraftStore(({ drafts }) => {
+    const draft = drafts[hash];
+    if (!draft) return undefined;
+    const shown = { link: draft.next.compendium, staged: stagedCompendiumReview(draft) };
+    if (!sameContent(kept.current, shown)) kept.current = shown;
+    return kept.current;
+  });
+}
+
+/** Text edits do not draw the pane again: it reads the links of the drafts, not their text. */
+export const CompendiumPanel = memo(function CompendiumPanel({
   base: incomingBase,
   stepping = false,
   target,
@@ -279,7 +293,9 @@ export function CompendiumPanel({
       decodeGuard.dispose();
     };
   }, [sourceReady, decodeGuard]);
-  const drafts = useDraftStore((state) => state.drafts);
+  const evidence = useDraftEvidence(editor);
+  const incomingDraft = useDraftLink(base.hash);
+  const pendingDraft = useDraftLink(incomingBase.hash);
   const userId = useAuthStore((state) => state.user?.id);
   const diffMode = useSettingsStore((state) => state.device.remembered.compendiumDiff);
   // One subscription supplies both the incoming preparation and displayed row.
@@ -291,17 +307,17 @@ export function CompendiumPanel({
     reviewPrepared,
     local,
     blocksRetainedApproval,
-  } = useDisplayMatches(editor, source, drafts, userId, base.hash);
+  } = useDisplayMatches(editor, source, evidence, userId, base.hash);
   const shared = useSharedDecisions();
   const sharedSnapshot = useSharedDecisionSnapshot();
   const sharedSettled = useSharedDecisionsSettled();
   const decisions = preparedDecisions(reviewPrepared);
-  const retained = (tooltip: Tooltip) => {
+  const retained = (tooltip: Tooltip, draft: typeof incomingDraft) => {
     if (
       !editor ||
       !source ||
       tooltip.compendium ||
-      drafts[tooltip.hash]?.next.compendium ||
+      draft?.link ||
       !sharedSnapshot ||
       sharedSnapshot.has(tooltip.hash) ||
       blocksRetainedApproval?.(tooltip) ||
@@ -313,15 +329,13 @@ export function CompendiumPanel({
     const candidate = retainedApprovalChanges(editor, source).get(tooltip.hash);
     if (candidate && !overridesApproval(local, candidate)) return candidate;
   };
-  const incomingApproval = retained(base);
+  const incomingApproval = retained(base, incomingDraft);
   const incomingMatch =
-    base.compendium || drafts[base.hash]?.next.compendium
+    base.compendium || incomingDraft?.link
       ? undefined
       : (matches?.get(base.hash) ?? incomingApproval?.resolution);
-  const awaitingMatch =
-    !base.compendium && !drafts[base.hash]?.next.compendium && !incomingMatch && matching;
-  const incomingDraft = drafts[base.hash];
-  const rawIncomingLink = incomingDraft ? incomingDraft.next.compendium : base.compendium;
+  const awaitingMatch = !base.compendium && !incomingDraft?.link && !incomingMatch && matching;
+  const rawIncomingLink = incomingDraft ? incomingDraft.link : base.compendium;
   const incomingKey = JSON.stringify(rawIncomingLink);
   const incomingLinkRef = useRef({ key: incomingKey, value: rawIncomingLink });
   if (incomingLinkRef.current.key !== incomingKey)
@@ -365,16 +379,16 @@ export function CompendiumPanel({
     !!comparison && !sameCell(comparison.before, comparison.after),
     stepping,
   );
-  const draft = drafts[displayed.hash];
-  const link = draft ? draft.next.compendium : displayed.compendium;
+  const draft = useDraftLink(displayed.hash);
+  const link = draft ? draft.link : displayed.compendium;
   // Draft updates clone the whole tooltip. Retain unchanged link metadata across text edits,
   // so the rich source body and resolver do not run again on each keystroke.
   const linkKey = JSON.stringify(link);
   const retainedLink = useRef({ key: linkKey, value: link });
   if (retainedLink.current.key !== linkKey) retainedLink.current = { key: linkKey, value: link };
-  const displayedApproval = displayed === base ? incomingApproval : retained(displayed);
+  const displayedApproval = displayed === base ? incomingApproval : retained(displayed, draft);
   const currentMatch =
-    displayed.compendium || drafts[displayed.hash]?.next.compendium
+    displayed.compendium || draft?.link
       ? undefined
       : (matches?.get(displayed.hash) ?? displayedApproval?.resolution);
   // A priority reply may contain only the incoming row. Retain the mounted row's
@@ -403,18 +417,14 @@ export function CompendiumPanel({
       pendingBase={incomingBase}
       target={target ?? incomingBase.hash}
       pendingLink={
-        stepping
-          ? drafts[incomingBase.hash]
-            ? drafts[incomingBase.hash].next.compendium
-            : incomingBase.compendium
-          : incomingLink
+        stepping ? (pendingDraft ? pendingDraft.link : incomingBase.compendium) : incomingLink
       }
-      pendingDraft={!!drafts[incomingBase.hash]?.next.compendium}
+      pendingDraft={!!pendingDraft?.link}
       pendingBefore={!stepping ? comparison?.before : undefined}
       pendingCell={!stepping ? (comparison?.after ?? incomingMatch?.row.cell) : undefined}
       link={retainedLink.current.value}
       draft={!!draft && !!link}
-      reviewStaged={stagedCompendiumReview(draft)}
+      reviewStaged={!!draft?.staged}
       matched={matched}
       retainedSnapshot={
         matched && matched === displayedApproval?.resolution
@@ -427,7 +437,7 @@ export function CompendiumPanel({
       onCommitted={decodeGuard.committed}
     />
   );
-}
+});
 
 // Rapid finder navigation retains the mounted cell until React can paint the final item.
 // The cheap wrapper absorbs intermediate items; link/review actions pause while it catches up.

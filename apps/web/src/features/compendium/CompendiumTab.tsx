@@ -63,7 +63,7 @@ import { researchSuggestions } from './researchSuggestions';
 import type { CompendiumSuggestion } from './suggestions';
 import { confirmCompendiumSelection } from './selection';
 import { useCompendiumStore } from './store';
-import { useDisplayMatches } from './useDisplayMatches';
+import { useDisplayMatches, useDraftEvidence } from './useDisplayMatches';
 import { lastEditorEntry } from './editorEntry';
 import { earlyEntry } from './reviewViewCache';
 import { useProposals } from './useProposals';
@@ -108,7 +108,7 @@ export function CompendiumTab() {
   const editor = useDataStore((state) => state.data);
   const { data, load, error } = useCompendiumStore();
   const { user, loading: authLoading } = useAuthStore();
-  const drafts = useDraftStore((state) => state.drafts);
+  const evidence = useDraftEvidence(editor);
   const [params] = useSearchParams();
   // The entry this open shows: the route's, else the tooltip last open in the editor (used only
   // when it needs review). Its review arrives ahead of the catalog's model.
@@ -119,7 +119,7 @@ export function CompendiumTab() {
   const display = useDisplayMatches(
     editor,
     data,
-    drafts,
+    evidence,
     user?.id,
     undefined,
     routeHash ?? editorHash,
