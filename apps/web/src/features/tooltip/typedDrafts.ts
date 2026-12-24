@@ -4,11 +4,14 @@ import { useDraftStore } from '../../stores/drafts';
 
 let typing = false;
 let typedAt = -Infinity;
+/** How long after the last key the page began to render for it. */
+let heldBack = 0;
 
 /** Runs the draft edit of one key: the draft changes at once, the page around the text follows. */
 export function typed(edit: () => void) {
   typing = true;
   typedAt = performance.now();
+  heldBack = 0;
   try {
     edit();
   } finally {
@@ -16,13 +19,12 @@ export function typed(edit: () => void) {
   }
 }
 /**
- * What is left of the rest that the preview and the text check wait for after a key. The page
- * renders a frame after the key, so the rest counts from the key and not from that render.
+ * The rest that the preview and the text check wait for after a change, without the time the page
+ * was held back for the letter: they come when they would if the page had rendered with the key.
+ * The render itself does not count, so a slow machine still skips them while keys keep coming.
  */
-export function restAfterTyping(rest = 40) {
-  const since = performance.now() - typedAt;
-  return since < 200 ? Math.max(0, rest - since) : rest;
-}
+export const restAfterTyping = (rest = 40) =>
+  performance.now() - typedAt < 200 ? Math.max(0, rest - heldBack) : rest;
 
 const interactions = ['pointerdown', 'keydown'] as const;
 
@@ -36,6 +38,7 @@ function subscribe(changed: () => void) {
     for (const type of interactions) window.removeEventListener(type, interact, true);
   };
   const follow = () => {
+    heldBack = frame === undefined ? 0 : performance.now() - typedAt;
     cancel();
     changed();
   };

@@ -81,14 +81,20 @@ it('forgets a pending render when the page leaves', () => {
   root = createRoot(document.createElement('div'));
 });
 
-it('counts the rest of the preview and the text check from the key, not from the render', () => {
-  vi.advanceTimersByTime(1000);
+it('takes the time the page was held back off the rest, and not the render itself', () => {
+  act(() => vi.advanceTimersByTime(1000));
   expect(restAfterTyping()).toBe(40);
+  const pressed = performance.now();
   press('a');
-  vi.advanceTimersByTime(25);
-  expect(restAfterTyping()).toBe(15);
-  vi.advanceTimersByTime(100);
-  expect(restAfterTyping()).toBe(0);
-  vi.advanceTimersByTime(100);
+  act(() => vi.advanceTimersToNextFrame());
+  act(() => vi.advanceTimersByTime(1));
+  expect(shown).toEqual(['a']);
+  const rest = restAfterTyping();
+  expect(rest).toBeGreaterThan(0);
+  expect(rest).toBeLessThan(40);
+  expect(rest).toBeGreaterThanOrEqual(40 - (performance.now() - pressed));
+  act(() => vi.advanceTimersByTime(30));
+  expect(restAfterTyping()).toBe(rest);
+  act(() => vi.advanceTimersByTime(200));
   expect(restAfterTyping()).toBe(40);
 });
