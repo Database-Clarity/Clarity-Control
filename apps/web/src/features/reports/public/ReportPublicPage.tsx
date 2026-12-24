@@ -5,6 +5,7 @@ import { Link, useLocation, useParams, useRoutes } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/auth';
 import { phoneQuery, useMedia } from '../../../ui/useMedia';
 import { Brand, BrandMark } from '../../navigation/Brand';
+import { requestReportCatalog } from '../../../services/reportCatalogRequest';
 import { ReportIdentityMenu } from './ReportIdentityMenu';
 import { feedbackPath, feedbackUrl, useReportBase } from './feedbackRoutes';
 const MyReports = lazy(() => import('./MyReports').then((m) => ({ default: m.MyReports })));
@@ -19,7 +20,9 @@ const ReportReceipt = lazy(() =>
 import styles from './ReportPage.module.scss';
 
 export function warmFeedbackItemRoute(hash: string) {
-  if (/^#\/feedback\/\d+(?:[/?]|$)/.test(hash)) void loadForm().catch(() => undefined);
+  if (!/^#\/feedback\/\d+(?:[/?]|$)/.test(hash)) return;
+  requestReportCatalog();
+  void loadForm().catch(() => undefined);
 }
 
 /** The picker's height before its catalog arrives, so the form never moves when it mounts. */
