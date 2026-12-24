@@ -2,7 +2,7 @@ import { languages, showcaseGlobals, showcaseTooltipHash, type Lang, type Toolti
 import { create } from 'zustand';
 import type { EditorData } from '../../stores/data';
 import { diffGlobals } from '../history/RenderedWordDiff';
-import { publishedCell, publishedGlobals } from './globalsPending';
+import { publishedCells, publishedGlobals } from './globalsPending';
 import { isLane, laneComparison, type LaneEntry } from './lanes';
 import { classifyRendered } from '../history/useRenderedDiff';
 import { publishedOf, rowKey, type RowKey } from './globalRows';
@@ -211,10 +211,12 @@ export async function classifyTooltip(
   const comparedLanguages = selected
     ? languages.filter((lang) => before.text[lang] || saved.text[lang])
     : textLanguages(before, saved);
+  const previousCell = publishedCells(data, before, 'live');
+  const currentCell = publishedCells(data, saved, 'next', selected);
   const outputs = await Promise.all(
     comparedLanguages.map((lang) => {
-      const previous = publishedCell(data, before, lang, 'live');
-      const current = publishedCell(data, saved, lang, 'next', selected);
+      const previous = previousCell(lang);
+      const current = currentCell(lang);
       return classifyRendered(
         previous.text,
         current.text,

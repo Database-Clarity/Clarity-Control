@@ -285,38 +285,54 @@ function refusalOf({ tooltip, part }: PendingTooltip, options: GlobalsInPlaceOpt
 }
 
 /**
- * A tooltip's text as it publishes in a language: its globals filled in as published, and English
- * as a whole where one of them has no current translation.
+ * A tooltip's text as it publishes, by language: its globals filled in as published, and English
+ * as a whole where one of them has no current translation. An export holds every language, so all
+ * of them are read from one, made when the first is asked for.
  */
-export function publishedCell(
+export function publishedCells(
+  data: EditorData | null,
+  tooltip: Tooltip | null,
+  side: 'live' | 'next',
+  selected?: ReadonlySet<number>,
+): (lang: Lang) => { text: string; language: Lang } {
+  const read = () => {
+    if (!data?.bundle.globalsPending || !tooltip || tooltip.hash < 0 || tooltip.hash === showcaseTooltipHash)
+      return {};
+    const { options } = reviewImportOptions(data, side, selected);
+    try {
+      const exported = exportLegacy(
+        [tooltip],
+        0,
+        undefined,
+        {},
+        {
+          globalsInPlace: options,
+          preserveMarkupForPreview: true,
+        },
+      )[tooltip.hash];
+      return exported && !isLegacyAliasStub(exported) ? exported.editor : {};
+    } catch {
+      // Leave invalid source visible in Review so the author can fix it.
+      return {};
+    }
+  };
+  let editor: ReturnType<typeof read> | undefined;
+  return (lang) => {
+    const cell = (editor ??= read())[lang];
+    return cell
+      ? { text: cell.main, language: cell.englishFallback ? 'en' : lang }
+      : { text: exportedText(tooltip, lang), language: lang };
+  };
+}
+
+/** The same for one language. */
+export const publishedCell = (
   data: EditorData | null,
   tooltip: Tooltip | null,
   lang: Lang,
   side: 'live' | 'next',
   selected?: ReadonlySet<number>,
-): { text: string; language: Lang } {
-  const text = exportedText(tooltip, lang);
-  if (!data?.bundle.globalsPending || !tooltip || tooltip.hash < 0 || tooltip.hash === showcaseTooltipHash)
-    return { text, language: lang };
-  const { options } = reviewImportOptions(data, side, selected);
-  try {
-    const exported = exportLegacy(
-      [tooltip],
-      0,
-      undefined,
-      {},
-      {
-        globalsInPlace: options,
-        preserveMarkupForPreview: true,
-      },
-    )[tooltip.hash];
-    const cell = exported && !isLegacyAliasStub(exported) ? exported.editor[lang] : undefined;
-    if (cell) return { text: cell.main, language: cell.englishFallback ? 'en' : lang };
-  } catch {
-    // Leave invalid source visible in Review so the author can fix it.
-  }
-  return { text, language: lang };
-}
+) => publishedCells(data, tooltip, side, selected)(lang);
 
 export const publishedText = (...args: Parameters<typeof publishedCell>) =>
   publishedCell(...args).text;

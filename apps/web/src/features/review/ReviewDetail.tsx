@@ -28,7 +28,7 @@ import { When } from '../../ui/When';
 import { revertDraft } from '../history/revert';
 import { CompendiumChanges, FieldChanges } from '../history/TooltipDiff';
 import { itemFor, listName } from '../navigation/catalog';
-import { globalKey, publishedCell, type PendingGlobal } from './globalsPending';
+import { globalKey, publishedCells, type PendingGlobal } from './globalsPending';
 import {
   classifyTooltip,
   localKind,
@@ -567,6 +567,13 @@ function WholeDetail({
         )}
       </p>
     ) : null;
+  // As published now, and as they publish: a redraw of this row exports neither again.
+  const out = live ?? entry.tooltip;
+  const liveCell = useMemo(() => publishedCells(data, out, 'live'), [data, out]);
+  const nextCell = useMemo(
+    () => publishedCells(data, entry.tooltip, 'next', selected),
+    [data, entry.tooltip, selected],
+  );
   // The text a reader judges when there is no comparison: the saved text, plain.
   const savedText = (tooltip: Tooltip, side: 'live' | 'next' = 'next') =>
     Object.keys(tooltip.text).length
@@ -574,7 +581,7 @@ function WholeDetail({
           .filter(([, value]) => value?.text)
           .map(([lang, value], _, all) => {
             const cell = data?.bundle.globalsPending
-              ? publishedCell(data, tooltip, lang, side, selected)
+              ? (side === 'live' ? liveCell : nextCell)(lang)
               : { text: value.text, language: lang };
             return (
               <section key={lang} lang={lang} aria-label={`${languageLabel(lang)} comparison`}>
@@ -623,12 +630,8 @@ function WholeDetail({
   const comparisons =
     diffEvidence && live
       ? (raw ? rawLanguages : effectiveLanguages).flatMap((lang) => {
-          const before = raw
-            ? { text: rawSource('before', lang), language: lang }
-            : publishedCell(data, live, lang, 'live');
-          const after = raw
-            ? { text: rawSource('after', lang), language: lang }
-            : publishedCell(data, entry.tooltip, lang, 'next', selected);
+          const before = raw ? { text: rawSource('before', lang), language: lang } : liveCell(lang);
+          const after = raw ? { text: rawSource('after', lang), language: lang } : nextCell(lang);
           // A dormant translation is visible in Raw. Equal fallback text has no
           // rendered evidence to show for that language.
           return !raw &&
