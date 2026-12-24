@@ -4,6 +4,7 @@ import { showcaseFinderCategory } from '../navigation/finderCategories';
 import { parseScope } from '../navigation/stepping';
 import {
   buildMarkedSection,
+  filterMarkedSection,
   markedCategoryId,
   markSearchMatches,
   markTypeFromGroup,
@@ -94,16 +95,9 @@ export function useMarkedFinder(
         group.sections.flatMap((category) => category.items.map((item) => item.hash)),
       ),
     ]);
-    const filtered =
-      section &&
-      buildMarkedSection(base, {
-        ...marks,
-        entries: Object.fromEntries(
-          Object.entries(marks.entries).filter(([hash]) => matchingHashes.has(Number(hash))),
-        ),
-      });
+    const filtered = filterMarkedSection(section, matchingHashes);
     return filtered ? withMarkedCategory(result, filtered) : result;
-  }, [base, found, groups, section, search, marks, index]);
+  }, [base, found, groups, section, search, index]);
   return {
     groups,
     found: results,

@@ -130,6 +130,39 @@ it('gives maintainers one final showcase category and keeps the ordinary Finder 
 });
 
 
+it('searches by filtering the open list: the same rows, in its order', () => {
+  const source = {
+    ...data,
+    categories: [
+      ...categories,
+      { id: 'armor-trait-exotic', label: 'Exotic Armor', group: 'Armor', order: 200 },
+    ],
+    items: {
+      ...data.items,
+      201: item(201, 'Biotic Enhancements', 'armor-trait-exotic', weapon(1010, 'Synthoceps')),
+    },
+  };
+  const rows = (query: string) =>
+    navigationGroups(source, query, []).flatMap((group) => group.sections.flatMap((s) => s.items));
+  const open = rows('');
+  for (const [query, hashes] of [
+    ['WORM', [104, 105, 106]],
+    ['oracle', [518521232]],
+    ['1001', [100, 101, 102, 107]],
+    // Exotic armour is listed as its piece, and found by its own name too.
+    ['biotic', [201]],
+    ['synthoceps', [201]],
+    ['nothing like this', []],
+  ] as const) {
+    const found = rows(query);
+    expect(names(found).sort((a, b) => a - b)).toEqual(hashes);
+    // The very objects of the open list: nothing was classified, named, or sorted again.
+    expect(found).toEqual(open.filter((row) => found.includes(row)));
+  }
+  expect(rows('')).toEqual(open);
+});
+
+
 describe('Exotic Weapons category', () => {
   it('replaces the four kind categories in the first dropdown with one', () => {
     const ids = navigationGroups(data, '').flatMap((group) => group.sections.map((s) => s.id));

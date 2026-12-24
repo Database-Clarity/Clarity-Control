@@ -3,6 +3,7 @@ import type {
   CategorySection,
   GroupedSection,
   FinderGroup,
+  ListedItem,
 } from '../navigation/catalog';
 import { entryKey, parseScope, scopeValue, type Entry } from '../navigation/stepping';
 import type { EntryMark, MarkType } from '@clarity/core/marks';
@@ -19,7 +20,7 @@ const prefix = 'mark.';
 export const markTypeFromGroup = (group: string) =>
   group.startsWith(prefix) ? group.slice(prefix.length) : undefined;
 const groupings = new WeakMap<CategorySection, GroupedSection>();
-const listedIndexes = new WeakMap<CategoryGroup[], Map<number, CategorySection['items'][number]>>();
+const listedIndexes = new WeakMap<CategoryGroup[], Map<number, ListedItem>>();
 export const markedGrouping = (section: CategorySection) => groupings.get(section);
 export function markSearchMatches(index: MarksIndex, query: string): Set<number> {
   const search = query.trim().toLocaleLowerCase();
@@ -71,32 +72,54 @@ export function buildMarkedSection(
     );
     listedIndexes.set(base, listed);
   }
-  const items = new Map<number, CategorySection['items'][number]>();
-  const groups: FinderGroup[] = marks.types
-    .map((type) => {
-      const id = prefix + type.id;
-      const entries = Object.entries(marks.entries)
-        .filter(
-          ([hash, entries]) =>
-            listed.has(Number(hash)) && entries.some((entry) => entry.type === type.id),
-        )
-        .map(([hash]) => {
-          const item = listed.get(Number(hash))!;
-          items.set(item.hash, item);
-          return { hash: item.hash, group: id };
-        })
-        .sort(
-          (a, b) =>
-            items.get(a.hash)!.name.localeCompare(items.get(b.hash)!.name) || a.hash - b.hash,
-        );
-      return {
+  const items = new Map<number, ListedItem>();
+  const byType = new Map(marks.types.map((type) => [type.id, new Set<ListedItem>()]));
+  for (const [hash, entries] of Object.entries(marks.entries)) {
+    const item = listed.get(Number(hash));
+    if (item) for (const { type } of entries) byType.get(type)?.add(item);
+  }
+  const groups: FinderGroup[] = marks.types.flatMap((type) => {
+    const id = prefix + type.id;
+    const marked = [...byType.get(type.id)!];
+    for (const item of marked) items.set(item.hash, item);
+    marked.sort((a, b) => a.name.localeCompare(b.name) || a.hash - b.hash);
+    return markedGroup(
+      id,
+      type.label,
+      marked.map(({ hash }) => ({ hash, group: id })),
+    );
+  });
+  return markedSection(groups, items);
+}
+
+/** The Marked section with only the entries of `hashes`, in the same order. */
+export function filterMarkedSection(
+  section: CategorySection,
+  hashes: ReadonlySet<number>,
+): CategorySection | undefined {
+  const { groups, items } = groupings.get(section)!;
+  return markedSection(
+    groups.flatMap(({ id, label, entries }) =>
+      markedGroup(
         id,
-        label: type.label,
-        entries,
-        index: new Map(entries.map((entry, index) => [entryKey(entry.hash, id), index])),
-      };
-    })
-    .filter((group) => group.entries.length);
+        label,
+        entries.filter((entry) => hashes.has(entry.hash)),
+      ),
+    ),
+    new Map([...items].filter(([hash]) => hashes.has(hash))),
+  );
+}
+
+/** A mark type without entries is not listed. */
+function markedGroup(id: string, label: string, entries: Entry[]): FinderGroup[] {
+  const index = new Map(entries.map((entry, index) => [entryKey(entry.hash, id), index]));
+  return entries.length ? [{ id, label, entries, index }] : [];
+}
+
+function markedSection(
+  groups: FinderGroup[],
+  items: GroupedSection['items'],
+): CategorySection | undefined {
   if (!items.size) return undefined;
   const all = groups.flatMap((group) => group.entries);
   const firstGroup = new Map<number, string>();
