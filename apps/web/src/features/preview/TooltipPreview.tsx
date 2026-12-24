@@ -1,4 +1,5 @@
 import { ArchiveIcon } from '../archive/ArchiveIcon';
+import { GameIcon } from '../navigation/FinderIcon';
 import { languageLabel } from '../../languageLabels';
 import { memo, useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import {
@@ -28,7 +29,7 @@ import {
   tooltipFor,
 } from '../navigation/catalog';
 import styles from './TooltipPreview.module.scss';
-import { Lines, linkUrl, TitleAnchor } from './MarkupRenderer';
+import { Lines, TitleAnchor } from './MarkupRenderer';
 import { useLocalisedManifest } from '../manifest/localisedManifest';
 import { EnglishReveal } from '../manifest/EnglishReveal';
 import { previewNumberGlobals } from '../../services/tooltipImports';
@@ -173,10 +174,6 @@ export function TooltipPreview({
   );
 }
 
-function bungieUrl(icon: string | undefined): string | undefined {
-  return icon?.startsWith('/common/') ? `https://www.bungie.net${icon}` : icon;
-}
-
 // Text-only updates can reuse the header. Route, stepping, and catalog subscriptions still
 // update its identity independently of the deferred preview body.
 const PreviewHeader = memo(function PreviewHeader(
@@ -246,32 +243,23 @@ const PreviewHeader = memo(function PreviewHeader(
             ),
         })
       : undefined;
-  const iconUrl = bungieUrl(icon);
-  const pieceUrl = bungieUrl(pieceIcon);
   return (
     <header className={styles.header} data-weapon-owners={owners !== undefined || undefined}>
       {archiveIcon ? (
         <ArchiveIcon key={icon} icon={icon} />
       ) : (
-        iconUrl &&
-        linkUrl(iconUrl) && (
-          // Reusing an img can keep its previous pixels visible until the new URL loads.
-          <img key={iconUrl} className={styles.icon} src={iconUrl} decoding="async" alt="" />
-        )
+        <GameIcon className={styles.icon} icon={icon} />
       )}
       <div className={styles.identity}>
         {owners !== undefined && (
           <div className={styles.piece} aria-hidden={!weaponLabel || undefined}>
-            {owners.map((owner) => {
-              const url = bungieUrl(owner.icon);
-              return (
-                <span key={owner.hash} className={styles.pieceIcon} aria-label={owner.name}>
-                  <TitleAnchor part={{ title: [{ linesContent: [{ text: owner.name }] }] }}>
-                    {url && linkUrl(url) && <img src={url} alt={owner.name} />}
-                  </TitleAnchor>
-                </span>
-              );
-            })}
+            {owners.map((owner) => (
+              <span key={owner.hash} className={styles.pieceIcon} aria-label={owner.name}>
+                <TitleAnchor part={{ title: [{ linesContent: [{ text: owner.name }] }] }}>
+                  <GameIcon icon={owner.icon} alt={owner.name} />
+                </TitleAnchor>
+              </span>
+            ))}
             <span className={styles.pieceName}>
               <EnglishReveal
                 english={weaponLabel || ''}
@@ -288,7 +276,7 @@ const PreviewHeader = memo(function PreviewHeader(
             {pieceIcon !== undefined && piece && (
               // Same box as the finder's: a piece missing from the icon file leaves it empty.
               <span className={styles.pieceIcon}>
-                {pieceUrl && linkUrl(pieceUrl) && <img key={pieceUrl} src={pieceUrl} alt="" />}
+                <GameIcon icon={pieceIcon} />
               </span>
             )}
             <span className={styles.pieceName}>
@@ -383,7 +371,7 @@ function AssociatedTooltips({
                     title={`${target === open ? 'Hide' : 'Show'} the ${name} preview`}
                     onClick={() => setPicked(target === open ? null : target)}
                   >
-                    {item?.icon && <img src={`https://www.bungie.net${item.icon}`} alt="" />}
+                    <GameIcon icon={item?.icon} />
                     {name}
                   </button>
                 </li>

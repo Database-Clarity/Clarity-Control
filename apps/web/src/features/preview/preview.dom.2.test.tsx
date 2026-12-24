@@ -481,6 +481,7 @@ const shared: Item = {
     2812324401: 'Dead Messenger',
     4124984448: 'Hard Light',
   },
+  ownerIcons: { 46125926: '/common/dead.jpg', 4124984448: '/common/hard.jpg' },
 };
 
 const single: Item = {
@@ -512,7 +513,7 @@ afterEach(() => {
 it('uses generator hashes, deduplicates weapon definitions, and keeps missing icons empty', () => {
   const owners = weaponOwners(shared)!;
   expect(owners.map((owner) => owner.name)).toEqual(['Dead Messenger', 'Hard Light']);
-  expect(owners.every((owner) => owner.icon.startsWith('/common/'))).toBe(true);
+  expect(owners.map((owner) => owner.icon)).toEqual(['/common/dead.jpg', '/common/hard.jpg']);
   expect(weaponOwnerLabel(owners)).toBe('Shared perk · Dead Messenger, Hard Light');
   for (const categoryId of [
     'weapon-frame-exotic',

@@ -6,10 +6,14 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
-import { defaultDeviceSettings, defaultSyncedSettings, useSettingsStore } from '../../stores/settings';
+import {
+  defaultDeviceSettings,
+  defaultSyncedSettings,
+  useSettingsStore,
+} from '../../stores/settings';
 import { FinderSheetContext } from './FinderSheetContext';
-import * as finderIcon from './FinderIcon';
-import { TooltipNavigation, TooltipSelectionFinder } from './TooltipNavigation';
+import { TooltipNavigation } from './TooltipNavigation';
+import * as iconFiles from '../../services/iconFiles';
 import { useMarksStore } from '../marks/store';
 
 const item = (hash: number, name: string, categoryId: string, extra = {}) => ({
@@ -105,18 +109,6 @@ const rest = () =>
     await vi.advanceTimersToNextFrame();
     await vi.advanceTimersByTimeAsync(50);
   });
-function watchPreloads() {
-  const warm = vi.fn<(url: string) => void>();
-  vi.stubGlobal(
-    'Image',
-    class {
-      set src(url: string) {
-        warm(url);
-      }
-    },
-  );
-  return warm;
-}
 async function choose(target: HTMLButtonElement, value: string) {
   await pickOption(target, value);
   await rest();
@@ -267,90 +259,29 @@ describe('Exotic Weapons stepping', () => {
     expect(select('Weapon')!.dataset.value).toBe('all');
   });
 
-  it('warms the previous and next entry icons before stepping across weapons', async () => {
-    const warm = watchPreloads();
-    const source = {
+  it('loads the icons of the open category first, and prepares those of the next steps', async () => {
+    const load = vi.spyOn(iconFiles, 'loadIconFiles').mockResolvedValue(false);
+    const expected = vi.spyOn(iconFiles, 'expectIcons').mockImplementation(() => {});
+    const files: Record<string, string> = {
+      'weapon-trait-exotic': 'weapons.bin',
+      'armor-mod-general': 'mods.bin',
+    };
+    await mount('/t/102?g=all', false, {
       ...data,
+      categories: data.categories.map((category) => ({
+        ...category,
+        icons: files[category.id] ? [files[category.id]!] : [],
+      })),
       items: {
         ...data.items,
-        101: { ...data.items[101], icon: '/common/test-step-previous.png' },
-        103: { ...data.items[103], icon: '/common/test-step-next.png' },
-        12: { ...data.items[12], icon: '/common/test-step-other-category.png' },
+        101: { ...data.items[101], icon: '/previous.png' },
+        103: { ...data.items[103], icon: '/next.png' },
+        12: { ...data.items[12], icon: '/other-category.png' },
       },
-    };
-    await mount('/t/102?g=all', false, source);
+    } as EditorData);
     await rest();
-    expect(warm.mock.calls).toEqual([
-      ['https://www.bungie.net/common/test-step-next.png'],
-      ['https://www.bungie.net/common/test-step-previous.png'],
-    ]);
-
-    await wheel({ shiftKey: true });
-    await wheel({ shiftKey: true, deltaY: -100 });
-    expect(route()).toBe('/t/102?g=all');
-    expect(warm).toHaveBeenCalledTimes(2);
-  });
-
-  it('warms the first entry of the adjacent weapon from a single-weapon scope', async () => {
-    const warm = watchPreloads();
-    const source = {
-      ...data,
-      items: {
-        ...data.items,
-        103: { ...data.items[103], icon: '/common/step-adjacent-weapon.png' },
-        104: { ...data.items[104], icon: '/common/step-distant-weapon.png' },
-      },
-    };
-    await mount('/t/102', false, source);
-    await rest();
-    expect(warm.mock.calls).toEqual([['https://www.bungie.net/common/step-adjacent-weapon.png']]);
-    await wheel({ shiftKey: true, altKey: true });
-    expect(route()).toBe('/t/103');
-  });
-
-  it('cancels a queued preload when the finder unmounts before paint', async () => {
-    const warm = watchPreloads();
-    const queued = vi.spyOn(finderIcon, 'afterPaint').mockImplementation(() => {});
-    const source = {
-      ...data,
-      items: {
-        ...data.items,
-        101: { ...data.items[101], icon: '/common/step-cancelled.png' },
-      },
-    };
-    await mount('/t/100', false, source);
-    expect(queued).toHaveBeenCalledOnce();
-    await act(async () => root.render(null));
-    queued.mock.calls[0][0]();
-    expect(warm).not.toHaveBeenCalled();
-  });
-
-  it('does not warm stepping neighbors when the association finder selects a weapon', async () => {
-    const warm = watchPreloads();
-    const source = {
-      ...data,
-      items: {
-        ...data.items,
-        101: { ...data.items[101], icon: '/common/step-association.png' },
-      },
-    };
-    await act(async () =>
-      root.render(
-        <MemoryRouter initialEntries={['/t/100']}>
-          <TooltipSelectionFinder
-            data={source}
-            sourceHash={100}
-            targets={Object.values(source.items)}
-            excluded={new Set([100])}
-            onSelect={vi.fn()}
-            onDismiss={vi.fn()}
-          />
-        </MemoryRouter>,
-      ),
-    );
-    await choose(select('Weapon')!, '1001');
-    expect(select('Weapon')?.dataset.value).toBe('1001');
-    expect(warm).not.toHaveBeenCalled();
+    expect([...new Set(load.mock.lastCall![0])]).toEqual(['weapons.bin', 'mods.bin']);
+    expect([...new Set(expected.mock.lastCall![0])]).toEqual(['/next.png', '/previous.png']);
   });
 
   it('Alt+Shift+wheel moves one weapon and stops at the last', async () => {
@@ -593,7 +524,9 @@ describe('Exotic Weapons list', () => {
       expect(trigger.dataset.value).toBe('mark.retest');
       await act(async () => trigger.click());
       const listbox = document.getElementById(trigger.getAttribute('aria-controls') ?? '')!;
-      const option = listbox.querySelector<HTMLElement>('[role="option"][data-value="mark.verify"]')!;
+      const option = listbox.querySelector<HTMLElement>(
+        '[role="option"][data-value="mark.verify"]',
+      )!;
       // A real mouse click fires pointerdown before mousedown and click.
       await act(async () => {
         option.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }));

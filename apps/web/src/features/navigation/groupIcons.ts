@@ -1,24 +1,11 @@
 import type { Item } from '../../services/generator';
-import { exoticArmourCategory, exoticPiece, type GroupedSection } from './catalog';
-import armour from './exotic-armor-icons.json';
-import weapons from './exotic-weapon-icons.json';
+import { exoticArmourCategory, exoticPiece } from './catalog';
 
 /**
- * A group's own icon: an artifact's comes with its group, a weapon's group id is its item hash.
- * Synthetic groups such as All artifacts have no icon.
- */
-export function groupIcon(grouped: GroupedSection, id: string): string | undefined {
-  if (grouped.grouping === 'artifact') return grouped.byId.get(id)?.icon;
-  if (grouped.grouping !== 'weapon') return undefined;
-  const file = (weapons.icons as Record<string, string | undefined>)[id];
-  return file ? `${weapons.source.prefix}${file}` : undefined;
-}
-
-/**
- * An Exotic Armor perk's piece icon (exotic-armor-icons.json) when the perk's owners are one piece
+ * An Exotic Armor perk's piece icon when the perk's owners are one piece
  * (every owner hash carries the same name; two definitions of one piece share their icon). A perk
  * on several pieces (Aeon Safe/Soul/Swift) or outside Exotic Armor returns undefined. When owners
- * are absent, itemHash identifies the piece. A piece missing from the file returns '' (an empty
+ * are absent, itemHash identifies the piece. A piece without an icon returns '' (an empty
  * box), never another item's icon.
  */
 export function exoticPieceIcon(item: Item): string | undefined {
@@ -27,9 +14,9 @@ export function exoticPieceIcon(item: Item): string | undefined {
   if (!owners.length) return '';
   const names = new Set(owners.map((owner) => item.ownerNames?.[owner]?.trim() || String(owner)));
   if (names.size > 1) return undefined;
-  const files = armour.icons as Record<string, string | undefined>;
-  const owner = [...owners].sort((a, b) => a - b).find((hash) => files[hash]);
-  return owner === undefined ? '' : `${armour.source.prefix}${files[owner]}`;
+  const icons = item.ownerIcons ?? {};
+  const owner = [...owners].sort((a, b) => a - b).find((hash) => icons[hash]);
+  return owner === undefined ? '' : icons[owner]!;
 }
 
 /**

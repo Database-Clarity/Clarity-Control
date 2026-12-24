@@ -91,11 +91,6 @@
 .list {
   flex: 1 1 0;
   min-height: 12rem;
-  // The colour behind it. On an ordinary screen Chrome scrolls a see-through list only when the page
-  // has time for it; on a phone or a dense screen it never waits.
-  @media (min-width: 701px) and (max-resolution: 1.49dppx) {
-    background: var(--col);
-  }
   outline: none;
   @include theme.mobile {
     flex: none;
