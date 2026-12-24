@@ -133,6 +133,7 @@ import styles from './TooltipPage.module.scss';
 import {
   recordSteppingWorkspaceWork,
   settleStepping,
+  steppingRestsOn,
   useSteppingActivity,
 } from '../navigation/steppingActivity';
 import { LivePreviewIdentity, previewIdentityFor } from '../preview/LivePreviewIdentity';
@@ -1348,9 +1349,13 @@ function SteppingCompendium({
   steps: boolean;
   previewPaint: PreviewPaint;
 }) {
-  // From the gesture's first frame: the pane hides the entry it still shows at once.
-  const active = useSteppingActivity((state) => steps && state.active) || loading;
   const ready = useStore(previewPaint, (state) => state.hash === hash) && !loading;
+  // From the gesture's first frame: the pane hides the entry it still shows at once. It may show
+  // the entry a slower gesture rests on between two steps.
+  const active =
+    useSteppingActivity(
+      (state) => steps && state.active && !(ready && steppingRestsOn(state, hash)),
+    ) || loading;
   const [painted, setPainted] = useState(base);
   // `ready` comes from a task after the preview's paint, so the sheet can start right away.
   useEffect(() => {

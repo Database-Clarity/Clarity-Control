@@ -29,6 +29,18 @@ let workspaceWork = 0;
 let documentWork = 0;
 /** The last header overran a frame, or the last document took two: this machine is slow. */
 const slowFrames = () => previousFrameWork > 16 || documentWork > 32;
+
+/**
+ * The gesture rests on this entry for now, on a machine with room between its steps: the side pane
+ * may follow without waiting for the gesture's end. The next step's first frame takes that back.
+ */
+export function steppingRestsOn(state: SteppingActivity, hash: number) {
+  return (
+    !state.deferWorkspace &&
+    !slowFrames() &&
+    (state.target === undefined || state.target.split(/[/?]/)[2] === String(hash))
+  );
+}
 let lastInputAt = -Infinity;
 let fastInput = false;
 let burst = false;
