@@ -251,9 +251,10 @@ function TooltipPageContent({
   };
   // Identity lands each frame. Route and document work can coalesce behind it,
   // and interaction synchronously catches up before the editor handles input.
+  // An address like /t/abc has no number: 0 is no tooltip, and the page says that it is invalid.
   const hash =
     data && !readOnly
-      ? canonicalHash(hashOverride ?? Number(route.parameter), data)
+      ? canonicalHash(hashOverride ?? (Number(route.parameter) || 0), data)
       : (hashOverride ?? Number(route.parameter));
   // Keep the workspace context stable while its document is retained. The
   // header leaf subscribes to urgent targets without propagating through it.
@@ -361,7 +362,7 @@ function TooltipWorkspace({
   // Scheduled changes: Current / Upcoming for a member of an open batch (build switch OFF: a
   // constant; nothing renders or is requested).
   // The page edits a base and its versions, so a batch holding any of them counts (base first).
-  const upcomingTarget = hashOverride ?? Number(parameter);
+  const upcomingTarget = hashOverride ?? (Number(parameter) || 0);
   const batchDestination =
     import.meta.env.VITE_SCHEDULED_ENABLED === '1' && work?.mode === 'active'
       ? ((work.queue.destination as BatchDestination | null) ?? undefined)

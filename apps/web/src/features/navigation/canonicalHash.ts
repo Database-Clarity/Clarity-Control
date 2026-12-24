@@ -8,8 +8,6 @@ export interface NavigationGroups {
 
 const canonicalIndexes = new WeakMap<NavigationGroups, Map<number, number>>();
 export function canonicalHash(hash: number, data: NavigationGroups): number {
-  // From an address like /t/abc: no alias to follow, and the page says that it is invalid.
-  if (Number.isNaN(hash)) return hash;
   let index = canonicalIndexes.get(data);
   if (!index) canonicalIndexes.set(data, (index = new Map()));
   const cached = index.get(hash);
