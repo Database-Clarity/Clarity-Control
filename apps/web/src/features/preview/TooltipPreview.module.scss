@@ -473,6 +473,10 @@ $symbol: 0.75rem;
   vertical-align: $fallback;
   vertical-align: calc(0.5cap - #{$height} / 2);
 }
+// From symbols.scss. Until it has loaded, the place stays empty: no mask would fill it with colour.
+@function symbol($name) {
+  @return var(--symbol-#{$name}, linear-gradient(transparent, transparent));
+}
 @mixin light-symbol($picture, $sym, $mask) {
   background: var(#{$sym});
   -webkit-mask: $picture center / $mask no-repeat;
@@ -505,22 +509,22 @@ $symbol: 0.75rem;
   }
 }
 .kinetic {
-  @include icon(var(--symbol-kinetic), $size: 0.75rem 0.75rem, $sym: --sym-neutral);
+  @include icon(symbol(kinetic), $size: 0.75rem 0.75rem, $sym: --sym-neutral);
 }
 .arc {
-  @include icon(var(--symbol-arc), $size: 0.75rem 0.75rem, $sym: --sym-arc);
+  @include icon(symbol(arc), $size: 0.75rem 0.75rem, $sym: --sym-arc);
 }
 .solar {
-  @include icon(var(--symbol-solar), $size: 0.75rem 0.75rem, $sym: --sym-solar);
+  @include icon(symbol(solar), $size: 0.75rem 0.75rem, $sym: --sym-solar);
 }
 .void {
-  @include icon(var(--symbol-void), $size: 0.75rem 0.75rem, $sym: --sym-void);
+  @include icon(symbol(void), $size: 0.75rem 0.75rem, $sym: --sym-void);
 }
 .stasis {
-  @include icon(var(--symbol-stasis), $size: 0.75rem 0.75rem, $sym: --sym-stasis);
+  @include icon(symbol(stasis), $size: 0.75rem 0.75rem, $sym: --sym-stasis);
 }
 .strand {
-  @include icon(var(--symbol-strand), $size: 0.75rem 0.75rem, $sym: --sym-strand);
+  @include icon(symbol(strand), $size: 0.75rem 0.75rem, $sym: --sym-strand);
 }
 // Artwork: DestinyItemManager/dim-custom-symbols, svg/uF0156-prismatic.svg.
 .prismatic {
@@ -536,34 +540,22 @@ $symbol: 0.75rem;
   }
 }
 .primary {
-  @include icon(
-    var(--symbol-primary),
-    1.25rem 1.25rem,
-    true,
-    $sym: --sym-neutral,
-    $mask: 1rem auto
-  );
+  @include icon(symbol(primary), 1.25rem 1.25rem, true, $sym: --sym-neutral, $mask: 1rem auto);
 }
 .special {
-  @include icon(
-    var(--symbol-special),
-    1.25rem 1.25rem,
-    true,
-    $sym: --sym-special,
-    $mask: 1rem auto
-  );
+  @include icon(symbol(special), 1.25rem 1.25rem, true, $sym: --sym-special, $mask: 1rem auto);
 }
 .heavy {
-  @include icon(var(--symbol-heavy), 1.25rem 1.25rem, true, $sym: --sym-heavy, $mask: 1rem auto);
+  @include icon(symbol(heavy), 1.25rem 1.25rem, true, $sym: --sym-heavy, $mask: 1rem auto);
 }
 .barrier {
-  @include icon(var(--symbol-barrier), $size: 0.75rem 0.75rem, $sym: --sym-barrier);
+  @include icon(symbol(barrier), $size: 0.75rem 0.75rem, $sym: --sym-barrier);
 }
 .overload {
-  @include icon(var(--symbol-overload), $size: 0.75rem 0.75rem, $sym: --sym-overload);
+  @include icon(symbol(overload), $size: 0.75rem 0.75rem, $sym: --sym-overload);
 }
 .unstoppable {
-  @include icon(var(--symbol-unstoppable), $size: 0.75rem 0.75rem, $sym: --sym-unstoppable);
+  @include icon(symbol(unstoppable), $size: 0.75rem 0.75rem, $sym: --sym-unstoppable);
 }
 .hunter {
   @include icon(url('./assets/hunter.svg'), contain);
