@@ -131,6 +131,7 @@ import { groupDriftOf } from '../drift/groupDrift';
 import { GroupRemoveControl } from './GroupRemoveControl';
 import styles from './TooltipPage.module.scss';
 import {
+  jumpTo,
   recordSteppingWorkspaceWork,
   settleStepping,
   useSteppingActivity,
@@ -499,7 +500,9 @@ function TooltipWorkspace({
   const previewHost = useRef<HTMLDivElement>(null);
   function openDefinition(target: TooltipTarget) {
     // Ordinary navigation (a pushed history entry), the same route a Globals page link takes.
-    navigate(definitionPath(target, data));
+    const path = definitionPath(target, data);
+    if (steps) jumpTo(path, () => navigate(path, { flushSync: true }));
+    else navigate(path);
   }
   // With a left column beside the page (desktop shell) the preview, associations and history are
   // shown there; without one (a phone, or the page on its own) they stay inline in the page.
