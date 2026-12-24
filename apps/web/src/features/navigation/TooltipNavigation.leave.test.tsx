@@ -339,6 +339,20 @@ describe('the history within a second of a step', () => {
     await back();
     expect(route()).toBe('/t/102');
   });
+
+  it('a step back to where the gesture began closes nothing opened meanwhile', async () => {
+    await mount();
+    await shiftWheel();
+    await shiftWheel(-100);
+    const key = router.state.location.key;
+    await click(
+      [...document.querySelectorAll('button')].find((b) => b.textContent === 'Worklists'),
+    );
+    await wait(1200);
+    // A popover closes when the page goes back, so the page must not.
+    expect(document.querySelector('[role="dialog"][aria-label="Worklists"]')).not.toBeNull();
+    expect(router.state.location.key).toBe(key);
+  });
 });
 
 describe('a step stopped by undecided AI changes', () => {

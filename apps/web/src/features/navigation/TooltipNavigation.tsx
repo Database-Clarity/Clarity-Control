@@ -842,9 +842,14 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
             },
           }
         : undefined,
-      // Only where both entries are the same: a list step back onto a queue's item is not.
+      // Only where both entries are the same: a list step back onto a queue's item is not. And not
+      // under a dialog, which Back closes (the phone's finder, Settings, Worklists).
       () => {
-        if (JSON.stringify(leftState.current) === JSON.stringify(current.current.state ?? null))
+        if (
+          JSON.stringify(leftState.current) === JSON.stringify(current.current.state ?? null) &&
+          !workspaceShortcutsBlocked(new Event('stepping')) &&
+          !document.querySelector('[role="dialog"]:not([hidden] *)')
+        )
           navigateRef.current(-1);
       },
     ),
