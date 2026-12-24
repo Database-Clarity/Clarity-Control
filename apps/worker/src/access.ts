@@ -10,9 +10,20 @@ export async function currentPermissions(
   github: GitHub,
   paths: readonly string[] = [],
 ): Promise<{ head: string; config: Permissions; files: (RepoFile | null)[] }> {
-  const { head, files } = await github.publishSnapshot(['config/permissions.json', ...paths]);
-  const [file, ...rest] = files;
+  const snapshot = await github
+    .publishSnapshot(['config/permissions.json', ...paths])
+    .catch((error: unknown) => {
+      if (paths.length && error instanceof HttpError && error.status === 502) return undefined;
+      throw error;
+    });
+  if (!snapshot) {
+    // GitHub cuts long files in a combined read; `file` reads them whole at the same head.
+    const { head, config } = await currentPermissions(github);
+    const files = await Promise.all(paths.map((path) => github.file(path, head)));
+    return { head, config, files };
+  }
+  const [file, ...files] = snapshot.files;
   if (!file)
     throw new HttpError(502, 'Required repository file is missing: config/permissions.json');
-  return { head, config: permissionsSchema.parse(file.value), files: rest };
+  return { head: snapshot.head, config: permissionsSchema.parse(file.value), files };
 }

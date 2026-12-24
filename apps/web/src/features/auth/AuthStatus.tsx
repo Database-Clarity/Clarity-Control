@@ -7,8 +7,9 @@ import { useAuthStore } from '../../stores/auth';
 import { askBeforeSignOut } from '../../stores/leaveGuard';
 
 /**
- * Loads the login status once (right after a sign-in, the callback already did) and follows session changes from other tabs. Mounted once by the
- * shell (the identity button), never by the menu that shows the result.
+ * Loads the login status once, unless the sign-in callback just did, and follows session changes
+ * from other tabs. Mounted once by the shell (the identity button), never by the menu that shows
+ * the result.
  */
 export function useAuthSession() {
   const load = useAuthStore((state) => state.load);

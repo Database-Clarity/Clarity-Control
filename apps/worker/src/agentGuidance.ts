@@ -29,12 +29,10 @@ export async function agentGuidance(
   ) {
     throw new HttpError(503, 'Guidance destination is not configured');
   }
-  const {
-    head,
-    config,
-    files: [current],
-  } = await currentPermissions(github, [path]);
+  const { head, config } = await currentPermissions(github);
   requireAccess(config, user, ['maintainer']);
+  // The approved guidance is larger than GitHub returns whole in a combined read.
+  const current = await github.file(path, head);
   if (request.method === 'GET')
     return json({ revision: current?.sha ?? null, document: current?.value ?? null });
   const input = await body(request, inputSchema);

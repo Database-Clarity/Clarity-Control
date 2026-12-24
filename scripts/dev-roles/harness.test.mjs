@@ -69,21 +69,24 @@ test('loopback role sessions go through Worker auth and cannot sign in on the st
               content: Buffer.from(JSON.stringify(config)).toString('base64'),
             });
           }
-          // GraphQL blob reads (`/me` reads permissions and AI grants together): only the
-          // permissions exist; every other path is missing.
+          // The combined read of the branch head and files at it: only the permissions exist.
           if (pathname.endsWith('/graphql')) {
-            const { variables } = await request.json();
-            const repository = Object.fromEntries(
-              Object.entries(variables)
-                .filter(([name]) => /^e\d+$/.test(name))
-                .map(([name, expression]) => [
-                  `o${name.slice(1)}`,
-                  expression === `${head}:config/permissions.json`
-                    ? { oid: head, isTruncated: false, text: JSON.stringify(config) }
-                    : null,
-                ]),
-            );
-            return Response.json({ data: { repository } });
+            const { query, variables } = await request.json();
+            const { owner, name, branch, ...paths } = variables;
+            if (
+              !query.includes('ref(qualifiedName:$branch)') ||
+              `${owner}/${name}/${branch}` !== 'test/fixture/refs/heads/editor-data' ||
+              !Object.keys(paths).every((key) => /^p\d+$/.test(key))
+            )
+              return new Response('Unexpected fixture query', { status: 404 });
+            const files = Object.entries(paths).map(([key, path]) => [
+              `o${key.slice(1)}`,
+              path === 'config/permissions.json'
+                ? { object: { oid: head, isTruncated: false, text: JSON.stringify(config) } }
+                : null,
+            ]);
+            const target = { oid: head, tree: { oid: head }, ...Object.fromEntries(files) };
+            return Response.json({ data: { repository: { ref: { target } } } });
           }
           if (pathname === '/demo/value') return new Response('local data');
           if (pathname.endsWith('/report-items.worker.json'))

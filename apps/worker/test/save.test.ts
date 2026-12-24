@@ -375,6 +375,27 @@ describe('save permission matrix', () => {
       }
     });
 
+    it('never lands on a head that moved while the lookup was on its way', async () => {
+      let answer!: (response: Response) => void;
+      const urls = track(() => new Promise<Response>((done) => (answer = done)));
+      const saving = fixture.request('/save', 'POST', change());
+      await vi.waitFor(() => expect(count(urls, '/graphql')).toBe(1));
+      const associated = [{ hash: 456, kind: 'related' as const }];
+      fixture.moveData({ 'tooltips/123.json': { ...tooltip(), associated } });
+      const moved = fixture.dataHead;
+      answer(Response.json({ sha: fixture.generatorHead }));
+      // The first commit is refused by the moved branch; the second attempt reads everything again.
+      await vi.waitFor(() => expect(count(urls, lookup)).toBe(2));
+      answer(Response.json({ sha: fixture.generatorHead }));
+      expect((await saving).status).toBe(200);
+      expect(count(urls, '/graphql')).toBe(2);
+      expect(fixture.commits.at(-1)).toMatchObject({ parents: [moved] });
+      expect(fixture.current()['tooltips/123.json']).toEqual({
+        ...tooltip('mine'),
+        associated,
+      });
+    });
+
     it('reads head, files, and item list again after a ref race', async () => {
       const urls = track();
       fixture.beforePatch = () => fixture.moveData();
@@ -506,8 +527,7 @@ describe('save permission matrix', () => {
           updatedAt: '2026-10-02T00:00:00Z',
           updatedBy: 'dan',
         };
-      } else if (field === 'associated')
-        next.associated = [{ hash: 999, kind: 'related' as const }];
+      } else if (field === 'associated') next.associated = [{ hash: 999, kind: 'related' as const }];
       else if (field === 'compendium')
         next.compendium = {
           gid: '1662574278',
@@ -564,10 +584,7 @@ describe('save concurrency', () => {
     const response = await fixture.request('/save', 'POST', change(base, next));
     expect(response.status).toBe(200);
     expect((await response.json()).tooltips[0]).toMatchObject({
-      associated: [
-        { hash: 88, kind: 'related' as const },
-        { hash: 77, kind: 'related' as const },
-      ],
+      associated: [{ hash: 88, kind: 'related' as const }, { hash: 77, kind: 'related' as const }],
       text: { en: { text: 'mine' }, fr: { text: 'bonjour' } },
     });
     expect(fixture.commits[0].message).toBe('Edit tooltip\n\nClarity-Changed: 123=en,associations');

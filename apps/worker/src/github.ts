@@ -449,7 +449,10 @@ export class GitHub {
     return response;
   }
 
-  /** Only call after authorization, with a key anchored to a full commit SHA. */
+  /**
+   * The key must be anchored to a full commit SHA. A caller that reads before its access check has
+   * passed must hold the content, and any error of the read, back until it has.
+   */
   async immutable<T>(key: string, read: () => Promise<T>): Promise<T> {
     const cache = context(this.env);
     const scoped = JSON.stringify([this.root, key]);
