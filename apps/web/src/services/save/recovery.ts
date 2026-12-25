@@ -233,7 +233,7 @@ export function startSaveRecovery(): () => void {
                 commit: result.commit,
                 ...saved,
                 savedAt: result.savedAt,
-                at: Date.now(),
+                at: result.savedAt,
               };
               await writeSaveReceipt(owner, receipt.id, confirmed);
               records[records.indexOf(receipt)] = confirmed;

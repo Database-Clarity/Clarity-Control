@@ -36,6 +36,7 @@ const worded = (text: string, tooltip = base): Tooltip => ({
 const [damage] = globalFixtureSnapshot.entries as GlobalRecord[];
 const created: GlobalRecord = { ...damage!, id: 'g_created0001', name: 'Fresh', revision: 'r9' };
 
+const minute = 60_000;
 let count = 0;
 const receipt = (tooltips: Tooltip[], more: Partial<SaveReceipt> = {}): SaveReceipt => ({
   id: `receipt-${++count}`,
@@ -46,6 +47,18 @@ const receipt = (tooltips: Tooltip[], more: Partial<SaveReceipt> = {}): SaveRece
   confirmed: true,
   ...more,
 });
+
+/** A large save sent `ago` ms ago; `landed` answers that it was saved. */
+const large = (text: string, ago: number) =>
+  receipt([worded(text)], {
+    at: Date.now() - ago,
+    confirmed: false,
+    stageId: '01K00000000000000000000000',
+  });
+function landed(text: string, ago: number) {
+  outcome.mockResolvedValue({ status: 'saved', commit: 'c'.repeat(40), savedAt: Date.now() - ago });
+  vi.stubGlobal('fetch', async () => Response.json(worded(text)));
+}
 
 /** The data as fetched: from before the save, and its Compendium copies still load. */
 function fetched() {
@@ -129,8 +142,7 @@ it('has the saved text ready for data that loads after the sign-in', async () =>
 
 it('does not wait for the answer about a large save', async () => {
   outcome.mockReturnValue(new Promise(() => {}));
-  const large = receipt([other], { confirmed: false, stageId: '01K00000000000000000000000' });
-  const { useDataStore, shown } = await reload(large, receipt([worded('New')]));
+  const { useDataStore, shown } = await reload(large('Large', 0), receipt([worded('New')]));
   useDataStore.setState({ copies: 'ready' });
   await vi.waitFor(() => expect(outcome).toHaveBeenCalled());
   expect(shown()).toEqual(worded('New'));
@@ -199,16 +211,42 @@ it('leaves a page alone that signs out while the receipts are read', async () =>
   expect(shown()).toBe(bundle.tooltips[123]);
 });
 
-it('counts the 15 minutes of a large save from when it is confirmed', async () => {
-  outcome.mockResolvedValue({ status: 'saved', commit: 'c'.repeat(40), savedAt: Date.now() });
-  vi.stubGlobal('fetch', async () => Response.json(worded('Landed late')));
-  const sent = receipt([worded('Landed late')], {
-    at: Date.now() - 20 * 60_000,
-    confirmed: false,
-    stageId: '01K00000000000000000000000',
-  });
-  const { useDataStore, readSaveReceipts, shown } = await reload(sent);
+it('counts the 15 minutes of a large save from when it was saved', async () => {
+  landed('Landed late', 1000);
+  const { useDataStore, shown } = await reload(large('Landed late', 20 * minute));
   useDataStore.setState({ copies: 'ready' });
   await vi.waitFor(() => expect(shown()).toEqual(worded('Landed late')));
-  expect((await readSaveReceipts('7'))[0]!.at).toBeGreaterThan(Date.now() - 60_000);
+});
+
+it('keeps a later save over a large one that is found after it', async () => {
+  landed('Large', 5 * minute);
+  const later = Date.now() - 2 * minute;
+  const { useDataStore, readSaveReceipts, shown } = await reload(
+    large('Large', 6 * minute),
+    receipt([worded('Later')], { at: later, savedAt: later }),
+  );
+  useDataStore.setState({ copies: 'ready' });
+  await vi.waitFor(async () =>
+    expect((await readSaveReceipts('7')).every(({ confirmed }) => confirmed)).toBe(true),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(shown()).toEqual(worded('Later'));
+});
+
+it("keeps somebody's newer text when a large save is found hours later", async () => {
+  landed('Large', 600 * minute);
+  const { useDataStore, readSaveReceipts, shown, bundle } = await reload(
+    large('Large', 600 * minute),
+  );
+  const theirs = worded('Theirs');
+  const file = {
+    ...bundle,
+    generatedAt: new Date(Date.now() - 598 * minute).toISOString(),
+    tooltips: { ...bundle.tooltips, 123: theirs },
+  };
+  const data = { ...useDataStore.getState().data!, bundle: file, tooltipSnapshot: file };
+  useDataStore.setState({ data, copies: 'ready' });
+  await vi.waitFor(async () => expect((await readSaveReceipts('7'))[0]!.confirmed).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(shown()).toEqual(theirs);
 });
