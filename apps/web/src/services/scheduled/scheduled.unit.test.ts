@@ -134,6 +134,43 @@ describe('scheduled batches client: prepared requests', () => {
     expect((await api.readBatchStatus(batch.id)).request).toBeNull();
   });
 
+  it('sends a save that lost the race again as the same request, and says so after three', async () => {
+    (await import('../../stores/auth')).useAuthStore.setState({
+      user: { id: 1, login: 'm', role: 'maintainer', schedulePreparation: true },
+    });
+    const api = await load();
+    const { batch } = await api.createBatch('Queued');
+    const answered = fetch;
+    let lost = 2;
+    posts = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (lost-- <= 0) return answered(input, init);
+      posts.push({ path: '', body: JSON.parse(init!.body as string) as Record<string, unknown> });
+      return Response.json(
+        { error: 'Data branch kept moving; retry with the same requestId' },
+        { status: 409 },
+      );
+    });
+    const save = () =>
+      api.queueBatchSave(
+        batch.id,
+        batch.revision,
+        [{ hash: 11, base: tooltip(11, 'Old 11'), next: tooltip(11, 'New 11') }],
+        'Stage',
+      );
+    expect((await save()).message).toBe('Save queued');
+    expect(posts).toHaveLength(3);
+    expect(posts[1]!.body).toEqual(posts[0]!.body);
+    expect(posts[2]!.body).toEqual(posts[0]!.body);
+    lost = 9;
+    posts = [];
+    await expect(save()).rejects.toMatchObject({
+      name: 'BatchRefusal',
+      message: 'Other saves came first each time. Try again.',
+    });
+    expect(posts).toHaveLength(3);
+  });
+
   it('uploads a scheduled edit set through one staging identity and queues atomic apply last', async () => {
     const api = await load();
     const draft = await draftWithMember(api);
