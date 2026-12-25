@@ -830,17 +830,19 @@ function SaveSession({
   const errors = validation?.issues.filter(blocksOrClears) ?? [];
   const blocking = errors.filter((issue) => issue.severity === 'error').length;
   const label = pending
-    ? progress.phase === 'waiting'
-      ? `Waiting until ${exactDate(progress.retryAt, { ...dates, timeDisplay: 'datetime' })}`
-      : progress.phase === 'landing'
-        ? 'Edits are landing (usually about a minute)'
-        : progress.phase === 'staging'
-          ? progress.done === progress.total
-            ? 'Staged edits are still landing'
-            : `Staging ${progress.done} of ${progress.total}…`
-          : progress.phase === 'saving' && progress.total > 1
-            ? `Saving ${progress.done} of ${progress.total}…`
-            : 'Saving…'
+    ? progress.safe
+      ? 'Saving, safe to close'
+      : progress.phase === 'waiting'
+        ? `Waiting until ${exactDate(progress.retryAt, { ...dates, timeDisplay: 'datetime' })}`
+        : progress.phase === 'landing'
+          ? 'Edits are landing (usually about a minute)'
+          : progress.phase === 'staging'
+            ? progress.done === progress.total
+              ? 'Staged edits are still landing'
+              : `Staging ${progress.done} of ${progress.total}…`
+            : progress.phase === 'saving' && progress.total > 1
+              ? `Saving ${progress.done} of ${progress.total}…`
+              : 'Saving…'
     : !validation && data
       ? 'Validating…'
       : progress.phase === 'failed' && !reloadRequired
@@ -1079,6 +1081,9 @@ function SaveSession({
                 </span>
               )}
             </div>
+            <span className="sr-only" role="status">
+              {pending && progress.safe ? 'Saving, safe to close' : ''}
+            </span>
             <button
               type="button"
               className={styles.primary}

@@ -17,7 +17,9 @@ import {
   type SaveResult,
 } from '../api';
 import { apiRequest, failure } from '../apiAuth';
+import { changeKey } from '../draftKeys';
 import { assertCopiesLoaded } from '../pendingCopy';
+import { postSave, saveSeen } from './notedSave';
 
 const rawSource = 'https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database';
 const route = '/save/stage';
@@ -83,12 +85,16 @@ const errorSchema = z.object({
   details: z.object({ retryAt: z.number().optional() }).optional(),
 });
 
-async function post(value: unknown) {
-  const response = await apiRequest(route, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(value),
-  });
+const post = async (value: unknown) =>
+  accepted(
+    await apiRequest(route, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(value),
+    }),
+  );
+
+async function accepted(response: Response) {
   if (!response.ok) {
     if (response.status === 401) return failure(response);
     const error = errorSchema.safeParse(
@@ -112,6 +118,7 @@ export async function stageCurrentSave(
   proceed: () => boolean,
   progress: (uploaded: number | null) => void,
   beforeQueue: () => void,
+  onSafe: (safe: boolean) => void,
 ): Promise<SaveResult> {
   const body = saveBody(changes, message, noTranslationImpact);
   const globals = body.globals?.length ? { globals: true as const } : {};
@@ -129,10 +136,10 @@ export async function stageCurrentSave(
     checkSession();
     const chunk = bytes.subarray(start, start + currentSavePartBytes);
     const content = btoa(String.fromCharCode(...chunk));
-    const accepted = z
+    const { accepted: part } = z
       .object({ accepted: z.number() })
       .parse(await post({ requestId, part: parts, content, ...globals }));
-    if (accepted.accepted !== parts)
+    if (part !== parts)
       throw new Error('The save parts arrived out of order. Retry from your drafts.');
     parts++;
     progress(
@@ -144,7 +151,11 @@ export async function stageCurrentSave(
     .join('');
   checkSession();
   beforeQueue();
-  z.object({ queued: z.literal(true) }).parse(await post({ requestId, parts, digest, ...globals }));
+  // The last request: every part is there, and the publisher lands the save without this page.
+  const queue = JSON.stringify({ requestId, parts, digest, ...globals });
+  z.object({ queued: z.literal(true) }).parse(
+    await accepted(await postSave(route, queue, changes.map(changeKey), onSafe, requestId)),
+  );
   progress(null);
   return landing(requestId, hashes, ids, checkSession);
 }
@@ -190,6 +201,8 @@ async function landing(
         ...result,
         ...(await readStagedSaved(result.commit, hashes, ids)),
       };
+    // The open page tells the person: the next visit does not repeat it.
+    if (result.status === 'failed' || result.status === 'conflicts') void saveSeen([requestId]);
     if (result.status === 'failed') {
       const { details, error } = result;
       if (details) throw new SaveRefusal('hash' in details ? details.hash : details.global, error);

@@ -1,6 +1,5 @@
 import publisherConfig from '../../../config/publisher.json';
 import { translationPublishContract, visibleWorklists } from '@clarity/core';
-import { ZodError } from 'zod';
 import { agentGuidance } from './agentGuidance.js';
 import {
   aiGrantOf,
@@ -12,6 +11,7 @@ import {
 import { callback, identity, login, siteOrigins } from './auth.js';
 import { managePermissions, history } from './admin.js';
 import { compendiumRefresh, importCompendium } from './compendium.js';
+import { errorResponse } from './errorResponse.js';
 import { exportsRoute } from './exports.js';
 import { itemListRoute, refreshItemList } from './generatorRefresh.js';
 import { GitHub } from './github.js';
@@ -34,6 +34,7 @@ import { inactiveMovesRoute } from './inactiveMoves.js';
 import { marksRoute, publicDecisions } from './marks.js';
 import { aliasGroupsRoute } from './aliasGroups.js';
 import { save } from './save.js';
+import { noted, purgeSaveNotes, saveSeen } from './saveNotes.js';
 import { refuseOldDataVersion } from './dataVersion.js';
 import { stageCurrentSave } from './currentSaveStage.js';
 import { globalsRoute, isGlobalsPath } from './globalsRoute.js';
@@ -47,7 +48,7 @@ import { localizedSnippetsRoute } from './localizedSnippets.js';
 import { userSettings } from './settings.js';
 import type { Context, Env } from './types.js';
 
-async function route(request: Request, env: Env): Promise<Response> {
+async function route(request: Request, env: Env, context: Context): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   if (request.method === 'GET' && path === '/auth/login') return login(request, env);
@@ -137,12 +138,18 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (request.method === 'POST' && path === '/save') {
     if (url.search) {
       const phase = url.searchParams.get('phase');
-      if (phase === 'plan' || phase === 'land')
-        return (await import('./saveParts.js')).saveMultipart(request, github, user, phase);
+      if (phase === 'plan' || phase === 'land') {
+        const { saveMultipart } = await import('./saveParts.js');
+        return noted(request, github, user, context, (sent) =>
+          saveMultipart(sent, github, user, phase),
+        );
+      }
     }
-    return save(request, github, user);
+    return noted(request, github, user, context, (sent) => save(sent, github, user));
   }
-  if (path === '/save/stage') return stageCurrentSave(request, github, user);
+  if (path === '/save/stage')
+    return noted(request, github, user, context, (sent) => stageCurrentSave(sent, github, user));
+  if (request.method === 'POST' && path === '/save/seen') return saveSeen(request, env, user);
   if (request.method === 'POST' && path === '/push-live') return pushLive(request, github, user);
   const worklist = /^\/worklists\/([^/]+)$/.exec(path);
   const personalSnippet = /^\/snippets\/mine\/([^/]+)$/.exec(path);
@@ -193,7 +200,7 @@ const worker: {
     if (event?.cron === minuteCron) context.waitUntil(scheduleTick(env));
     else {
       // The same hourly trigger drops proposal archive rows past 180 days (S6).
-      const purges = [purgeReports(env), purgeAiProposals(env)];
+      const purges = [purgeReports(env), purgeAiProposals(env), purgeSaveNotes(env)];
       for (const purge of purges) context.waitUntil(purge);
       // Then it looks for a new Bungie version. Last, so the CPU limit can only cut this off.
       // The Compendium import starts after it, and waits an hour when the item list just started
@@ -214,7 +221,7 @@ const worker: {
       if (request.method === 'OPTIONS') {
         response = new Response(null, { status: 204 });
       } else {
-        const answer = route(request, env);
+        const answer = route(request, env, context);
         // The page may close meanwhile. A write that has arrived still goes on (Cloudflare gives
         // it 30 more seconds). Only a request to an AI provider stops with its page, so that
         // nobody pays for one they cancelled.
@@ -223,34 +230,7 @@ const worker: {
         response = await answer;
       }
     } catch (error) {
-      if (error instanceof HttpError) {
-        response = json(
-          {
-            error: error.message,
-            ...(error.details === undefined ? {} : { details: error.details }),
-          },
-          error.status,
-        );
-      } else {
-        console.error(
-          'Worker request failed',
-          error instanceof Error || error instanceof ZodError
-            ? error.constructor.name
-            : 'UnknownError',
-          ...(error instanceof ZodError
-            ? [
-                {
-                  issueCount: error.issues.length,
-                  issueCodes: error.issues.map((issue) => issue.code),
-                },
-              ]
-            : []),
-        );
-        response = json(
-          { error: error instanceof ZodError ? 'Invalid upstream data' : 'Internal server error' },
-          502,
-        );
-      }
+      response = errorResponse(error);
     }
     const headers = new Headers(response.headers);
     headers.append('Vary', 'Origin');

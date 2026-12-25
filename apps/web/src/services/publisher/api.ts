@@ -16,6 +16,7 @@ import {
   type TranslationPublishReason,
 } from '@clarity/core';
 import { apiRequest } from '../api';
+import { lateSaveSchema, type LateSave } from '../save/notedSave';
 import { translationKey } from '../translationPublish';
 
 /** What the Worker reports for one operation (GET /publish/status, fixed shape). */
@@ -452,6 +453,8 @@ export interface AccountPublishes {
   }[];
   /** null: the acknowledgments could not be read (every notice then shows). */
   acknowledged: string[] | null;
+  /** Its saves that did not land. An older Worker leaves it out. */
+  saves?: LateSave[];
 }
 const accountSchema = z.object({
   entries: z
@@ -467,6 +470,7 @@ const accountSchema = z.object({
     )
     .max(50),
   acknowledged: z.array(z.string()).nullable(),
+  saves: z.array(lateSaveSchema).optional().catch(undefined),
 });
 export async function getAccountPublishes(): Promise<AccountPublishes> {
   const { value } = await send('/publish/mine');

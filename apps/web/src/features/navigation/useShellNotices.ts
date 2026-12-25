@@ -12,6 +12,7 @@ import { tooltipPath } from './stepping';
 import { endStep } from './steppingActivity';
 import { reconcileDrafts } from '../conflicts/rebase';
 import { signInAgainMessage } from '../../services/apiAuth';
+import { useLateSaves, useLateSaveText } from '../../services/save/lateSaves';
 import { useSaveNotice } from '../../services/save/notice';
 import { useAuthStore } from '../../stores/auth';
 import { publishLanguages } from '../auth/permissions';
@@ -164,6 +165,7 @@ export function useShellNotices(): ShellNotice[] {
   const [adoptNote, setAdoptNote] = useState<string | null>(null);
   const saveNotice = useSaveNotice((state) => state.notice);
   const saveReview = useSaveNotice((state) => state.review);
+  const lateSaves = useLateSaveText();
   const assigned = publishLanguages(useAuthStore((state) => state.user));
   const dismissSaveNotice = useSaveNotice((state) => state.dismiss);
   const settingsOpen = useSettingsPanel((state) => state.open);
@@ -310,6 +312,14 @@ export function useShellNotices(): ShellNotice[] {
             ],
           }
         : {}),
+    });
+  // Saves that failed after their page had closed, on this or any other device of the account.
+  if (lateSaves)
+    notices.push({
+      id: 'late-saves',
+      level: 'warning',
+      text: lateSaves,
+      onDismiss: () => useLateSaves.getState().seen(),
     });
   // A publish whose rows were held, or that went nowhere, on this or any other device of the
   // account: shown until acknowledged here or there.

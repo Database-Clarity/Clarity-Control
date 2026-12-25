@@ -25,6 +25,7 @@ import { savedGlobals } from '../globalDrafts';
 import { isPendingLink } from '../pendingCopy';
 import { renameDrafts, savedRenames } from './drafts';
 import { conflictNotice, useSaveNotice } from './notice';
+import { saveSeen } from './notedSave';
 import { tooltipName } from './saveGroups';
 import { readCurrentSaveOutcome, readStagedConflicts, readStagedSaved } from './stagedCurrentSave';
 import { useSaveState } from './state';
@@ -200,10 +201,12 @@ export function startSaveRecovery(): () => void {
                 await writeSaveReceipt(owner, receipt.id);
                 if (result.status === 'conflicts') {
                   const open = conflicts.filter((row) => unchanged(receipt, changeKey(row)));
-                  if (open.length)
+                  if (open.length) {
                     useSaveNotice
                       .getState()
                       .show(conflictNotice(useConflictStore.getState().begin(open)));
+                    void saveSeen([receipt.stageId]);
+                  }
                 } else if (Object.keys(receipt.submitted).length) {
                   const refused =
                     result.details &&
@@ -217,6 +220,7 @@ export function startSaveRecovery(): () => void {
                     .show(
                       `Your last large save did not land. ${name}${result.error.replace(/\.+$/, '')}. The drafts were kept: review and save again.`,
                     );
+                  void saveSeen([receipt.stageId]);
                 }
                 records.splice(records.indexOf(receipt), 1);
                 continue;
