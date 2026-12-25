@@ -1,6 +1,7 @@
 import {
   buildLegacy,
   deployedLegacyPresets,
+  legacyPresets,
   type LegacyInput,
   type LegacyPreset,
 } from '../../packages/export/src/legacy.js';
@@ -366,8 +367,15 @@ export class ConsumerOutputRejected extends Error {
 export class ProposalOutputRejected extends ConsumerOutputRejected {}
 class MissingEnhancedOriginEngine extends ConsumerOutputRejected {}
 class ImpactCheckpointFailure extends Error {}
+/** When this run's comparison started, and the consumers compared since its last checkpoint. */
+interface UnsavedImpact {
+  started: number;
+  consumers: { base: string; result: ConsumerImpact }[];
+}
 const impactPageCheckpointSize = 32;
 const impactComparisonChunkSize = 512;
+/** A comparison shorter than this stores no progress: each save costs a push. */
+const impactFirstCheckpointMs = 10_000;
 const impactWorkPrefix = (opId: string) => `publish/impact-work/${publishMonth(opId)}/${opId}/`;
 class EnhancedPairRefusal extends ConsumerOutputRejected {
   constructor(readonly pair: NonNullable<ReturnType<typeof splitEnhancedPair>>) {
@@ -1591,13 +1599,14 @@ export class Publisher {
       const scope = sha256(
         stableStringify([r.requestBlob, this.impactScope(payload, r, bytes, [])]),
       );
+      const unsaved: UnsavedImpact = { started: this.options.now(), consumers: [] };
       for (const row of comparePublishImpact(
         engine.buildLegacy,
         before,
         after,
         new Set(r.entries.map(({ hash }) => hash)),
         (preset, compare, previouslyCompared) =>
-          this.impactConsumer(r, checkpoints, scope, preset, compare, previouslyCompared),
+          this.impactConsumer(r, checkpoints, scope, unsaved, preset, compare, previouslyCompared),
       ))
         rows.push(row);
     }
@@ -1626,6 +1635,7 @@ export class Publisher {
     r: Receipt,
     checkpoints: Tree,
     scope: string,
+    unsaved: UnsavedImpact,
     preset: LegacyPreset,
     compare: () => ConsumerImpact,
     previouslyCompared: number,
@@ -1658,18 +1668,27 @@ export class Publisher {
     }
 
     const result = compare();
+    unsaved.consumers.push({ base: prefix, result });
+    const due = this.options.now() - unsaved.started >= impactFirstCheckpointMs;
+    if (!due && preset !== legacyPresets.at(-1)) return result;
     try {
       this.writeImpactCheckpoint(r.opId, r.requestBlob, (tree, path) => {
+        // A short comparison ends with the request check alone.
+        if (!due) return;
         const next = { ...tree };
-        const blobs: string[] = [];
-        for (let start = 0; start < result.rows.length; start += impactComparisonChunkSize) {
-          const blob = this.git.writeBlob(
-            json(result.rows.slice(start, start + impactComparisonChunkSize)),
+        for (const { base, result: consumer } of unsaved.consumers) {
+          const blobs: string[] = [];
+          for (let start = 0; start < consumer.rows.length; start += impactComparisonChunkSize) {
+            const blob = this.git.writeBlob(
+              json(consumer.rows.slice(start, start + impactComparisonChunkSize)),
+            );
+            next[base + '-' + blobs.length + '.json'] = blob;
+            blobs.push(blob);
+          }
+          next[base + '.json'] = this.git.writeBlob(
+            json({ scope, compared: consumer.compared, blobs }),
           );
-          next[prefix + '-' + blobs.length + '.json'] = blob;
-          blobs.push(blob);
         }
-        next[manifest] = this.git.writeBlob(json({ scope, compared: result.compared, blobs }));
         next[path] = this.git.writeBlob(
           json({
             scope,
@@ -1687,6 +1706,7 @@ export class Publisher {
         cause,
       });
     }
+    unsaved.consumers = [];
     return result;
   }
 
@@ -2080,7 +2100,8 @@ export class Publisher {
     //    record it as cancelled in the same commit.
     // 2. A save into the batch (admission.ts) writes no log. It keeps the operation, and moves the
     //    signed request unchanged into the batch's folder.
-    // A missing or unreadable file fits neither: it refuses this publish, and never stops the queue.
+    // A missing or unreadable file fits neither: it refuses this publish. Only this check is that
+    // lenient: invalid JSON in a batch file still fails the run in the steps that read every batch.
     const withdrawnBatch = (path: string) => {
       const id = /^publish\/requests\/([^/]+)\.json$/.exec(path)?.[1];
       if (!id || id === opId || tree[path] || !publishOpIdSchema.safeParse(id).success)
