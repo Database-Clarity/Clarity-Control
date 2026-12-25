@@ -55,7 +55,7 @@ const router = createHashRouter(routes);
 for (const match of router.state.matches) {
   const preload = match.route.handle?.preload as (() => Promise<unknown>) | undefined;
   void preload?.().catch(() => {
-    /* The route's retry boundary reports a failed import. */
+    /* The route's boundary reports a failed import. */
   });
 }
 

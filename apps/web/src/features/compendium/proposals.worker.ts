@@ -69,7 +69,8 @@ let precomputedDisplay: ReturnType<typeof displayMatches> | undefined;
 let initialized = false;
 let modelToken: number | undefined;
 let failedToken: number | undefined;
-let failedReason = 'Compendium initialization has not completed.';
+const notCompleted = 'Compendium initialization has not completed.';
+let failedReason = notCompleted;
 let priority: (NonNullable<Request['priority']> & { id: number }) | undefined;
 let priorityPlan: { key: string; plan: ReturnType<typeof prepareMatchingPlan> } | undefined;
 const priorityProposals = new Map<number, ReviewProposal>();
@@ -604,7 +605,7 @@ async function process(data: Request) {
     if (data.initialize || data.load) modelToken = undefined;
     if (data.initialize) {
       failedToken = data.initialize.token;
-      if (missingCode(reason)) failedReason = reason;
+      failedReason = missingCode(reason) ? reason : notCompleted;
       if (priority?.token === failedToken) {
         self.postMessage({ id: priority.id, error: failedReason });
         priority = undefined;

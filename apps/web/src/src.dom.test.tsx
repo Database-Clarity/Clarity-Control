@@ -279,6 +279,23 @@ it('reloads only after the open drafts are stored', async () => {
   expect(loads).toHaveBeenCalledOnce();
 });
 
+it('reloads all the same when a write never ends', async () => {
+  let end!: (drafts: Record<string, never>) => void;
+  const read = () => new Promise<Record<string, never>>((resolve) => (end = resolve));
+  void createDraftStore({ read, write: async () => {} }).getState().hydrate();
+  vi.useFakeTimers();
+  try {
+    void reloadPage();
+    await vi.advanceTimersByTimeAsync(9_900);
+    expect(loads).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(loads).toHaveBeenCalledOnce();
+  } finally {
+    end({});
+    vi.useRealTimers();
+  }
+});
+
 it('keeps quiet about a panel that nobody opened, until somebody does', async () => {
   const Broken = lazy(() => Promise.reject(new Error('gone')));
   const host = document.createElement('div');

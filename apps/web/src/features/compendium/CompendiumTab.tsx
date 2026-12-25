@@ -141,11 +141,11 @@ export function CompendiumTab() {
   const sourceReady = !!editor && !!data && !authLoading;
   const ready = sourceReady && (!!prepared || typeof Worker === 'undefined');
   const early = sourceReady && !ready && !!display.review;
-  // Two frames of grace (the shared rule): a current entry that arrives by then never shows it.
-  const showSkeleton = useSkeletonVisible(!ready && !early && !error, 'tab', true);
   // The queue beside it waits for the same data: it says so too, and does not load for ever.
   const publishQueue = useCompendiumQueueStore((state) => state.publish);
   const failure = ready ? undefined : error || display.error;
+  // Two frames of grace (the shared rule): a current entry that arrives by then never shows it.
+  const showSkeleton = useSkeletonVisible(!ready && !early && !failure, 'tab', true);
   useEffect(() => {
     if (!failure) return;
     publishQueue({ error: failure });
@@ -181,7 +181,7 @@ export function CompendiumTab() {
           linked={linked}
         />
       ) : (
-        !error &&
+        !failure &&
         !linked && (
           <SkeletonStatus>
             <div className={styles.loading}>

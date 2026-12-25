@@ -519,6 +519,23 @@ describe('a file of the site that did not load', () => {
     expect(host.textContent).not.toContain('could not be loaded');
   });
 
+  it('leaves no loading line when the file of the matching is the one that is missing', async () => {
+    const { copies } = useDataStore.getState();
+    useDataStore.setState({ copies: 'ready' });
+    vi.stubGlobal('Worker', class {});
+    vi.mocked(fetch).mockRejectedValue(new Error('Importing a module script failed.'));
+    try {
+      await mount('/compendium', true);
+      await act(async () => new Promise((done) => setTimeout(done, 600)));
+      expect(host.textContent).toContain('This page could not be loaded.');
+      expect(host.textContent).toContain('The review queue could not be loaded.');
+      expect(host.querySelector('article [role="status"]')).toBeNull();
+    } finally {
+      vi.stubGlobal('Worker', undefined);
+      useDataStore.setState({ copies });
+    }
+  });
+
   it('never hides a queue that is there', async () => {
     await mount('/compendium', true);
     const rows = host.querySelectorAll('[id^="cq-row-"]').length;

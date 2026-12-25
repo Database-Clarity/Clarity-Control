@@ -54,8 +54,8 @@ function FormForItem() {
       ) : (
         pickerSlot
       )}
-      <LoadBoundary>
-        <ReportForm key={hash} onSettled={settled} />
+      <LoadBoundary key={hash}>
+        <ReportForm onSettled={settled} />
       </LoadBoundary>
     </>
   );

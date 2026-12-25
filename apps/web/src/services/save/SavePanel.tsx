@@ -449,6 +449,8 @@ function SaveSession({
   };
   // A scheduled-batch refusal the Destination row can foresee.
   const [destinationBlocked, setDestinationBlocked] = useState<string | null>(null);
+  // Apart from the above, which the row clears as it goes.
+  const [destinationFailed, setDestinationFailed] = useState(false);
   // Maintainers and editors only (root 2026-11-14: translators get no Destination row until the
   // later destination task; trials get no batch access, Q3). The Worker stays the guard.
   const batchSaver = user?.role === 'maintainer' || user?.role === 'editor';
@@ -533,7 +535,7 @@ function SaveSession({
     validation?.issues.some((issue) => issue.severity === 'error') ||
     (!changes.length && !batchTarget) ||
     (batchTarget?.kind === 'new' && !batchTarget.name.trim()) ||
-    (batchTarget && destinationBlocked),
+    (batchTarget && (destinationBlocked || destinationFailed)),
   );
   const disabled = pending || blocked || !data || reloadRequired || needsAcknowledgement;
   async function submit() {
@@ -887,7 +889,7 @@ function SaveSession({
               // A batch chosen before stays chosen: then Save is off, and never goes to Current.
               <LoadBoundary
                 what="The choice of a batch"
-                onFail={() => setDestinationBlocked('missing')}
+                onFail={() => setDestinationFailed(true)}
               >
                 <Suspense fallback={null}>
                   <div className={styles.destination}>

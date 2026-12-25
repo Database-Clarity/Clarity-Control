@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
-import { act, createElement, type ReactNode } from 'react';
+import { act, createElement, useEffect, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
@@ -925,7 +925,15 @@ describe('a batch choice whose file does not load', () => {
     vi.resetModules();
     loadedEnabled = undefined;
     vi.doMock(choice, () => ({
-      DestinationRow: ({ onChange }: { onChange(value: unknown): void }) => {
+      DestinationRow: ({
+        onChange,
+        onBlocked,
+      }: {
+        onChange(value: unknown): void;
+        onBlocked(reason: string | null): void;
+      }) => {
+        // As the real row does when it goes.
+        useEffect(() => () => onBlocked(null), [onBlocked]);
         if (gone) throw new Error('gone');
         return createElement(
           'button',

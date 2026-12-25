@@ -71,8 +71,7 @@ import { usePaneStatus } from './paneStatus';
 import { createPaneDecodeGuard } from './paneDecodeActivity';
 import { endStep, steppingTargetHash, useSteppingActivity } from '../navigation/steppingActivity';
 import { combinedDraftBase, openDraftSaveReview } from '../../services/save/openReview';
-import { plainError } from '../../services/httpError';
-import { InlineAlert } from '../../ui/InlineAlert';
+import { ErrorAlert } from '../../ui/LoadBoundary';
 import { warmLinkPicker } from './LinkPicker';
 
 /**
@@ -730,7 +729,9 @@ const PaneContents = memo(function PaneContents({
       >
         {canEdit && saving && <p role="status">{saveInProgressMessage}</p>}
         {loading && <p role="status">Loading Compendium...</p>}
-        {error && <InlineAlert onRetry={() => void load(true)}>{plainError(error)}</InlineAlert>}
+        {error && (
+          <ErrorAlert error={error} what="The Compendium" onRetry={() => void load(true)} />
+        )}
         {!link && (
           <p
             role={matching && !matched ? 'status' : undefined}
@@ -766,7 +767,7 @@ const PaneContents = memo(function PaneContents({
             ) : null}
           </p>
         )}
-        {!link && matchError && <InlineAlert>{plainError(matchError)}</InlineAlert>}
+        {!link && matchError && <ErrorAlert error={matchError} what="The Compendium" />}
         {!link && matched && (
           <>
             <p className={approvalChanged ? styles.warning : undefined}>
