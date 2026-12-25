@@ -266,14 +266,14 @@ const withList = (page = <ReviewPage />) => (
   </>
 );
 
-async function mountDelayedReview(review = withList()) {
-  for (const hash of [20, 30]) bundle.tooltips[hash] ??= { ...structuredClone(tooltip), hash };
+async function mountDelayedReview(review = withList(), hashes = [10, 20, 30]) {
+  for (const hash of hashes) bundle.tooltips[hash] ??= { ...structuredClone(tooltip), hash };
   // Published before: each change needs its published text (one background load for all).
-  bundle.pushed = { 10: 'published', 20: 'published', 30: 'published' };
+  bundle.pushed = Object.fromEntries(hashes.map((hash) => [hash, 'published']));
   vi.mocked(loadGenerator).mockResolvedValue({
     categories: [],
     items: Object.fromEntries(
-      [10, 20, 30].map((hash) => [
+      hashes.map((hash) => [
         hash,
         { hash, name: `Abacus ${hash}`, categoryId: 'other', icon: '', inGameDescription: '' },
       ]),
@@ -361,6 +361,22 @@ it('loads every published text once in the background; search keeps both letters
   }
 });
 
+it('asks for the published text of the change somebody opens before those that wait', async () => {
+  const hashes = [10, 20, 30, 40, 50, 60, 70, 80];
+  const { router, requests } = await mountDelayedReview(withList(), hashes);
+  const asked = () => requests.map(({ hash }) => hash);
+  try {
+    await waitFor(() => expect(asked()).toEqual([10, 20, 30, 40]));
+    await act(async () => router.navigate('/review?hash=70'));
+    await act(async () => requests[0]!.resolve('Published'));
+    await waitFor(() => expect(asked()).toEqual([10, 20, 30, 40, 70]));
+    await act(async () => requests[1]!.resolve('Published'));
+    await waitFor(() => expect(asked()).toEqual([10, 20, 30, 40, 70, 80]));
+  } finally {
+    router.dispose();
+  }
+});
+
 it('commits two ArrowDown selections without waiting for any request, and needs none per row', async () => {
   const { router, requests } = await mountDelayedReview();
   try {
@@ -423,7 +439,7 @@ it('retains both arrow intents before React effects flush, and resets them for a
     });
     expect(router.state.location.search).toBe('?hash=30');
     expect(host.querySelector('article h2')?.textContent).toBe('Abacus 30');
-    expect(requests.at(-1)!.hash).toBe(30);
+    expect(requests.map(({ hash }) => hash).sort()).toEqual([10, 20, 30]);
     await act(async () => router.navigate('/review?hash=10&query=Abacus'));
     await act(async () => {
       down();
@@ -464,7 +480,7 @@ it('handles the second arrow between a router commit and passive listener effect
     });
     expect(router.state.location.search).toBe('?hash=30');
     expect(host.querySelector('article h2')?.textContent).toBe('Abacus 30');
-    expect(requests.at(-1)!.hash).toBe(30);
+    expect(requests.map(({ hash }) => hash).sort()).toEqual([10, 20, 30]);
   } finally {
     router.dispose();
   }

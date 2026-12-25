@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { getPushedVersion } from '../../services/history';
 import { useAuthStore } from '../../stores/auth';
-import { loadPublished, publishedFor, resetPublished, usePublished } from './published';
+import { askFirst, loadPublished, publishedFor, resetPublished, usePublished } from './published';
 
 vi.mock('../../services/history', () => ({ getPushedVersion: vi.fn() }));
 
@@ -49,6 +49,34 @@ it('asks once per hash and marker, at most four at a time, and never for new row
   await vi.waitFor(() => expect(state(6, 'm')).toMatchObject({ status: 'ready' }));
   // A newer marker for the same hash is a new question.
   expect(state(1, 'newer')).toBeUndefined();
+});
+
+it('asks for the open change and the next one before all that wait, still four at a time', async () => {
+  const asked: number[] = [];
+  const answer = new Map<number, () => void>();
+  vi.mocked(getPushedVersion).mockImplementation((hash) => {
+    asked.push(hash);
+    return new Promise((resolve) =>
+      answer.set(hash, () => resolve({ pushedHash: 'm', tooltip: live(hash) })),
+    );
+  });
+  const rows = Array.from({ length: 20 }, (_, i) => ({ hash: i + 1, marker: 'm' }));
+  askFirst([20]);
+  await loadPublished(rows);
+  expect(asked).toEqual([20, 1, 2, 3]);
+  // Another change is opened while all of them wait; the next one is already on its way.
+  askFirst([15, 3]);
+  answer.get(1)!();
+  await vi.waitFor(() => expect(asked).toEqual([20, 1, 2, 3, 15]));
+  answer.get(2)!();
+  await vi.waitFor(() => expect(asked).toEqual([20, 1, 2, 3, 15, 4]));
+  // One that is saved now joins last, and is asked for next once it is open.
+  askFirst([21, 5]);
+  await loadPublished([{ hash: 21, marker: 'm' }]);
+  answer.get(3)!();
+  answer.get(4)!();
+  await vi.waitFor(() => expect(asked).toEqual([20, 1, 2, 3, 15, 4, 21, 5]));
+  askFirst([]);
 });
 
 it('reads a stored result on the next visit without a request', async () => {

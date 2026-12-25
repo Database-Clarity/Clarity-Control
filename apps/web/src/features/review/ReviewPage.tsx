@@ -61,7 +61,7 @@ import {
   publishSidebar,
   type PendingTooltip,
 } from './model';
-import { loadPublished, publishedFor, publishedRows, usePublished } from './published';
+import { askFirst, loadPublished, publishedFor, publishedRows, usePublished } from './published';
 import { followRefusals, newerSavesText, showChanged, useNewerSaves } from './newerSave';
 import { PublishActivity } from './PublishActivity';
 import {
@@ -375,6 +375,12 @@ export function ReviewPage() {
   // Without a route, open the first change; leftovers open only when named or picked.
   const index = routedIndex >= 0 ? routedIndex : !waiting && view.contentCount ? 0 : -1;
   const current = waiting ? waitingRow : index < 0 ? undefined : ordered[index];
+  const following = index < 0 ? undefined : ordered[index + 1];
+  useEffect(() => {
+    const open = [current, following].filter((row) => row !== undefined);
+    askFirst(publishedRows(open).map(({ hash }) => hash));
+    return () => askFirst([]);
+  }, [current, following]);
   const selectRow = useCallback(
     (key: RowKey | undefined) => {
       if (key === undefined) return;

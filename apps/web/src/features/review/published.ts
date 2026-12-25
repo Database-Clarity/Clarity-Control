@@ -147,15 +147,33 @@ async function writeStored(hash: number, value: Stored) {
 /** Requests at once: enough to finish a typical batch quickly, few enough to stay polite. */
 const parallel = 4;
 const queued: Wanted[] = [];
+/** Asked for before the rest, in this order: the change somebody looks at, and the next one. */
+let first: readonly number[] = [];
 let running = 0;
 /** Texts are still on their way from the server. */
 export const loadingTexts = () => running > 0;
 /** A reset (account change) frees the slots of requests still out; they finish unheard. */
 let generation = 0;
 
+/**
+ * The open change must not wait behind hundreds of others, as one saved a moment ago would: it
+ * joins last. Requests that are out already finish first.
+ */
+export function askFirst(hashes: readonly number[]) {
+  first = hashes;
+}
+
+function nextWanted(): Wanted {
+  for (const hash of first) {
+    const at = queued.findIndex((row) => row.hash === hash);
+    if (at >= 0) return queued.splice(at, 1)[0]!;
+  }
+  return queued.shift()!;
+}
+
 function pump() {
   while (running < parallel && queued.length) {
-    const { hash, marker, matches, facts } = queued.shift()!;
+    const { hash, marker, matches, facts } = nextWanted();
     const wanted = () => {
       const entry = usePublished.getState().byHash[hash];
       return entry?.marker === marker && entry.facts === facts;
