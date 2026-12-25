@@ -40330,23 +40330,26 @@ var Publisher = class _Publisher {
       const id = /^publish\/requests\/([^/]+)\.json$/.exec(path)?.[1];
       if (!id || id === opId || tree[path] || !publishOpIdSchema.safeParse(id).success)
         return false;
-      const request = this.read(reviewed, path);
-      let intent;
-      try {
-        intent = batchPublishPayloadSchema.safeParse(JSON.parse(request?.payload ?? "")).data;
-      } catch {
-        return false;
-      }
+      const parsed = (text) => {
+        try {
+          return JSON.parse(text ?? "");
+        } catch {
+          return void 0;
+        }
+      };
+      const file2 = (from, name2) => parsed(from[name2] ? this.git.blob(from[name2]) : void 0);
+      const request = file2(reviewed, path);
+      const intent = batchPublishPayloadSchema.safeParse(parsed(request?.payload)).data;
       if (intent?.opId !== id) return false;
-      const same2 = (value2) => stableStringify(value2) === stableStringify(request);
+      const same2 = (value2) => value2 !== void 0 && stableStringify(value2) === stableStringify(request);
       const { log } = paths2(id);
       if (reviewed[log]) return false;
       if (tree[log]) {
-        const record3 = this.read(tree, log);
+        const record3 = file2(tree, log);
         return record3?.result?.status === "cancelled" && !record3.candidateCommit && !record3.liveCommit && same2(record3.request);
       }
-      const kept = batchSchema.safeParse(this.read(tree, schedulePaths.batch(intent.batchId))).data;
-      return kept?.opId === id && ["preparing", "needs_attention"].includes(kept.status) && same2(this.read(tree, scheduleIntentPaths.publication(intent.batchId)));
+      const kept = batchSchema.safeParse(file2(tree, schedulePaths.batch(intent.batchId))).data;
+      return kept?.opId === id && ["preparing", "needs_attention"].includes(kept.status) && same2(file2(tree, scheduleIntentPaths.publication(intent.batchId)));
     };
     let rebuild = false;
     const acceptChange = (path) => {
