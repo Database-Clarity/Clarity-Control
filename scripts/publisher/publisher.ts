@@ -2080,28 +2080,36 @@ export class Publisher {
     //    record it as cancelled in the same commit.
     // 2. A save into the batch (admission.ts) writes no log. It keeps the operation, and moves the
     //    signed request unchanged into the batch's folder.
+    // A missing or unreadable file fits neither: it refuses this publish, and never stops the queue.
     const withdrawnBatch = (path: string) => {
       const id = /^publish\/requests\/([^/]+)\.json$/.exec(path)?.[1];
       if (!id || id === opId || tree[path] || !publishOpIdSchema.safeParse(id).success)
         return false;
-      const request = this.read<{ payload?: string }>(reviewed, path);
-      let intent: BatchPublishPayload | undefined;
-      try {
-        intent = batchPublishPayloadSchema.safeParse(JSON.parse(request?.payload ?? '')).data;
-      } catch {
-        return false;
-      }
+      const parsed = (text: string | undefined): unknown => {
+        try {
+          return JSON.parse(text ?? '');
+        } catch {
+          return undefined;
+        }
+      };
+      const file = (from: Tree, name: string) =>
+        parsed(from[name] ? this.git.blob(from[name]) : undefined);
+      const request = file(reviewed, path) as { payload?: string } | undefined;
+      const intent = batchPublishPayloadSchema.safeParse(parsed(request?.payload)).data;
       if (intent?.opId !== id) return false;
-      const same = (value: unknown) => stableStringify(value) === stableStringify(request);
+      const same = (value: unknown) =>
+        value !== undefined && stableStringify(value) === stableStringify(request);
       const { log } = paths(id);
       if (reviewed[log]) return false;
       if (tree[log]) {
-        const record = this.read<{
-          request?: unknown;
-          candidateCommit?: string | null;
-          liveCommit?: string | null;
-          result?: { status?: string };
-        }>(tree, log);
+        const record = file(tree, log) as
+          | {
+              request?: unknown;
+              candidateCommit?: string | null;
+              liveCommit?: string | null;
+              result?: { status?: string };
+            }
+          | undefined;
         return (
           record?.result?.status === 'cancelled' &&
           !record.candidateCommit &&
@@ -2109,11 +2117,11 @@ export class Publisher {
           same(record.request)
         );
       }
-      const kept = batchSchema.safeParse(this.read(tree, schedulePaths.batch(intent.batchId))).data;
+      const kept = batchSchema.safeParse(file(tree, schedulePaths.batch(intent.batchId))).data;
       return (
         kept?.opId === id &&
         ['preparing', 'needs_attention'].includes(kept.status) &&
-        same(this.read(tree, scheduleIntentPaths.publication(intent.batchId)))
+        same(file(tree, scheduleIntentPaths.publication(intent.batchId)))
       );
     };
     let rebuild = false;

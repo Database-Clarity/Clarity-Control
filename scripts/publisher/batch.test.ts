@@ -1029,12 +1029,21 @@ describe('scheduled batches (simulator)', () => {
     const at = new Date(START).toISOString();
     const refused = 'Something else changed while this publish was being built.';
     /** A manual publish of 124 beside a batch with 123 that is due later. */
-    async function beside() {
+    async function beside(prepared = false) {
       const f = await setup();
       const members = [{ hash: 123, base: tip(), proposed: proposedEn() }];
       await f.schedule(members, { notBefore: LATER });
       f.change(D, { 'tooltips/124.json': tip({ text: { en: entry('my text') } }, 124) });
       await f.push(PUSH1, [124]);
+      // The preparation signs nothing itself: it adds the approval it was made from.
+      if (prepared)
+        f.change(D, {
+          [paths(OP).request]: {
+            ...f.read<object>(paths(OP).request)!,
+            sourceIntent: { payload: '{}', sig: 'approval' },
+            preparedRequestId: OP,
+          },
+        });
       const request = f.read(paths(OP).request)!;
       const log = (reason: string, value: unknown = request) =>
         cancelledLog({ sha: f.head(), value }, { ...alice, email: '' } as never, at, reason);
@@ -1186,6 +1195,15 @@ describe('scheduled batches (simulator)', () => {
       assertLanded(f);
     });
 
+    it.each(['save', 'end'] as const)('publishes after a prepared batch: %s', async (step) => {
+      const f = await beside(true);
+      expect(f.request).toMatchObject({ preparedRequestId: OP });
+      whileBuilding(f, () => (step === 'save' ? f.steps.save() : f.steps.end('cancel')));
+      await f.pub.operation(PUSH1);
+      expect(f.tree()[paths(OP).request]).toBeUndefined();
+      assertLanded(f);
+    });
+
     it('publishes after a new time with its request', async () => {
       const f = await beside();
       const record = f.pub.record.bind(f.pub);
@@ -1206,8 +1224,8 @@ describe('scheduled batches (simulator)', () => {
     it.each<[string, (f: Beside) => unknown]>([
       ['a save into the batch', (f) => f.steps.save()],
       ['Cancel', (f) => f.steps.end('cancel')],
-    ])('publishes when %s comes before or during the second build', async (_label, step) => {
-      for (const moment of ['before', 'during'] as const) {
+    ])('publishes when %s comes between the first and the second build', async (_label, step) => {
+      for (const moment of ['after the first', 'before the second'] as const) {
         const f = await beside();
         whileBuilding(f, () =>
           f.change(D, { 'tooltips/125.json': tip({ text: { en: entry('new') } }, 125) }),
@@ -1220,7 +1238,7 @@ describe('scheduled batches (simulator)', () => {
             return await build(...args);
           } catch (error) {
             // The first build found the saved text. The next one has not read the head yet.
-            if (builds === 1 && moment === 'before') step(f);
+            if (builds === 1 && moment === 'after the first') step(f);
             throw error;
           }
         };
@@ -1229,7 +1247,7 @@ describe('scheduled batches (simulator)', () => {
           .spyOn(GlobalsPublisher.prototype, 'maintainAuthored')
           .mockImplementation(async function (this: GlobalsPublisher, ...args) {
             const checked = await maintain.apply(this, args);
-            if (moment === 'during' && f.tree()[paths(OP).request]) step(f);
+            if (moment === 'before the second' && f.tree()[paths(OP).request]) step(f);
             return checked;
           });
         try {
@@ -1304,6 +1322,31 @@ describe('scheduled batches (simulator)', () => {
             },
             [paths(OP).request],
           ),
+      ],
+      [
+        'is gone, and nothing was kept',
+        (f) => f.change(D, { [batchPath]: f.preparing() }, [paths(OP).request]),
+      ],
+      [
+        'is gone, and its log names no request at all',
+        (f) =>
+          f.change(
+            D,
+            {
+              [batchPath]: f.ended('cancelled'),
+              [paths(OP).log]: { ...f.log('cancel'), request: undefined },
+            },
+            [paths(OP).request],
+          ),
+      ],
+      [
+        'is gone, and the kept copy is unreadable',
+        (f) => {
+          f.change(D, { [batchPath]: f.preparing() }, [paths(OP).request]);
+          const head = f.head();
+          const broken = { ...f.tree(), [publication]: f.git.writeBlob('{"payload":') };
+          f.git.cas(D, head, f.git.commit(head, broken, 'Half a file'));
+        },
       ],
       [
         'is gone, and the batch still says scheduled',
