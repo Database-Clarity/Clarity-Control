@@ -339,6 +339,15 @@ it('says that a part crashed, not that the site was updated', async () => {
   await act(async () => root.unmount());
 });
 
+it('writes a caught error to the console where Preact, unlike React, does not', () => {
+  const boundary = new LoadBoundary({ children: null });
+  const error = new Error('A row has no name');
+  boundary.componentDidCatch(error, { componentStack: 'at Row' });
+  expect(console.error).not.toHaveBeenCalled();
+  boundary.componentDidCatch(error, {});
+  expect(console.error).toHaveBeenCalledWith(error);
+});
+
 it('replaces the router’s own error page, and leaves the error in the console', async () => {
   const cause = new Error('A page broke');
   const Broken = () => {
@@ -360,7 +369,9 @@ it('replaces the router’s own error page, and leaves the error in the console'
 it('says what a missing file means where a message shows the error', () => {
   for (const words of [
     'Failed to fetch dynamically imported module: https://site/assets/x.js',
+    'error loading dynamically imported module: https://site/assets/x.js',
     'Importing a module script failed.',
+    "'text/html' is not a valid JavaScript MIME type for module script 'https://site/assets/x.js'.",
     'Unable to preload CSS for /assets/x.css',
   ])
   {

@@ -6,9 +6,12 @@
 /** Browsers reject `fetch` with a bare TypeError ("Failed to fetch", "Load failed", ...). */
 const networkFailure = /failed to fetch|networkerror|load failed|network request failed/i;
 
-/** A part of the site's code that did not load: the words of each browser, of Vite, and our own. */
+/**
+ * A part of the site's code that did not load: the words of each browser, of Vite, and our own.
+ * WebKit names the MIME type when a web page came in place of the file.
+ */
 const missing =
-  /dynamically imported module|importing a module script|unable to preload css|a part of the site could not be loaded/i;
+  /dynamically imported module|importing a module script|not a valid javascript mime type|unable to preload css|a part of the site could not be loaded/i;
 export const missingCode = (error: unknown) =>
   missing.test(error instanceof Error ? error.message : String(error));
 const missingText =

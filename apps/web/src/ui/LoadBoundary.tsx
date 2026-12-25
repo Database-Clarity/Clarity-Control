@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from 'react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { missingCode, plainError } from '../services/httpError';
 import { reloadPage } from '../services/reload';
 import { InlineAlert } from './InlineAlert';
@@ -24,7 +24,10 @@ export class LoadBoundary extends Component<
   static getDerivedStateFromError(error: unknown) {
     return { failure: { error } };
   }
-  componentDidCatch() {
+  componentDidCatch(error: unknown, info: ErrorInfo) {
+    // React writes the error to the console itself. Preact, which Feedback runs on, does not, and
+    // it gives no stack.
+    if (!info.componentStack) console.error(error);
     this.props.onFail?.();
   }
   render() {
