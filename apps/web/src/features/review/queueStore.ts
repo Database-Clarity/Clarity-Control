@@ -4,7 +4,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { subscribeSavedRows } from '../../stores/savedOverlay';
 import { canPublishTranslations, canPushLive, publishLanguages } from '../auth/permissions';
-import { rowKey, type RowKey } from './globalRows';
+import { isFolded, rowKey, type RowKey } from './globalRows';
 import type { PendingTooltip } from './model';
 import { activeHashes, usePublishState } from './publishDriver';
 import { reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
@@ -60,6 +60,8 @@ interface ReviewQueueState {
   setGroupsCollapsed(ids: readonly string[], collapsed: boolean): void;
   showLeftovers(): void;
   showTranslations(): void;
+  /** Opens the groups these rows are in, also the hidden ones; filters stay. */
+  reveal(hashes: readonly number[]): void;
 }
 
 const empty: ReadonlySet<never> = new Set();
@@ -388,6 +390,18 @@ export const useReviewQueue = create<ReviewQueueState>((set, get) => ({
     set((state) => (state.leftovers === 'hidden' ? { leftovers: 'collapsed' } : state)),
   showTranslations: () =>
     set((state) => (state.translations === 'hidden' ? { translations: 'collapsed' } : state)),
+  reveal: (hashes) => {
+    const { entries, setGroupsCollapsed } = get();
+    if (!entries) return;
+    const rows = byHash(entries, hashes);
+    const folded = rows.filter(isFolded);
+    if (folded.some(({ markerOnly }) => markerOnly)) set({ leftovers: 'open' });
+    if (folded.some(({ markerOnly }) => !markerOnly)) set({ translations: 'open' });
+    setGroupsCollapsed(
+      rows.filter((entry) => !isFolded(entry)).map(({ categoryId }) => categoryId),
+      false,
+    );
+  },
 }));
 
 // The first settled identity may restore this tab's ticks. A later transition always clears

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   applyInactiveLive,
+  enhancedPublishPairs,
   exportLegacy,
   exportWithInactiveMoves,
   mergeLivePerks,
@@ -16,7 +17,7 @@ import type { EditorData } from '../../stores/data';
 import { createMemoryOpStore } from '../../services/publisher/opStore';
 import type { PublishAnswer } from '../../services/publisher/api';
 import type { PendingTooltip } from './model';
-import { planReviewedPublish } from './publishAction';
+import { ChangesNeeded, planReviewedPublish } from './publishAction';
 import { publishDependencies } from './publishDependencies';
 import { publishDriver } from './publisher';
 import { PublishDriver, publishChunks, type PublishApi } from './publishDriver';
@@ -116,7 +117,10 @@ it.each([undefined, 103])(
   'publishes a selected repair before removal when the old alias now points to %s',
   (newTarget) => {
     const target = t(100, 'Remove me');
-    const oldReader = { ...t(300, 'Reader'), associated: [{ hash: 101, kind: 'related' as const }] };
+    const oldReader = {
+      ...t(300, 'Reader'),
+      associated: [{ hash: 101, kind: 'related' as const }],
+    };
     const repair = t(300, 'Repaired');
     const filler = Array.from({ length: 50 }, (_, index) => t(200 + index, 'Filler'));
     const selected = [target, ...filler, repair];
@@ -311,7 +315,9 @@ it.each([true, false])(
   (ambiguous) => {
     const rows = Array.from({ length: 501 }, (_, index) => ({
       ...t(1000 + index, 'Reader'),
-      associated: [{ hash: ambiguous ? 901 : 1000 + ((index + 1) % 501), kind: 'related' as const }],
+      associated: [
+        { hash: ambiguous ? 901 : 1000 + ((index + 1) % 501), kind: 'related' as const },
+      ],
     }));
     const moves = Object.fromEntries(rows.map(({ hash }) => [hash, move]));
     // One whole request needs no split: the group plans as it is.
@@ -340,7 +346,10 @@ it('reports each over-limit group with its own count and names', () => {
 it('does not treat archived text for a removed row as live during a restore', () => {
   const target = t(100, 'Remove me');
   const rows = Array.from({ length: 500 }, (_, i) => t(200 + i, 'Restored'));
-  const old = rows.map((tooltip) => ({ ...tooltip, associated: [{ hash: target.hash, kind: 'related' as const }] }));
+  const old = rows.map((tooltip) => ({
+    ...tooltip,
+    associated: [{ hash: target.hash, kind: 'related' as const }],
+  }));
   const moves = { 100: move };
   const selected = [target, ...rows];
   const chunks = reviewPlan(selected, [target, ...old], {}, moves, {
@@ -365,7 +374,10 @@ it('does not treat archived text for a removed row as live during a restore', ()
 });
 
 it('waits for a repair comparison when an active dependency would pull a stub removal ahead', () => {
-  const user = { ...t(10, 'Uses canonical'), associated: [{ hash: 100, kind: 'related' as const }] };
+  const user = {
+    ...t(10, 'Uses canonical'),
+    associated: [{ hash: 100, kind: 'related' as const }],
+  };
   const owner = t(100, 'Still active');
   const oldReader = t(900, 'import main from 101');
   const repair = t(900, 'Repaired');
@@ -418,7 +430,10 @@ it.each([
       oldHash !== sourceHash ? { [oldHash]: { kind: 'frame', to: sourceHash } } : {};
     const reader = {
       ...t(readerHash, read('New', sourceHash)),
-      associated: [{ hash: sourceHash, kind: 'related' as const }, ...filler.map(({ hash }) => ({ hash, kind: 'related' as const }))],
+      associated: [
+        { hash: sourceHash, kind: 'related' as const },
+        ...filler.map(({ hash }) => ({ hash, kind: 'related' as const })),
+      ],
     };
     const removal = withRemoval ? [t(300, 'Independent removal')] : [];
     const moves = (withRemoval ? { 300: move } : {}) as InactiveMoves;
@@ -578,4 +593,93 @@ it('requires a pending dependency for a concrete numeric import', () => {
   const deps = publishDependencies(tooltips, {}, new Set([99]), [independent, importer]);
   expect(deps.get(100)).toEqual([]);
   expect(deps.get(200)).toEqual([99]);
+});
+
+/**
+ * What a publish of the first change still needs, with the reasons of those that cannot be included.
+ * A list links to other tooltips: a publish needs those, and each of them needs its own.
+ */
+function neededBy(
+  texts: Record<number, string | number[]>,
+  overrides: Record<number, Partial<PendingTooltip>> = {},
+  inFlight: ReadonlySet<number> = new Set(),
+) {
+  const entries = Object.entries(texts).map(([hash, text]) => ({
+    tooltip:
+      typeof text === 'string'
+        ? t(Number(hash), text)
+        : {
+            ...t(Number(hash), 'Saved'),
+            associated: text.map((to) => ({ hash: to, kind: 'related' as const })),
+          },
+    name: `Tooltip ${hash}`,
+    savedVersion: 'saved',
+    ...overrides[Number(hash)],
+  })) as PendingTooltip[];
+  const data = {
+    aliases: {},
+    bundle: {
+      tooltips: Object.fromEntries(entries.map(({ tooltip }) => [tooltip.hash, tooltip])),
+      pushed: {},
+    },
+  } as unknown as EditorData;
+  try {
+    planReviewedPublish(entries.slice(0, 1), entries, data, inFlight);
+  } catch (reason) {
+    if (reason instanceof ChangesNeeded)
+      return { hashes: reason.needed.map(({ hash }) => hash), message: reason.message };
+    throw reason;
+  }
+}
+
+it('names everything a chain of changes needs at once, and nothing else', () => {
+  // 10 needs 11, 11 needs 12 and so on, in a circle; 50 waits too, but nobody needs it.
+  const chain = (length: number) =>
+    Object.fromEntries(
+      Array.from({ length }, (_, index) => [10 + index, [10 + ((index + 1) % length)]]),
+    );
+  expect(neededBy({ ...chain(4), 50: 'Unrelated' })).toEqual({
+    hashes: [11, 12, 13],
+    message: 'Include Tooltip 11, Tooltip 12, and Tooltip 13 before publishing.',
+  });
+  const long = neededBy(chain(20))!;
+  expect(long.hashes).toHaveLength(19);
+  expect(long.message).toContain('Tooltip 20, and 9 more before publishing.');
+  // Two changes of one name are told apart.
+  expect(
+    neededBy(chain(3), { 11: { name: 'Banner of War' }, 12: { name: 'Banner of War' } })?.message,
+  ).toBe('Include Banner of War (11) and Banner of War (12) before publishing.');
+});
+
+it('names a needed change that cannot be included with its reason, and leaves it out', () => {
+  const texts = {
+    10: [11, 12],
+    11: 'Saved',
+    12: [13],
+    13: 'Saved',
+  };
+  expect(neededBy(texts, { 12: { unpublishable: 'It is on hold' } })).toEqual({
+    hashes: [11],
+    message:
+      "Include Tooltip 11 before publishing. Tooltip 12 must publish too, but can't be included yet. It is on hold.",
+  });
+  expect(neededBy({ 10: 'import main from 11', 11: 'Saved' }, {}, new Set([11]))).toEqual({
+    hashes: [],
+    message:
+      "Tooltip 11 must publish too, but can't be included yet. It is being published. Publish again once that is live.",
+  });
+});
+
+it('needs both halves of a base and enhanced pair, or neither', () => {
+  const { base, enhanced, name, movedBlock } = enhancedPublishPairs[0];
+  const texts = {
+    10: `import main from ${base}`,
+    [base]: `Base\n\n${movedBlock}`,
+    [enhanced]: `import main from ${base}`,
+  };
+  expect(neededBy(texts)?.hashes.sort()).toEqual([base, enhanced].sort());
+  const held = neededBy(texts, { [enhanced]: { unpublishable: 'It is on hold.' } })!;
+  expect(held.hashes).toEqual([]);
+  expect(held.message).toContain(`${name} (base) and ${name} (enhanced) must publish together.`);
+  expect(held.message).toContain('It is on hold.');
 });

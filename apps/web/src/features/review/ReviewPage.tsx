@@ -65,6 +65,8 @@ import { askFirst, loadPublished, publishedFor, publishedRows, usePublished } fr
 import { followRefusals, newerSavesText, showChanged, useNewerSaves } from './newerSave';
 import { PublishActivity } from './PublishActivity';
 import {
+  ChangesNeeded,
+  includeText,
   planReviewedPublish,
   inspectReviewedPublish,
   queuePublish,
@@ -270,6 +272,14 @@ export function ReviewPage() {
     };
   }, []);
   const [error, setError] = useState<string>();
+  // A refused publish that needs other changes: what was chosen then, and what it still needs.
+  const [refused, setRefused] = useState<{
+    data: EditorData;
+    chosen: PendingTooltip[];
+    reason: ChangesNeeded;
+  }>();
+  // After its button: says which included rows the search or the filters hide.
+  const [tellHidden, setTellHidden] = useState(false);
   useEffect(() => {
     let active = true;
     if (!data || translator) return;
@@ -450,6 +460,49 @@ export function ReviewPage() {
       ),
     [selected, versions, list, inFlight, pairs],
   );
+  const chosenHashes = useMemo(() => new Set(chosen.map(({ tooltip }) => tooltip.hash)), [chosen]);
+  // It holds while all of those stay chosen; one that is included by hand leaves the message.
+  const asked =
+    refused?.data === data && refused?.chosen.every(({ tooltip }) => chosenHashes.has(tooltip.hash))
+      ? refused.reason
+      : undefined;
+  const needed = asked?.needed.filter(({ hash }) => !chosenHashes.has(hash)) ?? [];
+  const addable = needed.filter(({ hash }) => !inFlight.has(hash));
+  const hidden = useMemo(() => {
+    const none = { rows: noEntries, by: '' };
+    if (!tellHidden || !(query || kindFilter)) return none;
+    const missed = chosen.map((entry) => ({
+      entry,
+      search: !matchesFilter(entry, query, ''),
+      // A kind filter never lists folded rows.
+      filters: !!kindFilter && (isFolded(entry) || !matchesFilter(entry, '', kindFilter, kinds)),
+    }));
+    const by = (['search', 'filters'] as const).filter((why) => missed.some((row) => row[why]));
+    return {
+      rows: missed.filter(({ search, filters }) => search || filters).map(({ entry }) => entry),
+      by: by.join(' and '),
+    };
+  }, [tellHidden, chosen, query, kindFilter, kinds]);
+  useEffect(() => {
+    if (tellHidden && !hidden.rows.length) setTellHidden(false);
+  }, [tellHidden, hidden]);
+  const includeNeeded = () => {
+    const hashes = addable.map(({ hash }) => hash);
+    useReviewQueue.getState().includeAll(hashes);
+    useReviewQueue.getState().reveal(hashes);
+    setTellHidden(true);
+    // The button goes away with the message: the next step is Publish.
+    article.current?.querySelector<HTMLButtonElement>('[data-review-publish]')?.focus();
+  };
+  const clearFilters = () =>
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params);
+        next.delete('lang');
+        return filterParams(next, list, kinds, '', '');
+      },
+      { replace: true },
+    );
   const previewSelection = useMemo(() => {
     if (!current || current.part || current.lane || !data?.bundle.globalsPending || !entries)
       return undefined;
@@ -562,6 +615,8 @@ export function ReviewPage() {
       return;
     if (!chosen.length) return;
     setError(undefined);
+    setRefused(undefined);
+    setTellHidden(false);
     if (translator) {
       const reason = unreadyComparison(chosen);
       if (reason) {
@@ -574,10 +629,11 @@ export function ReviewPage() {
     }
     try {
       const { picked, needed } = withNeededGlobals(chosen, entries, inFlight, data);
-      const inputs = publisher ? planReviewedPublish(picked, entries, data) : undefined;
+      const inputs = publisher ? planReviewedPublish(picked, entries, data, inFlight) : undefined;
       setConfirming({ entries: picked, data, account, inputs, needed });
     } catch (reason) {
-      setError(errorMessage(reason));
+      if (reason instanceof ChangesNeeded) setRefused({ data, chosen, reason });
+      else setError(errorMessage(reason));
     }
   }
   // A confirmation belongs to the saved snapshot and account that opened it.
@@ -947,6 +1003,39 @@ export function ReviewPage() {
         />
       )}
       {error && <p role="alert">{error}</p>}
+      {(needed.length > 0 || !!asked?.held.length || hidden.rows.length > 0) && (
+        <p role="alert">
+          {includeText(needed)}{' '}
+          {addable.length > 0 && (
+            <button
+              type="button"
+              className={styles.textButton}
+              data-review-include-needed
+              disabled={pushing}
+              onClick={includeNeeded}
+            >
+              {addable.length === 1 ? 'Include it' : `Include all ${count.format(addable.length)}`}
+            </button>
+          )}{' '}
+          {asked?.held.join(' ')}{' '}
+          {hidden.rows.length > 0 && (
+            <>
+              {count.format(hidden.rows.length)} included{' '}
+              {hidden.rows.length === 1 ? 'change is' : 'changes are'} hidden by your {hidden.by}.{' '}
+              <button
+                type="button"
+                className={styles.textButton}
+                onClick={() => {
+                  useReviewQueue.getState().reveal(hidden.rows.map(({ tooltip }) => tooltip.hash));
+                  clearFilters();
+                }}
+              >
+                Clear filters
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {pushError && <p role="alert">{pushError}</p>}
       {notice && <p role="status">{notice}</p>}
       {unread.length > 0 && <p role="status">{newerSavesText(unread)}</p>}
@@ -985,16 +1074,7 @@ export function ReviewPage() {
             type="button"
             className={styles.textButton}
             data-perf-navigation="true"
-            onClick={() =>
-              setSearchParams(
-                (params) => {
-                  const next = new URLSearchParams(params);
-                  next.delete('lang');
-                  return filterParams(next, list, kinds, '', '');
-                },
-                { replace: true },
-              )
-            }
+            onClick={clearFilters}
           >
             Clear filters
           </button>
