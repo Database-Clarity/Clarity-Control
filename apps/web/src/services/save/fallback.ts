@@ -1,7 +1,7 @@
-import { languages, merge3, usesEnglishFallback, type Lang, type Tooltip } from '@clarity/core';
+import { languages, usesEnglishFallback, type Lang, type Tooltip } from '@clarity/core';
 import type { Change } from '../api';
 import { noImpactApplies, stampRevisions } from './enrichers/metadata';
-import { expectedSubmission } from './recovery';
+import { expectedSubmission, mergeTexts } from './recovery';
 
 /** Per changed tooltip, the languages whose live text after this save is the English text. */
 export type LiveFallback = Record<number, Lang[]>;
@@ -53,7 +53,7 @@ export function liveFallback(
       const head = saved?.[hash] ?? base;
       const revised = languages.filter((lang) => lang !== 'en' && translationRevisions[lang]);
       const merged =
-        head === base ? { ok: true as const, merged: stamped } : merge3(base, head, stamped);
+        head === base ? { ok: true as const, merged: stamped } : mergeTexts(base, head, stamped);
       stamped = merged.ok ? expectedSubmission(head, merged.merged, revised) : head;
     }
     const live = languages.filter((lang) => usesEnglishFallback(stamped, lang));

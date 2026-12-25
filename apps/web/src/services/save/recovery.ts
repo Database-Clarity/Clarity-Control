@@ -2,6 +2,7 @@ import {
   carryNumberTranslations,
   globalDocument,
   languages,
+  merge3,
   reconcileNumberMap,
   refreshNumberFallbacks,
   stableStringify,
@@ -21,6 +22,7 @@ import {
   type SaveReceipt,
 } from '../draftStorage';
 import { savedGlobals } from '../globalDrafts';
+import { isPendingLink } from '../pendingCopy';
 import { renameDrafts, savedRenames } from './drafts';
 import { conflictNotice, useSaveNotice } from './notice';
 import { tooltipName } from './saveGroups';
@@ -60,6 +62,16 @@ export function expectedSubmission(
   return base && base.text.en?.text !== next.text.en?.text
     ? carryNumberTranslations(base, next, revised).tooltip
     : next;
+}
+
+/**
+ * `merge3` for a view that needs only the texts, also while the Compendium copies load: it refuses
+ * a link whose copy is not here yet, so then the links are left out. Never save its result.
+ */
+export function mergeTexts(base: Tooltip, head: Tooltip, next: Tooltip) {
+  const pending = [base, head, next].some(({ compendium }) => isPendingLink(compendium));
+  const side = (tooltip: Tooltip) => (pending ? { ...tooltip, compendium: undefined } : tooltip);
+  return merge3(side(base), side(head), side(next));
 }
 
 /** Whether the saved global already holds what was sent (stamps and revisions are the server's). */

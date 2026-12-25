@@ -4,6 +4,7 @@ import { type ChangeSize, sortBySize } from './useChangeSizes';
 import { type QueueRow, translationIndex } from './queue';
 import { type Lang, type LangText, type Tooltip, translationStateOf } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
+import { pendingCell } from '../../services/pendingCopy';
 import { stampRevisions } from '../../services/save/enrichers/metadata';
 import { needsUpdate, pendingTooltip } from './pendingState';
 import { englishDiffFor, findTranslationSource } from './source';
@@ -107,6 +108,14 @@ describe('the state once the draft is saved', () => {
     const head = structuredClone(base);
     head.text.en = { ...head.text.en!, text: 'Another revision.', updatedAt: at(201) };
     expect(state(head, draft)).toMatchObject({ state: 'outdated', ageMs: 86_400_000 });
+  });
+  it('judges a draft while the Compendium copy of the saved entry still loads', () => {
+    const base = tooltip(100);
+    const link = { gid: '1', rowKey: 'Perk', snapshot: pendingCell('copy'), snapshotAt: at(1) };
+    const saved = { ...base, compendium: link };
+    expect(state(saved, typed(base, 'Viel mehr Schaden.')).state).toBe('current');
+    expect(state(saved, typed(saved, 'Viel mehr Schaden.')).state).toBe('current');
+    expect(state(structuredClone(saved), typed(saved, 'Mehr.')).state).toBe('current');
   });
   it('is the saved state without a draft', () => {
     expect(state(tooltip(null)).state).toBe('missing');
