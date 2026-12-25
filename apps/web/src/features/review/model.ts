@@ -20,6 +20,7 @@ import { useReviewQueue } from './queueStore';
 import { copiesReady, useDataStore, type EditorData } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { allowBackgroundCode } from '../../workspacePreload';
+import { onIdle } from '../../services/idle';
 import { useSidebarQueueStore, type SidebarPendingChange } from '../navigation/sidebarQueue';
 import { acknowledgedGlobals, acknowledgedMarkers, useReviewSession } from './session';
 import { canPushLive } from '../auth/permissions';
@@ -478,7 +479,7 @@ if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
     // Let the active workspace render when data arrives. Review prepares on demand if opened
     // before this idle callback, and both paths share the same pending result.
     queued = true;
-    window.requestIdleCallback(() => {
+    onIdle(() => {
       queued = false;
       const data = useDataStore.getState().data;
       if (data && canWarm())
