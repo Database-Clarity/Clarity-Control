@@ -2075,6 +2075,47 @@ export class Publisher {
       }
       return peerWrites.has(path) && peerWrites.get(path) === (tree[path] ?? null);
     };
+    // The Worker takes back the waiting request of a scheduled batch in two ways only:
+    // 1. Unschedule, Cancel, and a new time (apps/worker/src/schedule/lifecycle.ts and admission.ts)
+    //    record it as cancelled in the same commit.
+    // 2. A save into the batch (admission.ts) writes no log. It keeps the operation, and moves the
+    //    signed request unchanged into the batch's folder.
+    const withdrawnBatch = (path: string) => {
+      const id = /^publish\/requests\/([^/]+)\.json$/.exec(path)?.[1];
+      if (!id || id === opId || tree[path] || !publishOpIdSchema.safeParse(id).success)
+        return false;
+      const request = this.read<{ payload?: string }>(reviewed, path);
+      let intent: BatchPublishPayload | undefined;
+      try {
+        intent = batchPublishPayloadSchema.safeParse(JSON.parse(request?.payload ?? '')).data;
+      } catch {
+        return false;
+      }
+      if (intent?.opId !== id) return false;
+      const same = (value: unknown) => stableStringify(value) === stableStringify(request);
+      const { log } = paths(id);
+      if (reviewed[log]) return false;
+      if (tree[log]) {
+        const record = this.read<{
+          request?: unknown;
+          candidateCommit?: string | null;
+          liveCommit?: string | null;
+          result?: { status?: string };
+        }>(tree, log);
+        return (
+          record?.result?.status === 'cancelled' &&
+          !record.candidateCommit &&
+          !record.liveCommit &&
+          same(record.request)
+        );
+      }
+      const kept = batchSchema.safeParse(this.read(tree, schedulePaths.batch(intent.batchId))).data;
+      return (
+        kept?.opId === id &&
+        ['preparing', 'needs_attention'].includes(kept.status) &&
+        same(this.read(tree, scheduleIntentPaths.publication(intent.batchId)))
+      );
+    };
     let rebuild = false;
     const acceptChange = (path: string) => {
       if (
@@ -2121,7 +2162,7 @@ export class Publisher {
         rebuild = true;
         return true;
       }
-      if (scopedRecord(path)) {
+      if (scopedRecord(path) || withdrawnBatch(path)) {
         rebuild = true;
         return true;
       }
@@ -2880,7 +2921,9 @@ export class Publisher {
             if (advance === 'blocked' && signed.kind === 'batch')
               throw new RefRace('Claimed batch source no longer matches its publication fence');
             if (advance === 'blocked')
-              throw new ConsumerOutputRejected('Global receipt identity mismatch');
+              throw new ConsumerOutputRejected(
+                'Something else changed while this publish was being built. Nothing went live. Publish again.',
+              );
             if (advance === 'rebuild' || liveMoved)
               throw new SourceAdvanced(
                 atomicLive.candidate,

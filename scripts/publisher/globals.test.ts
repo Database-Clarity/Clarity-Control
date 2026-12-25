@@ -2695,9 +2695,11 @@ async function saveGlobals(
 const named = (name: string) => (next: Tooltip) => {
   next.custom!.name = name;
 };
-const body = (text: string, lang: 'de' | 'en' = 'en') => (next: Tooltip) => {
-  next.text[lang] = { ...cell(text), updatedAt: new Date(now).toISOString() };
-};
+const body =
+  (text: string, lang: 'de' | 'en' = 'en') =>
+  (next: Tooltip) => {
+    next.text[lang] = { ...cell(text), updatedAt: new Date(now).toISOString() };
+  };
 const removed = (next: Tooltip) => removedGlobalDocument(next, new Date(now).toISOString());
 
 describe('in-place atomic landing fences', () => {
@@ -2775,7 +2777,7 @@ describe('in-place atomic landing fences', () => {
     await f.pub.operation(A);
     expect(f.read(paths(A).log).result).toMatchObject({
       status: 'rejected',
-      error: expect.stringContaining('Global receipt identity mismatch'),
+      error: expect.stringContaining('Something else changed while this publish was being built.'),
     });
     expect(f.git.head(L)).toBe(live);
     expect(f.read('live/tooltips/142.json')).toEqual(tooltip(142, 'unrelated'));
@@ -2799,7 +2801,7 @@ describe('in-place atomic landing fences', () => {
     await f.pub.operation(A);
     expect(f.read(paths(A).log).result).toMatchObject({
       status: 'rejected',
-      error: expect.stringContaining('Global receipt identity mismatch'),
+      error: expect.stringContaining('Something else changed while this publish was being built.'),
     });
     expect(f.git.head(L)).toBe(live);
   });
@@ -2968,7 +2970,8 @@ describe('authored globals maintenance', () => {
       'globals/projections/old.json': {},
       'globals/names/variables/old.json': {},
     });
-    for (const text of ['11', '12']) expect(await saveGlobal(f, alpha.id, body(text))).toBe('direct');
+    for (const text of ['11', '12'])
+      expect(await saveGlobal(f, alpha.id, body(text))).toBe('direct');
     const { causeIds } = f.read('globals/sync.json');
     expect(causeIds).toHaveLength(2);
     expect(f.read('tooltips/2.json').text.en.text).toContain('var Alpha = 10\n');
@@ -3184,7 +3187,10 @@ describe('globals of a staged save', () => {
     // A removal of a published global, saved but not published yet.
     const alpha = f.saved.entries.find(({ name }) => name === 'Alpha')!;
     f.change({
-      [`globals/entries/${alpha.id}.json`]: { ...alpha, tombstone: { at: '2026-01-01T00:00:00Z', by: 'a' } },
+      [`globals/entries/${alpha.id}.json`]: {
+        ...alpha,
+        tombstone: { at: '2026-01-01T00:00:00Z', by: 'a' },
+      },
     });
     await expect(saveGlobals(f, [creation('g_created3', 'Alpha', '1')])).rejects.toMatchObject({
       message:
@@ -3563,8 +3569,8 @@ describe('upcoming batches', () => {
       }),
     );
     f.change({ 'tooltips/141.json': plain, 'live/tooltips/141.json': plain });
-    const [alpha, beta] = ['Alpha', 'Beta'].map(
-      (name) => f.saved.entries.find((entry) => entry.name === name)!,
+    const [alpha, beta] = ['Alpha', 'Beta'].map((name) =>
+      f.saved.entries.find((entry) => entry.name === name)!,
     );
     const allowed = async () => {
       const head = f.git.head(D)!;

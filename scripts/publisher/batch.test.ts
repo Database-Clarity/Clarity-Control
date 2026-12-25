@@ -49,6 +49,9 @@ import { Publisher, paths, type Options } from './publisher.js';
 import { drainCurrentSaves } from './currentSave.js';
 import { maxBuffer } from './childProcess.mjs';
 import { eventsArchive, resolveActivationMessage, supersededMessage } from './batch.js';
+import { GlobalsPublisher } from './globals.js';
+import { cancelledLog } from '../../apps/worker/src/schedule/lifecycle.js';
+import { scheduleIntentPaths, schedulePaths } from '../../packages/core/src/schedule/index.js';
 
 vi.setConfig({ testTimeout: 300_000 });
 
@@ -1018,6 +1021,367 @@ describe('scheduled batches (simulator)', () => {
     expect(f.read(paths(OP2).log)).toMatchObject({ result: { status: 'cancelled' } });
     await new Publisher(new LocalRepository(f.root), f.options).run();
     expect(f.receipts()).toHaveLength(1);
+  });
+
+  describe('a waiting batch gives up its request while another publish is built', () => {
+    const publication = scheduleIntentPaths.publication(BATCH);
+    const batchPath = schedulePaths.batch(BATCH);
+    const at = new Date(START).toISOString();
+    const refused = 'Something else changed while this publish was being built.';
+    /** A manual publish of 124 beside a batch with 123 that is due later. */
+    async function beside() {
+      const f = await setup();
+      const members = [{ hash: 123, base: tip(), proposed: proposedEn() }];
+      await f.schedule(members, { notBefore: LATER });
+      f.change(D, { 'tooltips/124.json': tip({ text: { en: entry('my text') } }, 124) });
+      await f.push(PUSH1, [124]);
+      const request = f.read(paths(OP).request)!;
+      const log = (reason: string, value: unknown = request) =>
+        cancelledLog({ sha: f.head(), value }, { ...alice, email: '' } as never, at, reason);
+      const ended = (status: 'draft' | 'cancelled') => {
+        const batch = f.batchFile();
+        return {
+          ...batch,
+          status,
+          preparation: null,
+          opId: null,
+          notBefore: null,
+          zone: null,
+          scheduledContentRevision: null,
+          revision: batch.revision + 1,
+        };
+      };
+      const preparing = (over: Partial<Batch> = {}) => ({
+        ...f.batchFile(),
+        status: 'preparing',
+        revision: f.batchFile().revision + 1,
+        preparation: {
+          requestId: OP2,
+          kind: 'save',
+          returnStatus: 'scheduled',
+          requestedAt: at,
+          attempt: 1,
+        },
+        ...over,
+      });
+      const noDue = { 'schedule/due.json': { entries: [] } };
+      const steps = {
+        save: () =>
+          f.change(D, { [batchPath]: preparing(), [publication]: request }, [paths(OP).request]),
+        end: (action: 'unschedule' | 'cancel') =>
+          f.change(
+            D,
+            {
+              [batchPath]: ended(action === 'cancel' ? 'cancelled' : 'draft'),
+              [paths(OP).log]: log(action),
+              ...noDue,
+            },
+            [paths(OP).request],
+          ),
+        /** Cancel or Unschedule after a save: the request is already in the batch's folder. */
+        endPreparing: (action: 'unschedule' | 'cancel') =>
+          f.change(D, {
+            [batchPath]: ended(action === 'cancel' ? 'cancelled' : 'draft'),
+            [paths(OP).log]: log(action, f.read(publication)),
+            ...noDue,
+          }),
+        /** A new time through lifecycle.ts: the new signed request arrives in the same commit. */
+        newTime: async () => {
+          const notBefore = '2030-03-17T20:00:00.000Z';
+          const next = await f.signedBatch(OP2, members, notBefore, 1, at);
+          f.change(
+            D,
+            {
+              [batchPath]: { ...f.batchFile(), opId: OP2, notBefore },
+              [paths(OP2).request]: next,
+              [paths(OP).log]: log('rescheduled'),
+              'schedule/due.json': {
+                entries: [{ batchId: BATCH, opId: OP2, notBefore, claimed: false }],
+              },
+            },
+            [paths(OP).request],
+          );
+        },
+        /** A new time through admission.ts: the new request is signed after its preparation. */
+        prepareNewTime: () =>
+          f.change(
+            D,
+            {
+              [batchPath]: preparing({
+                opId: OP2,
+                scheduledContentRevision: null,
+                preparation: {
+                  requestId: OP2,
+                  kind: 'schedule',
+                  returnStatus: 'scheduled',
+                  requestedAt: at,
+                  attempt: 1,
+                },
+              }),
+              [publication]: request,
+              [paths(OP).log]: log('rescheduled'),
+            },
+            [paths(OP).request],
+          ),
+      };
+      return { ...f, f, request, log, preparing, ended, steps };
+    }
+    type Beside = Awaited<ReturnType<typeof beside>>;
+    /** Runs `step` once, right before the publish lands. */
+    function whileBuilding(f: Beside, step: () => unknown) {
+      const atomic = f.git.casMany.bind(f.git);
+      let done = false;
+      f.git.casMany = (updates) => {
+        if (!done) {
+          done = true;
+          step();
+        }
+        atomic(updates);
+      };
+    }
+    function assertLanded(f: Beside) {
+      const log = f.read<{ result: { status: string }; liveCommit: string }>(paths(PUSH1).log)!;
+      expect(log.result.status).toBe('done');
+      const receipt = f.pub.receipt(log.liveCommit, PUSH1)!;
+      expect(receipt.entries.map(({ hash }) => hash)).toEqual([124]);
+      expect(f.receipts(PUSH1)).toHaveLength(1);
+      expect(f.receipts(OP)).toHaveLength(0);
+      // Only the text of this publish is live. The batch's text is not.
+      expect(f.read<Tooltip>('live/tooltips/124.json')?.text.en?.text).toBe('my text');
+      expect(f.read<Tooltip>('live/tooltips/123.json')?.text.en?.text).toBe('reviewed');
+      return log;
+    }
+
+    it.each<[string, (f: Beside) => unknown]>([
+      ['a save into the batch', (f) => f.steps.save()],
+      ['Unschedule', (f) => f.steps.end('unschedule')],
+      ['Cancel', (f) => f.steps.end('cancel')],
+      ['a new time that waits for its preparation', (f) => f.steps.prepareNewTime()],
+      [
+        'a save, and then Cancel',
+        (f) => {
+          f.steps.save();
+          f.steps.endPreparing('cancel');
+        },
+      ],
+      [
+        'a save, and then Unschedule',
+        (f) => {
+          f.steps.save();
+          f.steps.endPreparing('unschedule');
+        },
+      ],
+      [
+        'a save whose preparation failed',
+        (f) => {
+          f.steps.save();
+          f.change(D, { [batchPath]: { ...f.batchFile(), status: 'needs_attention' } });
+        },
+      ],
+    ])('publishes after %s', async (_label, step) => {
+      const f = await beside();
+      whileBuilding(f, () => step(f));
+      await f.pub.operation(PUSH1);
+      expect(f.tree()[paths(OP).request]).toBeUndefined();
+      assertLanded(f);
+    });
+
+    it('publishes after a new time with its request', async () => {
+      const f = await beside();
+      const record = f.pub.record.bind(f.pub);
+      let done = false;
+      f.pub.record = async (...args) => {
+        if (!done) {
+          done = true;
+          await f.steps.newTime();
+        }
+        return record(...args);
+      };
+      await f.pub.operation(PUSH1);
+      assertLanded(f);
+      expect(f.batchFile()).toMatchObject({ status: 'scheduled', opId: OP2 });
+      expect(f.tree()[paths(OP2).request]).toBeDefined();
+    });
+
+    it.each<[string, (f: Beside) => unknown]>([
+      ['a save into the batch', (f) => f.steps.save()],
+      ['Cancel', (f) => f.steps.end('cancel')],
+    ])('publishes when %s comes before or during the second build', async (_label, step) => {
+      for (const moment of ['before', 'during'] as const) {
+        const f = await beside();
+        whileBuilding(f, () =>
+          f.change(D, { 'tooltips/125.json': tip({ text: { en: entry('new') } }, 125) }),
+        );
+        let builds = 0;
+        const build = f.pub['publishOperation'].bind(f.pub);
+        f.pub['publishOperation'] = async (...args: Parameters<typeof build>) => {
+          builds++;
+          try {
+            return await build(...args);
+          } catch (error) {
+            // The first build found the saved text. The next one has not read the head yet.
+            if (builds === 1 && moment === 'before') step(f);
+            throw error;
+          }
+        };
+        const maintain = GlobalsPublisher.prototype.maintainAuthored;
+        const upkeep = vi
+          .spyOn(GlobalsPublisher.prototype, 'maintainAuthored')
+          .mockImplementation(async function (this: GlobalsPublisher, ...args) {
+            const checked = await maintain.apply(this, args);
+            if (moment === 'during' && f.tree()[paths(OP).request]) step(f);
+            return checked;
+          });
+        try {
+          await f.pub.operation(PUSH1);
+        } finally {
+          upkeep.mockRestore();
+        }
+        expect(builds).toBe(2);
+        expect(f.tree()[paths(OP).request]).toBeUndefined();
+        assertLanded(f);
+      }
+    });
+
+    it.each<[string, (f: Beside) => unknown]>([
+      ['is gone without a trace', (f) => f.change(D, {}, [paths(OP).request])],
+      [
+        'is gone, and its log holds another request',
+        (f) =>
+          f.change(
+            D,
+            {
+              [batchPath]: f.ended('cancelled'),
+              [paths(OP).log]: f.log('cancel', { ...(f.request as object), sig: 'other' }),
+            },
+            [paths(OP).request],
+          ),
+      ],
+      [
+        'is gone, and its log holds no request',
+        (f) =>
+          f.change(
+            D,
+            {
+              [batchPath]: f.ended('cancelled'),
+              [paths(OP).log]: { ...f.log('x'), request: null },
+            },
+            [paths(OP).request],
+          ),
+      ],
+      [
+        'is gone, and its log says done',
+        (f) =>
+          f.change(
+            D,
+            {
+              [batchPath]: f.ended('cancelled'),
+              [paths(OP).log]: { ...f.log('cancel'), result: { status: 'done' } },
+            },
+            [paths(OP).request],
+          ),
+      ],
+      [
+        'is gone, and its log names a commit',
+        (f) =>
+          f.change(
+            D,
+            {
+              [batchPath]: f.ended('cancelled'),
+              [paths(OP).log]: { ...f.log('cancel'), liveCommit: f.git.head(L) },
+            },
+            [paths(OP).request],
+          ),
+      ],
+      [
+        'is gone, and the kept copy differs',
+        (f) =>
+          f.change(
+            D,
+            {
+              [batchPath]: f.preparing(),
+              [publication]: { ...(f.request as object), sig: 'other' },
+            },
+            [paths(OP).request],
+          ),
+      ],
+      [
+        'is gone, and the batch still says scheduled',
+        (f) => f.change(D, { [publication]: f.request }, [paths(OP).request]),
+      ],
+      [
+        'is gone, and the batch has another operation',
+        (f) =>
+          f.change(D, { [batchPath]: f.preparing({ opId: OP2 }), [publication]: f.request }, [
+            paths(OP).request,
+          ]),
+      ],
+      [
+        'has other content',
+        (f) =>
+          f.change(D, {
+            [batchPath]: f.preparing(),
+            [publication]: f.request,
+            [paths(OP).request]: { ...(f.request as object), sig: 'other' },
+          }),
+      ],
+      [
+        'moved, but a live text changed too',
+        (f) => {
+          f.steps.save();
+          f.change(D, { 'live/tooltips/123.json': tip({ text: { en: entry('tampered') } }) });
+        },
+      ],
+    ])('still refuses when the request %s', async (_label, step) => {
+      const f = await beside();
+      const live = f.git.head(L);
+      whileBuilding(f, () => step(f));
+      await f.pub.operation(PUSH1);
+      expect(f.read(paths(PUSH1).log)).toMatchObject({
+        result: { status: 'rejected', error: expect.stringContaining(refused) },
+      });
+      expect(f.git.head(L)).toBe(live);
+      expect(f.read('live/tooltips/124.json')).toBeUndefined();
+    });
+
+    it('still refuses when a manual request of somebody else is gone', async () => {
+      const f = await beside();
+      await f.push(PUSH2, [123]);
+      const live = f.git.head(L);
+      const value = f.read(paths(PUSH2).request);
+      whileBuilding(f, () =>
+        f.change(D, { [paths(PUSH2).log]: f.log('cancel', value) }, [paths(PUSH2).request]),
+      );
+      await f.pub.operation(PUSH1);
+      expect(f.read(paths(PUSH1).log)).toMatchObject({ result: { status: 'rejected' } });
+      expect(f.git.head(L)).toBe(live);
+    });
+
+    it('never lands when its own request is gone', async () => {
+      const f = await beside();
+      const live = f.git.head(L);
+      whileBuilding(f, () => f.change(D, {}, [paths(PUSH1).request]));
+      await f.pub.operation(PUSH1).catch(() => undefined);
+      expect(f.git.head(L)).toBe(live);
+      expect(f.receipts(PUSH1)).toHaveLength(0);
+    });
+
+    it('refuses a moved request beside a file with another mode', async () => {
+      const f = await beside();
+      const source = f.head();
+      f.steps.save();
+      const next = f.head();
+      expect(f.pub['sourceAdvance'](source, next, f.tree(), PUSH1)).toBe('rebuild');
+      const git = f.git as { treeModes?: (commit: string) => Record<string, string> };
+      git.treeModes = (commit) =>
+        Object.fromEntries(
+          Object.keys(f.git.tree(commit)).map((path) => [
+            path,
+            path === paths(OP).request ? '100755' : '100644',
+          ]),
+        );
+      expect(f.pub['sourceAdvance'](source, next, f.tree(), PUSH1)).toBe('blocked');
+    });
   });
 
   it('a ready reschedule committed before claim RECORD keeps its new due date', async () => {
