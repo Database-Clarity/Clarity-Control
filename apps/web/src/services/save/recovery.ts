@@ -95,6 +95,10 @@ export function startSaveRecovery(): () => void {
   let stopped = false;
   let generation = -1;
   let receipts: SaveReceipt[] | null = null;
+  /** The account's receipts, read once per `generation` and after `readAgain`. */
+  let reading: { generation: number; receipts: Promise<SaveReceipt[]> } | undefined;
+  /** Receipts that are in the saved overlay. */
+  const replayed = new Set<string>();
   let recheck: ReturnType<typeof setTimeout> | undefined;
   /** An outcome arrived while a save review was open. */
   let missed = false;
@@ -106,7 +110,30 @@ export function startSaveRecovery(): () => void {
     clearTimeout(recheck);
     missed = false;
     generation = -1;
+    reading = undefined;
     recover();
+  }
+
+  /**
+   * Puts confirmed saves over the data. This needs neither the drafts nor the Compendium copies: a
+   * receipt holds whole tooltips. Data that is still loading gets them from the overlay (data.ts).
+   */
+  function replay(records: readonly SaveReceipt[]) {
+    const fresh = records.filter(({ id, confirmed }) => confirmed && !replayed.has(id));
+    // An open review saves the data it was made from.
+    if (!fresh.length || useSaveState.getState().locked) return;
+    const taken = new Set<number>();
+    for (const receipt of fresh) {
+      replayed.add(receipt.id);
+      const { tooltips, at, savedAt, commit } = receipt;
+      for (const hash of replaySaved(tooltips, at, savedAt, commit)) taken.add(hash);
+      for (const entry of receipt.globals ?? [])
+        replaySavedGlobal(entry, receipt.commit, receipt.at);
+    }
+    const { data } = useDataStore.getState();
+    if (!data) return;
+    const bundle = applySavedOverlay(data.bundle, Date.now(), data.tooltipSnapshot, taken);
+    if (bundle !== data.bundle) useDataStore.setState({ data: { ...data, bundle } });
   }
 
   /** The drafts exactly as this save sent them: only those may be answered for. */
@@ -125,14 +152,25 @@ export function startSaveRecovery(): () => void {
       error,
       drafts,
     } = useDraftStore.getState();
+    if (stopped || !owner) return;
+    if (reading?.generation !== current) {
+      const mine = (reading = { generation: current, receipts: readSaveReceipts(owner) });
+      mine.receipts
+        .then((records) => {
+          if (!stopped && reading === mine) replay(records);
+        })
+        .catch(() => {
+          // Without receipts the page shows the data as it was fetched.
+        });
+    }
     const { data, copies } = useDataStore.getState();
-    if (stopped || !hydrated || !owner || !data || useSaveState.getState().locked) return;
-    // Receipts are compared with whole saved tooltips.
+    if (!hydrated || !data || useSaveState.getState().locked) return;
+    // Drafts are compared with whole saved tooltips.
     if (copies !== 'ready') return;
     if (generation !== current) {
       generation = current;
       receipts = null;
-      void readSaveReceipts(owner)
+      void reading.receipts
         .then(async (records) => {
           const stillCurrent = () => !stopped && useDraftStore.getState().generation === current;
           for (const receipt of [...records]) {
@@ -218,14 +256,8 @@ export function startSaveRecovery(): () => void {
     // Work on this snapshot once. Updating the overlay or drafts can notify the subscriptions.
     const records = receipts;
     receipts = null;
-    for (const receipt of records)
-      if (receipt.confirmed) {
-        replaySaved(receipt.tooltips, receipt.at, receipt.savedAt, receipt.commit);
-        for (const entry of receipt.globals ?? [])
-          replaySavedGlobal(entry, receipt.commit, receipt.at);
-      }
-    const bundle = applySavedOverlay(data.bundle, Date.now(), data.tooltipSnapshot);
-    if (bundle !== data.bundle) useDataStore.setState({ data: { ...data, bundle } });
+    replay(records);
+    const { bundle } = useDataStore.getState().data!;
     if (external || error) {
       receipts = records;
       return;
@@ -292,6 +324,19 @@ export function startSaveRecovery(): () => void {
       (old.error && !value.error)
     )
       recover();
+    // Another tab saved a draft (or discarded it): its receipt has what it saved.
+    const { owner, generation: current } = value;
+    if (
+      owner &&
+      old.hydrated &&
+      value.readRevision !== old.readRevision &&
+      Object.keys(old.drafts).some((key) => !value.drafts[key])
+    )
+      readSaveReceipts(owner)
+        .then((records) => {
+          if (!stopped && useDraftStore.getState().generation === current) replay(records);
+        })
+        .catch(() => {});
   });
   const stopSave = useSaveState.subscribe((value, old) => {
     if (value.locked || !old.locked) return;

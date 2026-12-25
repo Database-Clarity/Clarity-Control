@@ -6,7 +6,8 @@ import { savedGlobals, withSavedGlobals } from '../services/globalDrafts';
  * Tab memory of tooltips this tab saved. bundle.json is rebuilt by CI and cached by the CDN, so a
  * reload shortly after a save/push can return pre-save text. load() applies this overlay on top
  * of the fetched bundle until the fetched copy has caught up (identical or demonstrably newer) or the entry is older
- * than the TTL, so newer edits by other people still show up. A full page reload clears it.
+ * than the TTL, so newer edits by other people still show up. A full page reload clears it, and
+ * services/save/recovery.ts fills it again from the receipts on this device.
  */
 export const overlayTtlMs = 15 * 60 * 1000;
 // With no server time, preserve the legacy browser-clock fallback and its five-minute margin.
@@ -53,9 +54,19 @@ export function rememberSaved(
   for (const listener of savedListeners) listener({ tooltips, deleted });
 }
 
-/** Recovery replays receipts before comparing the effective bundle against Review's picks. */
-export function replaySaved(tooltips: Tooltip[], at: number, serverAt?: number, commit?: string) {
-  recordSaved(tooltips, [], at, serverAt, commit);
+/**
+ * Recovery replays receipts before comparing the effective bundle against Review's picks. One that
+ * is read late never replaces a later save. Returns the hashes it took.
+ */
+export function replaySaved(
+  tooltips: Tooltip[],
+  at: number,
+  serverAt?: number,
+  commit?: string,
+): number[] {
+  const taken = tooltips.filter(({ hash }) => (entries.get(hash)?.at ?? 0) <= at);
+  recordSaved(taken, [], at, serverAt, commit);
+  return taken.map(({ hash }) => hash);
 }
 
 function recordSaved(
@@ -87,12 +98,14 @@ type GlobalEntry = { at: number; head?: string; entry: GlobalRecord };
 const globals = new Map<string, GlobalEntry>();
 
 export function rememberSavedGlobal(entry: GlobalRecord, head?: string, now = Date.now()): void {
-  replaySavedGlobal(entry, head, now);
+  globals.set(entry.id, { at: now, head, entry });
+  version++;
   for (const listener of savedListeners) listener({ global: entry });
 }
 
 /** The same for a replayed receipt (see `replaySaved`). */
 export function replaySavedGlobal(entry: GlobalRecord, head: string | undefined, at: number): void {
+  if ((globals.get(entry.id)?.at ?? 0) > at) return;
   globals.set(entry.id, { at, head, entry });
   version++;
 }
@@ -183,23 +196,28 @@ function aheadGlobals(
   return result;
 }
 
-/** `fetched`: the bundle as it was loaded, when `bundle` already holds saves of this tab. */
+/**
+ * `fetched`: the bundle as it was loaded, when `bundle` already holds saves of this tab. `only`:
+ * the tooltips to lay over it then; the others are in it, under the names of later renames.
+ */
 export function applySavedOverlay(
   bundle: Bundle,
   now = Date.now(),
-  fetched: Pick<Bundle, 'sourceCommit' | 'globals'> = bundle,
+  fetched: Pick<Bundle, 'sourceCommit' | 'tooltips' | 'globals'> = bundle,
+  only?: ReadonlySet<number>,
 ): Bundle {
   const generatedAt = Date.parse(bundle.generatedAt);
   let tooltips = bundle.tooltips;
   for (const [hash, entry] of [...entries]) {
-    const fetched = bundle.tooltips[hash];
+    const current = fetched.tooltips[hash];
     const caughtUp = entry.tooltip
-      ? fetched !== undefined && stableStringify(fetched) === stableStringify(entry.tooltip)
-      : fetched === undefined;
+      ? current !== undefined && stableStringify(current) === stableStringify(entry.tooltip)
+      : current === undefined;
     if (retired(entry, generatedAt, caughtUp, now)) {
       entries.delete(hash);
       continue;
     }
+    if (only && !only.has(hash)) continue;
     if (tooltips === bundle.tooltips) tooltips = { ...bundle.tooltips };
     if (entry.tooltip) tooltips[hash] = entry.tooltip;
     else delete tooltips[hash];
