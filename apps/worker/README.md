@@ -84,6 +84,18 @@ seeds the account on the next sync. The old `editor-settings` branch is untouche
 Root must replace the placeholder database id and apply the settings migration
 before deploying. The web API contract, role checks, and 4096-byte limit are unchanged.
 
+### Safe to close
+
+A save on `/save`, `/save?phase=land`, or `/save/stage` with `note` (its id), `keys`, `more`,
+and `browser` in the query gets a row in `save_notes` (`SETTINGS_DB`) and is answered as
+`application/x-ndjson`: `{"safe":true}` once the whole request is here and the row is stored,
+then `{"status","date"}`, then the usual JSON body. The HTTP status itself is always 200. Without
+these parameters the answer is the usual one. Without the table only the `safe` line is missing.
+The row has no tooltip text and is deleted when the save lands. A failed one stays until its
+person dismisses it (`POST /save/seen` `{ ids }`), saves the tooltips again, or 30 days pass;
+`GET /publish/mine` returns it as `saves`. A row without an outcome after three minutes is
+answered from the publisher's record or the history of the data branch.
+
 ### Save and conflicts
 
 Maximum 100 distinct changes per save; message length 1–500; JSON body <=2 MB.
