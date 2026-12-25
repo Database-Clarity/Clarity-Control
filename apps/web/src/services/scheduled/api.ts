@@ -383,10 +383,11 @@ async function refusal(response: Response): Promise<BatchRefusal> {
 }
 
 /**
- * The Worker's words when three tries in a row lost to faster saves. Nothing was written, and it
- * knows the same request again by its requestId, so sending it once more can never save twice.
+ * The Worker's words when three tries in a row lost to faster saves. It says them only after the
+ * branch refused all three commits, so nothing was written and the same request can go again.
+ * "Reload and retry" is not among them: there the page must read again first.
  */
-const lostRace = 'Data branch kept moving; retry with the same requestId';
+const lostRace = /^Data branch kept moving; retry( with the same requestId)?$/;
 
 /** Sends the request, up to twice more after a lost race, and only while the account stays. */
 async function send(path: string, body: string): Promise<Response> {
@@ -400,7 +401,7 @@ async function send(path: string, body: string): Promise<Response> {
     if (response.ok) return response;
     if (response.status === 401) return failure(response);
     const error = await refusal(response);
-    if (error.message !== lostRace) throw error;
+    if (!lostRace.test(error.message)) throw error;
     if (tries === 3)
       throw new BatchRefusal(error.status, 'Other saves came first each time. Try again.');
     await new Promise<void>((resolve) => setTimeout(resolve, tries * 500));
