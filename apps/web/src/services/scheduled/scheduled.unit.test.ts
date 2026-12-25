@@ -180,6 +180,45 @@ describe('scheduled batches client: prepared requests', () => {
     expect(posts).toHaveLength(1);
   });
 
+  it('creates one batch after two lost races, and stops after three or for another account', async () => {
+    const api = await load();
+    const answered = fetch;
+    let lost = 2;
+    let error = 'Data branch kept moving; retry';
+    const lose = async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (lost-- <= 0) return answered(input, init);
+      posts.push({ path: '', body: JSON.parse(init!.body as string) as Record<string, unknown> });
+      return Response.json({ error }, { status: 409 });
+    };
+    posts = [];
+    vi.stubGlobal('fetch', lose);
+    expect((await api.createBatch('Once')).batch.name).toBe('Once');
+    expect(posts.map(({ body }) => body)).toEqual(Array(3).fill({ name: 'Once' }));
+    expect((await api.listBatches()).index.batches.map(({ name }) => name)).toEqual(['Once']);
+    lost = 9;
+    posts = [];
+    await expect(api.createBatch('Never')).rejects.toMatchObject({
+      name: 'BatchRefusal',
+      status: 409,
+      message: 'Other saves came first each time. Try again.',
+    });
+    expect(posts).toHaveLength(3);
+    // The page must read again first: never sent again by itself.
+    error = 'Data branch kept moving; reload and retry your save';
+    posts = [];
+    await expect(api.createBatch('Never')).rejects.toThrow(error);
+    expect(posts).toHaveLength(1);
+    // Somebody else signs in while it waits: nothing more is sent.
+    error = 'Data branch kept moving; retry';
+    posts = [];
+    const waiting = api.createBatch('Never');
+    await vi.waitFor(() => expect(posts).toHaveLength(1));
+    const other = `${btoa('{"exp":9999999999}')}.x`;
+    vi.stubGlobal('sessionStorage', { getItem: () => other, setItem() {}, removeItem() {} });
+    await expect(waiting).rejects.toThrow('The signed-in account changed during the save');
+    expect(posts).toHaveLength(1);
+  });
+
   it('uploads a scheduled edit set through one staging identity and queues atomic apply last', async () => {
     const api = await load();
     const draft = await draftWithMember(api);

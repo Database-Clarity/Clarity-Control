@@ -1445,7 +1445,8 @@ export function hashList(hashes: readonly number[]): string {
     : `${hashes.slice(0, 10).join(', ')} and ${hashes.length - 10} more`;
 }
 
-const firstFew = (names: readonly string[]) =>
+/** Names up to ten, then "N more". */
+export const firstFew = (names: readonly string[]) =>
   names.length <= 10 ? names : [...names.slice(0, 10), `${names.length - 10} more`];
 
 function byAge(a: PublishOp, b: PublishOp) {

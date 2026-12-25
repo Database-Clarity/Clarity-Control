@@ -14,6 +14,11 @@ by word, and "Include all N" ticks the publishable rows a filter shows.
 Each pending global is one ordinary row (`globalsPending.ts`) with its own tick, published by id and digest. A negative number
 stands in for its tooltip hash within the tab. A new global that a chosen text uses publishes along.
 
+Some changes can only publish together. Publish then names everything that is still needed at once,
+also what those changes need in turn, with one button that includes exactly those and opens the
+groups they are in. A needed change that cannot be included is named with its reason instead.
+Search and filters stay; if they hide included rows after that press, the same line says so.
+
 Row words (`kinds.ts`): New, Removed, Restored, On hold, and Leftover are known locally. Text
 changed, No visible change, and Links changed come from the published text (`published.ts`): it is
 loaded once in the background for every published change (a few `GET /history/:hash?live=1` at a

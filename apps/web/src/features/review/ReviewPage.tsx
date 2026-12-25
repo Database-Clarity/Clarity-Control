@@ -65,6 +65,8 @@ import { askFirst, loadPublished, publishedFor, publishedRows, usePublished } fr
 import { followRefusals, newerSavesText, showChanged, useNewerSaves } from './newerSave';
 import { PublishActivity } from './PublishActivity';
 import {
+  ChangesNeeded,
+  includeText,
   planReviewedPublish,
   inspectReviewedPublish,
   queuePublish,
@@ -270,6 +272,15 @@ export function ReviewPage() {
     };
   }, []);
   const [error, setError] = useState<string>();
+  // A refused publish that needs other changes: what was chosen then, and what it still needs.
+  const [refused, setRefused] = useState<{
+    data: EditorData;
+    chosen: PendingTooltip[];
+    reason: ChangesNeeded;
+    standing: string;
+  }>();
+  // After its button: says which included rows the search or the filters hide.
+  const [tellHidden, setTellHidden] = useState(false);
   useEffect(() => {
     let active = true;
     if (!data || translator) return;
@@ -450,6 +461,63 @@ export function ReviewPage() {
       ),
     [selected, versions, list, inFlight, pairs],
   );
+  const chosenHashes = useMemo(() => new Set(chosen.map(({ tooltip }) => tooltip.hash)), [chosen]);
+  /** Which of these rows are listed, and which of those are being published. */
+  const standingOf = (hashes: readonly number[]) => {
+    const listed = new Set(list.map(({ tooltip }) => tooltip.hash));
+    return hashes.map((hash) => (listed.has(hash) ? inFlight.has(hash) : 'gone')).join();
+  };
+  // It holds while all of those stay chosen and no row it names is published or starts to be. One
+  // that is included by hand leaves the message.
+  const asked =
+    refused?.data === data &&
+    refused?.chosen.every(({ tooltip }) => chosenHashes.has(tooltip.hash)) &&
+    refused.standing === standingOf(refused.reason.rows)
+      ? refused.reason
+      : undefined;
+  const needed = asked?.needed.filter(({ hash }) => !chosenHashes.has(hash)) ?? [];
+  const lacking = needed.length > 0 || !!asked?.held.length;
+  useEffect(() => {
+    // It never comes back by itself: only Publish asks again.
+    if (refused && !lacking) setRefused(undefined);
+  }, [refused, lacking]);
+  const hidden = useMemo(() => {
+    const none = { rows: noEntries, by: '' };
+    if (!tellHidden || !(query || kindFilter)) return none;
+    const missed = chosen.map((entry) => ({
+      entry,
+      search: !matchesFilter(entry, query, ''),
+      // A kind filter never lists folded rows.
+      filters: !!kindFilter && (isFolded(entry) || !matchesFilter(entry, '', kindFilter, kinds)),
+    }));
+    const by = (['search', 'filters'] as const).filter((why) => missed.some((row) => row[why]));
+    return {
+      rows: missed.filter(({ search, filters }) => search || filters).map(({ entry }) => entry),
+      by: by.join(' and '),
+    };
+  }, [tellHidden, chosen, query, kindFilter, kinds]);
+  useEffect(() => {
+    if (tellHidden && !hidden.rows.length) setTellHidden(false);
+  }, [tellHidden, hidden]);
+  // Its button goes away with a message: the next step is Publish.
+  const focusPublish = () =>
+    article.current?.querySelector<HTMLButtonElement>('[data-review-publish]')?.focus();
+  const includeNeeded = () => {
+    const hashes = needed.map(({ hash }) => hash);
+    useReviewQueue.getState().includeAll(hashes);
+    useReviewQueue.getState().reveal(hashes);
+    setTellHidden(true);
+    focusPublish();
+  };
+  const clearFilters = () =>
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params);
+        next.delete('lang');
+        return filterParams(next, list, kinds, '', '');
+      },
+      { replace: true },
+    );
   const previewSelection = useMemo(() => {
     if (!current || current.part || current.lane || !data?.bundle.globalsPending || !entries)
       return undefined;
@@ -562,6 +630,8 @@ export function ReviewPage() {
       return;
     if (!chosen.length) return;
     setError(undefined);
+    setRefused(undefined);
+    setTellHidden(false);
     if (translator) {
       const reason = unreadyComparison(chosen);
       if (reason) {
@@ -574,10 +644,12 @@ export function ReviewPage() {
     }
     try {
       const { picked, needed } = withNeededGlobals(chosen, entries, inFlight, data);
-      const inputs = publisher ? planReviewedPublish(picked, entries, data) : undefined;
+      const inputs = publisher ? planReviewedPublish(picked, entries, data, inFlight) : undefined;
       setConfirming({ entries: picked, data, account, inputs, needed });
     } catch (reason) {
-      setError(errorMessage(reason));
+      if (reason instanceof ChangesNeeded)
+        setRefused({ data, chosen, reason, standing: standingOf(reason.rows) });
+      else setError(errorMessage(reason));
     }
   }
   // A confirmation belongs to the saved snapshot and account that opened it.
@@ -947,6 +1019,47 @@ export function ReviewPage() {
         />
       )}
       {error && <p role="alert">{error}</p>}
+      {(lacking || hidden.rows.length > 0) && (
+        <p className={styles.needed}>
+          {lacking && (
+            <span role="alert">
+              {includeText(needed)}{' '}
+              {needed.length > 0 && (
+                <button
+                  type="button"
+                  className={styles.textButton}
+                  data-review-include-needed
+                  disabled={pushing || refreshing}
+                  onClick={includeNeeded}
+                >
+                  {needed.length === 1
+                    ? 'Include it'
+                    : `Include all ${count.format(needed.length)}`}
+                </button>
+              )}{' '}
+              {asked?.held.join(' ')}{' '}
+            </span>
+          )}
+          {hidden.rows.length > 0 && (
+            <span role="status">
+              {count.format(hidden.rows.length)} included{' '}
+              {hidden.rows.length === 1 ? 'change is' : 'changes are'} hidden by your {hidden.by}.{' '}
+              <button
+                type="button"
+                className={styles.textButton}
+                disabled={refreshing}
+                onClick={() => {
+                  useReviewQueue.getState().reveal(hidden.rows.map(({ tooltip }) => tooltip.hash));
+                  clearFilters();
+                  focusPublish();
+                }}
+              >
+                Clear filters
+              </button>
+            </span>
+          )}
+        </p>
+      )}
       {pushError && <p role="alert">{pushError}</p>}
       {notice && <p role="status">{notice}</p>}
       {unread.length > 0 && <p role="status">{newerSavesText(unread)}</p>}
@@ -985,16 +1098,7 @@ export function ReviewPage() {
             type="button"
             className={styles.textButton}
             data-perf-navigation="true"
-            onClick={() =>
-              setSearchParams(
-                (params) => {
-                  const next = new URLSearchParams(params);
-                  next.delete('lang');
-                  return filterParams(next, list, kinds, '', '');
-                },
-                { replace: true },
-              )
-            }
+            onClick={clearFilters}
           >
             Clear filters
           </button>
