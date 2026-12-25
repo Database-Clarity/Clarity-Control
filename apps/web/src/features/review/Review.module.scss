@@ -336,6 +336,13 @@
   }
 }
 
+// On a phone it has room for two lines at once: the line that follows never moves the change below.
+.needed {
+  @include theme.mobile {
+    min-height: calc(1lh + var(--tap-sm));
+  }
+}
+
 .note {
   margin: 0.5rem 0;
   color: var(--text2);

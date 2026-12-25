@@ -1020,7 +1020,7 @@ export function ReviewPage() {
       )}
       {error && <p role="alert">{error}</p>}
       {(lacking || hidden.rows.length > 0) && (
-        <p>
+        <p className={styles.needed}>
           {lacking && (
             <span role="alert">
               {includeText(needed)}{' '}
