@@ -50,6 +50,17 @@ it.each(['keydown', 'pointerdown', 'wheel', 'input', 'touchstart'])(
   },
 );
 
+it('waits in Safari while a part of the page still loads', async () => {
+  document.body.innerHTML = '<nav aria-busy="true"></nav>';
+  const run = vi.fn();
+  stop = onIdle(run);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(run).not.toHaveBeenCalled();
+  document.querySelector('nav')!.removeAttribute('aria-busy');
+  await vi.advanceTimersByTimeAsync(250);
+  expect(run).toHaveBeenCalledOnce();
+});
+
 it('gives a short turn in Safari, not at once, and none after it is cancelled', async () => {
   const left: number[] = [];
   onIdle((deadline) => {

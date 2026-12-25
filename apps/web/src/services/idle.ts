@@ -4,6 +4,9 @@ const sliceMs = 5;
 let lastInput = -Infinity;
 let watching = false;
 
+/** Whether the browser itself says when it has time. */
+export const knowsIdle = () => typeof window.requestIdleCallback === 'function';
+
 function watchInput() {
   if (watching) return;
   watching = true;
@@ -16,11 +19,12 @@ function watchInput() {
 
 /**
  * `requestIdleCallback`, also for Safari, which has none: there the work waits in a timer until the
- * person rests, and never starts at once, so that what is on its way to the screen comes first.
+ * person rests and nothing on the page still loads. It never starts at once, so that what is on its
+ * way to the screen comes first.
  * Returns the way to cancel it.
  */
 export function onIdle(run: (deadline: IdleDeadline) => void): () => void {
-  if (typeof window.requestIdleCallback === 'function') {
+  if (knowsIdle()) {
     const id = window.requestIdleCallback(run);
     return () => window.cancelIdleCallback(id);
   }
@@ -28,7 +32,9 @@ export function onIdle(run: (deadline: IdleDeadline) => void): () => void {
   const look = () => {
     const now = performance.now();
     const left = lastInput + quietMs - now;
-    if (left > 0) timer = setTimeout(look, left);
+    // A part that still loads needs the processor itself.
+    if (left > 0 || document.querySelector('[aria-busy="true"]'))
+      timer = setTimeout(look, left > 0 ? left : quietMs);
     else
       run({
         didTimeout: false,

@@ -20,7 +20,7 @@ import { useReviewQueue } from './queueStore';
 import { copiesReady, useDataStore, type EditorData } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { allowBackgroundCode } from '../../workspacePreload';
-import { onIdle } from '../../services/idle';
+import { knowsIdle, onIdle } from '../../services/idle';
 import { useSidebarQueueStore, type SidebarPendingChange } from '../navigation/sidebarQueue';
 import { acknowledgedGlobals, acknowledgedMarkers, useReviewSession } from './session';
 import { canPushLive } from '../auth/permissions';
@@ -469,9 +469,10 @@ if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
   const warm = () => {
     ahead?.abort();
     if (!canWarm()) return;
-    // Initialize code while the bundle/catalogue are still loading, without sending data.
+    // Initialize code while the bundle/catalogue are still loading, without sending data. In
+    // Safari it would slow that loading down: there it starts with the rows below.
     try {
-      prepareFingerprintWorker();
+      if (knowsIdle()) prepareFingerprintWorker();
     } catch {
       return;
     }
