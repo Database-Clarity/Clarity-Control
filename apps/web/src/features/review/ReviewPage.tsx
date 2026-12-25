@@ -375,7 +375,7 @@ export function ReviewPage() {
   // Without a route, open the first change; leftovers open only when named or picked.
   const index = routedIndex >= 0 ? routedIndex : !waiting && view.contentCount ? 0 : -1;
   const current = waiting ? waitingRow : index < 0 ? undefined : ordered[index];
-  const following = index < 0 ? undefined : ordered[index + 1];
+  const following = index < 0 ? undefined : ordered[stepRow(view, index, 1)];
   useEffect(() => {
     const open = [current, following].filter((row) => row !== undefined);
     askFirst(publishedRows(open).map(({ hash }) => hash));

@@ -169,6 +169,15 @@ describe('scheduled batches client: prepared requests', () => {
       message: 'Other saves came first each time. Try again.',
     });
     expect(posts).toHaveLength(3);
+    // Somebody else signs in while it waits: nothing more is sent.
+    lost = 9;
+    posts = [];
+    const waiting = save();
+    await vi.waitFor(() => expect(posts).toHaveLength(1));
+    const other = `${btoa('{"exp":9999999999}')}.x`;
+    vi.stubGlobal('sessionStorage', { getItem: () => other, setItem() {}, removeItem() {} });
+    await expect(waiting).rejects.toThrow('The signed-in account changed during the save');
+    expect(posts).toHaveLength(1);
   });
 
   it('uploads a scheduled edit set through one staging identity and queues atomic apply last', async () => {

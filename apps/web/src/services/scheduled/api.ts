@@ -401,9 +401,10 @@ async function send(path: string, body: string): Promise<Response> {
     if (response.status === 401) return failure(response);
     const error = await refusal(response);
     if (error.message !== lostRace) throw error;
-    if (tries < 3) await new Promise<void>((resolve) => setTimeout(resolve, tries * 500));
-    if (tries === 3 || sessionToken() !== session)
+    if (tries === 3)
       throw new BatchRefusal(error.status, 'Other saves came first each time. Try again.');
+    await new Promise<void>((resolve) => setTimeout(resolve, tries * 500));
+    if (sessionToken() !== session) throw new Error(accountChanged);
   }
 }
 
