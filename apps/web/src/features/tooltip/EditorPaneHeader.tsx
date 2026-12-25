@@ -315,8 +315,12 @@ function useRowFit(
     if (!group || !header || !widths || typeof ResizeObserver !== 'function') return;
     const list = key ? (key.split(',') as SpillTool[]) : [];
     const sizes = new ResizeObserver(() => {
-      const { moved, wrap } = measureRow(header, group, widths, list, moreAlways);
-      const names = list.slice(0, moved);
+      // The first mark makes "Marks" longer. Its open popover would close if the button went to
+      // More, so while it is open on the line the other tools go there first.
+      const held = group.querySelector('[data-spill^="marks"] [aria-expanded="true"]');
+      const order = held ? [...list.filter((tool) => tool !== 'marks'), 'marks' as const] : list;
+      const { moved, wrap } = measureRow(header, group, widths, order, moreAlways);
+      const names = order.slice(0, moved);
       flushSync(() =>
         setFit((now) =>
           now.wrap === wrap && now.names.join() === names.join() ? now : { names, wrap },

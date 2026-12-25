@@ -131,6 +131,56 @@ it('keeps the compact Marks popover open with Undo when its only mark is resolve
   expect(button('Resolve Compendium contradiction')).toBeDefined();
 });
 
+it('keeps the Marks popover open when the first mark leaves no room for the button', async () => {
+  state.entries = {};
+  useMarksStore.getState().accept(structuredClone(state));
+  // "Marks" and "Markup tools" fill 90 of the 100px; "Marks (1)" is 20px wider.
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const marks = this.textContent === 'Marks' ? 50 : 70;
+    const width = this.querySelector(':scope > [data-tool-fit]')
+      ? 100
+      : ({ marksLabels: 200, marks, markup: 40 }[this.dataset.copy ?? ''] ?? 0);
+    return { width, height: 24, top: 0, left: 0, right: width, bottom: 24 } as DOMRect;
+  });
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <EditorPaneHeader
+          lang="en"
+          onLanguage={() => {}}
+          draft={false}
+          saving={false}
+          onDiscard={() => {}}
+          reason={null}
+          onSwitch={() => {}}
+          overrides={[]}
+          activeOverride={undefined}
+          onEditOverride={() => {}}
+          onBack={() => {}}
+          markHash={42}
+          markup={{ open: false, toggle: () => {} }}
+        />
+      </MemoryRouter>,
+    ),
+  );
+  expect(button('More editor tools')).toBeUndefined();
+  await click(button('Entry marks'));
+  const type = document.querySelector<HTMLSelectElement>('[data-focus="mark-type"]')!;
+  await act(async () => {
+    type.value = 'contradiction';
+    type.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await click(button('Save mark'));
+  expect(useMarksStore.getState().index.get(42)).toHaveLength(1);
+  // The popover still shows the new mark; the other tool made room for it.
+  expect(button('Resolve Compendium contradiction')).toBeDefined();
+  expect(host.querySelector('[data-spill="marks"]')?.textContent).toBe('Marks (1)');
+  expect(host.querySelector('[data-spill="markup"]')).toBeNull();
+  expect(button('More editor tools')).toBeDefined();
+});
+
 it('puts Discard in More where the line has no room, so the first edit adds no row', async () => {
   const discard = vi.fn();
   useMarksStore.getState().accept({ types: [], entries: {} });
