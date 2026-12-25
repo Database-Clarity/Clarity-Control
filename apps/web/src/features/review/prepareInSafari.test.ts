@@ -4,12 +4,13 @@ import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import './model';
 
-const { digests, start } = vi.hoisted(() => {
+const { batches, digests, start } = vi.hoisted(() => {
   // jsdom has no requestIdleCallback either. model.ts prepares ahead only where there are workers.
   Object.assign(globalThis, { Worker: class {} });
-  return { digests: vi.fn(async () => []), start: vi.fn() };
+  return { batches: vi.fn(), digests: vi.fn(async () => []), start: vi.fn() };
 });
 vi.mock('./fingerprints', () => ({ prepareFingerprintWorker: start, fingerprintDigests: digests }));
+vi.mock('./subview', () => ({ preloadBatches: batches }));
 vi.mock('../../services/history', () => ({ getPushedVersion: () => new Promise(() => {}) }));
 
 afterEach(() => {
@@ -43,7 +44,10 @@ it('prepares Review in Safari, but only once the page has loaded', async () => {
   await vi.advanceTimersByTimeAsync(5000);
   expect(start).not.toHaveBeenCalled();
   expect(digests).not.toHaveBeenCalled();
+  expect(batches).not.toHaveBeenCalled();
   document.body.innerHTML = '<main></main>';
   await vi.advanceTimersByTimeAsync(250);
   expect(digests).toHaveBeenCalled();
+  // Its stylesheet must be there before Review opens with its rows ready.
+  expect(batches).toHaveBeenCalled();
 });

@@ -21,6 +21,7 @@ import { copiesReady, useDataStore, type EditorData } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { allowBackgroundCode } from '../../workspacePreload';
 import { knowsIdle, onIdle } from '../../services/idle';
+import { preloadBatches } from './subview';
 import { useSidebarQueueStore, type SidebarPendingChange } from '../navigation/sidebarQueue';
 import { acknowledgedGlobals, acknowledgedMarkers, useReviewSession } from './session';
 import { canPushLive } from '../auth/permissions';
@@ -483,6 +484,8 @@ if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
     onIdle(() => {
       queued = false;
       const data = useDataStore.getState().data;
+      // While a stylesheet loads, Safari gives the list no height: Review would open with a wrong row.
+      if (!knowsIdle() && canWarm()) preloadBatches(useAuthStore.getState().user);
       if (data && canWarm())
         void prepareReviewQueue(data)
           .then(async (entries) => {
