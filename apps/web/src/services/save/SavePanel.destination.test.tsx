@@ -934,7 +934,7 @@ describe('a batch choice whose file does not load', () => {
       }) => {
         // As the real row does when it goes.
         useEffect(() => () => onBlocked(null), [onBlocked]);
-        if (gone) throw new Error('gone');
+        if (gone) throw new TypeError('Importing a module script failed.');
         return createElement(
           'button',
           { onClick: () => onChange({ kind: 'new', name: 'Later' }) },

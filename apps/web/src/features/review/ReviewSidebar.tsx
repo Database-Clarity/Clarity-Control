@@ -137,7 +137,7 @@ export function ReviewSidebar() {
   if (reviewSubview(searchParams, user) === 'batches' && BatchesList) {
     if (inSheet && !sheetOpen) return null;
     return (
-      <LoadBoundary what="The list of batches">
+      <LoadBoundary what="the list of batches">
         <Suspense fallback={null}>
           <BatchesList phone={inSheet} />
         </Suspense>

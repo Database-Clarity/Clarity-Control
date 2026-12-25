@@ -730,7 +730,7 @@ const PaneContents = memo(function PaneContents({
         {canEdit && saving && <p role="status">{saveInProgressMessage}</p>}
         {loading && <p role="status">Loading Compendium...</p>}
         {error && (
-          <ErrorAlert error={error} what="The Compendium" onRetry={() => void load(true)} />
+          <ErrorAlert error={error} what="the Compendium" onRetry={() => void load(true)} />
         )}
         {!link && (
           <p
@@ -767,7 +767,7 @@ const PaneContents = memo(function PaneContents({
             ) : null}
           </p>
         )}
-        {!link && matchError && <ErrorAlert error={matchError} what="The Compendium" />}
+        {!link && matchError && <ErrorAlert error={matchError} what="the Compendium" />}
         {!link && matched && (
           <>
             <p className={approvalChanged ? styles.warning : undefined}>

@@ -401,7 +401,7 @@ function ReviewQueue() {
         </select>
       </div>
       {error ? (
-        <ErrorAlert error={error} what="The review queue" />
+        <ErrorAlert error={error} what="the review queue" />
       ) : rows === null && (!showSkeleton || relinking) ? (
         <div className={styles.skeleton} />
       ) : rows === null || showSkeleton ? (

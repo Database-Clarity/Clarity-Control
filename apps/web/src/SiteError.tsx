@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { useRouteError } from 'react-router-dom';
-import { reloadPage } from './services/reload';
-import { InlineAlert } from './ui/InlineAlert';
+import { PartFailed } from './ui/LoadBoundary';
 
 /** In place of the whole site, when nothing closer caught the error. */
 export function SiteError() {
@@ -9,9 +8,7 @@ export function SiteError() {
   useEffect(() => console.error(error), [error]);
   return (
     <main style={{ padding: '1rem' }}>
-      <InlineAlert onRetry={() => void reloadPage()} retryLabel="Reload">
-        Something went wrong, and this page stopped working.
-      </InlineAlert>
+      <PartFailed error={error} />
     </main>
   );
 }

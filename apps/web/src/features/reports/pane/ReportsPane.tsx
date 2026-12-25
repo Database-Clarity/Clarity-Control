@@ -935,7 +935,7 @@ function ReportsBody({
       })
     : [];
   const copyView = compared ? (
-    <LoadBoundary what="The comparison">
+    <LoadBoundary what="the comparison">
       <Suspense fallback={null}>
         <ReportCompare
           base={compared.base}

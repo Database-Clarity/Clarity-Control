@@ -1284,7 +1284,7 @@ export function ClarityEditor({
           />
         )}
         {(open === 'help' || helpParked) && (
-          <LoadBoundary what="Markup help" quiet={open !== 'help'}>
+          <LoadBoundary what="markup help" quiet={open !== 'help'}>
             <Suspense fallback={null}>
               <MarkupHelp
                 open={open === 'help'}

@@ -21,7 +21,7 @@ it('loads on first mount, and a failed chunk leaves the surrounding page and off
   window.clarityStart = { failed() {}, worked() {}, reload };
   const load = vi
     .fn<NonNullable<Parameters<typeof LazyLostTextPage>[0]['load']>>()
-    .mockRejectedValue(new Error('Offline'));
+    .mockRejectedValue(new TypeError('Importing a module script failed.'));
   try {
     expect(load).not.toHaveBeenCalled();
     await act(async () =>

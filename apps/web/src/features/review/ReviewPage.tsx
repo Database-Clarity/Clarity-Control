@@ -928,7 +928,7 @@ export function ReviewPage() {
 
   const switcher =
     SubviewSwitch && canReadBatches(user) ? (
-      <LoadBoundary what="Batches">
+      <LoadBoundary what="batches">
         <Suspense fallback={null}>
           <SubviewSwitch />
         </Suspense>
@@ -936,7 +936,7 @@ export function ReviewPage() {
     ) : null;
   if (subview === 'batches' && BatchesMain && BatchesHeader)
     return (
-      <LoadBoundary what="Batches">
+      <LoadBoundary what="batches">
         <article className={styles.page} data-subview="batches">
           <header className={styles.summary}>
             <h1 className={styles.readyStatus}>Review changes: batches</h1>

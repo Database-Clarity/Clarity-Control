@@ -2,7 +2,7 @@ import { lazy, useState, type ComponentProps, type ComponentType, type ReactNode
 import type { MarkupGlobals } from '@clarity/core';
 import { Dialog } from '../../ui/Dialog';
 import { InlineAlert } from '../../ui/InlineAlert';
-import { ErrorAlert } from '../../ui/LoadBoundary';
+import { ErrorAlert, PartFailed } from '../../ui/LoadBoundary';
 import { plainError } from '../../services/httpError';
 import { EnhancedArrow, WithArrows, ENHANCED_ARROW_CHAR } from '../../ui/EnhancedArrow';
 import { PaneDivider } from '../../ui/PaneDivider';
@@ -1050,7 +1050,7 @@ export const entries: readonly GalleryEntry[] = [
     title: 'Inline alert and status',
     from: 'ui/InlineAlert (status: plain <p role="status">)',
     note: 'The one error notice: what happened in plain words, then Retry when trying again can help. Request errors go through plainError (services/httpError), so no HTTP body or JSON shows. Status lines confirm in the past tense.',
-    covers: ['InlineAlert', 'ErrorAlert', 'LoadBoundary'],
+    covers: ['InlineAlert', 'ErrorAlert', 'LoadBoundary', 'PartFailed'],
     states: [
       s('Alert with retry', () => (
         <InlineAlert onRetry={() => undefined}>
@@ -1068,6 +1068,9 @@ export const entries: readonly GalleryEntry[] = [
       // LoadBoundary draws the same.
       s('Page or panel whose file did not load', () => (
         <ErrorAlert error="Importing a module script failed." />
+      )),
+      s('Part of a page that crashed', () => (
+        <PartFailed error={new Error('Crashed')} what="the comparison" />
       )),
       s('Long localized text', () => (
         <div className={styles.wide}>

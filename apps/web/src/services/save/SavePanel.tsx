@@ -887,10 +887,7 @@ function SaveSession({
             )}
             {DestinationRow && batchAvailable && (
               // A batch chosen before stays chosen: then Save is off, and never goes to Current.
-              <LoadBoundary
-                what="The choice of a batch"
-                onFail={() => setDestinationFailed(true)}
-              >
+              <LoadBoundary what="the choice of a batch" onFail={() => setDestinationFailed(true)}>
                 <Suspense fallback={null}>
                   <div className={styles.destination}>
                     <DestinationRow

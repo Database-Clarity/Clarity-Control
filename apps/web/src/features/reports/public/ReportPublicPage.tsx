@@ -46,7 +46,7 @@ function FormForItem() {
   return (
     <>
       {picker ? (
-        <LoadBoundary what="The list of items">
+        <LoadBoundary what="the list of items">
           <Suspense fallback={pickerSlot}>
             <ReportPicker embedded />
           </Suspense>

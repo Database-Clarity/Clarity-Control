@@ -60,7 +60,7 @@ it('loads on first mount, and a failed chunk leaves the surrounding page and off
   window.clarityStart = { failed() {}, worked() {}, reload };
   const load = vi
     .fn<NonNullable<Parameters<typeof AppLazyPage>[0]['load']>>()
-    .mockRejectedValue(new Error('Offline'));
+    .mockRejectedValue(new TypeError('Importing a module script failed.'));
   try {
     expect(load).not.toHaveBeenCalled();
     await act(async () =>
@@ -297,13 +297,13 @@ it('reloads all the same when a write never ends', async () => {
 });
 
 it('keeps quiet about a panel that nobody opened, until somebody does', async () => {
-  const Broken = lazy(() => Promise.reject(new Error('gone')));
+  const Broken = lazy(() => Promise.reject(new TypeError('Importing a module script failed.')));
   const host = document.createElement('div');
   const root = createRoot(host);
   const panel = (quiet: boolean) => (
     <>
       <p>Editor</p>
-      <LoadBoundary what="Markup help" quiet={quiet}>
+      <LoadBoundary what="markup help" quiet={quiet}>
         <Suspense fallback={null}>
           <Broken />
         </Suspense>
@@ -314,6 +314,28 @@ it('keeps quiet about a panel that nobody opened, until somebody does', async ()
   expect(host.textContent).toBe('Editor');
   await act(async () => root.render(panel(false)));
   expect(host.textContent).toContain('EditorMarkup help could not be loaded.');
+  await act(async () => root.unmount());
+});
+
+it('says that a part crashed, not that the site was updated', async () => {
+  const Broken = () => {
+    throw new Error('A row has no name');
+  };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  for (const [what, words] of [
+    [undefined, 'this page'],
+    ['Bungie’s text', 'Bungie’s text'],
+  ]) {
+    await act(async () =>
+      root.render(
+        <LoadBoundary key={words} what={what}>
+          <Broken />
+        </LoadBoundary>,
+      ),
+    );
+    expect(host.textContent).toBe(`Something went wrong, and ${words} stopped working.Reload`);
+  }
   await act(async () => root.unmount());
 });
 
@@ -343,7 +365,7 @@ it('says what a missing file means where a message shows the error', () => {
   ])
   {
     expect(errorMessage(new TypeError(words))).toMatch(/^A part of the site could not be loaded/);
-    const shown = renderToStaticMarkup(<ErrorAlert error={`Cannot match: ${words}`} what="The list" />);
+    const shown = renderToStaticMarkup(<ErrorAlert error={`Cannot match: ${words}`} what="the list" />);
     expect(shown).toContain('The list could not be loaded.');
     expect(shown).toContain('Reload</button>');
   }

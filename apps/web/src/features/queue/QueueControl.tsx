@@ -62,7 +62,7 @@ const panels: Partial<
 
 function Panel({ queue, item }: { queue: WorkQueue; item: QueueItem }) {
   return (
-    <LoadBoundary what="This panel">
+    <LoadBoundary what="this panel">
       <Suspense fallback={<p className={styles.loading}>Loading…</p>}>
         {queue.source === 'drift' ? (
           <DriftPanel item={item} />
