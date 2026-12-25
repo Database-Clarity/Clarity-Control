@@ -16,6 +16,7 @@ import { newOpId } from '../publisher/ulid';
 import { acceptSaved } from './drafts';
 import { fitsSaveRequest, jsonBytes, planSaveParts, saveRequestLimits } from './requestSize';
 import { atomicSave } from './atomicSave';
+import { useLateSaves } from './lateSaves';
 import { earlierSave, SaveWait, stageCurrentSave } from './stagedCurrentSave';
 import { useSaveState, type SaveReview } from './state';
 import { hasRecoveryOnlyDraft, recoveryOnlySaveMessage } from './openReview';
@@ -147,6 +148,10 @@ export async function saveCurrent({
         },
       });
   };
+  const onSafe = (safe: boolean) => {
+    if (!accountChanged() && useSaveState.getState().review === review)
+      useSaveState.setState(({ progress }) => ({ progress: { ...progress, safe } }));
+  };
   const fail = (message: string, reload = false): CurrentResult => {
     const error = message.replace(/\.+$/, '');
     mark(error);
@@ -264,6 +269,7 @@ export async function saveCurrent({
                     done: previous + accepted.size + (uploaded ?? chunk.length),
                     total,
                     failed: null,
+                    safe: useSaveState.getState().progress.safe,
                     confirmed: useSaveState.getState().progress.confirmed,
                   },
                 });
@@ -272,19 +278,27 @@ export async function saveCurrent({
                 beforeWrite();
                 queued = true;
               },
+              onSafe,
             ).catch((error: unknown) => {
               if (queued && !(error instanceof SaveRefusal))
                 unanswered.set(review, { stageId: stageId!, receiptId: receipt.id });
               throw error;
             })
           : parts.length > 1
-            ? atomicSave(parts, message, noTranslationImpact, beforeWrite, async (tooltips) => {
-                if (owner) {
-                  await writeSaveReceipt(owner, receipt.id, { ...receipt, tooltips });
-                  wroteReceipt = true;
-                }
-              })
-            : save(chunk, message, noTranslationImpact);
+            ? atomicSave(
+                parts,
+                message,
+                noTranslationImpact,
+                beforeWrite,
+                async (tooltips) => {
+                  if (owner) {
+                    await writeSaveReceipt(owner, receipt.id, { ...receipt, tooltips });
+                    wroteReceipt = true;
+                  }
+                },
+                onSafe,
+              )
+            : save(chunk, message, noTranslationImpact, onSafe);
       };
       let result: SaveResult | CurrentResult;
       for (;;) {
@@ -373,6 +387,7 @@ export async function saveCurrent({
         if (accountChanged()) return { kind: 'interrupted', accepted, commit };
         acceptSaved(submitted, result.tooltips, commit, [], result.savedAt, result.globals);
         for (const change of chunk) accepted.add(changeKey(change));
+        useLateSaves.getState().saved(accepted);
         const drafts = useDraftStore.getState();
         await drafts.flush();
         if (accountChanged()) return { kind: 'interrupted', accepted, commit };

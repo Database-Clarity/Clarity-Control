@@ -29,6 +29,7 @@ import { presentCategories } from '../../services/categoryLabels';
 import { TooltipNavigation } from './TooltipNavigation';
 import { exoticArmourRowIcon, previewPieceIcon } from './groupIcons';
 import { useConflictStore } from '../../stores/conflicts';
+import { useLateSaves } from '../../services/save/lateSaves';
 import { useShellNotices } from './useShellNotices';
 
 /** Icons that wait for the paint show in one go: this ends with them, however late the frame is. */
@@ -2286,6 +2287,25 @@ afterEach(() => {
 describe('data file notices', () => {
   const data = useDataStore.getState();
   afterEach(() => useDataStore.setState(data, true));
+  it('shows one notice for all saves that failed after their page had closed', () => {
+    const late = { at: 1, keys: ['10'], more: 0, browser: 'elsewhere', reason: null };
+    useDataStore.setState({
+      data: { bundle: { tooltips: {} }, items: { 10: { name: 'Rampage' } } } as never,
+    });
+    render();
+    act(() =>
+      useLateSaves.setState({
+        saves: [
+          { ...late, id: 'a', ended: 'changed' },
+          { ...late, id: 'b', ended: 'lost' },
+        ],
+      }),
+    );
+    expect(ids()).toEqual(['late-saves']);
+    expect(host.textContent).toContain('Not saved: Rampage (somebody else changed it first).');
+    act(() => useLateSaves.setState({ saves: [] }));
+    expect(ids()).toEqual([]);
+  });
   it('says when the copies did not load, with Retry, and lists unreadable tooltips', () => {
     render();
     const bundle = { unreadable: [10, 11] };

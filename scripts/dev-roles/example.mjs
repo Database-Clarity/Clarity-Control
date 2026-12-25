@@ -107,7 +107,8 @@ try {
   await review.getByRole('button', { name: /^Save \d+ changes?$/ }).click();
   const saved = await save;
   assert.equal(saved.status(), 200, await saved.text());
-  const result = await saved.json();
+  // The answer comes as a stream: its last line is the result.
+  const result = JSON.parse((await saved.text()).split('\n').at(-1));
   const current = result.tooltips.find(({ hash }) => hash === tooltip.hash);
   assert.ok(current?.text.de.text.includes(german.trim()));
   git('merge-base', '--is-ancestor', result.commit, 'refs/heads/editor-data');
@@ -127,7 +128,7 @@ try {
   english.text.en.text += ' Local test.';
   english.text.en.updatedAt = new Date().toISOString();
   english.text.en.updatedBy = translator.login;
-  const denied = await context.request.post(saved.url(), {
+  const denied = await context.request.post(directory + '/api/save?dataVersion=1', {
     headers: { authorization: saved.request().headers().authorization },
     data: {
       changes: [{ hash: tooltip.hash, base: current, next: english }],
