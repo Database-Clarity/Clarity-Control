@@ -21,7 +21,6 @@ import { zonedNotBefore } from '../../../services/format/date';
 import { createBatch } from '../../../services/scheduled/api';
 import { canPushLive } from '../../auth/permissions';
 import { FinderSheetCloseContext } from '../../navigation/FinderSheetContext';
-import { phoneQuery, useMedia } from '../../../ui/useMedia';
 import {
   isOverdue,
   memberView,
@@ -35,7 +34,6 @@ import { focusBatch, refreshBatches, startBatches, useBatches, type DetailLoad }
 import { BatchDetail } from './BatchDetail';
 import { Refusal } from './Refusal';
 import { useNames } from './names';
-import { subviewParams } from '../subview';
 import reviewStyles from '../Review.module.scss';
 import styles from './Batches.module.scss';
 
@@ -407,33 +405,6 @@ export function BatchesMain({ phone = false }: { phone?: boolean }) {
       )}
       {detail}
     </>
-  );
-}
-
-/** Review header: Saved | Batches. Saved keeps its filters and open change in the URL. */
-export function SubviewSwitch() {
-  const [params, setParams] = useSearchParams();
-  const phone = useMedia(phoneQuery);
-  const view = params.get('view') === 'batches' ? 'batches' : 'saved';
-  return (
-    <span className={styles.subviews} role="group" aria-label="Review view">
-      {(['saved', 'batches'] as const).map((value) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={view === value}
-          data-perf-navigation="true"
-          onClick={() => {
-            if (view === value) return;
-            const next = subviewParams(params, value);
-            if (phone && value === 'batches') next.delete('batch');
-            setParams(next);
-          }}
-        >
-          {value === 'saved' ? 'Saved' : 'Batches'}
-        </button>
-      ))}
-    </span>
   );
 }
 

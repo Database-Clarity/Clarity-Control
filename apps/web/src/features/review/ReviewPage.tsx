@@ -99,11 +99,11 @@ import {
 import {
   BatchesHeader,
   BatchesMain,
-  SubviewSwitch,
   canReadBatches,
   preloadBatches,
   reviewSubview,
 } from './subview';
+import { SubviewSwitch } from './SubviewSwitch';
 import styles from './Review.module.scss';
 
 const count = new Intl.NumberFormat('en');
@@ -926,14 +926,7 @@ export function ReviewPage() {
     [data],
   );
 
-  const switcher =
-    SubviewSwitch && canReadBatches(user) ? (
-      <LoadBoundary what="batches">
-        <Suspense fallback={null}>
-          <SubviewSwitch />
-        </Suspense>
-      </LoadBoundary>
-    ) : null;
+  const switcher = canReadBatches(user) && <SubviewSwitch />;
   if (subview === 'batches' && BatchesMain && BatchesHeader)
     return (
       <LoadBoundary what="batches">
@@ -941,7 +934,16 @@ export function ReviewPage() {
           <header className={styles.summary}>
             <h1 className={styles.readyStatus}>Review changes: batches</h1>
             {switcher}
-            <Suspense fallback={null}>
+            <Suspense
+              fallback={
+                // Keeps the line's place on a phone until the counts are there.
+                <span className={styles.summaryEnd}>
+                  <button type="button" disabled>
+                    Refresh
+                  </button>
+                </span>
+              }
+            >
               <BatchesHeader />
             </Suspense>
           </header>

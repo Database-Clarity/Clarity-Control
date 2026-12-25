@@ -46,11 +46,6 @@ const chunk = () =>
     ? import('./batches/BatchesPane')
     : Promise.reject(new Error('Scheduled changes are off'));
 
-/** The Saved | Batches switch for the Review header line. */
-export const SubviewSwitch =
-  import.meta.env.VITE_SCHEDULED_ENABLED === '1'
-    ? lazy(() => chunk().then((module) => ({ default: module.SubviewSwitch })))
-    : null;
 /** The Batches header counts and Refresh. */
 export const BatchesHeader =
   import.meta.env.VITE_SCHEDULED_ENABLED === '1'
@@ -67,7 +62,7 @@ export const BatchesList =
     ? lazy(() => chunk().then((module) => ({ default: module.BatchesList })))
     : null;
 
-/** Starts loading the Batches chunk early for a reader, so the header switch never pops in late. */
+/** Starts loading the Batches chunk early for a reader, so Batches opens at once. */
 export function preloadBatches(user: User | null | undefined) {
   if (import.meta.env.VITE_SCHEDULED_ENABLED === '1' && canReadBatches(user)) void chunk();
 }

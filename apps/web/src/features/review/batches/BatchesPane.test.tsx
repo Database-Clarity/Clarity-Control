@@ -199,7 +199,8 @@ async function mount(
   schedulePreparation = false,
 ) {
   fixture.setUser({ id: 1, login: 'mia', role, languages: ['de'] });
-  const { BatchesList, BatchesMain, BatchesHeader, SubviewSwitch } = await import('./BatchesPane');
+  const { BatchesList, BatchesMain, BatchesHeader } = await import('./BatchesPane');
+  const { SubviewSwitch } = await import('../SubviewSwitch');
   const { phoneQuery, useMedia } = await import('../../../ui/useMedia');
   const { resetBatches } = await import('./store');
   const { useAuthStore } = await import('../../../stores/auth');
@@ -1248,7 +1249,7 @@ describe('Batches subview gate', () => {
       const subview = await import('../subview');
       const user = { id: 1, login: 'mia', role: 'maintainer' as const };
       expect(subview.reviewSubview(new URLSearchParams('view=batches'), user)).toBe('saved');
-      expect(subview.SubviewSwitch).toBeNull();
+      expect(subview.canReadBatches(user)).toBe(false);
       expect(subview.BatchesMain).toBeNull();
       expect(subview.BatchesList).toBeNull();
     } finally {
