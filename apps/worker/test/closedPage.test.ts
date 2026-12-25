@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
 import { convertV4MiniflareOptions, Miniflare, Response as WorkerResponse } from 'miniflare';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -10,18 +11,23 @@ import { Fixture, makePrivateKey, tooltip } from './fixture.js';
 const edge = `export default {
   async fetch(request, env) {
     const closed = new AbortController();
-    const answer = env.API.fetch(request, { signal: closed.signal }).catch(() => undefined);
+    const answer = env.API.fetch(request, { signal: closed.signal })
+      .then((response) => response.arrayBuffer())
+      .catch(() => undefined);
     await Promise.race([answer, env.CLOSED.fetch('http://closed')]);
     closed.abort();
     return new Response();
   },
 };`;
 let runtime: Miniflare;
+let db: Awaited<ReturnType<Miniflare['getD1Database']>>;
 let fixture: Fixture;
 let key: string;
 /** The write to GitHub during which the page closes. */
 let during: string;
 let reached: () => void;
+/** The write GitHub answers with an error. */
+let failing: string | undefined;
 let closes: Promise<void>;
 
 beforeAll(async () => {
@@ -59,6 +65,7 @@ beforeAll(async () => {
           script: outputFiles[0]!.text,
           compatibilityFlags: ['global_fetch_strictly_public', 'enable_request_signal'],
           bindings: JSON.parse(JSON.stringify(fixture.env)) as Record<string, string>,
+          d1Databases: { SETTINGS_DB: 'settings' },
           async outboundService(request) {
             const body = request.method === 'GET' ? undefined : await request.text();
             const answer = await fixture.fetch(request.url, {
@@ -66,10 +73,12 @@ beforeAll(async () => {
               headers: [...request.headers],
               ...(body && { body }),
             });
-            if (`${request.method} ${new URL(request.url).pathname}`.includes(during)) {
+            const step = `${request.method} ${new URL(request.url).pathname}`;
+            if (step.includes(during)) {
               reached();
               await pause(500);
             }
+            if (failing && step.includes(failing)) return new WorkerResponse('', { status: 500 });
             return new WorkerResponse(await answer.text(), { status: answer.status });
           },
         },
@@ -77,16 +86,57 @@ beforeAll(async () => {
     }),
   );
   await runtime.ready;
+  db = await runtime.getD1Database('SETTINGS_DB', 'api');
+  const migration = new URL('../migrations/settings/0008_save_notes.sql', import.meta.url);
+  await db.prepare(readFileSync(migration, 'utf8').replace(/^--.*$/gm, '')).run();
 }, 60_000);
 afterAll(async () => {
   await runtime?.dispose();
   vi.unstubAllGlobals();
 });
-beforeEach(() => {
+beforeEach(async () => {
+  failing = undefined;
+  await db.prepare('DELETE FROM save_notes').run();
   fixture = new Fixture(key);
   closes = new Promise((resolve) => (reached = resolve));
 });
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const notedPath = () => `/save?note=${crypto.randomUUID()}&keys=123`;
+const notes = async () =>
+  (await db.prepare('SELECT keys, ended, reason FROM save_notes').all()).results;
+async function sendSave(path: string, base: ReturnType<typeof tooltip>) {
+  const token = await signToken(
+    { id: 1, login: 'alice', purpose: 'session', exp: Math.floor(Date.now() / 1000) + 3600 },
+    fixture.env.SIGN_IN_SECRET,
+  );
+  return runtime.dispatchFetch(`https://api.example${withDataVersion(path, 'POST')}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, Origin: fixture.env.SITE_ORIGIN },
+    body: JSON.stringify({
+      changes: [{ hash: 123, base, next: tooltip('changed') }],
+      message: 'Edit',
+    }),
+  });
+}
+
+it.each([
+  ['a conflict', () => tooltip('stale'), 'POST /graphql', { ended: 'changed', reason: null }],
+  [
+    'GitHub refusing the write',
+    () => tooltip(),
+    'POST /repos/test-org/scratch/git/trees',
+    { ended: 'failed', reason: 'GitHub request failed (500)' },
+  ],
+])('keeps %s for the next visit when the page has closed', { timeout: 30_000 }, async (...row) => {
+  const [, base, step, outcome] = row;
+  during = step;
+  if (outcome.reason) failing = step;
+  await (await sendSave(notedPath(), base())).arrayBuffer();
+  await pause(2000);
+  expect(fixture.commits).toHaveLength(0);
+  expect(await notes()).toEqual([{ keys: '["123"]', ...outcome }]);
+});
 
 it.each([
   ['the tree', 'POST /repos/test-org/scratch/git/trees'],
@@ -94,24 +144,19 @@ it.each([
   ['the branch', 'PATCH /repos/test-org/scratch/git/refs/heads/'],
 ])('lands a save once when its page closes during %s', { timeout: 30_000 }, async (_, write) => {
   during = write;
-  const token = await signToken(
-    { id: 1, login: 'alice', purpose: 'session', exp: Math.floor(Date.now() / 1000) + 3600 },
-    fixture.env.SIGN_IN_SECRET,
-  );
-  await runtime.dispatchFetch(`https://api.example${withDataVersion('/save', 'POST')}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, Origin: fixture.env.SITE_ORIGIN },
-    body: JSON.stringify({
-      changes: [{ hash: 123, base: tooltip(), next: tooltip('changed') }],
-      message: 'Edit',
-    }),
-  });
-  await pause(2000);
-  expect(fixture.current()['tooltips/123.json']).toMatchObject({
-    text: { en: { text: 'changed' } },
-  });
-  expect(fixture.commits).toHaveLength(1);
-  expect(fixture.commits[0]).toMatchObject({ author: { name: 'alice' } });
+  // Without a note, and with one: it is gone once the save has landed.
+  for (const path of ['/save', notedPath()]) {
+    fixture = new Fixture(key);
+    closes = new Promise((resolve) => (reached = resolve));
+    await (await sendSave(path, tooltip())).arrayBuffer();
+    await pause(2000);
+    expect(fixture.current()['tooltips/123.json']).toMatchObject({
+      text: { en: { text: 'changed' } },
+    });
+    expect(fixture.commits).toHaveLength(1);
+    expect(fixture.commits[0]).toMatchObject({ author: { name: 'alice' } });
+    expect(await notes()).toEqual([]);
+  }
 });
 
 it('writes nothing when the page closes before the whole save has arrived', async () => {

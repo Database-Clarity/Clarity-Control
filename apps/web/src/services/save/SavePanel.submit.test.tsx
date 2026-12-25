@@ -122,6 +122,34 @@ afterEach(async () => {
 describe('SaveController save submission', () => {
   const render = () => act(async () => root.render(createElement(SaveController)));
 
+  it('says "Saving, safe to close" only while the server has the save and may still land it', async () => {
+    let onSafe!: (safe: boolean) => void;
+    let answer!: (value: unknown) => void;
+    mocks.save.mockImplementation((_changes, _message, _impact, safe) => {
+      onSafe = safe;
+      return new Promise((resolve) => (answer = resolve));
+    });
+    await render();
+    await openAndSave();
+    const primary = () => host.querySelector<HTMLButtonElement>('[data-save-primary]')!;
+    const spoken = () => host.querySelector('.sr-only[role="status"]')!.textContent;
+    expect([primary().textContent, spoken()]).toEqual(['Saving…', '']);
+    await act(async () => onSafe(true));
+    expect([primary().textContent, spoken()]).toEqual([
+      'Saving, safe to close',
+      'Saving, safe to close',
+    ]);
+    expect(primary().disabled).toBe(true);
+    await act(async () => onSafe(false));
+    expect([primary().textContent, spoken()]).toEqual(['Saving…', '']);
+    await act(async () => onSafe(true));
+    await act(async () => answer({ kind: 'retry', error: 'try later' }));
+    expect([primary().textContent, spoken()]).toEqual(['Retry', '']);
+    // The words of an attempt that is over do not reach the next one.
+    await act(async () => primary().click());
+    expect(primary().textContent).toBe('Saving…');
+  });
+
   it('reviews association edits before sending the first save and Retry', async () => {
     const next: Tooltip = {
       ...edited,

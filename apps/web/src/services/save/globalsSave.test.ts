@@ -333,7 +333,7 @@ describe('one Save', () => {
     calls.length = 0;
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const call = {
-        path: url.replace('https://worker.test', ''),
+        path: url.replace('https://worker.test', '').replace(/\?note=.*$/, ''),
         ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
       };
       calls.push(call);
@@ -391,6 +391,8 @@ describe('one Save', () => {
     draft({ 123: heavy(123), 124: heavy(124), [damage.id]: global });
     stage({ status: 'failed', error: 'Stop here.' });
     await save();
+    // The last request says that the person has seen the failure.
+    expect(calls.pop()!.path).toBe('/save/seen');
     expect(calls.every(({ path }) => path.startsWith('/save/stage'))).toBe(true);
   });
 
