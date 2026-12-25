@@ -361,6 +361,8 @@ export async function saveCurrent({
         if (owner)
           await writeSaveReceipt(owner, receipt.id, {
             ...receipt,
+            // A large save can land long after it was sent; the overlay counts from here.
+            at: Date.now(),
             commit,
             tooltips: result.tooltips,
             globals: result.globals,

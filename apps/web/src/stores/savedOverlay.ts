@@ -54,19 +54,9 @@ export function rememberSaved(
   for (const listener of savedListeners) listener({ tooltips, deleted });
 }
 
-/**
- * Recovery replays receipts before comparing the effective bundle against Review's picks. One that
- * is read late never replaces a later save. Returns the hashes it took.
- */
-export function replaySaved(
-  tooltips: Tooltip[],
-  at: number,
-  serverAt?: number,
-  commit?: string,
-): number[] {
-  const taken = tooltips.filter(({ hash }) => (entries.get(hash)?.at ?? 0) <= at);
-  recordSaved(taken, [], at, serverAt, commit);
-  return taken.map(({ hash }) => hash);
+/** Recovery replays receipts before comparing the effective bundle against Review's picks. */
+export function replaySaved(tooltips: Tooltip[], at: number, serverAt?: number, commit?: string) {
+  recordSaved(tooltips, [], at, serverAt, commit);
 }
 
 function recordSaved(
@@ -98,14 +88,12 @@ type GlobalEntry = { at: number; head?: string; entry: GlobalRecord };
 const globals = new Map<string, GlobalEntry>();
 
 export function rememberSavedGlobal(entry: GlobalRecord, head?: string, now = Date.now()): void {
-  globals.set(entry.id, { at: now, head, entry });
-  version++;
+  replaySavedGlobal(entry, head, now);
   for (const listener of savedListeners) listener({ global: entry });
 }
 
 /** The same for a replayed receipt (see `replaySaved`). */
 export function replaySavedGlobal(entry: GlobalRecord, head: string | undefined, at: number): void {
-  if ((globals.get(entry.id)?.at ?? 0) > at) return;
   globals.set(entry.id, { at, head, entry });
   version++;
 }
@@ -196,15 +184,11 @@ function aheadGlobals(
   return result;
 }
 
-/**
- * `fetched`: the bundle as it was loaded, when `bundle` already holds saves of this tab. `only`:
- * the tooltips to lay over it then; the others are in it, under the names of later renames.
- */
+/** `fetched`: the bundle as it was loaded, when `bundle` already holds saves of this tab. */
 export function applySavedOverlay(
   bundle: Bundle,
   now = Date.now(),
-  fetched: Pick<Bundle, 'sourceCommit' | 'tooltips' | 'globals'> = bundle,
-  only?: ReadonlySet<number>,
+  fetched: Pick<Bundle, 'sourceCommit' | 'tooltips' | 'globals' | 'aliasGroups'> = bundle,
 ): Bundle {
   const generatedAt = Date.parse(bundle.generatedAt);
   let tooltips = bundle.tooltips;
@@ -217,16 +201,15 @@ export function applySavedOverlay(
       entries.delete(hash);
       continue;
     }
-    if (only && !only.has(hash)) continue;
     if (tooltips === bundle.tooltips) tooltips = { ...bundle.tooltips };
     if (entry.tooltip) tooltips[hash] = entry.tooltip;
     else delete tooltips[hash];
   }
   if (groups) {
     const caughtUp =
-      bundle.sourceCommit === groups.head ||
+      fetched.sourceCommit === groups.head ||
       groups.members.every(
-        (member) => placeOf(bundle.aliasGroups, member) === placeOf(groups!.config, member),
+        (member) => placeOf(fetched.aliasGroups, member) === placeOf(groups!.config, member),
       );
     if (retired(groups, generatedAt, caughtUp, now)) groups = undefined;
   }

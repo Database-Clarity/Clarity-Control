@@ -68,6 +68,7 @@ async function page(copies: 'loading' | 'ready' = 'loading', loaded = true) {
     ...(await import('../../stores/savedOverlay')),
     ...(await import('../draftStorage')),
     ...(await import('./recovery')),
+    ...(await import('./state')),
   };
   const bundle = fetched();
   const data = { ...editorData(), bundle, tooltipSnapshot: bundle };
@@ -135,48 +136,35 @@ it('does not wait for the answer about a large save', async () => {
   expect(shown()).toEqual(worded('New'));
 });
 
-it('shows in one open tab what another one saved', async () => {
-  const first = await page('ready');
-  await first.useDraftStore.getState().activate(7);
-  first.useDraftStore.getState().edit(other, 'en', 'New', 'alice');
-  await first.useDraftStore.getState().flush();
-  const second = await page('ready');
-  await second.useDraftStore.getState().activate(7);
-  expect(second.useDraftStore.getState().drafts[400]).toBeDefined();
-
-  const saved = receipt([worded('New', other)]);
-  await first.writeSaveReceipt('7', saved.id, saved);
-  first.useDraftStore.getState().discardAt('400');
-  await first.useDraftStore.getState().flush();
-  await vi.waitFor(() => expect(second.shown(400)).toEqual(worded('New', other)));
-});
-
-it('keeps a later save when an older receipt is read after it', async () => {
-  const { rememberSaved, replaySaved, applySavedOverlay, bundle } = await page();
-  rememberSaved([worded('Later')]);
-  replaySaved([worded('Older')], Date.now() - 60_000);
-  expect(applySavedOverlay(bundle).tooltips[123]).toEqual(worded('Later'));
-});
-
-it('keeps the new name in a text this tab saved before it renamed a global', async () => {
-  const uses = worded(`Deals #${damage!.name} more.`);
-  const { useDraftStore, writeSaveReceipt, shown } = await page('ready');
-  await useDraftStore.getState().activate(7);
-  const { acceptSaved } = await import('./drafts');
-  const saved = receipt([uses], { at: Date.now() - 1000 });
+it('leaves the data of an open review alone until it closes', async () => {
+  const saved = receipt([worded('New')]);
+  const { writeSaveReceipt } = await import('../draftStorage');
   await writeSaveReceipt('7', saved.id, saved);
-  acceptSaved({}, [uses]);
-  acceptSaved({}, [], 'b'.repeat(40), [], undefined, [
-    { ...damage!, name: 'Harm', revision: 'r9' },
-  ]);
-  expect(shown()!.text.en!.text).toBe('Deals #Harm more.');
+  const { useDraftStore, useSaveState, shown, bundle } = await page('ready');
+  useSaveState.setState({ locked: true });
+  await useDraftStore.getState().activate(7);
+  expect(shown()).toBe(bundle.tooltips[123]);
+  useSaveState.getState().close();
+  await vi.waitFor(() => expect(shown()).toEqual(worded('New')));
+});
 
-  const elsewhere = receipt([worded('New', other)]);
-  await writeSaveReceipt('7', elsewhere.id, elsewhere);
-  useDraftStore.setState(({ readRevision }) => ({ drafts: { 400: {} as never }, readRevision }));
-  useDraftStore.setState(({ readRevision }) => ({ drafts: {}, readRevision: readRevision + 1 }));
-  await vi.waitFor(() => expect(shown(400)).toEqual(worded('New', other)));
-  expect(shown()!.text.en!.text).toBe('Deals #Harm more.');
+it('reads the receipts again after a save whose answer was lost', async () => {
+  const { useDraftStore, useSaveState, writeSaveReceipt, shown } = await page('ready');
+  await useDraftStore.getState().activate(7);
+  const saved = receipt([worded('New')]);
+  await writeSaveReceipt('7', saved.id, saved);
+  const { progress } = useSaveState.getState();
+  useSaveState.setState({ locked: true, progress: { ...progress, phase: 'failed' } });
+  useSaveState.getState().close();
+  await vi.waitFor(() => expect(shown()).toEqual(worded('New')));
+});
+
+it('remembers a group change it already shows until the fetched data has it', async () => {
+  const { rememberSavedAliasGroups, applySavedOverlay, bundle } = await page();
+  const joined = { groups: { one: { members: [123, 400] } } } as never;
+  rememberSavedAliasGroups(joined, 'b'.repeat(40), [400]);
+  applySavedOverlay(applySavedOverlay(bundle), Date.now(), bundle);
+  expect(applySavedOverlay(bundle).aliasGroups).toBe(joined);
 });
 
 it('remembers a save it already shows until the fetched data has it', async () => {
@@ -186,4 +174,41 @@ it('remembers a save it already shows until the fetched data has it', async () =
   applySavedOverlay(shown, Date.now(), bundle);
   // A Refresh that still gets the old file.
   expect(applySavedOverlay(bundle).tooltips[123]).toEqual(worded('New'));
+});
+
+it('keeps a saved text that shows after signing out, and reads no other account', async () => {
+  const { useDraftStore, writeSaveReceipt, shown } = await reload(receipt([worded('New')]));
+  const theirs = receipt([worded('Of account 7', other)]);
+  await writeSaveReceipt('7', theirs.id, theirs);
+  for (const account of [null, 8]) {
+    await useDraftStore.getState().activate(account);
+    expect(shown()).toEqual(worded('New'));
+    expect(shown(400)).toEqual(other);
+  }
+});
+
+it('leaves a page alone that signs out while the receipts are read', async () => {
+  const { writeSaveReceipt } = await import('../draftStorage');
+  const saved = receipt([worded('New')]);
+  await writeSaveReceipt('7', saved.id, saved);
+  const { useDraftStore, shown, bundle } = await page();
+  const first = useDraftStore.getState().activate(7);
+  await useDraftStore.getState().activate(null);
+  await first;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(shown()).toBe(bundle.tooltips[123]);
+});
+
+it('counts the 15 minutes of a large save from when it is confirmed', async () => {
+  outcome.mockResolvedValue({ status: 'saved', commit: 'c'.repeat(40), savedAt: Date.now() });
+  vi.stubGlobal('fetch', async () => Response.json(worded('Landed late')));
+  const sent = receipt([worded('Landed late')], {
+    at: Date.now() - 20 * 60_000,
+    confirmed: false,
+    stageId: '01K00000000000000000000000',
+  });
+  const { useDataStore, readSaveReceipts, shown } = await reload(sent);
+  useDataStore.setState({ copies: 'ready' });
+  await vi.waitFor(() => expect(shown()).toEqual(worded('Landed late')));
+  expect((await readSaveReceipts('7'))[0]!.at).toBeGreaterThan(Date.now() - 60_000);
 });
