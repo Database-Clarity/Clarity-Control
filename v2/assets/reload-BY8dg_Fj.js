@@ -1,0 +1,1 @@
+const t=new Set;function o(e){t.add(e)}async function i(){const e=Promise.allSettled([...t].map(a=>a()));await Promise.race([e,new Promise(a=>setTimeout(a,1e4))]),window.clarityStart?await window.clarityStart.reload():location.reload()}export{o as b,i as r};
