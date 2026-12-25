@@ -17,7 +17,7 @@ import type { EditorData } from '../../stores/data';
 import { createMemoryOpStore } from '../../services/publisher/opStore';
 import type { PublishAnswer } from '../../services/publisher/api';
 import type { PendingTooltip } from './model';
-import { ChangesNeeded, planReviewedPublish } from './publishAction';
+import { planReviewedPublish, type ChangesNeeded } from './publishAction';
 import { publishDependencies } from './publishDependencies';
 import { publishDriver } from './publisher';
 import { PublishDriver, publishChunks, type PublishApi } from './publishDriver';
@@ -117,10 +117,7 @@ it.each([undefined, 103])(
   'publishes a selected repair before removal when the old alias now points to %s',
   (newTarget) => {
     const target = t(100, 'Remove me');
-    const oldReader = {
-      ...t(300, 'Reader'),
-      associated: [{ hash: 101, kind: 'related' as const }],
-    };
+    const oldReader = { ...t(300, 'Reader'), associated: [{ hash: 101, kind: 'related' as const }] };
     const repair = t(300, 'Repaired');
     const filler = Array.from({ length: 50 }, (_, index) => t(200 + index, 'Filler'));
     const selected = [target, ...filler, repair];
@@ -315,9 +312,7 @@ it.each([true, false])(
   (ambiguous) => {
     const rows = Array.from({ length: 501 }, (_, index) => ({
       ...t(1000 + index, 'Reader'),
-      associated: [
-        { hash: ambiguous ? 901 : 1000 + ((index + 1) % 501), kind: 'related' as const },
-      ],
+      associated: [{ hash: ambiguous ? 901 : 1000 + ((index + 1) % 501), kind: 'related' as const }],
     }));
     const moves = Object.fromEntries(rows.map(({ hash }) => [hash, move]));
     // One whole request needs no split: the group plans as it is.
@@ -346,10 +341,7 @@ it('reports each over-limit group with its own count and names', () => {
 it('does not treat archived text for a removed row as live during a restore', () => {
   const target = t(100, 'Remove me');
   const rows = Array.from({ length: 500 }, (_, i) => t(200 + i, 'Restored'));
-  const old = rows.map((tooltip) => ({
-    ...tooltip,
-    associated: [{ hash: target.hash, kind: 'related' as const }],
-  }));
+  const old = rows.map((tooltip) => ({ ...tooltip, associated: [{ hash: target.hash, kind: 'related' as const }] }));
   const moves = { 100: move };
   const selected = [target, ...rows];
   const chunks = reviewPlan(selected, [target, ...old], {}, moves, {
@@ -374,10 +366,7 @@ it('does not treat archived text for a removed row as live during a restore', ()
 });
 
 it('waits for a repair comparison when an active dependency would pull a stub removal ahead', () => {
-  const user = {
-    ...t(10, 'Uses canonical'),
-    associated: [{ hash: 100, kind: 'related' as const }],
-  };
+  const user = { ...t(10, 'Uses canonical'), associated: [{ hash: 100, kind: 'related' as const }] };
   const owner = t(100, 'Still active');
   const oldReader = t(900, 'import main from 101');
   const repair = t(900, 'Repaired');
@@ -430,10 +419,7 @@ it.each([
       oldHash !== sourceHash ? { [oldHash]: { kind: 'frame', to: sourceHash } } : {};
     const reader = {
       ...t(readerHash, read('New', sourceHash)),
-      associated: [
-        { hash: sourceHash, kind: 'related' as const },
-        ...filler.map(({ hash }) => ({ hash, kind: 'related' as const })),
-      ],
+      associated: [{ hash: sourceHash, kind: 'related' as const }, ...filler.map(({ hash }) => ({ hash, kind: 'related' as const }))],
     };
     const removal = withRemoval ? [t(300, 'Independent removal')] : [];
     const moves = (withRemoval ? { 300: move } : {}) as InactiveMoves;
@@ -626,9 +612,8 @@ function neededBy(
   try {
     planReviewedPublish(entries.slice(0, 1), entries, data, inFlight);
   } catch (reason) {
-    if (reason instanceof ChangesNeeded)
-      return { hashes: reason.needed.map(({ hash }) => hash), message: reason.message };
-    throw reason;
+    const { needed = [], message } = reason as Partial<ChangesNeeded>;
+    return { hashes: needed.map(({ hash }) => hash), message };
   }
 }
 

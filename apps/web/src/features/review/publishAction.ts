@@ -88,6 +88,8 @@ export class ChangesNeeded extends Error {
   constructor(
     readonly needed: readonly NeededChange[],
     readonly held: readonly string[],
+    /** Every row it names, the held ones too. */
+    readonly rows: readonly number[],
   ) {
     super([includeText(needed), ...held].join(' ').trim());
   }
@@ -153,6 +155,10 @@ function changesNeeded(
   const byReason = new Map<string, string[]>();
   for (const [entry, reason] of held)
     byReason.set(reason, [...(byReason.get(reason) ?? []), nameOf(entry)]);
+  const heldGlobals = neededGlobals([...chosen, ...needed], pending, data).flatMap((use) => {
+    const reason = heldGlobal(use, inFlight);
+    return reason ? [{ reason, hash: use.global.tooltip.hash }] : [];
+  });
   return new ChangesNeeded(
     pending
       .filter((entry) => needed.has(entry))
@@ -162,9 +168,11 @@ function changesNeeded(
         ([reason, names]) =>
           `${new Intl.ListFormat('en').format(firstFew(names))} must publish too, but can't be included yet. ${reason.replace(/[.!?]*$/, '.')}`,
       ),
-      ...neededGlobals([...chosen, ...needed], pending, data).flatMap(
-        (use) => heldGlobal(use, inFlight) ?? [],
-      ),
+      ...heldGlobals.map(({ reason }) => reason),
+    ],
+    [
+      ...[...needed, ...held.keys()].map(({ tooltip }) => tooltip.hash),
+      ...heldGlobals.map(({ hash }) => hash),
     ],
   );
 }

@@ -277,6 +277,7 @@ export function ReviewPage() {
     data: EditorData;
     chosen: PendingTooltip[];
     reason: ChangesNeeded;
+    standing: string;
   }>();
   // After its button: says which included rows the search or the filters hide.
   const [tellHidden, setTellHidden] = useState(false);
@@ -461,13 +462,25 @@ export function ReviewPage() {
     [selected, versions, list, inFlight, pairs],
   );
   const chosenHashes = useMemo(() => new Set(chosen.map(({ tooltip }) => tooltip.hash)), [chosen]);
-  // It holds while all of those stay chosen; one that is included by hand leaves the message.
+  /** Which of these rows are listed, and which of those are being published. */
+  const standingOf = (hashes: readonly number[]) => {
+    const listed = new Set(list.map(({ tooltip }) => tooltip.hash));
+    return hashes.map((hash) => (listed.has(hash) ? inFlight.has(hash) : 'gone')).join();
+  };
+  // It holds while all of those stay chosen and no row it names is published or starts to be. One
+  // that is included by hand leaves the message.
   const asked =
-    refused?.data === data && refused?.chosen.every(({ tooltip }) => chosenHashes.has(tooltip.hash))
+    refused?.data === data &&
+    refused?.chosen.every(({ tooltip }) => chosenHashes.has(tooltip.hash)) &&
+    refused.standing === standingOf(refused.reason.rows)
       ? refused.reason
       : undefined;
   const needed = asked?.needed.filter(({ hash }) => !chosenHashes.has(hash)) ?? [];
-  const addable = needed.filter(({ hash }) => !inFlight.has(hash));
+  const lacking = needed.length > 0 || !!asked?.held.length;
+  useEffect(() => {
+    // It never comes back by itself: only Publish asks again.
+    if (refused && !lacking) setRefused(undefined);
+  }, [refused, lacking]);
   const hidden = useMemo(() => {
     const none = { rows: noEntries, by: '' };
     if (!tellHidden || !(query || kindFilter)) return none;
@@ -486,13 +499,15 @@ export function ReviewPage() {
   useEffect(() => {
     if (tellHidden && !hidden.rows.length) setTellHidden(false);
   }, [tellHidden, hidden]);
+  // Its button goes away with a message: the next step is Publish.
+  const focusPublish = () =>
+    article.current?.querySelector<HTMLButtonElement>('[data-review-publish]')?.focus();
   const includeNeeded = () => {
-    const hashes = addable.map(({ hash }) => hash);
+    const hashes = needed.map(({ hash }) => hash);
     useReviewQueue.getState().includeAll(hashes);
     useReviewQueue.getState().reveal(hashes);
     setTellHidden(true);
-    // The button goes away with the message: the next step is Publish.
-    article.current?.querySelector<HTMLButtonElement>('[data-review-publish]')?.focus();
+    focusPublish();
   };
   const clearFilters = () =>
     setSearchParams(
@@ -632,7 +647,8 @@ export function ReviewPage() {
       const inputs = publisher ? planReviewedPublish(picked, entries, data, inFlight) : undefined;
       setConfirming({ entries: picked, data, account, inputs, needed });
     } catch (reason) {
-      if (reason instanceof ChangesNeeded) setRefused({ data, chosen, reason });
+      if (reason instanceof ChangesNeeded)
+        setRefused({ data, chosen, reason, standing: standingOf(reason.rows) });
       else setError(errorMessage(reason));
     }
   }
@@ -1003,36 +1019,44 @@ export function ReviewPage() {
         />
       )}
       {error && <p role="alert">{error}</p>}
-      {(needed.length > 0 || !!asked?.held.length || hidden.rows.length > 0) && (
-        <p role="alert">
-          {includeText(needed)}{' '}
-          {addable.length > 0 && (
-            <button
-              type="button"
-              className={styles.textButton}
-              data-review-include-needed
-              disabled={pushing}
-              onClick={includeNeeded}
-            >
-              {addable.length === 1 ? 'Include it' : `Include all ${count.format(addable.length)}`}
-            </button>
-          )}{' '}
-          {asked?.held.join(' ')}{' '}
+      {(lacking || hidden.rows.length > 0) && (
+        <p>
+          {lacking && (
+            <span role="alert">
+              {includeText(needed)}{' '}
+              {needed.length > 0 && (
+                <button
+                  type="button"
+                  className={styles.textButton}
+                  data-review-include-needed
+                  disabled={pushing || refreshing}
+                  onClick={includeNeeded}
+                >
+                  {needed.length === 1
+                    ? 'Include it'
+                    : `Include all ${count.format(needed.length)}`}
+                </button>
+              )}{' '}
+              {asked?.held.join(' ')}{' '}
+            </span>
+          )}
           {hidden.rows.length > 0 && (
-            <>
+            <span role="status">
               {count.format(hidden.rows.length)} included{' '}
               {hidden.rows.length === 1 ? 'change is' : 'changes are'} hidden by your {hidden.by}.{' '}
               <button
                 type="button"
                 className={styles.textButton}
+                disabled={refreshing}
                 onClick={() => {
                   useReviewQueue.getState().reveal(hidden.rows.map(({ tooltip }) => tooltip.hash));
                   clearFilters();
+                  focusPublish();
                 }}
               >
                 Clear filters
               </button>
-            </>
+            </span>
           )}
         </p>
       )}
