@@ -4320,6 +4320,8 @@ export function registerPublisherContractTests(
       const parent = impactEngine(f, 4001);
       const conversions: string[] = [];
       vi.stubGlobal('impactFixtureConversions', conversions);
+      // Each consumer (two conversions) takes the ten seconds after which progress is stored.
+      f.options.now = () => pushTime + conversions.length * 5_000;
       await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
       const original = f.git.cas.bind(f.git);
       let checkpoints = 0;
@@ -4391,6 +4393,8 @@ export function registerPublisherContractTests(
       const parent = impactEngine(f, 81);
       const conversions: string[] = [];
       vi.stubGlobal('impactFixtureConversions', conversions);
+      // Each consumer (two conversions) takes the ten seconds after which progress is stored.
+      f.options.now = () => pushTime + conversions.length * 5_000;
       await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
       const original = f.git.cas.bind(f.git);
       const fail = vi.spyOn(f.git, 'cas').mockImplementation((ref, old, next) => {
@@ -4430,6 +4434,81 @@ export function registerPublisherContractTests(
       expect(inspection(f)).toMatchObject({ status: 'done', impact: { total: 81 } });
       expect(f.git.head(L)).toBe(parent);
     });
+    it('stores no progress for a comparison under ten seconds', async () => {
+      const f = await setup();
+      impactEngine(f, 81);
+      const conversions: string[] = [];
+      vi.stubGlobal('impactFixtureConversions', conversions);
+      // The last consumer ends one millisecond before the ten seconds.
+      f.options.now = () => pushTime + Math.floor((conversions.length * 9_999) / 16);
+      await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+      const requested = f.git.head(D)!;
+      await f.pub.operation(A);
+      expect(conversions).toHaveLength(2 * legacyPresets.length);
+      expect(inspection(f)).toMatchObject({ status: 'done', impact: { total: 81 } });
+      // Its record is the only commit.
+      const recorded = f.git.head(D)!;
+      expect(f.git.history(recorded).at(-2)).toBe(requested);
+    });
+    it('stores every consumer compared so far with the first progress after ten seconds', async () => {
+      const f = await setup();
+      impactEngine(f, 81);
+      const conversions: string[] = [];
+      vi.stubGlobal('impactFixtureConversions', conversions);
+      // Four seconds each: the third consumer is the first one after ten seconds.
+      f.options.now = () => pushTime + conversions.length * 2_000;
+      await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+      const original = f.git.cas.bind(f.git);
+      const compared: number[] = [];
+      const fail = vi.spyOn(f.git, 'cas').mockImplementation((ref, old, next) => {
+        const progress =
+          ref === D && next
+            ? f.pub.read<{ compared: number }>(f.git.tree(next), publishImpactProgressPath(A))
+            : undefined;
+        if (progress?.compared === 5 * 81) throw new Error('Interrupted comparison checkpoint');
+        if (progress) compared.push(progress.compared);
+        return original(ref, old, next);
+      });
+      await expect(f.pub.operation(A)).rejects.toThrow(
+        'Impact comparison checkpoint could not be saved',
+      );
+      fail.mockRestore();
+      expect(compared).toEqual([3 * 81, 4 * 81]);
+      const before = conversions.length;
+      await new Publisher(f.git, f.options).operation(A);
+      expect(conversions.slice(before)).toEqual(
+        legacyPresets.slice(4).flatMap((preset) => [preset, preset]),
+      );
+      expect(inspection(f)).toMatchObject({ status: 'done', impact: { total: 81 } });
+    });
+    it.each(['changed', 'answered'])(
+      'notices a request that was %s during a comparison without progress',
+      async (event) => {
+        const f = await setup();
+        impactEngine(f, 81);
+        const conversions: string[] = [];
+        vi.stubGlobal('impactFixtureConversions', conversions);
+        await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+        const answer = { result: { status: 'cancelled' } };
+        let head = '';
+        conversions.push = (...presets) => {
+          if (!conversions.length)
+            head = f.change(
+              D,
+              event === 'changed'
+                ? { [paths(A).request]: { payload: 'other', sig: 'other' } }
+                : { [paths(A).log]: answer },
+            );
+          return Array.prototype.push.apply(conversions, presets);
+        };
+        const run = f.pub.operation(A);
+        if (event === 'changed')
+          await expect(run).rejects.toThrow('Impact comparison checkpoint could not be saved');
+        else await run;
+        expect(conversions).toHaveLength(2 * legacyPresets.length);
+        expect(f.git.head(D)).toBe(head);
+      },
+    );
     it('assembles a staged selection as a single inspected and approved publish', async () => {
       const f = await setup();
       const parent = impactEngine(f);
