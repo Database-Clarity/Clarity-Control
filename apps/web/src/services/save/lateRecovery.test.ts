@@ -79,7 +79,7 @@ const adopt = (ended: LateSave['ended']) =>
   useLateSaves
     .getState()
     .adopt(
-      [{ id, at: 1, keys: ['123'], more: 0, browser: browserId(), ended, reason: null }],
+      [{ id, at: 1, keys: ['123'], more: 0, browser: browserId(true), ended, reason: null }],
       '7',
       () => true,
     );

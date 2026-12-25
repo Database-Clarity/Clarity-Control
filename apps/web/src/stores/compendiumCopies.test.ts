@@ -639,6 +639,8 @@ it('sends the data version with a direct save, globals included', async () => {
   };
   await save([{ hash: 2, global: 'g_damage0001', base: null, next }], 'Save').catch(() => {});
   const [url, init] = vi.mocked(fetch).mock.lastCall!;
-  expect(url).toBe(`https://worker.example/save?dataVersion=${dataVersion}`);
+  const { origin, pathname, searchParams } = new URL(String(url));
+  expect(origin + pathname).toBe('https://worker.example/save');
+  expect(searchParams.get('dataVersion')).toBe(String(dataVersion));
   expect(JSON.parse(String(init!.body)).globals).toMatchObject([{ id: 'g_damage0001' }]);
 });

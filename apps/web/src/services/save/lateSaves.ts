@@ -19,11 +19,14 @@ export const lateSaveSchema = z.object({
 export type LateSave = z.infer<typeof lateSaveSchema>;
 
 const browserKey = 'clarity-save-browser';
-/** A random id this browser made for itself: the drafts of a save with this id are here. */
-export function browserId(): string | null {
+/**
+ * A random id this browser made for itself with its first save: the drafts of a save with this id
+ * are here. It moves to a new address together with them (migrate/snapshot.ts).
+ */
+export function browserId(make = false): string | null {
   try {
     const known = localStorage.getItem(browserKey);
-    if (known) return known;
+    if (known || !make) return known;
     const made = crypto.randomUUID();
     localStorage.setItem(browserKey, made);
     return made;

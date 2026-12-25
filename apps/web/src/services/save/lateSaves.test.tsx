@@ -55,6 +55,7 @@ const localStorage = {
   setItem: (key: string, value: string) => void stored.set(key, value),
 };
 beforeEach(async () => {
+  stored.clear();
   a = crypto.randomUUID();
   b = crypto.randomUUID();
   vi.stubGlobal('localStorage', localStorage);
@@ -104,7 +105,10 @@ it('says which tooltips were not saved, why, and that the text is in another bro
 });
 
 it('says that the draft is here, and is done once that draft is gone', async () => {
-  const mine = late({ browser: browserId(), keys: ['123', '124'] });
+  // Only a save makes the id, so that a new address takes over the one that belongs to its drafts.
+  await show(late());
+  expect(browserId()).toBeNull();
+  const mine = late({ browser: browserId(true), keys: ['123', '124'] });
   useDraftStore.setState({ hydrated: false });
   // Drafts are still loading: nothing is known, so nothing is answered.
   expect(await show(mine)).toBe('');
@@ -148,7 +152,7 @@ it('counts as seen only once somebody looks at the page', async () => {
 it('waits for the recovery of a large save of this browser, and drops an answer that came too late', async () => {
   mocks.receipts.mockResolvedValue([{ stageId: a } as SaveReceipt]);
   useDraftStore.setState({ drafts: { 123: draft } });
-  expect(await show(late({ browser: browserId() }))).toBe('');
+  expect(await show(late({ browser: browserId(true) }))).toBe('');
   expect(mocks.seen).not.toHaveBeenCalled();
   // Recovery had nothing to say about it.
   act(() => useLateSaves.getState().pass(a));

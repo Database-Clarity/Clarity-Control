@@ -355,6 +355,17 @@ it('leaves the note of a save that may still run to its own outcome', async () =
   expect(rows()).toEqual([]);
 });
 
+it('still reports the rest of a save the server failed, after one tooltip was saved again', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(GitHub.prototype, 'commit').mockRejectedValueOnce(new HttpError(502, 'No'));
+  await save(note('123,456'));
+  age(1000);
+  await save(note('123'));
+  age(4 * minute);
+  f.history = f.commits.map(({ message }) => logged(1, String(message)));
+  expect(await late()).toMatchObject([{ keys: ['456'], ended: 'lost' }]);
+});
+
 it('looks up a save without an outcome only when none can come, and never calls it unsaved', async () => {
   vi.spyOn(GitHub.prototype, 'commit').mockReturnValue(new Promise(() => {}));
   const id = crypto.randomUUID();

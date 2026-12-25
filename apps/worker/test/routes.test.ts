@@ -85,6 +85,7 @@ const routes: (Route & { public?: true })[] = [
     path: '/save/stage',
     body: { requestId: stageRequestId, part: 0, content: 'e30=' },
   },
+  { method: 'POST', path: '/save/seen', body: { ids: [W] } },
   { method: 'POST', path: '/push-live', body: { hashes: [123] } },
   { method: 'GET', path: '/worklists' },
   { method: 'GET', path: `/worklists/${W}` },
@@ -169,6 +170,8 @@ const anyAccount = new Set([
   'GET /reports/mine',
   'GET /publish/mine',
   `POST /publish/ack`,
+  // Its own save notes, as /publish/mine shows them.
+  'POST /save/seen',
 ]);
 
 let fixture: Fixture;

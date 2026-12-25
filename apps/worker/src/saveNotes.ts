@@ -145,7 +145,7 @@ async function finish(
   await db
     .prepare(
       `DELETE FROM save_notes WHERE account_id = ? AND (id = ? OR (at < ? AND more <= ?
-       AND (ended IS NOT NULL OR at < ?)
+       AND (ended IS NOT NULL OR reason IS NOT NULL OR at < ?)
        AND NOT EXISTS (SELECT 1 FROM json_each(save_notes.keys) AS k
          WHERE k.value NOT IN (SELECT value FROM json_each(?)))))`,
     )
@@ -156,7 +156,7 @@ async function finish(
       `UPDATE save_notes SET keys = (SELECT json_group_array(k.value)
          FROM json_each(save_notes.keys) AS k
          WHERE k.value NOT IN (SELECT value FROM json_each(?)))
-       WHERE account_id = ? AND at < ? AND (ended IS NOT NULL OR at < ?)
+       WHERE account_id = ? AND at < ? AND (ended IS NOT NULL OR reason IS NOT NULL OR at < ?)
        AND EXISTS (SELECT 1 FROM json_each(save_notes.keys) AS k
          WHERE k.value IN (SELECT value FROM json_each(?)))`,
     )

@@ -19,7 +19,7 @@ function noteQuery(id: string, keys: readonly DraftKey[]): URLSearchParams {
     if (length > keysLimit) break;
     listed.push(String(key));
   }
-  const browser = browserId();
+  const browser = browserId(true);
   return new URLSearchParams({
     note: id,
     keys: listed.join(','),

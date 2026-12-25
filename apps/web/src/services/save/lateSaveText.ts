@@ -8,6 +8,7 @@ import { browserId, openSaves, useLateSaves, type LateSave } from './lateSaves';
 import { tooltipName } from './saveGroups';
 
 const list = new Intl.ListFormat('en');
+const number = new Intl.NumberFormat('en');
 
 /** "A", "A, B, and C", or "A, B, and 1,234 more". */
 function namesOf({ keys, more }: LateSave, data: EditorData, drafts: Drafts): string {
@@ -18,7 +19,7 @@ function namesOf({ keys, more }: LateSave, data: EditorData, drafts: Drafts): st
   const rest = total - names.length;
   return list.format([
     ...names,
-    ...(rest ? [`${rest.toLocaleString('en')} ${names.length ? 'more' : 'tooltips'}`] : []),
+    ...(rest ? [`${number.format(rest)} ${names.length ? 'more' : 'tooltips'}`] : []),
   ]);
 }
 
