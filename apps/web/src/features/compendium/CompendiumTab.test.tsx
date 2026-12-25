@@ -506,6 +506,28 @@ describe('linked sources view', () => {
   });
 });
 
+describe('a file of the site that did not load', () => {
+  const failed = 'Cannot load Compendium: Importing a module script failed.';
+
+  it('is said in the queue and on the page, not left loading, and goes with the error', async () => {
+    useCompendiumStore.setState({ data: null, error: failed });
+    await mount('/compendium', true);
+    expect(host.textContent).toContain('The review queue could not be loaded.');
+    expect(host.textContent).toContain('This page could not be loaded.');
+    expect(host.textContent).not.toContain('Loading the review queue');
+    await act(async () => useCompendiumStore.setState({ error: null }));
+    expect(host.textContent).not.toContain('could not be loaded');
+  });
+
+  it('never hides a queue that is there', async () => {
+    await mount('/compendium', true);
+    const rows = host.querySelectorAll('[id^="cq-row-"]').length;
+    expect(rows).toBeGreaterThan(0);
+    await act(async () => useCompendiumStore.setState({ error: failed }));
+    expect(host.querySelectorAll('[id^="cq-row-"]')).toHaveLength(rows);
+  });
+});
+
 describe('more actions menu', () => {
   const menu = () => bar().querySelector('details')!;
   const openMenu = async () =>

@@ -154,8 +154,13 @@ export function createWorkerBridge(worker: Worker) {
     });
     schedule(job.urgent);
   };
-  worker.onerror = () => {
-    failure = new Error('Compendium worker failed. Reload published data to retry.');
+  worker.onerror = (event) => {
+    // Only an error of the running worker has a message. Without one its file did not load.
+    failure = new Error(
+      event.message
+        ? 'Compendium worker failed. Reload published data to retry.'
+        : 'Importing a module script failed.',
+    );
     rejectAll(failure);
   };
   const post = (payload: object, transfer: Transferable[] = []) => {

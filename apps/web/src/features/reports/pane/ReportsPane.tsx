@@ -1,4 +1,5 @@
 import { LoadingSkeleton, useSkeletonVisible } from '../../../ui/Skeleton';
+import { LoadBoundary } from '../../../ui/LoadBoundary';
 import {
   displayRevision,
   displayText,
@@ -934,22 +935,24 @@ function ReportsBody({
       })
     : [];
   const copyView = compared ? (
-    <Suspense fallback={null}>
-      <ReportCompare
-        base={compared.base}
-        enhanced={compared.enhanced}
-        primary={hash}
-        notes={compareNotes}
-        onMarked={(id) => {
-          const target = numbered.find(({ report, note }) => `${report.id}-${note.n}` === id);
-          if (!target) return;
-          setSelected(target.report.id);
-          list.current
-            ?.querySelector<HTMLElement>(`[data-report="${target.report.id}"]`)
-            ?.scrollIntoView({ block: 'nearest' });
-        }}
-      />
-    </Suspense>
+    <LoadBoundary what="The comparison">
+      <Suspense fallback={null}>
+        <ReportCompare
+          base={compared.base}
+          enhanced={compared.enhanced}
+          primary={hash}
+          notes={compareNotes}
+          onMarked={(id) => {
+            const target = numbered.find(({ report, note }) => `${report.id}-${note.n}` === id);
+            if (!target) return;
+            setSelected(target.report.id);
+            list.current
+              ?.querySelector<HTMLElement>(`[data-report="${target.report.id}"]`)
+              ?.scrollIntoView({ block: 'nearest' });
+          }}
+        />
+      </Suspense>
+    </LoadBoundary>
   ) : (
     showCopy && (
       <div className={styles.copy} ref={copy}>

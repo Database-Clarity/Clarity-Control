@@ -16,6 +16,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useDraftStore } from '../../stores/drafts';
 import { workspaceShortcutsBlocked } from '../../ui/interaction';
 import { Popover } from '../../ui/Popover';
+import { LoadBoundary } from '../../ui/LoadBoundary';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { FinderIcon } from '../navigation/FinderIcon';
 import { exoticArmourRowIcon } from '../navigation/groupIcons';
@@ -61,13 +62,15 @@ const panels: Partial<
 
 function Panel({ queue, item }: { queue: WorkQueue; item: QueueItem }) {
   return (
-    <Suspense fallback={<p className={styles.loading}>Loading…</p>}>
-      {queue.source === 'drift' ? (
-        <DriftPanel item={item} />
-      ) : queue.source === 'lost-text' ? (
-        <LostPanel item={item} />
-      ) : null}
-    </Suspense>
+    <LoadBoundary what="This panel">
+      <Suspense fallback={<p className={styles.loading}>Loading…</p>}>
+        {queue.source === 'drift' ? (
+          <DriftPanel item={item} />
+        ) : queue.source === 'lost-text' ? (
+          <LostPanel item={item} />
+        ) : null}
+      </Suspense>
+    </LoadBoundary>
   );
 }
 

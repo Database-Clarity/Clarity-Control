@@ -1,4 +1,5 @@
 import { SkeletonBoundary } from '../../../ui/Skeleton';
+import { LoadBoundary } from '../../../ui/LoadBoundary';
 import { languages } from '../../../../../../packages/core/src/languageCodes';
 import type { ReportSubmission } from '../../../../../../packages/core/src/reports/compareSchemas';
 import {
@@ -1221,9 +1222,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
             {load.kind === 'ready' && (
               <div className={styles.bungieSlot}>
                 {painted && (
-                  <Suspense fallback={null}>
-                    <BungieDisclosure viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
-                  </Suspense>
+                  <LoadBoundary what="Bungie’s text">
+                    <Suspense fallback={null}>
+                      <BungieDisclosure viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
+                    </Suspense>
+                  </LoadBoundary>
                 )}
               </div>
             )}

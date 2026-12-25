@@ -5,6 +5,7 @@ import { useAuthStore } from '../../stores/auth';
 import { FinderSheetCloseContext, FinderSheetContext } from '../navigation/FinderSheetContext';
 import { useDraftStore } from '../../stores/drafts';
 import { SkeletonRows } from '../../ui/Skeleton';
+import { LoadBoundary } from '../../ui/LoadBoundary';
 import { languageLabel } from '../../languageLabels';
 import { canPublishTranslations, publishLanguages } from '../auth/permissions';
 import { isFolded, rowKey } from './globalRows';
@@ -136,9 +137,11 @@ export function ReviewSidebar() {
   if (reviewSubview(searchParams, user) === 'batches' && BatchesList) {
     if (inSheet && !sheetOpen) return null;
     return (
-      <Suspense fallback={null}>
-        <BatchesList phone={inSheet} />
-      </Suspense>
+      <LoadBoundary what="The list of batches">
+        <Suspense fallback={null}>
+          <BatchesList phone={inSheet} />
+        </Suspense>
+      </LoadBoundary>
     );
   }
   return <SavedSidebar />;

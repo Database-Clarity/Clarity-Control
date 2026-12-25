@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { routes } from './App';
 import { AppLazyPage } from './AppLazyPage';
+import { errorMessage } from './services/httpError';
+import { reloadPage } from './services/reload';
+import { createDraftStore } from './stores/drafts';
+import { ErrorAlert, LoadBoundary } from './ui/LoadBoundary';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { preloadWorkspaces, workspacePage } from './workspacePreload';
 
@@ -18,13 +24,11 @@ it('renders code resolved by idle preload without mounting a Suspense loading st
 });
 
 
-it('keeps the retry boundary around a synchronously available page', async () => {
+it('keeps the boundary around a synchronously available page', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  let fail = true;
   const load = workspacePage(async () => ({
     default: () => {
-      if (fail) throw new Error('Temporary page error');
-      return <h1>Recovered page</h1>;
+      throw new Error('Temporary page error');
     },
   }));
   await load();
@@ -39,9 +43,6 @@ it('keeps the retry boundary around a synchronously available page', async () =>
   try {
     await act(async () => root.render(<AppLazyPage load={load} />));
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
-    fail = false;
-    await act(async () => host.querySelector('button')!.click());
-    expect(host.querySelector('h1')?.textContent).toBe('Recovered page');
   } finally {
     await act(async () => root.unmount());
     window.removeEventListener('error', expectedError);
@@ -50,15 +51,16 @@ it('keeps the retry boundary around a synchronously available page', async () =>
 });
 
 
-it('loads on first mount and retries a failed chunk without losing the surrounding page', async () => {
+it('loads on first mount, and a failed chunk leaves the surrounding page and offers Reload', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement('div');
   const root = createRoot(host);
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const reload = vi.fn(async () => {});
+  window.clarityStart = { failed() {}, worked() {}, reload };
   const load = vi
     .fn<NonNullable<Parameters<typeof AppLazyPage>[0]['load']>>()
-    .mockRejectedValueOnce(new Error('Offline'))
-    .mockResolvedValueOnce({ default: () => <h1>Review matches</h1> });
+    .mockRejectedValue(new Error('Offline'));
   try {
     expect(load).not.toHaveBeenCalled();
     await act(async () =>
@@ -69,13 +71,16 @@ it('loads on first mount and retries a failed chunk without losing the surroundi
         </>,
       ),
     );
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load page");
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      'This page could not be loaded. The site may have been updated since you opened it.Reload',
+    );
     expect(host.querySelector('nav')?.textContent).toBe('Workspace');
+    expect(reload).not.toHaveBeenCalled();
     await act(async () => host.querySelector('button')!.click());
-    expect(load).toHaveBeenCalledTimes(2);
-    expect(host.querySelector('h1')?.textContent).toBe('Review matches');
-    expect(host.querySelector('[role="alert"]')).toBeNull();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(load).toHaveBeenCalledOnce();
   } finally {
+    delete window.clarityStart;
     await act(async () => root.unmount());
     error.mockRestore();
   }
@@ -242,5 +247,89 @@ it('uses idle time after workspace paint while asynchronous reference matching c
   paint();
   await idle();
   expect(load).toHaveBeenCalledOnce();
+});
+});
+
+describe('LoadBoundary and SiteError', () => {
+const loads = vi.fn(async () => {});
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  loads.mockClear();
+  window.clarityStart = { failed() {}, worked() {}, reload: loads };
+});
+afterEach(() => {
+  delete window.clarityStart;
+  vi.restoreAllMocks();
+});
+
+it('reloads only after the open drafts are stored', async () => {
+  let stored!: () => void;
+  const write = vi.fn(() => new Promise<void>((resolve) => (stored = resolve)));
+  const store = createDraftStore({ read: async () => ({}), write });
+  await store.getState().hydrate();
+  const saved = { hash: 1, text: {}, associated: [] };
+  store.getState().updateDraft(saved, (next) => ({ ...next, associated: [{ hash: 2, kind: 'related' }] }));
+  await vi.waitFor(() => expect(write).toHaveBeenCalled());
+  const left = reloadPage();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(loads).not.toHaveBeenCalled();
+  stored();
+  await left;
+  expect(loads).toHaveBeenCalledOnce();
+});
+
+it('keeps quiet about a panel that nobody opened, until somebody does', async () => {
+  const Broken = lazy(() => Promise.reject(new Error('gone')));
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const panel = (quiet: boolean) => (
+    <>
+      <p>Editor</p>
+      <LoadBoundary what="Markup help" quiet={quiet}>
+        <Suspense fallback={null}>
+          <Broken />
+        </Suspense>
+      </LoadBoundary>
+    </>
+  );
+  await act(async () => root.render(panel(true)));
+  expect(host.textContent).toBe('Editor');
+  await act(async () => root.render(panel(false)));
+  expect(host.textContent).toContain('EditorMarkup help could not be loaded.');
+  await act(async () => root.unmount());
+});
+
+it('replaces the router’s own error page, and leaves the error in the console', async () => {
+  const cause = new Error('A page broke');
+  const Broken = () => {
+    throw cause;
+  };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const router = createMemoryRouter([
+    { errorElement: routes[0]!.errorElement, children: [{ path: '/', element: <Broken /> }] },
+  ]);
+  await act(async () => root.render(<RouterProvider router={router} />));
+  expect(host.textContent).toBe('Something went wrong, and this page stopped working.Reload');
+  expect(console.error).toHaveBeenCalledWith(cause);
+  await act(async () => host.querySelector('button')!.click());
+  await vi.waitFor(() => expect(loads).toHaveBeenCalledOnce());
+  await act(async () => root.unmount());
+});
+
+it('says what a missing file means where a message shows the error', () => {
+  for (const words of [
+    'Failed to fetch dynamically imported module: https://site/assets/x.js',
+    'Importing a module script failed.',
+    'Unable to preload CSS for /assets/x.css',
+  ])
+  {
+    expect(errorMessage(new TypeError(words))).toMatch(/^A part of the site could not be loaded/);
+    const shown = renderToStaticMarkup(<ErrorAlert error={`Cannot match: ${words}`} what="The list" />);
+    expect(shown).toContain('The list could not be loaded.');
+    expect(shown).toContain('Reload</button>');
+  }
+  expect(renderToStaticMarkup(<ErrorAlert error="No match" />)).not.toContain('<button');
 });
 });

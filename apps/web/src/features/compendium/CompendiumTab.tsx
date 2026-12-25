@@ -2,7 +2,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CompendiumPage, compendiumPaneState } from './CompendiumPage';
 import { CompendiumViews } from './CompendiumViews';
-import { resolveAlias, showcaseTooltipHash, type CompendiumData, type Tooltip } from '@clarity/core';
+import {
+  resolveAlias,
+  showcaseTooltipHash,
+  type CompendiumData,
+  type Tooltip,
+} from '@clarity/core';
 import { apiUrl } from '../../services/api';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { bundleUrl } from '../../services/bundle';
@@ -72,6 +77,7 @@ import { groupManifestItems } from './manifestItems';
 import styles from './CompendiumTab.module.scss';
 import { plainError } from '../../services/httpError';
 import { InlineAlert } from '../../ui/InlineAlert';
+import { ErrorAlert } from '../../ui/LoadBoundary';
 
 const number = new Intl.NumberFormat('en');
 const noHints: CompendiumSuggestion[] = [];
@@ -137,6 +143,14 @@ export function CompendiumTab() {
   const early = sourceReady && !ready && !!display.review;
   // Two frames of grace (the shared rule): a current entry that arrives by then never shows it.
   const showSkeleton = useSkeletonVisible(!ready && !early && !error, 'tab', true);
+  // The queue beside it waits for the same data: it says so too, and does not load for ever.
+  const publishQueue = useCompendiumQueueStore((state) => state.publish);
+  const failure = ready ? undefined : error || display.error;
+  useEffect(() => {
+    if (!failure) return;
+    publishQueue({ error: failure });
+    return () => publishQueue({ error: undefined });
+  }, [failure, publishQueue]);
   // The linked-sources view keeps the review workspace mounted (it renders nothing there): the
   // queue beside it stays listed instead of loading forever, and Back to the queue rebuilds nothing.
   const linked = params.get('tab') === 'linked';
@@ -149,8 +163,8 @@ export function CompendiumTab() {
           <CompendiumViews />
         </div>
       )}
-      {error && <InlineAlert onRetry={() => void load(true)}>{plainError(error)}</InlineAlert>}
-      {display.error && <InlineAlert>{plainError(display.error)}</InlineAlert>}
+      {error && <ErrorAlert error={error} onRetry={() => void load(true)} />}
+      {display.error && <ErrorAlert error={display.error} />}
       {linked && editor && <CompendiumPage />}
       {relink !== undefined && editor ? (
         <RelinkEntry key={relink} hash={relink} editor={editor} source={data} />
@@ -412,7 +426,7 @@ function Workspace({
     [rows, filters.show, filters.query, filters.group, categories, toggled, pinnedHash],
   );
   const selected = rows
-    ? currentRow ?? model.steps[0]
+    ? (currentRow ?? model.steps[0])
     : early && early.row.hash === currentHash
       ? early.row
       : undefined;

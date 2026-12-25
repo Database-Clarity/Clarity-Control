@@ -19,6 +19,7 @@ import { useDraftStore } from '../../stores/drafts';
 import { savedGlobalsAhead } from '../../stores/savedOverlay';
 import { workspaceShortcutsBlocked } from '../../ui/interaction';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
+import { LoadBoundary } from '../../ui/LoadBoundary';
 import { useAdvanceSetting } from '../compendium/advanceSetting';
 import { useRawDiff } from '../history/diffPreference';
 import { RawSwitch } from '../history/DiffView';
@@ -927,24 +928,28 @@ export function ReviewPage() {
 
   const switcher =
     SubviewSwitch && canReadBatches(user) ? (
-      <Suspense fallback={null}>
-        <SubviewSwitch />
-      </Suspense>
+      <LoadBoundary what="Batches">
+        <Suspense fallback={null}>
+          <SubviewSwitch />
+        </Suspense>
+      </LoadBoundary>
     ) : null;
   if (subview === 'batches' && BatchesMain && BatchesHeader)
     return (
-      <article className={styles.page} data-subview="batches">
-        <header className={styles.summary}>
-          <h1 className={styles.readyStatus}>Review changes: batches</h1>
-          {switcher}
-          <Suspense fallback={null}>
-            <BatchesHeader />
+      <LoadBoundary what="Batches">
+        <article className={styles.page} data-subview="batches">
+          <header className={styles.summary}>
+            <h1 className={styles.readyStatus}>Review changes: batches</h1>
+            {switcher}
+            <Suspense fallback={null}>
+              <BatchesHeader />
+            </Suspense>
+          </header>
+          <Suspense fallback={<p className={styles.note}>Loading batches…</p>}>
+            <BatchesMain phone={phone} />
           </Suspense>
-        </header>
-        <Suspense fallback={<p className={styles.note}>Loading batches…</p>}>
-          <BatchesMain phone={phone} />
-        </Suspense>
-      </article>
+        </article>
+      </LoadBoundary>
     );
 
   // A global's earlier text is restored from its own page's History.

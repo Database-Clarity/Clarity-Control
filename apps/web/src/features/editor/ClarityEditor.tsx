@@ -1,4 +1,5 @@
 import { LoadingSkeleton, useSkeletonVisible } from '../../ui/Skeleton';
+import { LoadBoundary } from '../../ui/LoadBoundary';
 import { offersBaseEnhanced, type ScopedMarkupGlobals } from './markupScope';
 import { listDot } from './listDot';
 import {
@@ -1283,16 +1284,18 @@ export function ClarityEditor({
           />
         )}
         {(open === 'help' || helpParked) && (
-          <Suspense fallback={null}>
-            <MarkupHelp
-              open={open === 'help'}
-              view={view}
-              globals={liveGlobals}
-              readOnly={readOnly}
-              start={helpStart}
-              onClose={closePanel.current}
-            />
-          </Suspense>
+          <LoadBoundary what="Markup help" quiet={open !== 'help'}>
+            <Suspense fallback={null}>
+              <MarkupHelp
+                open={open === 'help'}
+                view={view}
+                globals={liveGlobals}
+                readOnly={readOnly}
+                start={helpStart}
+                onClose={closePanel.current}
+              />
+            </Suspense>
+          </LoadBoundary>
         )}
         {open === 'diff' && workingDiff && (
           <WorkingDiffPanel

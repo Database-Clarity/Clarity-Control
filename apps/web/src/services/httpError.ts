@@ -6,7 +6,16 @@
 /** Browsers reject `fetch` with a bare TypeError ("Failed to fetch", "Load failed", ...). */
 const networkFailure = /failed to fetch|networkerror|load failed|network request failed/i;
 
+/** A part of the site's code that did not load: the words of each browser, of Vite, and our own. */
+const missing =
+  /dynamically imported module|importing a module script|unable to preload css|a part of the site could not be loaded/i;
+export const missingCode = (error: unknown) =>
+  missing.test(error instanceof Error ? error.message : String(error));
+const missingText =
+  'A part of the site could not be loaded. The site may have been updated since you opened it. Reload the page.';
+
 export function errorMessage(error: unknown): string {
+  if (missingCode(error)) return missingText;
   if (error instanceof TypeError && networkFailure.test(error.message))
     return 'Could not reach the server (the connection failed or you may be offline). Check your connection.';
   return error instanceof Error ? error.message : String(error);
@@ -62,6 +71,7 @@ function withoutBody(message: string): string {
  * where callers still read them) become plain: the server's sentence, or the status alone.
  */
 export function plainError(error: unknown): string {
+  if (missingCode(error)) return missingText;
   const message = error instanceof Error ? error.message : String(error);
   // A schema check of a server reply (zod): its message is the JSON list of issues.
   if (error instanceof Error && error.name === 'ZodError')

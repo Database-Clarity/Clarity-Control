@@ -38,6 +38,7 @@ import { linkLocation, matchLocation } from '../../features/compendium/sourceLoc
 import { useCompendiumStore } from '../../features/compendium/store';
 import { ShellOverlay } from '../../features/navigation/ShellOverlay';
 import { focusOnOpen } from '../../ui/focus';
+import { LoadBoundary } from '../../ui/LoadBoundary';
 import styles from './SavePanel.module.scss';
 import { startGlobalDraftCarryOver } from './carryGlobalDrafts';
 import { outdatedReview, saveCurrent, saveRemainder, withDependents } from './currentSave';
@@ -883,17 +884,23 @@ function SaveSession({
               </p>
             )}
             {DestinationRow && batchAvailable && (
-              <Suspense fallback={null}>
-                <div className={styles.destination}>
-                  <DestinationRow
-                    value={destination}
-                    changes={changes}
-                    disabled={pending}
-                    onChange={chooseDestination}
-                    onBlocked={setDestinationBlocked}
-                  />
-                </div>
-              </Suspense>
+              // A batch chosen before stays chosen: then Save is off, and never goes to Current.
+              <LoadBoundary
+                what="The choice of a batch"
+                onFail={() => setDestinationBlocked('missing')}
+              >
+                <Suspense fallback={null}>
+                  <div className={styles.destination}>
+                    <DestinationRow
+                      value={destination}
+                      changes={changes}
+                      disabled={pending}
+                      onChange={chooseDestination}
+                      onBlocked={setDestinationBlocked}
+                    />
+                  </div>
+                </Suspense>
+              </LoadBoundary>
             )}
             <button
               type="button"

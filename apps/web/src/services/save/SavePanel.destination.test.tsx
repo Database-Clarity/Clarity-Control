@@ -916,3 +916,56 @@ describe('Review save destination (scheduled changes)', () => {
     expect(fixture.log).toEqual([]);
   });
 });
+
+describe('a batch choice whose file does not load', () => {
+  const choice = '../../features/review/batches/Destination';
+  let gone = false;
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.resetModules();
+    loadedEnabled = undefined;
+    vi.doMock(choice, () => ({
+      DestinationRow: ({ onChange }: { onChange(value: unknown): void }) => {
+        if (gone) throw new Error('gone');
+        return createElement(
+          'button',
+          { onClick: () => onChange({ kind: 'new', name: 'Later' }) },
+          'New batch',
+        );
+      },
+    }));
+  });
+  afterEach(() => {
+    vi.doUnmock(choice);
+    vi.resetModules();
+    loadedEnabled = undefined;
+    vi.restoreAllMocks();
+  });
+  const message = 'The choice of a batch could not be loaded.';
+  const primary = () => host.querySelector<HTMLButtonElement>('[data-save-primary]')!;
+
+  it('says so in its place, and the save to Current still works', async () => {
+    gone = true;
+    mocks.save.mockResolvedValue({ kind: 'retry', error: 'try later' });
+    const { settle } = await setup('editor');
+    await settle(() => host.textContent!.includes(message) && !primary().disabled);
+    expect(host.textContent).toContain(message);
+    await act(async () => primary().click());
+    await settle(() => mocks.save.mock.calls.length > 0);
+    expect(mocks.save).toHaveBeenCalledOnce();
+  });
+
+  it('keeps Save off when a batch was chosen: it never goes to Current by surprise', async () => {
+    gone = false;
+    const { settle, click, button } = await setup('editor');
+    await settle(() => !!button('New batch') && !primary().disabled);
+    gone = true;
+    await click('New batch');
+    await settle(() => host.textContent!.includes(message));
+    expect(host.textContent).toContain(message);
+    expect(primary().disabled).toBe(true);
+    await act(async () => primary().click());
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(saves).toBe(0);
+  });
+});

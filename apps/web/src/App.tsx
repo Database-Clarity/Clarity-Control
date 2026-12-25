@@ -18,6 +18,7 @@ import { preloadWorkspaces, workspacePage } from './workspacePreload';
 import { reviewRoute } from './features/review/route';
 
 import { AppLazyPage } from './AppLazyPage';
+import { SiteError } from './SiteError';
 import { TooltipPage } from './features/tooltip/TooltipPage';
 const loadTranslationsPage = workspacePage(() =>
   import('./features/translations/TranslationsPage').then((module) => ({
@@ -157,7 +158,7 @@ const globalRoutes: RouteObject[] =
  * router, which the leave guard's useBlocker needs) and tests hand them to createMemoryRouter.
  * The auth callback lives outside the Layout.
  */
-export const routes: RouteObject[] = [
+const pages: RouteObject[] = [
   { path: 'auth/callback', element: <AuthCallback /> },
   // Receives drafts from the old site; outside the Layout so it loads no data and is inert alone.
   { path: 'migrate', element: <MigratePage /> },
@@ -221,6 +222,8 @@ export const routes: RouteObject[] = [
     ],
   },
 ];
+/** What nothing else caught, a loader's error included. */
+export const routes: RouteObject[] = [{ errorElement: <SiteError />, children: pages }];
 
 /** The routes as an element, for rendering inside an existing data router (tests, fixtures). */
 export function App() {

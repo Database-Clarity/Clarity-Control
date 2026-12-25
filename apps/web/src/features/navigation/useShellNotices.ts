@@ -3,6 +3,7 @@ import { dataVersionMessage } from '@clarity/core';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { siteOutdated, subscribeSiteOutdated } from '../../services/dataVersion';
+import { reloadPage } from '../../services/reload';
 import { retryCopies, useDataStore } from '../../stores/data';
 import { clashError, useDraftStore } from '../../stores/drafts';
 import { isGlobalKey, type DraftKey } from '../../services/draftKeys';
@@ -190,14 +191,7 @@ export function useShellNotices(): ShellNotice[] {
   const copiesFailed = useDataStore((state) => state.copies === 'failed');
   const refreshFailed = useDataStore((state) => state.refreshFailed);
   const unreadable = useDataStore((state) => state.data?.bundle.unreadable);
-  const reload = {
-    label: 'Reload',
-    onClick: () =>
-      void useDraftStore
-        .getState()
-        .flush()
-        .then(() => location.reload()),
-  };
+  const reload = { label: 'Reload', onClick: () => void reloadPage() };
   const notices: ShellNotice[] = [];
 
   if (outdated)

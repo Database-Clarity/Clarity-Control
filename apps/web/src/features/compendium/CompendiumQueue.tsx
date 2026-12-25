@@ -29,8 +29,7 @@ import { useWhyNotShared } from './sharedDecisions';
 import { CompendiumViews } from './CompendiumViews';
 import { useLinkedSources } from './linkedSources';
 import styles from './CompendiumQueue.module.scss';
-import { plainError } from '../../services/httpError';
-import { InlineAlert } from '../../ui/InlineAlert';
+import { ErrorAlert } from '../../ui/LoadBoundary';
 
 const number = new Intl.NumberFormat('en');
 const headerRem = 1.5;
@@ -402,7 +401,7 @@ function ReviewQueue() {
         </select>
       </div>
       {error ? (
-        <InlineAlert>{plainError(error)}</InlineAlert>
+        <ErrorAlert error={error} what="The review queue" />
       ) : rows === null && (!showSkeleton || relinking) ? (
         <div className={styles.skeleton} />
       ) : rows === null || showSkeleton ? (

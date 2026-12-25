@@ -19,6 +19,7 @@ import {
 import { isCurrentKey, type DraftKey } from '../services/draftKeys';
 import { fillCopies } from '../services/compendiumCopies';
 import { errorMessage } from '../services/http';
+import { beforeReload } from '../services/reload';
 import { sameContent } from '../services/sameContent';
 import { reconcileDrafts } from '../features/conflicts/rebase';
 
@@ -235,6 +236,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
   let askAbout: AskAbout = () => false;
   /** The last `previousAccountError` about edits that are not stored. */
   let reported: string | null = null;
+  beforeReload(settled);
   return create<DraftState>((set, get) => {
     /** The account a read or write is for: a later switch must never redirect it. */
     const here = () => ({ owner, bucket: target, generation });

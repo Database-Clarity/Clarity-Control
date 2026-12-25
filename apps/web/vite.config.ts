@@ -2,7 +2,7 @@ import publisherConfig from '../../config/publisher.json';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
-import { defineConfig } from 'vite';
+import { defineConfig, transformWithEsbuild } from 'vite';
 import { reviewGuidancePlugin } from './reviewGuidanceMiddleware';
 import { stableImports } from './stableImports';
 import { manifestFactsSchema } from './src/features/compendium/manifestFactsSchema';
@@ -30,6 +30,8 @@ export function scheduledSwitch(path: string): boolean {
   return enabled;
 }
 const scheduledConfig = fileURLToPath(new URL('../../config/scheduled.json', import.meta.url));
+
+const startGuard = fileURLToPath(new URL('./startGuard.js', import.meta.url));
 
 export default defineConfig({
   plugins: [
@@ -95,6 +97,24 @@ export default defineConfig({
         )
           return { ...resolved, id: resolved.id + suffix };
         return resolved;
+      },
+    },
+    {
+      name: 'start-guard',
+      transformIndexHtml: {
+        order: 'pre',
+        // Before the page's own files, or their first errors would be missed, and after the charset.
+        async handler(html) {
+          const { code } = await transformWithEsbuild(
+            readFileSync(startGuard, 'utf8'),
+            startGuard,
+            {
+              minify: true,
+              sourcemap: false,
+            },
+          );
+          return html.replace('<title>', () => `<script>${code.trim()}</script>\n    <title>`);
+        },
       },
     },
     {

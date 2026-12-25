@@ -12,15 +12,16 @@ import { useDraftStore } from '../../stores/drafts';
 import { useSettingsStore } from '../../stores/settings';
 
 describe("LazyLostTextPage", () => {
-it('loads on first mount and retries a failed chunk without losing the surrounding page', async () => {
+it('loads on first mount, and a failed chunk leaves the surrounding page and offers Reload', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement('div');
   const root = createRoot(host);
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const reload = vi.fn(async () => {});
+  window.clarityStart = { failed() {}, worked() {}, reload };
   const load = vi
     .fn<NonNullable<Parameters<typeof LazyLostTextPage>[0]['load']>>()
-    .mockRejectedValueOnce(new Error('Offline'))
-    .mockResolvedValueOnce({ default: () => <h1>Review matches</h1> });
+    .mockRejectedValue(new Error('Offline'));
   try {
     expect(load).not.toHaveBeenCalled();
     await act(async () =>
@@ -31,13 +32,16 @@ it('loads on first mount and retries a failed chunk without losing the surroundi
         </>,
       ),
     );
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load Lost Text");
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+      'This page could not be loaded. The site may have been updated since you opened it.Reload',
+    );
     expect(host.querySelector('nav')?.textContent).toBe('Workspace');
+    expect(reload).not.toHaveBeenCalled();
     await act(async () => host.querySelector('button')!.click());
-    expect(load).toHaveBeenCalledTimes(2);
-    expect(host.querySelector('h1')?.textContent).toBe('Review matches');
-    expect(host.querySelector('[role="alert"]')).toBeNull();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(load).toHaveBeenCalledOnce();
   } finally {
+    delete window.clarityStart;
     await act(async () => root.unmount());
     error.mockRestore();
   }
