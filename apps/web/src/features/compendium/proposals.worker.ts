@@ -145,7 +145,9 @@ function measured<T>(name: string, compute: () => T): T {
   performance.clearMeasures(`compendium:${name}`);
   return value;
 }
-self.onmessage = ({ data }: MessageEvent<Request>) => {
+// The planning chunks import this file again for its shared code. WebKit then runs it a second time
+// in the same worker. That empty copy must not take the messages from the one that has the source.
+self.onmessage ??= ({ data }: MessageEvent<Request>) => {
   if (data.priority) {
     if (data.priority.token === failedToken) {
       self.postMessage({ id: data.id, error: 'Compendium initialization has not completed.' });
