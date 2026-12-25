@@ -18,6 +18,7 @@ import type { SaveReceipt } from '../draftStorage';
 import { libraryDrafts, savedGlobals } from '../globalDrafts';
 import { startGlobalDraftCarryOver } from './carryGlobalDrafts';
 import { saveCurrent } from './currentSave';
+import { useLateSaves } from './lateSaves';
 import { editorData } from './fixtures.testSupport';
 import { useSaveNotice } from './notice';
 import { openDraftSaveReview } from './openReview';
@@ -362,7 +363,18 @@ describe('one Save', () => {
     draft({ 124: tooltipDraft, [damage.id]: { base: document, next: worded('20%') } });
     const entry = stored(damage.id, worded('20%'));
     serve(() => ({ commit, tooltips: [tooltipDraft.next], globals: [entry], savedAt: Date.now() }));
+    // Earlier saves of these failed after their page had closed: they are answered now.
+    const late = { at: 1, more: 0, browser: null, ended: 'changed' as const, reason: null };
+    useLateSaves.setState({
+      saves: [
+        { ...late, id: 'both', keys: ['124', damage.id] },
+        { ...late, id: 'other', keys: ['124', '9'] },
+      ],
+    });
     expect(await save()).toMatchObject({ kind: 'saved', commit });
+    expect(useLateSaves.getState().saves).toMatchObject([{ id: 'other', keys: ['9'] }]);
+    useLateSaves.setState({ saves: [] });
+    expect(calls.pop()).toEqual({ path: '/save/seen', body: { ids: ['both'] } });
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       path: '/save',

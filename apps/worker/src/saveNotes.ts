@@ -40,20 +40,22 @@ const rowSchema = z.object({
   reason: z.string().nullable(),
 });
 type Note = z.infer<typeof rowSchema>;
-type Ended = { ended: 'saved' | NonNullable<Note['ended']>; reason?: string };
+/** `null`: it may have landed all the same, so the data decides later. */
+type Ended = { ended: 'saved' | Note['ended']; reason?: string };
 
 /** The largest body a save route reads (http.ts); a larger one is refused there. */
 const maxBytes = 2_000_000;
 /** An account with this many notes gets no more until it has dismissed some. */
 const maxNotes = 50;
-/** Notes one visit reads, newest first, and how many of them it looks up on GitHub. */
-const listed = 20;
+/** How many notes one visit looks up on GitHub, newest first. */
 const lookups = 3;
 /** Cloudflare stops a Worker 30 seconds after its page has closed: no outcome comes after this. */
 const patienceMs = 3 * 60_000;
+/** Where the history can have a save that no publisher finished: the clocks may differ a little. */
+const windowMs = 5 * 60_000;
 const lifetimeMs = 30 * 86_400_000;
 
-/** The whole request body, or undefined when it is too large. A cut request throws. */
+/** The request body, and whether that is all of it: a too large one is cut. A lost one throws. */
 async function received(request: Request): Promise<{ body: Blob; whole: boolean }> {
   const reader = request.body?.getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
@@ -78,20 +80,23 @@ function outcomeOf(status: number, text: string): Ended | undefined {
   // Queued for the publisher, whose own record has the outcome.
   if (status === 202) return undefined;
   if (status === 200) return { ended: 'saved' };
-  const { conflicts, error, details } = JSON.parse(text) as {
-    conflicts?: unknown;
+  // The texts in here can be long.
+  if (text.startsWith('{"conflicts"')) return { ended: 'changed' };
+  const { error = '', details } = JSON.parse(text) as {
     error?: string;
     details?: { stage?: boolean };
   };
-  if (conflicts) return { ended: 'changed' };
-  if (status !== 409) return { ended: 'failed', reason: reasonOf(error ?? '') };
-  // An open page sends these again by itself.
-  return {
-    ended: 'failed',
-    reason: details?.stage
-      ? 'The page closed before the save was passed on to the publisher'
-      : 'Another save came in at the same moment',
-  };
+  // GitHub can take a write and still answer with an error, or lose the connection after it.
+  if (status >= 500) return { ended: null, reason: 'the server had a problem' };
+  // An open page would have sent it again in another way.
+  if (details?.stage)
+    return {
+      ended: 'failed',
+      reason: 'The page closed before the save was passed on to the publisher',
+    };
+  if (status === 409 && / (?:moved|kept moving)\b/.test(error))
+    return { ended: 'failed', reason: 'Another save came in at the same moment' };
+  return { ended: 'failed', reason: reasonOf(error) };
 }
 
 async function insert(db: SettingsDatabase, account: string, note: Note): Promise<boolean> {
@@ -115,7 +120,10 @@ async function insert(db: SettingsDatabase, account: string, note: Note): Promis
   return meta.changes === 1;
 }
 
-/** Stores how a save ended. One that landed also answers older notes about the same tooltips. */
+/**
+ * Stores how a save ended. One that landed also answers older notes about the same tooltips, but
+ * not of a save that may still run: that one may yet meet a conflict.
+ */
 async function finish(
   db: SettingsDatabase,
   account: string,
@@ -133,23 +141,26 @@ async function finish(
     return;
   }
   const keys = JSON.stringify(note.keys);
+  const over = Date.now() - patienceMs;
   await db
     .prepare(
       `DELETE FROM save_notes WHERE account_id = ? AND (id = ? OR (at < ? AND more <= ?
+       AND (ended IS NOT NULL OR at < ?)
        AND NOT EXISTS (SELECT 1 FROM json_each(save_notes.keys) AS k
          WHERE k.value NOT IN (SELECT value FROM json_each(?)))))`,
     )
-    .bind(account, note.id, note.at, note.more, keys)
+    .bind(account, note.id, note.at, note.more, over, keys)
     .run();
   await db
     .prepare(
       `UPDATE save_notes SET keys = (SELECT json_group_array(k.value)
          FROM json_each(save_notes.keys) AS k
          WHERE k.value NOT IN (SELECT value FROM json_each(?)))
-       WHERE account_id = ? AND at < ? AND EXISTS (SELECT 1 FROM json_each(save_notes.keys) AS k
+       WHERE account_id = ? AND at < ? AND (ended IS NOT NULL OR at < ?)
+       AND EXISTS (SELECT 1 FROM json_each(save_notes.keys) AS k
          WHERE k.value IN (SELECT value FROM json_each(?)))`,
     )
-    .bind(keys, account, note.at, keys)
+    .bind(keys, account, note.at, over, keys)
     .run();
 }
 
@@ -202,6 +213,8 @@ export async function noted(
   const finished = (async () => {
     const response = await answer;
     const text = await response.text();
+    // The page takes the note of a refusal back at once, so the note has to be there before.
+    if (response.status >= 400) await stored;
     send(`${JSON.stringify({ status: response.status, date: new Date().toUTCString() })}\n${text}`);
     try {
       page?.close();
@@ -209,10 +222,11 @@ export async function noted(
       // As above.
     }
     page = undefined;
-    // Never before the note itself, so that none stays without its outcome.
-    if (!(await stored)) return;
+    // Never before the note itself, so that none stays without its outcome. A save that landed
+    // without a note still answers older ones.
     const outcome = outcomeOf(response.status, text);
-    if (outcome) await finish(db, await account, note, outcome);
+    if (outcome && ((await stored) || outcome.ended === 'saved'))
+      await finish(db, await account, note, outcome);
   })();
   // An outcome that cannot be stored is looked up on the next visit.
   context.waitUntil(finished.catch(() => undefined));
@@ -235,7 +249,7 @@ async function read(db: SettingsDatabase, account: string): Promise<Note[]> {
          'browser', browser, 'ended', ended, 'reason', reason)) AS notes
        FROM (SELECT * FROM save_notes WHERE account_id = ? ORDER BY at DESC LIMIT ?)`,
     )
-    .bind(account, listed)
+    .bind(account, maxNotes)
     .first<{ notes: string }>();
   return z.array(rowSchema).parse(JSON.parse(row?.notes ?? '[]'));
 }
@@ -248,22 +262,23 @@ export async function readNotes(env: Env, account: string) {
 }
 
 const commitsSchema = z.array(
-  z.object({ commit: z.object({ author: z.object({ name: z.string() }), message: z.string() }) }),
+  z.object({ commit: z.object({ author: z.object({ email: z.string() }), message: z.string() }) }),
 );
 /** Whether the data has a save of this account with these tooltips, made after the note. */
-async function landed(github: GitHub, user: Identity, { at, keys }: Note): Promise<boolean> {
+async function landed(github: GitHub, user: Identity, { id, at, keys }: Note): Promise<boolean> {
   const query = new URLSearchParams({
     sha: github.env.DATA_BRANCH,
-    author: user.login,
-    // The clocks of Cloudflare and GitHub may differ a little, and GitHub drops the milliseconds.
+    // GitHub drops the milliseconds.
     since: new Date(at - 2000).toISOString(),
-    until: new Date(at + 3_600_000).toISOString(),
+    // The publisher can land a large save at any later time.
+    ...(isStaged(id) ? { author: user.login } : { until: new Date(at + windowMs).toISOString() }),
     per_page: '100',
   });
   const commits = commitsSchema.parse(await github.result(`/commits?${query}`));
   const saved = new Set(
     commits
-      .filter(({ commit }) => commit.author.name === user.login)
+      // The id stays when the login changes (github.ts writes both).
+      .filter(({ commit }) => commit.author.email.startsWith(`${user.id}+`))
       .flatMap(({ commit }) => commit.message.split('\n'))
       .flatMap((line) => /^Clarity-(?:Changed|Globals): (.*)$/.exec(line)?.[1]?.split(';') ?? [])
       .map((entry) => entry.split('=', 1)[0]),
@@ -274,7 +289,7 @@ async function landed(github: GitHub, user: Identity, { at, keys }: Note): Promi
 /**
  * The saves of this account that did not land, for its next visit. A note without an outcome gets
  * one here: from the publisher's record (`records`, in the order of `staged`), or, once nothing
- * can come any more, from the history of the data.
+ * can come any more, from the history of the data. The publisher keeps a record for a day.
  */
 export async function lateSaves(
   github: GitHub,
@@ -302,7 +317,9 @@ export async function lateSaves(
         (!isStaged(note.id) || staged.includes(note)) &&
         asked++ < lookups
       )
-        outcome = { ended: (await landed(github, user, note)) ? 'saved' : 'lost' };
+        outcome = (await landed(github, user, note))
+          ? { ended: 'saved' }
+          : { ended: 'lost', reason: note.reason ?? undefined };
       if (!outcome) continue;
       await finish(db, account, note, outcome);
       changed = true;

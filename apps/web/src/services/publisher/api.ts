@@ -16,7 +16,7 @@ import {
   type TranslationPublishReason,
 } from '@clarity/core';
 import { apiRequest } from '../api';
-import { lateSaveSchema, type LateSave } from '../save/notedSave';
+import { lateSaveSchema, type LateSave } from '../save/lateSaves';
 import { translationKey } from '../translationPublish';
 
 /** What the Worker reports for one operation (GET /publish/status, fixed shape). */

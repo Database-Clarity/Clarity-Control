@@ -93,8 +93,9 @@ then `{"status","date"}`, then the usual JSON body. The HTTP status itself is al
 these parameters the answer is the usual one. Without the table only the `safe` line is missing.
 The row has no tooltip text and is deleted when the save lands. A failed one stays until its
 person dismisses it (`POST /save/seen` `{ ids }`), saves the tooltips again, or 30 days pass;
-`GET /publish/mine` returns it as `saves`. A row without an outcome after three minutes is
-answered from the publisher's record or the history of the data branch.
+`GET /publish/mine` returns it as `saves`. A row without an outcome after three minutes, or
+with an error of the server (5xx, after which GitHub may still have the write), is answered from
+the publisher's record or the history of the data branch.
 
 ### Save and conflicts
 

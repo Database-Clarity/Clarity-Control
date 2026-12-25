@@ -140,6 +140,8 @@ async function route(request: Request, env: Env, context: Context): Promise<Resp
       const phase = url.searchParams.get('phase');
       if (phase === 'plan' || phase === 'land') {
         const { saveMultipart } = await import('./saveParts.js');
+        // A plan writes nothing, so it is never safe to close.
+        if (phase === 'plan') return saveMultipart(request, github, user, phase);
         return noted(request, github, user, context, (sent) =>
           saveMultipart(sent, github, user, phase),
         );
@@ -147,8 +149,10 @@ async function route(request: Request, env: Env, context: Context): Promise<Resp
     }
     return noted(request, github, user, context, (sent) => save(sent, github, user));
   }
-  if (path === '/save/stage')
+  if (path === '/save/stage') {
+    if (request.method !== 'POST') return stageCurrentSave(request, github, user);
     return noted(request, github, user, context, (sent) => stageCurrentSave(sent, github, user));
+  }
   if (request.method === 'POST' && path === '/save/seen') return saveSeen(request, env, user);
   if (request.method === 'POST' && path === '/push-live') return pushLive(request, github, user);
   const worklist = /^\/worklists\/([^/]+)$/.exec(path);
@@ -245,6 +249,7 @@ const worker: {
           : 'Authorization, Content-Type',
       );
       // Two hours, the longest Chrome allows: until then, a request needs no preflight of its own.
+      // Only a save with a note always does, because its address is its own.
       headers.set('Access-Control-Max-Age', '7200');
       // The editor dates conflict answers by server time (Date), not by the browser clock.
       // Routes may expose their own headers (ETag); keep them.

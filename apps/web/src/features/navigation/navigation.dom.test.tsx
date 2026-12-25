@@ -2233,7 +2233,7 @@ const marked = '<<<<<<< mine\nm\n=======\nt\n>>>>>>> theirs';
 
 function Probe() {
   renders++;
-  const notices = useShellNotices();
+  const notices = (shell = useShellNotices());
   return createElement(
     'ul',
     null,
@@ -2250,6 +2250,8 @@ function Probe() {
   );
 }
 
+
+let shell: ReturnType<typeof useShellNotices> = [];
 
 let host: HTMLDivElement;
 
@@ -2303,7 +2305,8 @@ describe('data file notices', () => {
     );
     expect(ids()).toEqual(['late-saves']);
     expect(host.textContent).toContain('Not saved: Rampage (somebody else changed it first).');
-    act(() => useLateSaves.setState({ saves: [] }));
+    act(() => shell[0]!.onDismiss!());
+    expect(useLateSaves.getState().saves).toEqual([]);
     expect(ids()).toEqual([]);
   });
   it('says when the copies did not load, with Retry, and lists unreadable tooltips', () => {

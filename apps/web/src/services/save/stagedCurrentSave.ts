@@ -19,7 +19,8 @@ import {
 import { apiRequest, failure } from '../apiAuth';
 import { changeKey } from '../draftKeys';
 import { assertCopiesLoaded } from '../pendingCopy';
-import { postSave, saveSeen } from './notedSave';
+import { useLateSaves } from './lateSaves';
+import { postSave } from './notedSave';
 
 const rawSource = 'https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database';
 const route = '/save/stage';
@@ -202,7 +203,8 @@ async function landing(
         ...(await readStagedSaved(result.commit, hashes, ids)),
       };
     // The open page tells the person: the next visit does not repeat it.
-    if (result.status === 'failed' || result.status === 'conflicts') void saveSeen([requestId]);
+    if (result.status === 'failed' || result.status === 'conflicts')
+      useLateSaves.getState().seen([requestId]);
     if (result.status === 'failed') {
       const { details, error } = result;
       if (details) throw new SaveRefusal('hash' in details ? details.hash : details.global, error);

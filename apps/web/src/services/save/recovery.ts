@@ -25,7 +25,7 @@ import { savedGlobals } from '../globalDrafts';
 import { isPendingLink } from '../pendingCopy';
 import { renameDrafts, savedRenames } from './drafts';
 import { conflictNotice, useSaveNotice } from './notice';
-import { saveSeen } from './notedSave';
+import { useLateSaves } from './lateSaves';
 import { tooltipName } from './saveGroups';
 import { readCurrentSaveOutcome, readStagedConflicts, readStagedSaved } from './stagedCurrentSave';
 import { useSaveState } from './state';
@@ -173,6 +173,7 @@ export function startSaveRecovery(): () => void {
       void reading.receipts
         .then(async (records) => {
           const stillCurrent = () => !stopped && useDraftStore.getState().generation === current;
+          const late = useLateSaves.getState;
           for (const receipt of [...records]) {
             if (!stillCurrent()) return;
             if (!receipt.stageId || receipt.confirmed) continue;
@@ -199,13 +200,14 @@ export function startSaveRecovery(): () => void {
                   return;
                 }
                 await writeSaveReceipt(owner, receipt.id);
+                let told = false;
                 if (result.status === 'conflicts') {
                   const open = conflicts.filter((row) => unchanged(receipt, changeKey(row)));
                   if (open.length) {
                     useSaveNotice
                       .getState()
                       .show(conflictNotice(useConflictStore.getState().begin(open)));
-                    void saveSeen([receipt.stageId]);
+                    told = true;
                   }
                 } else if (Object.keys(receipt.submitted).length) {
                   const refused =
@@ -220,8 +222,10 @@ export function startSaveRecovery(): () => void {
                     .show(
                       `Your last large save did not land. ${name}${result.error.replace(/\.+$/, '')}. The drafts were kept: review and save again.`,
                     );
-                  void saveSeen([receipt.stageId]);
+                  told = true;
                 }
+                if (told) late().seen([receipt.stageId]);
+                else late().pass(receipt.stageId);
                 records.splice(records.indexOf(receipt), 1);
                 continue;
               }
@@ -244,6 +248,8 @@ export function startSaveRecovery(): () => void {
               renaming.add(receipt.id);
             } catch {
               // The next bundle can confirm the original attempt when status or raw is unavailable.
+              // One that never reached the publisher has only its note.
+              late().pass(receipt.stageId);
             }
           }
           if (stopped || useDraftStore.getState().generation !== current) return;

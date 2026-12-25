@@ -2,6 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { currentSaveStagePaths as paths, type Tooltip } from '@clarity/core';
 import { GitHub } from '../src/github.js';
+import { HttpError } from '../src/http.js';
 import { purgeSaveNotes } from '../src/saveNotes.js';
 import type { SettingsDatabase, SettingsStatement } from '../src/settings.js';
 import { newUlid } from '../src/schedule/store.js';
@@ -83,6 +84,19 @@ async function save(query = note(), body: unknown = change(), id = 1) {
   return answer;
 }
 const age = (ms: number) => store.db.prepare('UPDATE save_notes SET at = at - ?').run(ms);
+/** A commit as GitHub's history lists it. */
+const logged = (id: number, message: string) => ({
+  sha: '1'.repeat(40),
+  author: { login: 'renamed' },
+  commit: {
+    author: {
+      name: 'renamed',
+      email: `${id}+earlier@users.noreply.github.com`,
+      date: '2026-12-25T00:00:00Z',
+    },
+    message,
+  },
+});
 
 it('says safe once, before the same answer as ever, and forgets a save that landed', async () => {
   const slowly = fetch;
@@ -131,8 +145,26 @@ it('answers as before when the page asks for no note, or for one it cannot have'
   expect((await f.request(`/save?${note()}`, 'POST', change())).status).toBe(200);
 });
 
+it('notes nothing for a plan, or for a request that is no save', async () => {
+  const stage = await f.request(`/save/stage?requestId=${newUlid()}&${note()}`);
+  expect(stage.headers.get('Content-Type')).toContain('application/json');
+  const plan = await f.request(`/save?phase=plan&${note()}`, 'POST', change());
+  expect(plan.headers.get('Content-Type')).toContain('application/json');
+  await settled();
+  expect(queries).toEqual([]);
+});
+
 it('saves without the words when the note cannot be written', async () => {
-  store.db.exec('DROP TABLE save_notes');
+  // It still answers an older failure.
+  await save(note(), change(tooltip('mine'), tooltip('stale')));
+  age(1000);
+  store.db.exec(`CREATE TRIGGER full BEFORE INSERT ON save_notes
+    BEGIN SELECT RAISE(ABORT, 'full'); END`);
+  expect(await save()).toMatchObject({ safe: false, status: 200 });
+  expect(rows()).toEqual([]);
+  store = settingsDb('0004_publish_acks');
+  f = new Fixture(key);
+  f.env.SETTINGS_DB = store.binding;
   expect(await save()).toMatchObject({ safe: false, status: 200 });
   expect(f.commits).toHaveLength(1);
 });
@@ -201,6 +233,58 @@ it.each([
   expect(rows()).toHaveLength(left.length);
 });
 
+it('answers a refusal only once its note is there for the page to take back', async () => {
+  let release!: () => void;
+  slow = new Promise((resolve) => (release = resolve));
+  let answered = false;
+  const answer = f
+    .request(`/save?${note()}`, 'POST', change(tooltip('mine'), tooltip('stale')))
+    .then(read)
+    .finally(() => (answered = true));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(answered).toBe(false);
+  release();
+  expect(await answer).toMatchObject({ safe: true, status: 409 });
+});
+
+it('lets the data decide when GitHub took the save and still answered with an error', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const update = GitHub.prototype.commit;
+  vi.spyOn(GitHub.prototype, 'commit').mockRejectedValueOnce(new HttpError(502, 'GitHub is away'));
+  await save();
+  age(4 * minute);
+  expect(await late()).toMatchObject([{ ended: 'lost', reason: 'the server had a problem' }]);
+  store.db.exec('DELETE FROM save_notes');
+
+  vi.spyOn(GitHub.prototype, 'commit').mockImplementationOnce(async function (
+    this: GitHub,
+    ...args
+  ) {
+    await update.apply(this, args);
+    throw new HttpError(502, 'GitHub ref update failed (502)');
+  });
+  expect(await save()).toMatchObject({ safe: true, status: 502 });
+  expect(rows()).toMatchObject([{ ended: null, reason: 'the server had a problem' }]);
+  // Nobody hears "not saved" before it is known.
+  expect(await late()).toEqual([]);
+  age(4 * minute);
+  f.history = f.commits.map(({ message }) => logged(1, String(message)));
+  expect(await late()).toEqual([]);
+  expect(rows()).toEqual([]);
+});
+
+it.each([
+  [
+    'Data branch kept moving; reload and retry your save',
+    'Another save came in at the same moment',
+  ],
+  ['Update the installed publisher first', 'Update the installed publisher first'],
+])('says why a save was turned away: %s', async (message, reason) => {
+  vi.spyOn(GitHub.prototype, 'commit').mockRejectedValueOnce(new HttpError(409, message));
+  await save();
+  expect(await late()).toMatchObject([{ ended: 'failed', reason }]);
+});
+
 it('keeps why a save was refused, without quoted text, for its own account only', async () => {
   expect(await save(note(), change(tooltip('mine'), tooltip('stale')), 2)).toMatchObject({
     safe: true,
@@ -212,21 +296,12 @@ it('keeps why a save was refused, without quoted text, for its own account only'
     status: 422,
     body: { error: expect.stringContaining('must be newer') },
   });
-  vi.spyOn(GitHub.prototype, 'commit').mockRejectedValueOnce(new Error('sentinel'));
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  expect(await save(note(), change(), 2)).toMatchObject({
-    status: 502,
-    body: { error: 'Internal server error' },
-  });
-  const reasons = (await late(2)).map(({ reason }) => reason);
-  expect(reasons).toContain(
+  expect((await late(2)).map(({ reason }) => reason)).toContain(
     'Tooltip 123: the new English revision must be newer than the stored one',
   );
-  expect(reasons).toContain('Internal server error');
   expect(await late(1)).toEqual([]);
 
   store.db.exec('DELETE FROM save_notes');
-  const { HttpError } = await import('../src/http.js');
   vi.spyOn(GitHub.prototype, 'commit').mockRejectedValueOnce(
     new HttpError(422, `Tooltip 123 (en) contains "a "secret" text", which can't be saved`),
   );
@@ -267,6 +342,19 @@ it('forgets older failures of the tooltips a later save landed, and keeps the re
   expect(await late(2)).toHaveLength(1);
 });
 
+it('leaves the note of a save that may still run to its own outcome', async () => {
+  vi.spyOn(GitHub.prototype, 'commit').mockReturnValueOnce(new Promise(() => {}));
+  await f.request(`/save?${note('123')}`, 'POST', change());
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  f.pending = [];
+  age(1000);
+  await save(note('123,456'));
+  expect(rows()).toMatchObject([{ keys: '["123"]', ended: null }]);
+  age(4 * minute);
+  await save(note('123'));
+  expect(rows()).toEqual([]);
+});
+
 it('looks up a save without an outcome only when none can come, and never calls it unsaved', async () => {
   vi.spyOn(GitHub.prototype, 'commit').mockReturnValue(new Promise(() => {}));
   const id = crypto.randomUUID();
@@ -282,18 +370,14 @@ it('looks up a save without an outcome only when none can come, and never calls 
   expect(await late()).toEqual([]);
   expect(rows()).toMatchObject([{ ended: null }]);
 
-  const commit = (name: string, message: string) => ({
-    ...f.history[0]!,
-    commit: { author: { name, date: '2026-12-25T00:00:00Z' }, message },
-  });
   f.history = [
-    commit('bob', 'Edit\n\nClarity-Changed: 123=en'),
-    commit('alice', 'Edit\n\nClarity-Changed: 1234=en'),
+    logged(2, 'Edit\n\nClarity-Changed: 123=en'),
+    logged(1, 'Edit\n\nClarity-Changed: 1234=en'),
   ];
   expect(await late()).toMatchObject([{ id, ended: 'lost', reason: null }]);
   const [asked] = lookup.mock.calls.at(-1)!;
   const query = new URL(asked, 'https://github.example').searchParams;
-  expect(query.get('author')).toBe('alice');
+  expect(Date.parse(query.get('until')!)).toBeLessThan(Date.now() + 2 * minute);
   expect(Date.parse(query.get('since')!)).toBeLessThan(Date.now() - 4 * minute);
   // Its outcome is stored: the next visit does not ask GitHub again.
   lookup.mockClear();
@@ -301,14 +385,14 @@ it('looks up a save without an outcome only when none can come, and never calls 
   expect(lookup).not.toHaveBeenCalled();
 
   store.db.exec('UPDATE save_notes SET ended = NULL');
-  f.history = [commit('alice', 'Edit\n\nClarity-Changed: 9=en;123=en,compendium')];
+  f.history = [logged(1, 'Edit\n\nClarity-Changed: 9=en;123=en,compendium')];
   expect(await late()).toEqual([]);
   expect(rows()).toEqual([]);
   // A global is found by its own line.
   await f.request(`/save?${note('g_12345678')}`, 'POST', change());
   await vi.waitFor(() => expect(rows()).toHaveLength(1));
   age(4 * minute);
-  f.history = [commit('alice', 'Edit\n\nClarity-Changed: none\nClarity-Globals: g_12345678=en')];
+  f.history = [logged(1, 'Edit\n\nClarity-Changed: none\nClarity-Globals: g_12345678=en')];
   expect(await late()).toEqual([]);
   expect(rows()).toEqual([]);
 });
@@ -322,12 +406,14 @@ it('notes a large save with its last part, and takes its outcome from the publis
   expect(rows()).toEqual([]);
   const queue = { requestId, parts: 1, digest: 'a'.repeat(64) };
   const query = note('123,124', requestId, 700);
-  // Without a signing key it is not queued, and the note says so.
+  // Without a signing key the server fails. The publisher's record would tell if it was queued.
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const refused = await read(await f.request(`/save/stage?${query}`, 'POST', queue));
   await settled();
   expect(refused.status).toBeGreaterThanOrEqual(500);
-  expect(await late()).toMatchObject([{ id: requestId, ended: 'failed', more: 700 }]);
+  expect(await late()).toEqual([]);
+  age(4 * minute);
+  expect(await late()).toMatchObject([{ id: requestId, ended: 'lost', more: 700 }]);
   store.db.exec('DELETE FROM save_notes');
   const { privateKey } = generateKeyPairSync('ed25519');
   f.env.PUBLISH_SIGNING_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -357,6 +443,23 @@ it('notes a large save with its last part, and takes its outcome from the publis
   ]);
   expect(await outcome({ status: 'saved', commit: f.dataHead, savedAt: 1 })).toEqual([]);
   expect(rows()).toEqual([]);
+
+  // A day later the record is gone. The data still knows, however late the publisher was.
+  f.moveData({ [paths.record(requestId)]: undefined });
+  const gone = async () => {
+    await read(await f.request(`/save/stage?${note('123', newUlid())}`, 'POST', {}));
+    await settled();
+    store.db.exec('UPDATE save_notes SET ended = NULL, reason = NULL');
+    age(50 * 60 * minute);
+    return late();
+  };
+  const lookup = vi.spyOn(GitHub.prototype, 'result');
+  expect(await gone()).toMatchObject([{ ended: 'lost', reason: null }]);
+  const asked = new URL(lookup.mock.calls.at(-1)![0], 'https://github.example').searchParams;
+  expect([asked.get('author'), asked.get('until')]).toEqual(['alice', null]);
+  store.db.exec('DELETE FROM save_notes');
+  f.history = [logged(1, 'Edit\n\nClarity-Changed: 123=en')];
+  expect(await gone()).toEqual([]);
 });
 
 it('keeps at most 50 notes per account, and none past 30 days', async () => {
@@ -371,12 +474,16 @@ it('keeps at most 50 notes per account, and none past 30 days', async () => {
     status: 409,
   });
   expect(rows()).toHaveLength(50);
-  expect((await late()).length).toBe(20);
+  expect((await late()).length).toBe(50);
   await purgeSaveNotes(f.env);
   expect(rows()).toHaveLength(50);
   age(30 * 24 * 60 * minute);
-  await purgeSaveNotes(f.env);
-  expect(rows()).toEqual([]);
+  // Every hour.
+  const { default: worker } = await import('../src/index.js');
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  worker.scheduled!({ cron: '0 * * * *' }, f.env, { waitUntil: () => {} });
+  await vi.waitFor(() => expect(rows()).toEqual([]));
 });
 
 it('reads the notes once per visit', async () => {

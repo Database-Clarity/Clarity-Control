@@ -112,10 +112,21 @@ export class Fixture {
   canonicalFacts: Record<string, unknown> = {};
   /** Extra generator categories after `perk`. */
   extraCategories: unknown[] = [];
-  history = [
+  history: {
+    sha: string;
+    commit: { author: { name: string; email?: string; date: string }; message: string };
+    author: { login: string };
+  }[] = [
     {
       sha: sha(1),
-      commit: { author: { name: 'alice', date: '2026-10-01T00:00:00Z' }, message: 'initial' },
+      commit: {
+        author: {
+          name: 'alice',
+          email: '1+alice@users.noreply.github.com',
+          date: '2026-10-01T00:00:00Z',
+        },
+        message: 'initial',
+      },
       author: { login: 'alice' },
     },
   ];

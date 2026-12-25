@@ -126,7 +126,8 @@ it.each([
     'GitHub refusing the write',
     () => tooltip(),
     'POST /repos/test-org/scratch/git/trees',
-    { ended: 'failed', reason: 'GitHub request failed (500)' },
+    // It may have taken the write all the same: the next visit looks.
+    { ended: null, reason: 'the server had a problem' },
   ],
 ])('keeps %s for the next visit when the page has closed', { timeout: 30_000 }, async (...row) => {
   const [, base, step, outcome] = row;
