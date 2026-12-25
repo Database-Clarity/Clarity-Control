@@ -426,6 +426,30 @@ describe('Review save destination (scheduled changes)', () => {
     expect(view.button('Save to batch')!.disabled).toBe(false);
   });
 
+  it('goes on naming the chosen batch when it takes no saves for a while', async () => {
+    const { batch } = await call('/batches', { name: 'Chosen' });
+    await call('/batches', { name: 'Another' });
+    const view = await setup('editor');
+    await view.settle(() => Boolean(view.button('Batch') && !view.button('Batch')!.disabled));
+    await view.click('Batch');
+    const batches = () => host.querySelector<HTMLSelectElement>('select[aria-label="Batch"]')!;
+    await type(batches(), batch.id);
+    const { useBatches } = await import('../../features/review/batches/store');
+    const status = (next: 'preparing' | 'draft') =>
+      act(async () =>
+        useBatches.setState(({ entries }) => ({
+          entries: entries!.map((entry) =>
+            entry.id === batch.id ? { ...entry, status: next } : entry,
+          ),
+        })),
+      );
+    await status('preparing');
+    expect(batches().selectedOptions[0]?.textContent).toBe('Chosen · Preparing');
+    await status('draft');
+    expect(batches().selectedOptions[0]?.textContent).toBe('Chosen · Draft');
+    expect(batches().options).toHaveLength(2);
+  });
+
   it('adds a tooltip to a batch that already holds fifteen members', async () => {
     const { batch } = await call('/batches', { name: 'Full' });
     const hashes = Array.from({ length: 15 }, (_, i) => 300 + i);
