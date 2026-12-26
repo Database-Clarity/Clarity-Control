@@ -32,7 +32,10 @@ is reserved).
 
 The detail leads with one sentence, then only the evidence the kind needs (the changed rendered
 lines in one column with removed words struck in place, Base and Enhanced side by side only when
-they differ; the plain text for new, removed, and restored tooltips). Raw markup (R, remembered per
+they differ; the plain text for new, removed, and restored tooltips). Below changed or new English,
+`CompendiumCause` shows the linked Compendium cell: the published and the saved copy compared, the saved
+copy alone when no older one is stored, or one closed line when both are the same. It reads only stored
+copies, and translators do not see it. Raw markup (R, remembered per
 device) shows the changed source lines. The bar: Include (Enter or Space; Remove when included)
 moves to the next change after the Compendium's auto-advance pause (Esc stays), Skip (S), Undo (U),
 and "Restore live text as draft" (a confirm; nothing is saved or published). Up/Down, the list's
