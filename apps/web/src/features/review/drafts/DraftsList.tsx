@@ -2,6 +2,8 @@ import {
   memo,
   useCallback,
   useContext,
+  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,6 +12,7 @@ import {
 import { useHref } from 'react-router-dom';
 import { useSettingsStore } from '../../../stores/settings';
 import type { EditorData } from '../../../stores/data';
+import { inSlices } from '../../../services/editorDrafts';
 import { useSaveState } from '../../../services/save/state';
 import { SkeletonRows } from '../../../ui/Skeleton';
 import { VirtualList } from '../../../ui/VirtualList';
@@ -18,7 +21,7 @@ import { useScaleFactor } from '../../../ui/usePaneDivider';
 import { FinderSheetCloseContext } from '../../navigation/FinderSheetContext';
 import queue from '../ReviewQueue.module.scss';
 import { useDelayed } from '../useDelayed';
-import { Changed } from './Changed';
+import { Changed, bitsOf } from './Changed';
 import { DraftCounts, acceptedCount } from './DraftCounts';
 import {
   draftGroupIds,
@@ -29,6 +32,7 @@ import {
   type DraftGroupId,
   type DraftRow,
   type DraftState,
+  type EditorDraftUpdate,
 } from './model';
 import { useDraftReview } from './store';
 import { useDraftsView } from './view';
@@ -45,6 +49,67 @@ type Item = { group: Group; row?: undefined } | { row: DraftRow; group?: undefin
 const itemKey = (item: Item) => (item.row ? item.row.hash : item.group.id);
 
 const stateWords: Partial<Record<DraftState, string>> = { accepted: 'Accepted', own: 'Your edit' };
+
+/** What changes and why, under a trivial row's name. */
+const Body = memo(function Body({ draft, data }: { draft: EditorDraftUpdate; data: EditorData }) {
+  return (
+    <span className={styles.body}>
+      <span className={styles.changed}>
+        <Changed draft={draft} data={data} />
+      </span>
+      <span className={styles.why}>{draft.mismatchNote}</span>
+    </span>
+  );
+});
+
+type Heights = ReadonlyMap<number, number>;
+/** By draft, in rem. Kept while the phone's sheet or another view replaces the list. */
+let lastHeights: Heights | undefined;
+
+/**
+ * Lays every trivial row's text out unseen, at the list's width: a row is as tall as its text, so
+ * "Accept all" never takes a change that the row left out.
+ */
+const BodyHeights = memo(function BodyHeights({
+  drafts,
+  data,
+  onMeasure,
+}: {
+  drafts: readonly EditorDraftUpdate[];
+  data: EditorData;
+  onMeasure(heights: Heights): void;
+}) {
+  const inner = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const bodies = inner.current!.children;
+      const heights = drafts.map(
+        ({ hash }, at) => [hash, bodies[at]!.getBoundingClientRect().height / rem] as const,
+      );
+      if (
+        lastHeights?.size === heights.length &&
+        heights.every(([hash, height]) => lastHeights!.get(hash) === height)
+      )
+        return;
+      onMeasure((lastHeights = new Map(heights)));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(inner.current!);
+    return () => observer.disconnect();
+  }, [drafts, data, onMeasure]);
+  return (
+    <div className={styles.measure} aria-hidden="true">
+      <div ref={inner}>
+        {drafts.map((draft) => (
+          <Body key={draft.hash} draft={draft} data={data} />
+        ))}
+      </div>
+    </div>
+  );
+});
 
 const Row = memo(function Row({
   row,
@@ -102,14 +167,7 @@ const Row = memo(function Row({
             {word ?? category.label}
           </small>
         </span>
-        {isTrivial(row.group) && isDraftUpdate(draft) && (
-          <span className={styles.body}>
-            <span className={styles.changed}>
-              <Changed draft={draft} data={data} />
-            </span>
-            <span className={styles.why}>{draft.mismatchNote}</span>
-          </span>
-        )}
+        {isTrivial(row.group) && isDraftUpdate(draft) && <Body draft={draft} data={data} />}
       </a>
       <a
         className={queue.edit}
@@ -151,10 +209,30 @@ export const DraftsList = memo(function DraftsList() {
   const scale = useScaleFactor();
   const large = useSettingsStore((state) => state.device.touchSize) === 'large';
   const line = touch ? (large ? Math.max(44 / (16 * scale), 2.75) : 2.25) : 2;
+  const trivial = useMemo(
+    () =>
+      rows?.flatMap(({ group, draft }) => (isTrivial(group) && isDraftUpdate(draft) ? draft : [])),
+    [rows],
+  );
+  // The comparisons are worked out in slices first: together they would hold up the page.
+  const [ready, setReady] = useState<{ drafts: EditorDraftUpdate[]; data: EditorData }>();
+  useEffect(() => {
+    if (!trivial || !data) return;
+    let wanted = true;
+    void inSlices(trivial, (draft) => bitsOf(draft, data)).then(() => {
+      if (wanted) setReady({ drafts: trivial, data });
+    });
+    return () => {
+      wanted = false;
+    };
+  }, [trivial, data]);
+  const [heights, setHeights] = useState(lastHeights);
   const itemHeight = useCallback(
-    (item: Item) =>
-      item.row ? (isTrivial(item.row.group) ? line + 4.25 : line) : touch ? line : 1.5,
-    [line, touch],
+    ({ row }: Item) => {
+      if (!row) return touch ? line : 1.5;
+      return isTrivial(row.group) ? line + (heights?.get(row.hash) ?? 4) + 0.375 : line;
+    },
+    [line, touch, heights],
   );
   const items = useMemo(
     () =>
@@ -206,8 +284,9 @@ export const DraftsList = memo(function DraftsList() {
     setTyped(undefined);
     setFilter({ query: '', group: '', category: '' });
   };
-  const skeleton = useDelayed(rows === null && !error);
-  if (!rows || !data)
+  const waits = !rows || !data || (!heights && !ready);
+  const skeleton = useDelayed(waits && !error);
+  if (waits)
     return (
       <div className={queue.queue} aria-busy={!error}>
         {skeleton && <SkeletonRows count={12} columns={[70, 30]} rowHeight="2rem" />}
@@ -289,34 +368,36 @@ export const DraftsList = memo(function DraftsList() {
           </div>
           <AcceptAll shown={shown} data={data} stateOf={stateOf} locked={locked} />
           {items.length ? (
-            <VirtualList
-              className={styles.list}
-              label="Drafts"
-              items={items}
-              heightRem={itemHeight}
-              itemKey={itemKey}
-              reveal={reveal}
-              groupStart={groupStart}
-              stickyFor={(item) =>
-                item.group ? <Header group={item.group} onToggle={toggleGroup} /> : null
-              }
-              renderItem={(item) =>
-                item.group ? (
-                  <Header group={item.group} onToggle={toggleGroup} />
-                ) : (
-                  <Row
-                    row={item.row}
-                    data={data}
-                    state={stateOf(item.row)}
-                    current={item.row === current}
-                    locked={locked}
-                    editorHref={editorHref}
-                    onToggle={toggle}
-                    onOpen={open}
-                  />
-                )
-              }
-            />
+            <div className={styles.list}>
+              {ready && <BodyHeights {...ready} onMeasure={setHeights} />}
+              <VirtualList
+                label="Drafts"
+                items={items}
+                heightRem={itemHeight}
+                itemKey={itemKey}
+                reveal={reveal}
+                groupStart={groupStart}
+                stickyFor={(item) =>
+                  item.group ? <Header group={item.group} onToggle={toggleGroup} /> : null
+                }
+                renderItem={(item) =>
+                  item.group ? (
+                    <Header group={item.group} onToggle={toggleGroup} />
+                  ) : (
+                    <Row
+                      row={item.row}
+                      data={data}
+                      state={stateOf(item.row)}
+                      current={item.row === current}
+                      locked={locked}
+                      editorHref={editorHref}
+                      onToggle={toggle}
+                      onOpen={open}
+                    />
+                  )
+                }
+              />
+            </div>
           ) : (
             <p className={queue.empty}>
               No draft matches.
@@ -360,15 +441,15 @@ function AcceptAll({
   const [asked, setAsked] = useState<string>();
   const about = takes.map(({ hash }) => hash).join();
   const asking = asked !== undefined && asked === about;
+  if (!shown.length) return null;
   if (!waiting.length) return <div className={styles.all}>{count.format(shown.length)} shown</div>;
-  const leaves = left > 0 && `${count.format(left)} ${left === 1 ? 'needs' : 'need'} your call`;
   return (
     <div className={styles.all} role={asking ? 'group' : undefined} aria-label="Accept all">
       {asking ? (
         <>
           <span>
-            {leaves
-              ? `${leaves} and stay`
+            {left > 0
+              ? `Leaves out ${count.format(left)}`
               : `Accept ${count.format(takes.length)} ${takes.length === 1 ? 'draft' : 'drafts'}?`}
           </span>
           <span className={styles.answer}>
@@ -398,7 +479,7 @@ function AcceptAll({
                 {left > 0 && ` (${count.format(left)} left out)`}
               </button>
             ) : (
-              leaves
+              `${count.format(left)} ${left === 1 ? 'needs' : 'need'} your call`
             )}
           </span>
         </>

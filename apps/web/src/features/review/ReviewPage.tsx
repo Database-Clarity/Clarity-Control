@@ -923,7 +923,7 @@ export function ReviewPage() {
                 </span>
               }
             >
-              <DraftsHeader />
+              <DraftsHeader phone={phone} />
             </Suspense>
           </header>
           <Suspense fallback={<p className={styles.note}>Loading drafts…</p>}>
@@ -1076,7 +1076,7 @@ export function ReviewPage() {
       {notice && <p role="status">{notice}</p>}
       {unread.length > 0 && <p role="status">{newerSavesText(unread)}</p>}
       {savedFromDrafts.length > 0 && mayPublish && (
-        <p className={styles.needed} role="note">
+        <p role="note">
           {count.format(savedFromDrafts.length)} saved from Drafts.{' '}
           <button
             type="button"

@@ -7,7 +7,7 @@ import styles from './Drafts.module.scss';
 
 const noDrafts = {};
 const known = new WeakMap<EditorDraftUpdate, { data: EditorData; bits: ChangedBit[] }>();
-function bitsOf(draft: EditorDraftUpdate, data: EditorData): ChangedBit[] {
+export function bitsOf(draft: EditorDraftUpdate, data: EditorData): ChangedBit[] {
   let found = known.get(draft);
   if (found?.data !== data) {
     const globals = diffGlobals(data, noDrafts, 'en', draft.hash);
@@ -16,9 +16,6 @@ function bitsOf(draft: EditorDraftUpdate, data: EditorData): ChangedBit[] {
   }
   return found.bits;
 }
-
-/** More than a row can show anyway. */
-const shownBits = 8;
 
 /** "Kill energy 15% → 16.5%": each changed place with the words around it. */
 export const Changed = memo(function Changed({
@@ -32,9 +29,9 @@ export const Changed = memo(function Changed({
   if (!bits.length) return <span className={styles.quiet}>Only the markup changes.</span>;
   return (
     <>
-      {bits.slice(0, shownBits).map(({ lead, before, after, tail, enhanced }, index) => (
+      {bits.map(({ lead, before, after, tail, joined, enhanced }, index) => (
         <Fragment key={index}>
-          {index > 0 && <span className={styles.quiet}> · </span>}
+          {index > 0 && (joined ? ' ' : <span className={styles.quiet}> · </span>)}
           {enhanced && !bits[index - 1]?.enhanced && (
             <span className={styles.quiet}>Enhanced: </span>
           )}

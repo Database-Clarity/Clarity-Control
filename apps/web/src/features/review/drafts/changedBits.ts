@@ -11,12 +11,14 @@ import {
 
 /** One changed place as a reader sees it: `Kill energy` `15%` → `16.5%`. */
 export interface ChangedBit {
-  /** A few unchanged words before it. */
+  /** A few unchanged words before it; after another change close by, all the words between. */
   lead: string;
   before: string;
   after: string;
   /** The unchanged word after it, such as the unit of a number. */
   tail: string;
+  /** Goes on right after the bit before it, in the same phrase. */
+  joined?: true;
   /** Only the enhanced version shows it. */
   enhanced?: true;
 }
@@ -48,7 +50,11 @@ function lineBits(before: string, after: string): ChangedBit[] {
   const bits: ChangedBit[] = [];
   for (let at = 0; at < parts.length; at++) {
     if (parts[at]!.kind === 'equal') continue;
-    const lead = leadOf(parts[at - 1]?.text ?? '');
+    const between = words(parts[at - 1]?.text ?? '');
+    const last = bits.at(-1);
+    // Two changes a few words apart are one phrase; apart, both would repeat those words.
+    const joined = last !== undefined && between.length <= leadWords + 1;
+    const lead = joined ? between.join(' ') : leadOf(parts[at - 1]?.text ?? '');
     let removed = '';
     let added = '';
     // Changes with nothing but a space between them read as one.
@@ -60,7 +66,9 @@ function lineBits(before: string, after: string): ChangedBit[] {
     }
     const tail = words(parts[at]?.text ?? '')[0] ?? '';
     const bit = { lead, before: words(removed).join(' '), after: words(added).join(' '), tail };
-    if (bit.before !== bit.after) bits.push(bit);
+    if (bit.before === bit.after) continue;
+    if (joined) last.tail = '';
+    bits.push(joined ? { ...bit, joined } : bit);
   }
   return bits;
 }
@@ -75,18 +83,39 @@ function renderedBits(before: string, after: string, globals: MarkupGlobals): Ch
   );
 }
 
+/** The arrow the game puts before an enhanced value; "Enhanced:" says it already. */
+const plain = (text: string) => text.replaceAll('🡅', '');
+
 const same = (a: ChangedBit, b: ChangedBit) => a.before === b.before && a.after === b.after;
 
 /** What the reader sees change, base first, then what only the enhanced version shows. */
 export function changedBits(before: string, after: string, globals: MarkupGlobals): ChangedBit[] {
   const reachable = diagnosticGlobals(`${before}\n${after}`, globals);
   const base = renderedBits(before, after, variantGlobals(reachable, false));
-  const enhanced = renderedBits(before, after, variantGlobals(reachable, true))
-    .filter((bit) => !base.some((known) => same(known, bit)))
-    .map((bit) => {
-      // The words around it stand right before already: the row then has room for both values.
-      const told = base.some(({ lead, tail }) => lead === bit.lead && tail === bit.tail);
-      return { ...bit, ...(told && { lead: '', tail: '' }), enhanced: true as const };
+  // The enhanced version shows the base changes again: each of them answers for one, not for more.
+  const left = [...base];
+  const enhanced: ChangedBit[] = [];
+  let previous = false;
+  for (const bit of renderedBits(before, after, variantGlobals(reachable, true))) {
+    const known = left.findIndex((other) => same(other, bit));
+    if (known >= 0) {
+      left.splice(known, 1);
+      previous = false;
+      continue;
+    }
+    // The words around it stand right before already: the row then has room for both values.
+    const told = base.some(({ lead, tail }) => lead === bit.lead && tail === bit.tail);
+    const bare = { before: plain(bit.before), after: plain(bit.after) };
+    enhanced.push({
+      ...bit,
+      ...(bare.before !== bare.after && bare),
+      lead: told ? '' : plain(bit.lead),
+      tail: told ? '' : plain(bit.tail),
+      // What it goes on from is not repeated here.
+      joined: previous ? bit.joined : undefined,
+      enhanced: true,
     });
+    previous = true;
+  }
   return [...base, ...enhanced];
 }

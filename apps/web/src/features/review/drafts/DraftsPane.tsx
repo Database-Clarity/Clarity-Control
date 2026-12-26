@@ -43,17 +43,42 @@ const count = new Intl.NumberFormat('en');
 
 // Memoised: Review's page redraws often while it reads ahead for Saved.
 /** The header line: what waits, what is accepted, Refresh, and Save for the accepted ones. */
-export const DraftsHeader = memo(function DraftsHeader() {
-  const { rows, stateOf } = useDraftsView();
+export const DraftsHeader = memo(function DraftsHeader({ phone = false }: { phone?: boolean }) {
+  const { data, rows, stateOf, open } = useDraftsView();
   const accepted = rows ? acceptedCount(rows, stateOf) : 0;
   const loading = useDraftReview((state) => state.loading);
   const load = useDraftReview((state) => state.load);
   const locked = useSaveState((state) => state.locked);
+  // A phone's bar has no room to say it, and a rejected row is gone at once: a slip must show.
+  const last = useDraftReview((state) => state.steps.at(-1));
+  const [seen, setSeen] = useState(last);
+  useEffect(() => {
+    if (last === seen) return;
+    const timer = window.setTimeout(() => setSeen(last), 6000);
+    return () => window.clearTimeout(timer);
+  }, [last, seen]);
+  const rejected = phone && last !== seen && last?.kind === 'rejected' ? last.rows[0] : undefined;
   return (
     <>
-      <p className={review.counts}>
-        {rows && <DraftCounts total={rows.length} accepted={accepted} />}
-      </p>
+      {rejected && data ? (
+        <p className={`${review.counts} ${styles.told}`}>
+          <span>Rejected {rejected.name}.</span>
+          <button
+            type="button"
+            className={review.textButton}
+            onClick={() => {
+              const hash = useDraftReview.getState().undo(data);
+              if (hash !== undefined) open(hash);
+            }}
+          >
+            Undo
+          </button>
+        </p>
+      ) : (
+        <p className={review.counts}>
+          {rows && <DraftCounts total={rows.length} accepted={accepted} />}
+        </p>
+      )}
       <span className={review.summaryEnd}>
         <button type="button" disabled={loading} onClick={() => void load(true)}>
           {loading && rows ? 'Refreshing…' : 'Refresh'}
@@ -397,7 +422,7 @@ function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own:
           was written.
         </p>
       )}
-      <div className={review.evidence}>
+      <div className={`${review.evidence} ${review.diffBody}`}>
         <DiffView
           before={draft.basedOn ?? ''}
           after={draft.english}
@@ -410,7 +435,11 @@ function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own:
         />
         <FieldChanges before={before} current={after} item={item} />
       </div>
-      {!manifest && <DraftSource draft={draft} link={before.compendium} />}
+      {!manifest && (
+        <div className={styles.source}>
+          <DraftSource draft={draft} link={before.compendium} />
+        </div>
+      )}
     </section>
   );
 }
