@@ -300,9 +300,10 @@ export function recordDecisions(
       list.map((session) => {
         const changes = { ...session.changes };
         let edited = false;
-        for (const id of decided) {
-          const change = changes[id];
-          if (!change || change.decision === decision) continue;
+        // By the session's own changes: "Accept all" decides over a thousand in many sessions.
+        for (const id of Object.keys(changes).map(Number)) {
+          const change = changes[id]!;
+          if (!decided.has(id) || change.decision === decision) continue;
           changes[id] = { ...change, decision, restored: undefined };
           edited = true;
         }

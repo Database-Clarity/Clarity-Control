@@ -885,7 +885,21 @@ export function ReviewPage() {
   }, [current, list]);
   const refreshing = reloading || comparing;
   const unread = [...newerSaves].filter(([hash]) => !selected.has(hash)).map(([, name]) => name);
-  const fromDrafts = useSavedFromDrafts(list).filter(({ unpublishable }) => !unpublishable);
+  const savedFromDrafts = useSavedFromDrafts(subview === 'saved' ? list : noEntries).filter(
+    ({ tooltip, unpublishable, savedVersion }) =>
+      !unpublishable && savedVersion !== undefined && !inFlight.has(tooltip.hash),
+  );
+  // Half of a base/enhanced pair is included with the other half or not at all.
+  const waitingPairs = pairs.filter(({ base, enhanced }) => {
+    const waits = (hash: number) => list.some((row) => rowKey(row) === hash);
+    const saved = (hash: number) => savedFromDrafts.some(({ tooltip }) => tooltip.hash === hash);
+    return waits(base) !== waits(enhanced) && (saved(base) || saved(enhanced));
+  });
+  const fromDrafts = savedFromDrafts.filter(
+    ({ tooltip: { hash } }) =>
+      !waitingPairs.some(({ base, enhanced }) => hash === base || hash === enhanced),
+  );
+  const allIncluded = fromDrafts.every((row) => chosen.includes(row));
   const globalsAhead = useMemo(
     () => !!data?.bundle.globalsPending && savedGlobalsAhead(data).size > 0,
     [data],
@@ -1061,13 +1075,13 @@ export function ReviewPage() {
       {pushError && <p role="alert">{pushError}</p>}
       {notice && <p role="status">{notice}</p>}
       {unread.length > 0 && <p role="status">{newerSavesText(unread)}</p>}
-      {fromDrafts.length > 0 && mayPublish && (
+      {savedFromDrafts.length > 0 && mayPublish && (
         <p className={styles.needed} role="note">
-          {count.format(fromDrafts.length)} saved from Drafts.{' '}
+          {count.format(savedFromDrafts.length)} saved from Drafts.{' '}
           <button
             type="button"
             className={styles.textButton}
-            disabled={pushing || refreshing || fromDrafts.every((row) => chosen.includes(row))}
+            disabled={pushing || refreshing || allIncluded}
             onClick={() => {
               const hashes = fromDrafts.map(({ tooltip }) => tooltip.hash);
               useReviewQueue.getState().includeAll(hashes);
@@ -1076,10 +1090,9 @@ export function ReviewPage() {
               focusPublish();
             }}
           >
-            {fromDrafts.every((row) => chosen.includes(row))
-              ? 'All included'
-              : `Include all ${count.format(fromDrafts.length)}`}
+            {allIncluded ? 'All included' : `Include all ${count.format(fromDrafts.length)}`}
           </button>
+          {waitingPairs.map((pair) => ` ${enhancedPairPublishMessage(pair)}`)}
         </p>
       )}
       {globalsAhead && (
