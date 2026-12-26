@@ -104,8 +104,8 @@ undo from restoring a different tooltip or language.
 Agents write first drafts for empty tooltips from their Compendium matches, in the owner's
 style. When an empty English tooltip has one, editors and maintainers (not trial editors or
 translators) see **Load draft…** in the editor's pane header. Its popover renders the draft
-like the preview, links its Compendium source, and says "Source changed since this draft"
-when the source text now reads differently. **Load draft** puts the text and any new references
+like the preview, links its Compendium source, says when the draft was written, and says when
+the source text changed after that. **Load draft** puts the text and any new references
 in the editor as one undoable edit. Discard, the leave guard, and Save work as usual.
 The control hides once the tooltip has text.
 

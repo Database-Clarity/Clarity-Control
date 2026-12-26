@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import type { EditorView } from '@codemirror/view';
 import { validateText, type Association, type CompendiumLink } from '@clarity/core';
 import { Popover } from '../../ui/Popover';
+import { When } from '../../ui/When';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { setUnsavedWork } from '../../stores/leaveGuard';
@@ -29,7 +30,7 @@ import {
   startProposal,
   useAiHunks,
   useDraftNote,
-  useMismatchNote,
+  useStoredDraft,
 } from './hunkStore';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
 import {
@@ -129,7 +130,7 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
   const [notes, setNotes] = useState('');
   const [timing, setTiming] = useState<DraftTimingInfo | null>(null);
   const count = useAiHunks((state) => state.counts[hash] ?? 0);
-  const mismatch = useMismatchNote(hash);
+  const stored = useStoredDraft(hash);
   const { pathname } = useLocation();
   // A phone has a shorter button, and no Next change: each change is decided in its own row.
   const phone = useMedia(phoneQuery);
@@ -226,10 +227,13 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
                   <AiIcon name="undo" />
                 </button>
               </div>
-              {mismatch && (
+              {stored && (
                 <section aria-label="Why the text changed">
                   <p className={styles.note}>Why the text changed</p>
-                  <p className={styles.notes}>{mismatch}</p>
+                  <p className={styles.notes}>{stored.mismatchNote}</p>
+                  <p className={styles.note}>
+                    Draft written <When value={stored.createdAt} nowrap />
+                  </p>
                 </section>
               )}
               {notes && (

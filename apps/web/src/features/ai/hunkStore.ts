@@ -95,9 +95,9 @@ export function useDraftNote(hash: number): string {
   return useAiHunks((state) => state.sessions[hash]?.at(-1)?.note ?? '');
 }
 
-/** Why the stored draft being decided changed the text, '' for a model run in this tab. */
-export function useMismatchNote(hash: number): string {
-  return useAiHunks((state) => state.sessions[hash]?.at(-1)?.stored?.mismatchNote ?? '');
+/** The stored draft being decided, undefined for a model run in this tab. */
+export function useStoredDraft(hash: number): StoredDraft | undefined {
+  return useAiHunks((state) => state.sessions[hash]?.at(-1)?.stored);
 }
 
 let nextRun = 1;

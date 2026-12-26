@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { parseMarkup, type Lang, type MarkupGlobals } from '@clarity/core';
 import { Popover } from '../../ui/Popover';
+import { When } from '../../ui/When';
 import { TooltipPreview } from '../preview';
 import { compareRenders } from '../preview/compare';
 import { CompareLines } from '../preview/CompareLines';
@@ -429,7 +430,7 @@ function DraftSummary({
       <div className={styles.side}>
         <div className={styles.source}>
           {manifest ? (
-            <span className={styles.from}>Written from the in-game description</span>
+            <span className={styles.from}>From the in-game description</span>
           ) : (
             <>
               <span className={styles.from}>From</span>
@@ -444,6 +445,9 @@ function DraftSummary({
               />
             </>
           )}
+          <span className={styles.from}>
+            Written <When value={draft.createdAt} nowrap />
+          </span>
         </div>
         {update && (
           <section aria-label="Why the text changed">
@@ -453,7 +457,8 @@ function DraftSummary({
         )}
         {changed && (
           <p className={styles.changed} role="status">
-            Source changed since this draft
+            {manifest ? 'The in-game description' : 'The Compendium cell'} changed after this draft
+            was written.
           </p>
         )}
         <button type="button" className={styles.load} onClick={() => setFailed(!onLoad())}>

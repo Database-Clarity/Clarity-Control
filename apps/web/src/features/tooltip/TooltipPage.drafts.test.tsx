@@ -5,7 +5,12 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { redo, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Association, CompendiumData, Tooltip } from '@clarity/core';
+import {
+  defaultSyncedSettings,
+  type Association,
+  type CompendiumData,
+  type Tooltip,
+} from '@clarity/core';
 import { TooltipPage } from './TooltipPage';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
@@ -18,6 +23,7 @@ import { hunksOf, keepHunks, undoHunks } from '../ai/hunks';
 import { useAiHunks } from '../ai/hunkStore';
 import { rejectedDrafts } from '../ai/rejectedDrafts';
 import type { User } from '../../services/api';
+import { exactDate } from '../../services/format/date';
 
 vi.mock('../../services/api', async (original) => ({
   ...(await original<typeof import('../../services/api')>()),
@@ -262,7 +268,8 @@ it('offers the draft for an empty tooltip and loads it as an ordinary local edit
   expect(dialog.querySelector('a[data-source-ref]')?.getAttribute('href')).toContain(
     'gid=7&range=C3',
   );
-  expect(dialog.textContent).not.toContain('Source changed');
+  expect(dialog.textContent).not.toContain('changed after');
+  expect(written(dialog)).toEqual(writtenAt);
   const load = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Load draft')!;
   await act(async () => load.click());
   // Nothing is saved: the text is this tooltip's unsaved draft, and the control is gone.
@@ -534,11 +541,24 @@ it('decides the header from the known index before it paints, so stepping moves 
   await page.unmount();
 });
 
+const cellChanged = 'The Compendium cell changed after this draft was written.';
+/** What the page's one date in `root` reads, and the instant behind it. */
+const written = (root: ParentNode) => {
+  const time = root.querySelector('time')!;
+  return { line: time.parentElement!.textContent, at: time.getAttribute('datetime') };
+};
+const writtenAt = {
+  line: `Written ${exactDate(stamp, defaultSyncedSettings)}`,
+  at: stamp,
+};
+
 it('says when the Compendium source changed since the draft', async () => {
   useCompendiumStore.setState({ data: compendium('Sheet text, since reworded') });
   const page = await mount('/t/10');
   await page.settle();
-  expect((await page.open()).textContent).toContain('Source changed since this draft');
+  const dialog = await page.open();
+  expect(dialog.textContent).toContain(cellChanged);
+  expect(written(dialog)).toEqual(writtenAt);
   await page.unmount();
 });
 
@@ -567,15 +587,18 @@ it('names the in-game description as a manifest draft source, never the Compendi
   await page.settle();
   expect(page.trigger()!.title).toContain('in-game description');
   const dialog = await page.open();
-  expect(dialog.textContent).toContain('Written from the in-game description');
+  expect(dialog.textContent).toContain('From the in-game description');
+  expect(written(dialog)).toEqual(writtenAt);
   expect(dialog.textContent).not.toContain('A1');
   expect(dialog.querySelector('a[data-source-ref]')).toBeNull();
-  expect(dialog.textContent).not.toContain('Source changed');
+  expect(dialog.textContent).not.toContain('changed after');
   // Bungie rewords it; then its text is unavailable (the bundled perk text failed).
   await act(async () => resetSandboxPerkText({ 900: ['Perk', 'Grants two bonuses.'] }));
-  expect(dialog.textContent).toContain('Source changed since this draft');
+  expect(dialog.textContent).toContain(
+    'The in-game description changed after this draft was written.',
+  );
   await act(async () => resetSandboxPerkText({}));
-  expect(dialog.textContent).not.toContain('Source changed');
+  expect(dialog.textContent).not.toContain('changed after');
   expect(load).not.toHaveBeenCalled();
   await page.unmount();
 });
@@ -719,6 +742,10 @@ describe('a draft for a tooltip that has text', () => {
     await page.settle();
     const dialog = await page.open();
     expect(dialog.textContent).toContain('The sheet says 20 damage and 6 seconds.');
+    expect(written(dialog)).toEqual(writtenAt);
+    expect(dialog.textContent).not.toContain('changed after');
+    await act(async () => useCompendiumStore.setState({ data: compendium('Reworded') }));
+    expect(dialog.textContent).toContain(cellChanged);
     await press(dialog, 'Load draft');
     expect(editorOf(page).state.doc.toString()).toBe(english);
     expect(count()).toBeGreaterThan(0);
@@ -728,7 +755,12 @@ describe('a draft for a tooltip that has text', () => {
     expect(page.host.textContent).toMatch(/\d changes?/);
     expect(page.host.textContent).not.toContain('Draft with AI');
     await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
-    expect(document.body.textContent).toContain('The sheet says 20 damage and 6 seconds.');
+    const changes = document.querySelector('[role="dialog"]')!;
+    expect(changes.textContent).toContain('The sheet says 20 damage and 6 seconds.');
+    expect(written(changes)).toEqual({
+      ...writtenAt,
+      line: `Draft ${writtenAt.line.replace('W', 'w')}`,
+    });
     await press(document.body, 'Keep all changes');
     expect(count()).toBe(0);
     expect(local()?.text.en?.text).toBe(english);
