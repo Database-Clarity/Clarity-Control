@@ -11,7 +11,6 @@ import { useHref } from 'react-router-dom';
 import { useSettingsStore } from '../../../stores/settings';
 import type { EditorData } from '../../../stores/data';
 import { useSaveState } from '../../../services/save/state';
-import { InlineAlert } from '../../../ui/InlineAlert';
 import { SkeletonRows } from '../../../ui/Skeleton';
 import { VirtualList } from '../../../ui/VirtualList';
 import { touchQuery, useMedia } from '../../../ui/useMedia';
@@ -20,6 +19,7 @@ import { FinderSheetCloseContext } from '../../navigation/FinderSheetContext';
 import queue from '../ReviewQueue.module.scss';
 import { useDelayed } from '../useDelayed';
 import { Changed } from './Changed';
+import { DraftCounts, acceptedCount } from './DraftCounts';
 import {
   draftGroupIds,
   groupLabels,
@@ -200,11 +200,7 @@ export const DraftsList = memo(function DraftsList() {
   if (!rows || !data)
     return (
       <div className={queue.queue} aria-busy={!error}>
-        {error ? (
-          <InlineAlert onRetry={() => void load(true)}>{error}.</InlineAlert>
-        ) : (
-          skeleton && <SkeletonRows count={12} columns={[70, 30]} rowHeight="2rem" />
-        )}
+        {skeleton && <SkeletonRows count={12} columns={[70, 30]} rowHeight="2rem" />}
       </div>
     );
   const inGroup = rows.filter((row) => matchesDraft(row, { ...filter, category: '' }));
@@ -217,11 +213,14 @@ export const DraftsList = memo(function DraftsList() {
     });
   return (
     <div className={queue.queue} style={{ '--line': `${line}rem` } as CSSProperties}>
+      <p className={queue.sheetCounts}>
+        <DraftCounts total={rows.length} accepted={acceptedCount(rows, stateOf)} />
+      </p>
       {!rows.length ? (
         <p>No draft is waiting.</p>
       ) : (
         <>
-          <div className={queue.filters} data-languages>
+          <div className={`${queue.filters} ${styles.filters}`}>
             <span className={queue.find}>
               <input
                 type="search"
@@ -360,8 +359,9 @@ function AcceptAll({
       {asking ? (
         <>
           <span>
-            Accept {count.format(takes.length)} {takes.length === 1 ? 'draft' : 'drafts'}?
-            {leaves && ` ${leaves} and stay.`}
+            {leaves
+              ? `${leaves} and stay`
+              : `Accept ${count.format(takes.length)} ${takes.length === 1 ? 'draft' : 'drafts'}?`}
           </span>
           <span className={styles.answer}>
             <button

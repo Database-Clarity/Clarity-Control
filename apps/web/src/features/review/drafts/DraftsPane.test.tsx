@@ -162,7 +162,7 @@ it('asks before it accepts all shown rows, leaves out the ones that need a call,
   await settled();
   await click(/^Accept all 12 \(2 left out\)$/);
   expect(drafts()).toEqual({});
-  expect(host.textContent).toContain('Accept 12 drafts? 2 need your call and stay.');
+  expect(host.textContent).toContain('2 need your call and stay');
   await click(/^Cancel$/);
   await click(/^Accept all 12/);
   await click(/^Accept 12$/);

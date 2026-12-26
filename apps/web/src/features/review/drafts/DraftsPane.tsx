@@ -29,6 +29,7 @@ import {
 import { itemFor } from '../../navigation/catalog';
 import { More } from '../More';
 import review from '../Review.module.scss';
+import { DraftCounts, acceptedCount } from './DraftCounts';
 import { DraftSource } from './DraftSource';
 import { recordAccepted } from './decide';
 import { groupLabels, isDraftUpdate, withDraft, type DraftRow } from './model';
@@ -44,31 +45,14 @@ const count = new Intl.NumberFormat('en');
 /** The header line: what waits, what is accepted, Refresh, and Save for the accepted ones. */
 export const DraftsHeader = memo(function DraftsHeader() {
   const { rows, stateOf } = useDraftsView();
+  const accepted = rows ? acceptedCount(rows, stateOf) : 0;
   const loading = useDraftReview((state) => state.loading);
   const load = useDraftReview((state) => state.load);
   const locked = useSaveState((state) => state.locked);
-  const accepted = rows?.filter((row) => stateOf(row) === 'accepted').length ?? 0;
   return (
     <>
       <p className={review.counts}>
-        {rows ? (
-          <>
-            <span className={styles.segment}>
-              <b>{count.format(rows.length - accepted)}</b>{' '}
-              {rows.length - accepted === 1 ? 'draft' : 'drafts'} waiting
-            </span>
-            {accepted > 0 && (
-              <>
-                {' '}
-                <span className={styles.segment}>
-                  · <b>{count.format(accepted)}</b> accepted
-                </span>
-              </>
-            )}
-          </>
-        ) : (
-          loading && 'Loading drafts…'
-        )}
+        {rows && <DraftCounts total={rows.length} accepted={accepted} />}
       </p>
       <span className={review.summaryEnd}>
         <button type="button" disabled={loading} onClick={() => void load(true)}>

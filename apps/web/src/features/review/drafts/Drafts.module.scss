@@ -19,6 +19,19 @@
   color: var(--text3);
 }
 
+// Find has its own line; the group select shows its whole value ("Needs your call (74)").
+.filters.filters {
+  grid-template-columns: auto minmax(0, 1fr);
+
+  > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  @container review-list (max-width: 17rem) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 // "46 shown" and "Accept all 46", or the question in its place: the rows below never move.
 .all {
   display: flex;
