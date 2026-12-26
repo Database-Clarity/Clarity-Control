@@ -35,7 +35,7 @@ export function CompendiumCause({
   );
   if (before && sameCell(before, after))
     return (
-      <details className={styles.updates}>
+      <details className={`${styles.updates} ${styles.diffBody}`}>
         <summary>The Compendium cell is the same as in {beforeName}</summary>
         {source}
         {cell}
