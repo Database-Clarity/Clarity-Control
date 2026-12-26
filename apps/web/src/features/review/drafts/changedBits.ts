@@ -1,0 +1,82 @@
+import type { MarkupGlobals } from '@clarity/core';
+import { diffWords } from '../../../ui/diff/diffWords';
+import { diagnosticGlobals } from '../../editor/diagnosticWorker';
+import {
+  presentDiff,
+  renderedDiff,
+  variantGlobals,
+  type DiffLine,
+  type DiffSpan,
+} from '../../history/renderedDiff';
+
+/** One changed place as a reader sees it: `Kill energy` `15%` → `16.5%`. */
+export interface ChangedBit {
+  /** A few unchanged words before it. */
+  lead: string;
+  before: string;
+  after: string;
+  /** The unchanged word after it, such as the unit of a number. */
+  tail: string;
+  /** Only the enhanced version shows it. */
+  enhanced?: true;
+}
+
+const leadWords = 3;
+
+const spanText = (spans: readonly DiffSpan[]) => spans.map(({ text }) => text ?? '').join('');
+function lineText(line: DiffLine | undefined): string {
+  if (!line) return '';
+  if (line.table)
+    return line.table
+      .map((row) => (row.rowContent ?? []).map((cell) => spanText(cell.cellContent)).join(' '))
+      .join(' ');
+  return spanText(line.linesContent ?? []);
+}
+
+const words = (text: string) => text.trim().split(/\s+/).filter(Boolean);
+
+function lineBits(before: string, after: string): ChangedBit[] {
+  const parts = diffWords(before, after);
+  const bits: ChangedBit[] = [];
+  for (let at = 0; at < parts.length; at++) {
+    if (parts[at]!.kind === 'equal') continue;
+    const lead = words(parts[at - 1]?.text ?? '')
+      .slice(-leadWords)
+      .join(' ');
+    let removed = '';
+    let added = '';
+    // Changes with nothing but a space between them read as one.
+    for (; at < parts.length; at++) {
+      const { kind, text } = parts[at]!;
+      if (kind === 'equal' && (text.trim() || at === parts.length - 1)) break;
+      if (kind !== 'insert') removed += text;
+      if (kind !== 'delete') added += text;
+    }
+    const tail = words(parts[at]?.text ?? '')[0] ?? '';
+    const bit = { lead, before: words(removed).join(' '), after: words(added).join(' '), tail };
+    if (bit.before !== bit.after) bits.push(bit);
+  }
+  return bits;
+}
+
+function renderedBits(before: string, after: string, globals: MarkupGlobals): ChangedBit[] {
+  const diff = presentDiff(renderedDiff(before, after, globals));
+  return diff.rows!.flatMap(([a, b]) =>
+    lineBits(
+      lineText(a === null ? undefined : diff.before[a]),
+      lineText(b === null ? undefined : diff.after[b]),
+    ),
+  );
+}
+
+const same = (a: ChangedBit, b: ChangedBit) => a.before === b.before && a.after === b.after;
+
+/** What the reader sees change, base first, then what only the enhanced version shows. */
+export function changedBits(before: string, after: string, globals: MarkupGlobals): ChangedBit[] {
+  const reachable = diagnosticGlobals(`${before}\n${after}`, globals);
+  const base = renderedBits(before, after, variantGlobals(reachable, false));
+  const enhanced = renderedBits(before, after, variantGlobals(reachable, true))
+    .filter((bit) => !base.some((known) => same(known, bit)))
+    .map((bit) => ({ ...bit, enhanced: true as const }));
+  return [...base, ...enhanced];
+}
