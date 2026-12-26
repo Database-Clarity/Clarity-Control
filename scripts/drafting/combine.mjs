@@ -35,20 +35,11 @@ export function combineDrafts(index, drafts) {
   if (problems.length) throw new Error(problems.join('\n'));
   // One draft per line, in the order of the index: a changed draft is one changed line.
   const lines = listed.map((hash) => JSON.stringify(drafts.get(hash)));
-  const { schemaVersion, hashes, dates: _dates, ...rest } = index;
+  const dates = Object.fromEntries(index.hashes.map((hash) => [hash, drafts.get(hash).createdAt]));
+  const { schemaVersion, hashes, ...rest } = index;
   return {
     all: `{"schemaVersion":1,"drafts":[\n${lines.join(',\n')}\n]}\n`,
-    index:
-      JSON.stringify(
-        {
-          schemaVersion,
-          hashes,
-          dates: Object.fromEntries(hashes.map((hash) => [hash, drafts.get(hash).createdAt])),
-          ...rest,
-        },
-        null,
-        2,
-      ) + '\n',
+    index: JSON.stringify({ schemaVersion, hashes, ...rest, dates }, null, 2) + '\n',
   };
 }
 

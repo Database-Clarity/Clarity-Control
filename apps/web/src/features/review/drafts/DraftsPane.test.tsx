@@ -1,0 +1,256 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { blobSha } from '../../ai/styleGuide';
+import { rejectedDrafts } from '../../ai/rejectedDrafts';
+import { useAdvanceSetting } from '../../compendium/advanceSetting';
+import { setEditorDraftFetch, type EditorDraft } from '../../../services/editorDrafts';
+import { useSaveState } from '../../../services/save/state';
+import { useAuthStore } from '../../../stores/auth';
+import { useDataStore, type EditorData } from '../../../stores/data';
+import { useDraftStore } from '../../../stores/drafts';
+import { DraftsHeader, DraftsList, DraftsMain } from './DraftsPane';
+import { useDraftReview } from './store';
+import { dataFor, realDrafts, savedTooltip } from './testData.testSupport';
+
+vi.mock('../../../services/apiAuth', async (original) => ({
+  ...(await original<typeof import('../../../services/apiAuth')>()),
+  apiRequest: vi.fn(async () => new Response(null, { status: 503 })),
+}));
+
+let root: Root;
+let host: HTMLDivElement;
+let router: ReturnType<typeof createMemoryRouter>;
+let data: EditorData;
+let indexed: Response | undefined;
+
+const drafts = () => useDraftStore.getState().drafts;
+const button = (label: RegExp) => {
+  const found = [...host.querySelectorAll('button')].find((b) => label.test(b.textContent ?? ''));
+  if (!found) throw new Error(`No button ${label}: ${host.textContent}`);
+  return found;
+};
+const click = (label: RegExp) => act(async () => button(label).click());
+const press = (key: string) =>
+  act(
+    async () =>
+      void document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })),
+  );
+const title = () => host.querySelector('h2')?.textContent;
+const counts = () => host.querySelector('p')!.textContent;
+const param = (name: string) => new URLSearchParams(router.state.location.search).get(name);
+
+async function serve(all: readonly EditorDraft[] = realDrafts) {
+  const updates = await Promise.all(
+    all
+      .filter(({ basedOn }) => basedOn !== undefined)
+      .map(async ({ hash, basedOn, createdAt }) => ({
+        hash,
+        createdAt,
+        basedOnSha: await blobSha(new TextEncoder().encode(basedOn)),
+      })),
+  );
+  const hashes = all.filter(({ basedOn }) => basedOn === undefined).map(({ hash }) => hash);
+  setEditorDraftFetch(async (path) =>
+    path === 'index.json'
+      ? (indexed ?? Response.json({ schemaVersion: 1, hashes, updates }))
+      : path === 'all.json'
+        ? Response.json({ schemaVersion: 1, drafts: all })
+        : new Response(null, { status: 404 }),
+  );
+}
+async function open(url = '/review?view=drafts') {
+  router = createMemoryRouter(
+    [
+      {
+        path: '/review',
+        element: (
+          <>
+            <DraftsHeader />
+            <DraftsList />
+            <DraftsMain />
+          </>
+        ),
+      },
+      { path: '*', element: <p>Editor</p> },
+    ],
+    { initialEntries: [url] },
+  );
+  root = createRoot(host);
+  await act(async () => root.render(<RouterProvider router={router} />));
+}
+/** Lets React and the pending requests run before each look. */
+const waitFor = (check: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    check();
+  });
+const settled = () => waitFor(() => expect(title()).toBeTruthy());
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const stored = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+    removeItem: (key: string) => void stored.delete(key),
+  });
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  sessionStorage.clear();
+  indexed = undefined;
+  data = dataFor();
+  useDataStore.setState({ data, status: 'ready' });
+  useAuthStore.setState({ user: { id: 1, login: 'fixture', role: 'maintainer' } as never });
+  useDraftStore.setState({ hydrated: true, drafts: {} });
+  useSaveState.setState({ inFlight: false, locked: false, review: null });
+  useAdvanceSetting.setState({ ms: 0 });
+  useDraftReview.setState({
+    drafts: null,
+    unread: 0,
+    loading: false,
+    error: null,
+    steps: [],
+    message: '',
+    collapsed: new Set(),
+  });
+  host = document.body.appendChild(document.createElement('div'));
+  await serve();
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  setEditorDraftFetch(undefined);
+  vi.unstubAllGlobals();
+});
+
+it('decides by keys as Saved does, moves on by itself, and names the open draft in the address', async () => {
+  await open('/review?view=drafts&draftSize=numbers');
+  await settled();
+  expect(counts()).toBe('14 drafts waiting');
+  const first = Number(param('draft'));
+  await press('Enter');
+  expect(drafts()[first]).toBeDefined();
+  expect(counts()).toBe('13 drafts waiting · 1 accepted');
+  const second = Number(param('draft'));
+  expect(second).not.toBe(first);
+  await press('x');
+  expect(rejectedDrafts()[second]).toBeDefined();
+  expect(drafts()[second]).toBeUndefined();
+  const third = Number(param('draft'));
+  await press('s');
+  expect(Number(param('draft'))).not.toBe(third);
+  expect(Object.keys(drafts())).toEqual([String(first)]);
+  // Undo goes back over both decisions, to their rows.
+  await press('u');
+  expect(Number(param('draft'))).toBe(second);
+  expect(rejectedDrafts()).toEqual({});
+  await press('u');
+  expect(Number(param('draft'))).toBe(first);
+  expect(drafts()).toEqual({});
+  await press('e');
+  expect(router.state.location.pathname).toBe(`/t/${first}`);
+});
+it('asks before it accepts all shown rows, leaves out the ones that need a call, and undoes in one step', async () => {
+  await open();
+  await settled();
+  await click(/^Accept all 12 \(2 left out\)$/);
+  expect(drafts()).toEqual({});
+  expect(host.textContent).toContain('Accept 12 drafts? 2 need your call and stay.');
+  await click(/^Cancel$/);
+  await click(/^Accept all 12/);
+  await click(/^Accept 12$/);
+  expect(Object.keys(drafts())).toHaveLength(12);
+  expect(drafts()[861489047]).toBeUndefined();
+  expect(counts()).toBe('2 drafts waiting · 12 accepted');
+  expect(button(/^Save 12$/).disabled).toBe(false);
+  await press('u');
+  expect(drafts()).toEqual({});
+  expect(button(/^Save$/).disabled).toBe(true);
+});
+it('accepts only what the filter shows', async () => {
+  await open('/review?view=drafts&draftSize=small');
+  await settled();
+  await click(/^Accept all 4$/);
+  await click(/^Accept 4$/);
+  expect(Object.keys(drafts()).map(Number).sort()).toEqual(
+    [90392189, 136852797, 1763668984, 2804762401].sort(),
+  );
+});
+it('offers no "Accept all" for rows that need a call', async () => {
+  await open('/review?view=drafts&draftSize=call');
+  await settled();
+  expect(host.textContent).not.toContain('Accept all');
+  expect(host.textContent).toContain('2 need your call');
+});
+it('opens the editor instead of accepting over an own unsaved edit', async () => {
+  const hash = 2674202880;
+  useDraftStore.getState().edit(data.bundle.tooltips[hash]!, 'en', 'My own words', 'fixture');
+  await open(`/review?view=drafts&draft=${hash}`);
+  await settled();
+  expect(host.textContent).toContain('Your edit');
+  expect(host.querySelector('footer')!.textContent).not.toContain('Accept');
+  expect(button(/^Reject/).disabled).toBe(true);
+  await press('Enter');
+  expect(router.state.location.pathname).toBe(`/t/${hash}`);
+  expect(drafts()[hash]!.next.text.en!.text).toBe('My own words');
+});
+it('drops the saved rows, and goes on with the next one', async () => {
+  await open('/review?view=drafts&draftSize=numbers');
+  await settled();
+  const first = Number(param('draft'));
+  await press('Enter');
+  const next = param('draft');
+  const saved = drafts()[first]!.next.text.en!.text;
+  // As a finished save leaves it.
+  await act(async () => {
+    useDraftStore.setState({ drafts: {} });
+    useDataStore.setState({
+      data: {
+        ...data,
+        bundle: {
+          ...data.bundle,
+          tooltips: { ...data.bundle.tooltips, [first]: savedTooltip(first, saved) },
+        },
+      },
+    });
+  });
+  expect(counts()).toBe('13 drafts waiting');
+  expect(param('draft')).toBe(next);
+  expect(host.querySelector(`[data-draft-row="${first}"]`)).toBeNull();
+});
+it('comes back to the same draft and count after a reload', async () => {
+  const all = [...realDrafts];
+  const at = all[2]!.hash;
+  await open(`/review?view=drafts&draft=${at}`);
+  await settled();
+  const [name, line] = [title(), counts()];
+  await act(async () => root.unmount());
+  useDraftReview.setState({ drafts: null });
+  await open(`/review?view=drafts&draft=${at}`);
+  await settled();
+  expect([title(), counts()]).toEqual([name, line]);
+});
+it('says so when nothing waits, when nothing matches, and when the list cannot be loaded', async () => {
+  await open('/review?view=drafts&draftFind=nothing+has+this');
+  await waitFor(() => expect(host.textContent).toContain('No draft matches.'));
+  await click(/^Clear filters$/);
+  expect(title()).toBeTruthy();
+  await act(async () => root.unmount());
+
+  useDraftReview.setState({ drafts: null });
+  indexed = new Response(null, { status: 500 });
+  await serve();
+  await open();
+  await waitFor(() => expect(host.textContent).toContain('The list of drafts could not be loaded'));
+  indexed = undefined;
+  await serve([]);
+  await click(/Retry|Try again/);
+  await waitFor(() => expect(host.textContent).toContain('No draft is waiting.'));
+});
