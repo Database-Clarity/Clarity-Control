@@ -1,7 +1,7 @@
 import { legacyPresets, newStyleFile, styles, styleShapes } from '@clarity/export';
 import { configSchema, type ExportConfig, immutableChanges, migrateConfig, type StyleFile, symbolIds } from '@clarity/export/config';
 import { describe, expect, it, test } from 'vitest';
-import { addFile, changedRows, fileKey, fromConfig, isDirty, type ProjectState, rebase, removeFile, renameFile, resetRow, resetRows, rowChanged, rowValue, ruleForMode, setArrowFallback, setData, setPreset, setRow, setShape, toConfig, toggleData } from './configModel';
+import { addFile, changedRows, everyCategory, fileKey, fromConfig, isDirty, type ProjectState, rebase, removeFile, renameFile, resetRow, resetRows, rowChanged, rowValue, ruleForMode, setArrowFallback, setData, setPreset, setRow, setShape, toConfig, toggleData } from './configModel';
 import { randomFiles } from './testConfigs';
 import { compile } from 'sass';
 import { fileURLToPath } from 'node:url';
@@ -217,6 +217,72 @@ describe('G-ROUNDTRIP', () => {
     expect(text.formatVersion).toBe(2);
     expect(Object.values(text.format.symbols).some((rule) => rule?.mode === 'keep')).toBe(false);
     expect(configSchema.safeParse(state.config).success).toBe(true);
+  });
+
+  it('a new file is the approved default: the file DIM had before the partner files were deleted', () => {
+    // Live-Clarity-Database 9c3f6238, exports/projects/dim.json, without its uid.
+    const sandboxPerks = [
+      'exotic-armor', 'exotic-class-item', 'armor-mod', 'armor-set-bonus', 'activity-mod',
+      'artifact-perk', 'weapon-part', 'exotic-weapon-part', 'weapon-trait', 'exotic-weapon-trait',
+      'origin-trait', 'enhanced-weapon-trait', 'weapon-frame', 'exotic-frame', 'enhanced-frame',
+      'exotic-catalyst', 'weapon-mod', 'enhanced-weapon-part', 'enhanced-origin-trait',
+      'enhanced-weapon-mod', 'fragment', 'aspect', 'super', 'grenade-ability', 'melee-ability',
+      'class-ability', 'ghost-mod',
+    ];
+    const itemCategories = [
+      ...sandboxPerks.filter((id) => id !== 'armor-set-bonus' && id !== 'ghost-mod'),
+      'movement-ability', 'keyword', 'ghost-mod',
+    ];
+    const keep = { mode: 'keep' };
+    const dim = {
+      id: 'descriptions',
+      formatVersion: 2,
+      preset: 'structured',
+      shape: 'lines',
+      data: {
+        categories: itemCategories,
+        sandboxPerks,
+        languages: ['en'],
+        languageFiles: 'combined',
+        keys: ['name', 'edited'],
+        bungieIdentical: false,
+      },
+      format: {
+        symbols: Object.fromEntries(
+          [
+            'kinetic', 'arc', 'solar', 'stasis', 'void', 'strand', 'prismatic', 'heavy', 'primary',
+            'special', 'barrier', 'overload', 'unstoppable', 'hunter', 'titan', 'warlock', 'arrow',
+            'enhancedArrow', 'bold', 'exotic', 'pve', 'pvp', 'elementText',
+          ].map((symbol) => [symbol, keep]),
+        ),
+        titles: keep,
+        links: keep,
+        elementTags: true,
+        spacer: 'keep',
+      },
+    };
+    // The generator's category order, with what each category has in the published build.
+    const options = [
+      ...sandboxPerks.slice(0, -1), 'movement-ability', 'keyword', 'ghost-mod',
+    ].map((id) => ({
+      id,
+      inventoryItems: id !== 'armor-set-bonus',
+      sandboxPerks: id !== 'movement-ability' && id !== 'keyword',
+      empty: false,
+    }));
+    const project = configSchema.parse({ schema: 1, id: 'dim', name: 'DIM', files: [] });
+    const lists = everyCategory(options);
+    const state = addFile(fromConfig(project, 'a'.repeat(40)), 'structured', lists);
+    expect(JSON.stringify(state.config.files)).toBe(JSON.stringify([dim]));
+    expect(configSchema.safeParse(state.config).success).toBe(true);
+  });
+
+  it('without the engine list a new file takes every catalog category, by its current name', () => {
+    const ids = ['weapon-trait-exotic', 'armor-mod-combat', 'ghost-mod'].map((id) => ({ id }));
+    expect(everyCategory(null, ids)).toEqual({
+      categories: ['exotic-weapon-trait', 'ghost-mod'],
+      sandboxPerks: ['exotic-weapon-trait', 'ghost-mod'],
+    });
   });
 
   it('adds up to three files with free ids and removes them', () => {

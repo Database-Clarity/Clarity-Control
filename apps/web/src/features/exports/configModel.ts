@@ -1,7 +1,7 @@
 // Page state of a project (spec section 8) and every edit the page makes, as pure functions.
 // The page edits the config itself (G-ROUNDTRIP: config -> page state -> config is identical), and
 // every edit keeps key and list order, so undoing an edit by hand gives back the saved bytes.
-import { currentCategoryKey } from '@clarity/core';
+import { currentCategoryKey, isHistoryOnlyCategory } from '@clarity/core';
 import {
   exportLanguages,
   fileUrls,
@@ -19,7 +19,14 @@ import {
   type SymbolId,
   type SymbolRule,
 } from '@clarity/export/config';
-import { legacyPresets, newStyleFile, styleShapes, type Style } from '@clarity/export';
+import {
+  defaultData,
+  legacyPresets,
+  newStyleFile,
+  styleShapes,
+  type CategoryAvailability,
+  type Style,
+} from '@clarity/export';
 
 export type Preset = Style | LegacyPreset;
 export const presets: readonly Preset[] = [...styles, ...legacyPresets];
@@ -405,12 +412,38 @@ export function newFileId(config: ExportConfig): string {
   for (let n = 2; ; n++) if (!taken.has(`file-${n}`)) return `file-${n}`;
 }
 
-export function addFile(state: ProjectState, preset: Style = 'structured'): ProjectState {
+type CategoryLists = Pick<FileData, 'categories' | 'sandboxPerks'>;
+
+/**
+ * Every category a file can hold, per list: what a new file starts with. `options` is the published
+ * engine's list; without one (it is older, or failed to load), `catalog` counts for both lists, as
+ * in the category table.
+ */
+export function everyCategory(
+  options: readonly CategoryAvailability[] | null,
+  catalog: readonly { id: string }[] = [],
+): CategoryLists {
+  if (options)
+    return {
+      categories: options.filter((row) => row.inventoryItems).map(({ id }) => id),
+      sandboxPerks: options.filter((row) => row.sandboxPerks).map(({ id }) => id),
+    };
+  const ids = catalog
+    .map(({ id }) => currentCategoryKey(id))
+    .filter((id) => !isHistoryOnlyCategory(id));
+  return { categories: ids, sandboxPerks: ids };
+}
+
+export function addFile(
+  state: ProjectState,
+  preset: Style = 'structured',
+  lists?: CategoryLists,
+): ProjectState {
   const id = newFileId({
     ...state.config,
     files: [...state.config.files, ...state.saved.files.filter((file) => !file.uid)],
   });
-  const file = newStyleFile(id, preset);
+  const file = newStyleFile(id, preset, { ...defaultData(), ...lists });
   return { ...state, config: { ...state.config, files: [...state.config.files, file] } };
 }
 

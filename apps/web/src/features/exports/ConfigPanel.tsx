@@ -494,10 +494,14 @@ function DataSection({
       title="Data"
       about="Which perks the file holds, and what each one carries. A category added later stays out until you tick it."
       aside={
-        <span className={styles.meta}>
-          {chosen} {chosen === 1 ? 'category' : 'categories'}, {sandboxSelections.length} with
-          sandbox perks
-        </span>
+        chosen || sandboxSelections.length || file.data.includeShowcase ? (
+          <span className={styles.meta}>
+            {chosen} {chosen === 1 ? 'category' : 'categories'}, {sandboxSelections.length} with
+            sandbox perks
+          </span>
+        ) : (
+          <span className={styles.warnText}>No categories ticked: this file will be empty.</span>
+        )
       }
     >
       <SkeletonBoundary

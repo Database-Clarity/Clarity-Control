@@ -18,7 +18,7 @@ import { ExportsError, type LoadedProject, type SaveOutcome } from './api';
 import { ProjectPage } from './ProjectPage';
 
 const calls = vi.hoisted(() => ({
-  options: null as readonly CategoryAvailability[] | null,
+  options: null as readonly CategoryAvailability[] | null | undefined,
   load: [] as { id: string; resolve(value: unknown): void; reject(error: unknown): void }[],
   save: [] as {
     revision: string;
@@ -41,7 +41,12 @@ vi.mock('./api', async (original) => ({
 vi.mock('./useSite', () => {
   const site = { manifest: null, notices: [], refresh: async () => undefined };
   return {
-    usePreview: () => ({ state: { kind: 'ready', options: calls.options } }),
+    usePreview: () => ({
+      state:
+        calls.options === undefined
+          ? { kind: 'loading' }
+          : { kind: 'ready', options: calls.options },
+    }),
     useSiteRefresh: () => undefined,
     useSiteStore: (pick: (value: typeof site) => unknown) => pick(site),
   };
@@ -692,6 +697,126 @@ describe('ProjectPage state', () => {
     await click(buttons('Element tags')[1]!);
     expect(buttons('Tag symbols').every((el) => el.disabled)).toBe(true);
     expect(host.textContent).toContain('Applies while Element tags is on.');
+  });
+
+  const text = (label: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>('button')].find((el) => el.textContent === label)!;
+  const row = (id: string): CategoryAvailability => ({
+    id,
+    inventoryItems: true,
+    sandboxPerks: true,
+    empty: false,
+  });
+
+  it('a first file waits for the category list, starts filled, and says when it is empty', async () => {
+    calls.options = undefined;
+    await open('/exports/pu');
+    await resolveLoad(0, project('pu', 'Project U', 0));
+    expect(host.textContent).toContain('Each file gets its own address for your app to download.');
+    expect(text('Add a file').disabled).toBe(true);
+    calls.options = [row('weapon-trait')];
+    await act(async () => useAuthStore.setState({ user: { ...maintainer } }));
+    await click(text('Add a file'));
+    expect(host.textContent).toContain('1 category, 1 with sandbox perks');
+    const warning = 'No categories ticked: this file will be empty.';
+    expect(host.textContent).not.toContain(warning);
+    for (const label of ['Item hashes', 'Sandbox perk hashes']) {
+      const selector = `input[aria-label="${label}: all of Weapons"]`;
+      await vi.waitFor(async () => {
+        await settle();
+        expect(q(selector)).not.toBeNull();
+      });
+      await act(async () => q<HTMLInputElement>(selector)!.click());
+    }
+    expect(host.textContent).toContain(warning);
+    expect(saveButton()!.getAttribute('aria-disabled')).toBe('false');
+  });
+
+  describe('a save within 30 s of the last one', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+    const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+    const saved = (index: number) => calls.save[index]!.config as ExportConfig;
+    async function refused(id: string, confirmation = false) {
+      await open(`/exports/${id}`);
+      await resolveLoad(0, project(id, 'Cooldown'));
+      await pass(1000);
+      await typeId('first');
+      await key(idField(), 'Enter');
+      await click(saveButton()!);
+      if (confirmation) {
+        await act(async () =>
+          calls.save[0]!.resolve({
+            kind: 'confirmation',
+            details: { kind: 'confirm-retained-deletion', deletions },
+          }),
+        );
+        await click(document.querySelector('[role="dialog"] button:last-child')!);
+      }
+      await act(async () =>
+        calls.save
+          .at(-1)!
+          .resolve({ kind: 'cooldown', message: 'Saved moments ago', retryAfter: 5 }),
+      );
+    }
+
+    it('counts down, takes further edits, and saves the newest state once', async () => {
+      await refused('cool-newest');
+      expect(host.textContent).toContain('Your changes save by themselves in 5 s.');
+      expect(q('#export-file-panel')!.hasAttribute('inert')).toBe(false);
+      await pass(2000);
+      expect(host.textContent).toContain('in 3 s.');
+      const leaving = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(leaving);
+      expect(leaving.defaultPrevented).toBe(true);
+      await typeId('second');
+      await key(idField(), 'Enter');
+      expect(calls.save).toHaveLength(1);
+      await pass(4000);
+      expect(calls.save).toHaveLength(2);
+      expect(saved(1).files[0]!.id).toBe('second');
+      await act(async () =>
+        calls.save[1]!.resolve({
+          kind: 'saved',
+          config: saved(1),
+          revision: 's'.repeat(40),
+          commit: null,
+        }),
+      );
+      await pass(10_000);
+      expect(calls.save).toHaveLength(2);
+      expect(host.textContent).toContain('Saved. The data site rebuilds within minutes.');
+    });
+
+    it('waits for a text field being typed in, then saves what it holds', async () => {
+      await refused('cool-typing');
+      idField().focus();
+      await typeId('sec');
+      await pass(8000);
+      expect(calls.save).toHaveLength(1);
+      expect(host.textContent).toContain('Your changes save when you leave the text field.');
+      await typeId('second');
+      await act(async () => idField().blur());
+      await pass(1000);
+      expect(calls.save).toHaveLength(2);
+      expect(saved(1).files[0]!.id).toBe('second');
+    });
+
+    it('does not save when the edits were undone meanwhile', async () => {
+      await refused('cool-undone');
+      await typeId('a1');
+      await key(idField(), 'Enter');
+      expect(host.textContent).not.toContain('save by themselves');
+      await pass(10_000);
+      expect(calls.save).toHaveLength(1);
+    });
+
+    it('keeps the confirmation the refused save carried', async () => {
+      await refused('cool-confirmed', true);
+      await pass(6000);
+      expect(calls.save).toHaveLength(3);
+      expect(calls.save[2]!.confirmation).toEqual({ confirmDelete: deletions });
+    });
   });
 
   it('F5: Old URLs stay manageable with no active file', async () => {

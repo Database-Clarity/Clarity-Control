@@ -8,7 +8,9 @@ import { SavePanel } from '../../services/save/SavePanel';
 import { combinedDraftBase } from '../../services/save/openReview';
 import { useSaveState } from '../../services/save/state';
 import { useDataStore, type EditorData } from '../../stores/data';
+import { useAuthStore } from '../../stores/auth';
 import { useDraftStore } from '../../stores/drafts';
+import { signedInWithoutRole } from '../auth/permissions';
 import { useOpenConflicts } from '../../stores/conflicts';
 import { Dialog } from '../../ui/Dialog';
 import { itemFor } from './catalog';
@@ -121,8 +123,7 @@ export function DraftsContent({ onClose }: { onClose(): void }) {
     [stale, data, drafts],
   );
   const conflictsOf = useCallback(
-    (key: DraftKey) =>
-      openConflicts.find((conflict) => changeKey(conflict) === key)?.total ?? 0,
+    (key: DraftKey) => openConflicts.find((conflict) => changeKey(conflict) === key)?.total ?? 0,
     [openConflicts],
   );
   const isStale = useCallback((key: DraftKey) => stale.has(String(key)), [stale]);
@@ -223,6 +224,9 @@ export function DraftButton({ iconOnly = false }: { iconOnly?: boolean }) {
   useEffect(() => {
     if (reviewing) setOpen(false);
   }, [reviewing]);
+  // An export partner cannot write drafts; ones left from an earlier role stay in reach.
+  const unused = useAuthStore((state) => signedInWithoutRole(state.user)) && !count && !attention;
+  if (unused) return null;
   const label = `Drafts: ${count} local draft${count === 1 ? '' : 's'}${attention ? ', needs attention' : ''}`;
   return (
     <>
