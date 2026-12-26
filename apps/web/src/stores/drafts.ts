@@ -126,8 +126,8 @@ interface DraftState {
   keepMine(): Promise<void>;
   /** Asks about a tooltip for which this says so, although only the other tab changed it. */
   askAbout(ask: AskAbout): () => void;
-  /** Calls back after a draft is deliberately discarded (not when it is saved or reverted). */
-  onDiscard(listener: (key: DraftKey) => void): () => void;
+  /** Calls back after drafts are deliberately discarded (not when saved or reverted). */
+  onDiscard(listener: (keys: readonly DraftKey[]) => void): () => void;
   /** Runs after a bound account write, before it is considered safely stored. */
   onStored(listener: (owner: string | null, drafts: Drafts) => void): () => void;
   /**
@@ -287,7 +287,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
       if (last === queue) return;
     }
   };
-  const discardListeners = new Set<(key: DraftKey) => void>();
+  const discardListeners = new Set<(keys: readonly DraftKey[]) => void>();
   const storedListeners = new Set<(owner: string | null, drafts: Drafts) => void>();
   // Keep failed snapshots in this tab until their account can retry them. A switch must
   // not turn a failed write into a successful read of an older disk snapshot.
@@ -687,12 +687,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         if (options.requireOwner && owner === null) throw new Error('Sign in to edit these drafts');
         checkKey(key, base.hash);
         const drafts: Drafts = { ...get().drafts };
-        putText(
-          drafts,
-          key,
-          { base, lang, text, author, associations },
-          new Date().toISOString(),
-        );
+        putText(drafts, key, { base, lang, text, author, associations }, new Date().toISOString());
         set({ drafts });
         persist(drafts);
       },
@@ -777,7 +772,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
       },
       discardMany(keys) {
         remove(keys);
-        for (const key of keys) for (const listener of discardListeners) listener(key);
+        for (const listener of discardListeners) listener(keys);
       },
       discardAt(key) {
         remove([key]);

@@ -418,16 +418,19 @@ let beforeChange: Drafts = {};
 useDraftStore.subscribe((state, previous) => {
   if (state.drafts !== previous.drafts) beforeChange = previous.drafts;
 });
-useDraftStore.getState().onDiscard((key) => {
-  const draft = beforeChange[key];
-  const hash = Number(key);
-  const { sessions } = useAiHunks.getState();
-  if (!sessions[hash] || !draft || draft.base.text.en?.text === draft.next.text.en?.text) return;
-  const next = { ...sessions };
-  const kept = sessions[hash].filter(undoneCompletely);
-  if (kept.length) next[hash] = kept;
-  else delete next[hash];
-  useAiHunks.setState({ sessions: next });
+useDraftStore.getState().onDiscard((keys) => {
+  const next = { ...useAiHunks.getState().sessions };
+  let changed = false;
+  for (const key of keys) {
+    const draft = beforeChange[key];
+    const hash = Number(key);
+    if (!next[hash] || !draft || draft.base.text.en?.text === draft.next.text.en?.text) continue;
+    changed = true;
+    const kept = next[hash].filter(undoneCompletely);
+    if (kept.length) next[hash] = kept;
+    else delete next[hash];
+  }
+  if (changed) useAiHunks.setState({ sessions: next });
 });
 
 /** A batch confirmation names the hashes that landed; archive only those with prepared English. */

@@ -47,13 +47,26 @@ it('takes Drafts membership from the loader index and only saved English complet
     text: { en: { text: 'Saved English' } },
     associated: [],
   } as unknown as Tooltip;
-  const items = await draftItems(current);
+  const items = await draftItems(current, {});
   expect(items.map((item) => item.hash)).toEqual([11]);
   const test = queueSources.drafts.done({ data: current, user: null, decisions: {} });
   expect(test(items[0]!, {})).toBe(false);
   expect(test(items[0]!, { 11: { next: current.bundle.tooltips[12]! } } as never)).toBe(false);
   current.bundle.tooltips[11] = { ...current.bundle.tooltips[12]!, hash: 11 };
   expect(test(items[0]!, {})).toBe(true);
+});
+it('drops a first draft that was rejected in Review until a newer one is written', async () => {
+  const current = data();
+  const createdAt = '2026-12-22T10:00:00Z';
+  setEditorDraftFetch(async () =>
+    Response.json({ schemaVersion: 1, hashes: [11, 12], dates: { 11: createdAt } }),
+  );
+  const listed = async (rejected: Record<string, string>) =>
+    (await draftItems(current, rejected)).map(({ hash }) => hash);
+  expect(await listed({ 11: createdAt })).toEqual([12]);
+  expect(await listed({ 11: '2026-12-01T10:00:00Z' })).toEqual([11, 12]);
+  // Without a date in the index nothing tells which draft was rejected.
+  expect(await listed({ 12: createdAt })).toEqual([11, 12]);
 });
 it('lists changed and unresolved links for Compendium parity until the saved link is current', async () => {
   const cell = (plain: string) => ({ plain, runs: [{ text: plain }] });
@@ -184,7 +197,7 @@ it('groups the usable drafts by category when an alias cycle elsewhere breaks th
   };
   current.aliases = { 12: { to: 13, kind: 'name' }, 13: { to: 12, kind: 'name' } };
   setEditorDraftFetch(async () => Response.json({ schemaVersion: 1, hashes: [11, 12, 13] }));
-  const items = await draftItems(current);
+  const items = await draftItems(current, {});
   expect(items.map((item) => item.hash)).toEqual([11]);
   const groups = draftGroups(items, current);
   expect(groups.map((group) => [group.id, group.items.map((item) => item.hash)])).toEqual([
@@ -277,7 +290,7 @@ it('lists draft updates while the saved English is their text and until they are
       updates: [11, 12, 999].map((hash) => ({ hash, basedOnSha, createdAt })),
     }),
   );
-  expect(await draftItems(current)).toEqual([]);
+  expect(await draftItems(current, {})).toEqual([]);
   const items = await draftUpdateItems(current, {});
   expect(items.map((item) => item.hash)).toEqual([11]);
   expect(await draftUpdateItems(current, { 11: createdAt })).toEqual([]);
