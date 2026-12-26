@@ -3,7 +3,7 @@ import { act } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import styles from './AssociationsPanel.module.scss';
 import { AssociationsPanel } from './AssociationsPanel';
@@ -90,12 +90,25 @@ const render = (hash = 10, suspended = false) =>
       </MemoryRouter>,
     ),
   );
-const add = () => host.querySelector<HTMLButtonElement>('[aria-label="Add associated tooltip"]')!;
+const add = () => host.querySelector<HTMLButtonElement>('[aria-label="Add to References"]')!;
+/** Opens the section if it is closed, then the field of References. */
+const openField = async () => {
+  if (!add()) await click(toggleRow());
+  await click(add());
+};
 const toggleRow = () =>
   host.querySelector<HTMLButtonElement>('button[aria-controls]:not([role])') ??
   host.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
 const field = () =>
   host.querySelector<HTMLInputElement>('[aria-label="Search associated tooltips"]')!;
+/** What each group shows, by its heading. */
+const shown = () =>
+  Object.fromEntries(
+    [...host.querySelectorAll('[role="group"]')].map((group) => [
+      document.getElementById(group.getAttribute('aria-labelledby')!)!.textContent,
+      [...group.querySelectorAll('li a, p')].map((entry) => entry.textContent),
+    ]),
+  );
 const options = () => [
   ...document.querySelectorAll<HTMLElement>(
     '[aria-label="Tooltips"][role="listbox"] [role="option"]',
@@ -115,15 +128,16 @@ const enterQuery = (value: string) =>
     field().dispatchEvent(new Event('input', { bubbles: true }));
   });
 
-it('is a compact row: count, the names, and Add; the list opens in place', async () => {
+it('is a compact row: count and names; two groups with their own + open in place', async () => {
   await render();
   expect(host.textContent).toContain('Associated tooltips (2)');
   expect(host.textContent).toContain('Beta · Gamma');
-  expect(host.querySelector('[aria-label="Add associated tooltip"]')).not.toBeNull();
+  expect(add()).toBeNull();
   expect(host.querySelector('ol')).toBeNull();
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click());
-  expect(host.querySelectorAll('ol li')).toHaveLength(2);
+  expect(shown()).toEqual({ 'Builds on': ['None'], References: ['Beta', 'Gamma'] });
   expect(host.querySelector('[aria-label="Remove Beta"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="Add to Builds on"]')).not.toBeNull();
 });
 
 it('keeps the names on one line beside the whole title for a translator too', async () => {
@@ -131,9 +145,12 @@ it('keeps the names on one line beside the whole title for a translator too', as
     useAuthStore.setState({ user: { id: 1, login: 'ann', role: 'translator', languages: ['de'] } }),
   );
   await render();
-  expect(host.querySelector('[aria-label="Add associated tooltip"]')).toBeNull();
   // The names are the part that gives up its room (.names), never the title.
   expect(host.querySelector('.' + styles.names)?.textContent).toBe('Beta · Gamma');
+  // The same two groups, with nothing to press but the links.
+  await click(toggleRow());
+  expect(shown()).toEqual({ 'Builds on': ['None'], References: ['Beta', 'Gamma'] });
+  expect(host.querySelectorAll('[role="group"] button')).toHaveLength(0);
 });
 
 it('edits associations when visiting a tooltip from an open or failed save review', async () => {
@@ -157,7 +174,7 @@ it('expanding the row never opens the picker, also after a collapsed add', async
   await render();
   await click(toggleRow());
   expect(field()).toBeNull();
-  await click(add());
+  await openField();
   expect(field()).not.toBeNull();
   await click(toggleRow());
   expect(field()).toBeNull();
@@ -166,7 +183,7 @@ it('expanding the row never opens the picker, also after a collapsed add', async
   expect(host.querySelectorAll('ol li')).toHaveLength(2);
   expect(field()).toBeNull();
   expect(associationTargetItems).toHaveBeenCalledOnce();
-  await click(add());
+  await openField();
   expect(field()).toBe(document.activeElement);
 });
 
@@ -174,7 +191,7 @@ it('mounts Finder only while Add is available and the picker is shown', async ()
   await render();
   await click(toggleRow());
   expect(associationTargetItems).not.toHaveBeenCalled();
-  await click(add());
+  await openField();
   expect(field()).toBe(document.activeElement);
   expect(associationTargetItems).toHaveBeenCalledOnce();
   await render(20, true);
@@ -184,7 +201,9 @@ it('mounts Finder only while Add is available and the picker is shown', async ()
   // Another tooltip came: the picker was for the first one.
   await render(21, false);
   expect(field()).toBeNull();
-  await click(add());
+  await openField();
+  expect(options()).toHaveLength(0);
+  await press(field(), 'ArrowDown');
   expect(options().map((row) => row.textContent)).toEqual(['Alpha', 'Beta×2']);
   expect(associationTargetItems).toHaveBeenCalledTimes(2);
   await act(async () => useSaveState.setState({ inFlight: true }));
@@ -208,7 +227,7 @@ it('selects an icon row by click or key without changing the route, existing kin
   });
   useDraftStore.setState({ drafts: { 10: { base, next: base } }, updateDraft });
   await render();
-  await click(add());
+  await openField();
   expect(options()).toHaveLength(0); // Self, both selected entries, and the selected alias.
   await enterQuery('99');
   expect(options()).toHaveLength(0);
@@ -218,9 +237,9 @@ it('selects an icon row by click or key without changing the route, existing kin
   await act(() => new Promise<void>((resolve) => afterPaint(resolve)));
   expect(options()[0]?.querySelector('img')?.src).toContain('/delta.png');
   await click(options()[0]);
-  // It was the only match, so the search is done.
+  // The field stays, empty and closed, for the next one.
   expect(field().value).toBe('');
-  expect(options()).toHaveLength(0); // Nothing left in the category it starts on.
+  expect(options()).toHaveLength(0);
   expect(document.activeElement).toBe(field());
   await enterQuery('Echo');
   await press(field(), 'Enter');
@@ -233,6 +252,7 @@ it('selects an icon row by click or key without changing the route, existing kin
   ]);
   expect(host.querySelector('output')?.textContent).toBe('/t/10');
   expect(document.activeElement).toBe(field());
+  await enterQuery('Al');
   await press(field(), 'Escape');
   expect(field().value).toBe('');
   expect(options()).toHaveLength(0);
@@ -243,7 +263,7 @@ it('selects an icon row by click or key without changing the route, existing kin
 
 it('keeps search and catalogue identity through unrelated draft edits and refreshes membership', async () => {
   await render();
-  await click(add());
+  await openField();
   await enterQuery('Gamma');
   expect(options()).toHaveLength(0);
   const base = tip(10, [20, 21]);
@@ -268,7 +288,7 @@ it('keeps search and catalogue identity through unrelated draft edits and refres
 
 it('changes category locally and resets the dropdown on blur', async () => {
   await render();
-  await click(add());
+  await openField();
   const category = host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!;
   await act(async () => category.focus());
   expect(options()).toHaveLength(0);
@@ -288,7 +308,7 @@ it('changes category locally and resets the dropdown on blur', async () => {
 
 it('reaches and activates the portalled scope control by keyboard when matches exist', async () => {
   await render();
-  await click(add());
+  await openField();
   const category = host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!;
   await click(category);
   await click(document.querySelector<HTMLElement>('[role="option"][data-value="d"]')!);
@@ -336,7 +356,7 @@ it('opens on Keywords every time, and leaves the search unfocused on a coarse po
     dispatchEvent: () => false,
   }));
   await render();
-  await click(add());
+  await openField();
   const category = host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!;
   expect(category.dataset.value).toBe('verbs');
   expect(category.textContent).toContain('Keywords');
@@ -346,10 +366,13 @@ it('opens on Keywords every time, and leaves the search unfocused on a coarse po
   expect(category.dataset.value).toBe('d');
   expect(document.activeElement).not.toBe(field());
   await click(toggleRow());
-  await click(add());
+  await openField();
   expect(host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!.dataset.value).toBe(
     'verbs',
   );
+  expect(options()).toHaveLength(0);
+  // The arrow shows the list, and the keyboard stays down.
+  await click(host.querySelector<HTMLButtonElement>('[aria-label="Show the list"]')!);
   expect(options().length).toBeGreaterThan(0);
   await click(options()[0]);
   expect(document.activeElement).not.toBe(field());
@@ -360,7 +383,8 @@ it('closes the picker in the same render as the tooltip changes, and keeps the s
   const updateDraft = vi.fn();
   useDraftStore.setState({ updateDraft });
   await render(20);
-  await click(add());
+  await openField();
+  await press(field(), 'ArrowDown');
   const old = options()[0]!;
   expect(old.textContent).toContain('Alpha');
   // Synchronous: what one commit leaves on screen, before any effect or frame.
@@ -387,7 +411,7 @@ it('closes the picker in the same render as the tooltip changes, and keeps the s
 
 it('does not open again, or take the keyboard, on the next tooltip after Add and one Escape', async () => {
   await render(20);
-  await click(add());
+  await openField();
   await enterQuery('a');
   await press(field(), 'Escape');
   await act(async () => (document.activeElement as HTMLElement).blur());
@@ -400,7 +424,7 @@ it('does not open again, or take the keyboard, on the next tooltip after Add and
 
 it("keeps the picker open while only the same tooltip's draft changes", async () => {
   await render(20);
-  await click(add());
+  await openField();
   await enterQuery('a');
   const base = tip(20);
   const next = {
@@ -412,22 +436,173 @@ it("keeps the picker open while only the same tooltip's draft changes", async ()
   expect(options().length).toBeGreaterThan(0);
 });
 
-it('keeps the search while other matches are left', async () => {
-  const base = tip(10);
-  const updateDraft = vi.fn((_base: Tooltip, update: (tooltip: Tooltip) => Tooltip) => {
-    const next = update(useDraftStore.getState().drafts[10]?.next ?? base);
-    useDraftStore.setState({ drafts: { 10: { base, next } } });
-  });
-  useDraftStore.setState({ drafts: { 10: { base, next: base } }, updateDraft });
+it('opens no list by itself, and keeps an empty closed field for the next one in that group', async () => {
+  useRealDrafts();
   await render();
+  await click(toggleRow());
+  const builds = host.querySelector<HTMLButtonElement>('[aria-label="Add to Builds on"]')!;
+  await click(builds);
+  expect(field()).toBe(document.activeElement);
+  expect(options()).toHaveLength(0);
+  // Nothing to add yet, and a press in the field asks for nothing.
+  await press(field(), 'Enter');
+  await click(field());
+  expect(options()).toHaveLength(0);
+  for (const name of ['Delta', 'Echo']) {
+    await enterQuery(name);
+    expect(options()).toHaveLength(1);
+    await press(field(), 'Enter');
+    expect(field().value).toBe('');
+    expect(field()).toBe(document.activeElement);
+    expect(options()).toHaveLength(0);
+  }
+  expect(shown()).toEqual({ 'Builds on': ['Delta', 'Echo'], References: ['Beta', 'Gamma'] });
+  // The other group's + takes the field with it.
   await click(add());
-  await enterQuery('ta');
-  const names = () => options().map((row) => row.textContent!.split(' · ')[0]);
-  expect(names()).toEqual(['Beta×2', 'DeltaD']);
-  await click(options()[0]!);
-  expect(field().value).toBe('ta');
-  expect(names()).toEqual(['DeltaD']);
-  await click(options()[0]!);
-  expect(field().value).toBe('');
-  expect(options().map((row) => row.textContent)).toEqual(['Gamma']);
+  expect(host.querySelectorAll('[aria-label="Search associated tooltips"]')).toHaveLength(1);
+  expect(builds.getAttribute('aria-expanded')).toBe('false');
+  // Escape on the picker beside the field closes it too.
+  await press(host.querySelector<HTMLElement>('[aria-label="Category"]')!, 'Escape');
+  expect(field()).toBeNull();
+  expect(document.activeElement).toBe(add());
+});
+
+/** Edits go to the draft store as they do in the app. */
+function useRealDrafts() {
+  useDraftStore.setState({
+    updateDraft: (base, update) => {
+      const next = update(useDraftStore.getState().drafts[base.hash]?.next ?? base);
+      useDraftStore.setState({ drafts: { [base.hash]: { base, next } } });
+    },
+  });
+}
+const stored = () =>
+  useDraftStore.getState().drafts[10]?.next.associated.map(({ hash, kind }) => `${hash} ${kind}`);
+const handle = (name: string) =>
+  host.querySelector<HTMLButtonElement>(`[aria-label="Move ${name}"]`)!;
+const alt = (element: Element, key: string) =>
+  act(
+    async () =>
+      void element.dispatchEvent(
+        new KeyboardEvent('keydown', { key, altKey: true, bubbles: true, cancelable: true }),
+      ),
+  );
+const says = () => host.querySelector('[role="group"] ~ [role="status"]')?.textContent;
+
+it('moves a row with Alt+arrows, also across the groups, and keeps the focus on it', async () => {
+  useRealDrafts();
+  await render();
+  await click(toggleRow());
+  handle('Gamma').focus();
+  await alt(document.activeElement!, 'ArrowUp');
+  expect(stored()).toEqual(['21 related', '20 related']);
+  expect(document.activeElement).toBe(handle('Gamma'));
+  expect(says()).toBe('Gamma: References, 1 of 2');
+  await alt(document.activeElement!, 'ArrowUp');
+  expect(stored()).toEqual(['21 key-context', '20 related']);
+  expect(shown()).toEqual({ 'Builds on': ['Gamma'], References: ['Beta'] });
+  expect(document.activeElement).toBe(handle('Gamma'));
+  expect(says()).toBe('Gamma: Builds on, 1 of 1');
+  // The end of the list: nothing happens.
+  await alt(document.activeElement!, 'ArrowUp');
+  expect(stored()).toEqual(['21 key-context', '20 related']);
+});
+
+it('offers the moves in the menu of the handle', async () => {
+  useRealDrafts();
+  await render();
+  await click(toggleRow());
+  await click(handle('Beta'));
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  expect(items().map((item) => item.firstChild!.textContent)).toEqual([
+    'Move up',
+    'Move down',
+    'Move to Builds on',
+    'Remove',
+  ]);
+  expect(document.activeElement).toBe(items()[0]);
+  await press(items()[0], 'ArrowUp');
+  expect(document.activeElement).toBe(items()[3]);
+  await press(items()[3], 'Escape');
+  expect(items()).toHaveLength(0);
+  expect(document.activeElement).toBe(handle('Beta'));
+  await click(handle('Beta'));
+  await click(items()[2]);
+  expect(stored()).toEqual(['20 key-context', '21 related']);
+  expect(document.activeElement).toBe(handle('Beta'));
+  await click(handle('Beta'));
+  await click(items()[3]);
+  expect(stored()).toEqual(['21 related']);
+});
+
+describe('dragging', () => {
+  const line = 30;
+  const heading = 20;
+  beforeEach(async () => {
+    // Boxes as the styles draw them: headings and one-line rows, without the drag's own transforms.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const list = [...host.querySelectorAll('[data-group-head], [data-group] p, li')];
+      const height = (element: Element) =>
+        element.hasAttribute('data-group-head') ? heading : line;
+      const top = list.slice(0, Math.max(0, list.indexOf(this))).reduce((y, e) => y + height(e), 0);
+      return {
+        top,
+        bottom: top + height(this),
+        height: height(this),
+        left: 0,
+        right: 200,
+      } as DOMRect;
+    });
+    useRealDrafts();
+    await render();
+    await click(toggleRow());
+  });
+  afterEach(() => vi.restoreAllMocks());
+  const pointer = (target: EventTarget, type: string, clientY: number) =>
+    act(async () => {
+      const event = new MouseEvent(type, { clientY, button: 0, bubbles: true, cancelable: true });
+      Object.assign(event, { pointerId: 1, isPrimary: true, pointerType: 'mouse' });
+      target.dispatchEvent(event);
+    });
+  // Builds on: 0, None: 20, References: 50, Beta: 70, Gamma: 100.
+
+  it('drops a row between others, and in the empty group', async () => {
+    await pointer(handle('Gamma'), 'pointerdown', 110);
+    await pointer(window, 'pointermove', 80);
+    expect(host.querySelector<HTMLElement>('[data-association="20"]')!.style.transform).toBe(
+      'translateY(30px)',
+    );
+    expect(stored()).toBeUndefined();
+    await pointer(window, 'pointerup', 80);
+    expect(stored()).toEqual(['21 related', '20 related']);
+    expect(host.querySelector('[style*="transform"]')).toBeNull();
+    // The click a drag leaves behind opens no menu.
+    await act(
+      async () =>
+        void handle('Gamma').dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true })),
+    );
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await pointer(handle('Beta'), 'pointerdown', 110);
+    await pointer(window, 'pointermove', 25);
+    await pointer(window, 'pointerup', 25);
+    expect(stored()).toEqual(['21 related', '20 key-context']);
+    expect(shown()).toEqual({ 'Builds on': ['Beta'], References: ['Gamma'] });
+  });
+
+  it.each(['Escape', 'pointercancel', 'lostpointercapture'])(
+    'puts the row back on %s',
+    async (end) => {
+      await pointer(handle('Gamma'), 'pointerdown', 110);
+      await pointer(window, 'pointermove', 25);
+      expect(host.querySelector('[style*="transform"]')).not.toBeNull();
+      if (end === 'Escape') await press(handle('Gamma'), 'Escape');
+      else await pointer(window, end, 25);
+      expect(host.querySelector('[style*="transform"]')).toBeNull();
+      await pointer(window, 'pointerup', 25);
+      expect(stored()).toBeUndefined();
+      expect(toggleRow().getAttribute('aria-expanded')).toBe('true');
+    },
+  );
 });

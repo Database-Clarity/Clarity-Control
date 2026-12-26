@@ -181,7 +181,7 @@ describe('SaveController save submission', () => {
       visitSaveTooltip();
     });
     await click('section[aria-label="Associations for 123"] button[aria-expanded]');
-    await click('[aria-label="Remove 9"]');
+    await click('[aria-label="Remove Tooltip 9"]');
     expect(review().changes[0].next.associated).toEqual(next.associated);
     await click('[data-drafts-review]');
     expect(review().changes[0].next.associated).toEqual(next.associated.slice(1));
@@ -193,7 +193,7 @@ describe('SaveController save submission', () => {
     expect(primary().textContent).toBe('Retry');
 
     await act(async () => visitSaveTooltip());
-    await click('[aria-label="Remove 10"]');
+    await click('[aria-label="Remove Tooltip 10"]');
     expect(mocks.save).toHaveBeenCalledTimes(1);
     await click('[data-drafts-review]');
     expect(review().changes[0].next.associated).toEqual([]);
