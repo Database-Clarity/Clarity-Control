@@ -2,7 +2,7 @@
  * Review changes → Drafts: every draft agents wrote, to accept or reject in one sitting. The left
  * column lists them (DraftsList); the main column shows the open one (`?view=drafts&draft=<hash>`).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   manifestSourceChanged,
@@ -40,8 +40,9 @@ export { DraftsList } from './DraftsList';
 
 const count = new Intl.NumberFormat('en');
 
+// Memoised: Review's page redraws often while it reads ahead for Saved.
 /** The header line: what waits, what is accepted, Refresh, and Save for the accepted ones. */
-export function DraftsHeader() {
+export const DraftsHeader = memo(function DraftsHeader() {
   const { rows, stateOf } = useDraftsView();
   const loading = useDraftReview((state) => state.loading);
   const load = useDraftReview((state) => state.load);
@@ -84,9 +85,9 @@ export function DraftsHeader() {
       </span>
     </>
   );
-}
+});
 
-export function DraftsMain({ phone = false }: { phone?: boolean }) {
+export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: boolean }) {
   const view = useDraftsView();
   const { data, rows, matching, shown, current, stateOf, open, setFilter } = view;
   const load = useDraftReview((state) => state.load);
@@ -371,7 +372,7 @@ export function DraftsMain({ phone = false }: { phone?: boolean }) {
       </footer>
     </>
   );
-}
+});
 
 function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own: boolean }) {
   const { draft, hash } = row;

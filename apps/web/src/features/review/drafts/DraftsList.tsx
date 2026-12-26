@@ -136,7 +136,7 @@ function Header({ group, onToggle }: { group: Group; onToggle(id: string): void 
 }
 
 /** The left column (and the phone's list sheet) of Drafts: filters over the grouped rows. */
-export function DraftsList() {
+export const DraftsList = memo(function DraftsList() {
   const view = useDraftsView();
   const { data, rows, matching, shown, current, filter, stateOf, setFilter } = view;
   const collapsed = useDraftReview((state) => state.collapsed);
@@ -332,7 +332,7 @@ export function DraftsList() {
       )}
     </div>
   );
-}
+});
 
 /** "Accept all 46": every waiting row the filter shows, except the ones that ask for a decision. */
 function AcceptAll({
