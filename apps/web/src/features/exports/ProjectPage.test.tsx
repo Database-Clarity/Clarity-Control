@@ -811,6 +811,45 @@ describe('ProjectPage state', () => {
       expect(calls.save).toHaveLength(1);
     });
 
+    it('waits again when the server refuses the automatic save too', async () => {
+      await refused('cool-twice');
+      await pass(6000);
+      expect(calls.save).toHaveLength(2);
+      await act(async () =>
+        calls.save[1]!.resolve({ kind: 'cooldown', message: 'Saved moments ago', retryAfter: 4 }),
+      );
+      expect(host.textContent).toContain('in 4 s.');
+      await pass(5000);
+      expect(calls.save).toHaveLength(3);
+      expect(saved(2).files[0]!.id).toBe('first');
+    });
+
+    it('does not send an edit that needs fixing; the person saves after the fix', async () => {
+      calls.options = [];
+      const id = 'cool-invalid';
+      const loaded = project(id, id);
+      const file = { ...newStyleFile('a1', 'markdown'), uid: uid(1) };
+      file.format.symbols.arc = { mode: 'replace', text: 'A' };
+      loaded.config.files = [file];
+      await open(`/exports/${id}`);
+      await resolveLoad(0, loaded);
+      await pass(1000);
+      const glyph = () => q<HTMLInputElement>('input[aria-label="Arc: Replace with"]')!;
+      await typeInput(glyph(), 'B');
+      await click(saveButton()!);
+      await act(async () =>
+        calls.save[0]!.resolve({ kind: 'cooldown', message: 'Saved moments ago', retryAfter: 5 }),
+      );
+      await typeInput(glyph(), 'x'.repeat(200));
+      expect(host.textContent).toContain('One field needs fixing');
+      await pass(8000);
+      expect(calls.save).toHaveLength(1);
+      await typeInput(glyph(), 'C');
+      expect(saveButton()!.getAttribute('aria-disabled')).toBe('false');
+      await click(saveButton()!);
+      expect(calls.save).toHaveLength(2);
+    });
+
     it('keeps the confirmation the refused save carried', async () => {
       await refused('cool-confirmed', true);
       await pass(6000);
