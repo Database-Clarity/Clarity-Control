@@ -352,9 +352,9 @@ function weaponOwnerIds(data: FinderCatalog): Map<string, number> {
 
 const commonOwners = new WeakMap<readonly Item[], boolean>();
 /**
- * Every entry of a list is owned by the same two or more items (Exotic Class Items: each perk is
- * on all three class items), so a per-row "shared perk" mark would say nothing. Data-driven: a
- * list whose owners differ keeps the mark.
+ * Every entry of a list is owned by the same two or more items, so a per-row "shared perk" mark
+ * would say nothing. Data-driven: a list whose owners differ keeps the mark (Exotic Class Items:
+ * 30 of the 36 perks belong to one class item, 6 to all three).
  */
 export function sharesAllOwners(items: readonly Item[]): boolean {
   const cached = commonOwners.get(items);
