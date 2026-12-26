@@ -611,7 +611,7 @@ describe('show filter', () => {
 });
 
 
-describe('shipped precomputed census (157 to review, 1,533 matched, 272 not needed; 2026-11-23 refresh)', () => {
+describe('shipped precomputed census (154 to review, 271 not needed, the rest saved; 2026-12-26 refresh)', () => {
   it('reproduces the design counts', () => {
     const file = new URL('./precomputed.v1.json', import.meta.url);
     const { nodes, root } = JSON.parse(readFileSync(file, 'utf8')) as {
@@ -635,24 +635,16 @@ describe('shipped precomputed census (157 to review, 1,533 matched, 272 not need
       shared: new Map(),
       approvedChanged: () => false,
     });
-    expect(rows).toHaveLength(1962);
+    expect(rows).toHaveLength(425);
     const counts = queueCounts(rows);
-    expect(counts).toMatchObject({ open: 157, matched: 1533, notNeeded: 272, decided: 0 });
-    expect(rows.find((row) => row.hash === 3291013836)).toMatchObject({
-      name: 'Amplified',
-      kind: 'matched',
-    });
-    expect(rows.find((row) => row.hash === 2724747993)).toMatchObject({
-      name: 'Threadling',
-      kind: 'matched',
-    });
+    expect(counts).toMatchObject({ open: 154, matched: 0, notNeeded: 271, decided: 0 });
     const byKind = Object.fromEntries(
       [...new Set(rows.map((row) => row.kind))].map((kind) => [
         kind,
         rows.filter((row) => row.kind === kind).length,
       ]),
     );
-    expect(byKind).toMatchObject({ proposal: 8, candidates: 11, none: 138 });
+    expect(byKind).toMatchObject({ proposal: 4, candidates: 13, none: 137 });
   });
 });
 });
@@ -2032,6 +2024,102 @@ it('ignores exact names in tabs that cannot hold the keyword', () => {
   expect(f.decide()).toMatchObject({
     ruleId: 'sole-compendium-candidate',
     link: { gid: f.arc.gid },
+  });
+});
+
+
+describe('exactNameElsewhere', () => {
+  // The sheet's rows of November 2026, when both links were confirmed the wrong way round.
+  const harvest = { gid: '1907852650', tab: 'Void', name: 'Harvest', section: 'Fragments', row: 21 };
+  const grim = { gid: '1088259962', tab: 'Stasis', name: 'Grim Harvest', section: 'Aspect', row: 59 };
+  type Place = typeof harvest;
+  /** Decides `name`, with `learned` holding the category's only sample. */
+  function decide(categoryId: string, name: string, learned: Place, others: Place[], pick?: Place) {
+    const f = guidedFixture();
+    const row = ({ name, section, row }: Place) => ({
+      rowIndex: row,
+      name,
+      nameNorm: name.toLowerCase(),
+      section,
+      anchor: { row, col: 1 },
+      cell: { plain: `About ${name}`, runs: [{ text: `About ${name}` }] },
+    });
+    const sample = { ...learned, name: 'Owner Sample', row: 5 };
+    f.source.tabs = [learned, ...others].map((place) => ({
+      gid: place.gid,
+      name: place.tab,
+      rows: place === learned ? [row(sample), row(place)] : [row(place)],
+    }));
+    f.editor.items = Object.fromEntries(
+      [sample.name, name].map((name, i) => [
+        100 + i,
+        { ...f.editor.items[100 + i], name, categoryId },
+      ]),
+    );
+    const fingerprint = sourceFingerprint(f.source.tabs);
+    const baseline = `synthetic|${fingerprint}`;
+    const entries = reviewQueue(f.editor, f.source, {}, emptyProgress(), fingerprint);
+    const proposals = new Map(entries.map((e) => [e.hash, proposalFor(e.base, f.editor, f.source)]));
+    if (others.length > 1) {
+      const tab = f.source.tabs.find((tab) => tab.gid === pick?.gid);
+      proposals.set(101, { match: tab && { tab, row: tab.rows[0] }, candidates: [] });
+    }
+    const [category] = reviewCategories(entries, f.editor, proposals, false, false, f.source);
+    const [tab] = f.source.tabs;
+    const reference = sampleReference(
+      category.entries.find((e) => e.hash === 100)!,
+      category.id,
+      baseline,
+      '',
+      'accepted',
+      { tab, row: tab.rows[0] },
+      f.source,
+    );
+    const { id, rule } = category;
+    const record = { id, name: category.name, rule, active: true, count: 2, hashes: [100, 101] };
+    const document = {
+      ...f.document,
+      baseline,
+      categories: { [id]: { ...record, comment: '', references: { 100: reference } } },
+    };
+    return guidedDecisions(document, [category], proposals, f.source, baseline, f.scope)[0]
+      .entries.find((entry) => entry.hash === 101);
+  }
+  const suggests = (place: Place, ruleId = 'uncovered-element-tab') => ({
+    action: 'link',
+    confidence: 'medium',
+    ruleId,
+    link: { gid: place.gid, rowKey: place.name },
+  });
+
+  it('suggests Stasis "Grim Harvest", not the similar Void "Harvest"', () => {
+    expect(decide('subclass-aspect', 'Grim Harvest', harvest, [grim])).toMatchObject(
+      suggests(grim),
+    );
+  });
+
+  it('suggests Void "Harvest" for Echo of Harvest, not the similar Stasis "Grim Harvest"', () => {
+    expect(decide('subclass-fragment', 'Echo of Harvest', grim, [harvest])).toMatchObject(
+      suggests(harvest),
+    );
+  });
+
+  it('still suggests a similar name when no row has the exact one', () => {
+    const other = { ...grim, name: 'Unrelated' };
+    expect(decide('subclass-aspect', 'Grim Harvest', harvest, [other])).toMatchObject(
+      suggests(harvest, 'separated-fuzzy-name'),
+    );
+  });
+
+  it('takes the row the resolver chose of several exact ones, and none without a choice', () => {
+    const strand = { ...grim, gid: '1870531554', tab: 'Strand' };
+    const rows = [grim, strand];
+    expect(decide('subclass-aspect', 'Grim Harvest', harvest, rows, strand)).toMatchObject(
+      suggests(strand),
+    );
+    const open = decide('subclass-aspect', 'Grim Harvest', harvest, rows);
+    expect(open).toMatchObject({ action: 'owner', confidence: 'unresolved' });
+    expect(open?.link).toBeUndefined();
   });
 });
 

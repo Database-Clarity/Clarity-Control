@@ -798,6 +798,50 @@ export function* guidedDecisionSteps(
                 : separated
                   ? ranked[0]
                   : typo;
+      // A similar name never wins over a row of another allowed tab with exactly this name
+      // (Grim Harvest was offered "Harvest"). Always a suggestion: the learned tabs lack it.
+      const named =
+        best && ranking
+          ? source.tabs
+              .filter((tab) => configuredTabs.has(tab.gid) && !tabs.has(tab.gid))
+              .flatMap((tab) =>
+                tab.rows
+                  .filter((row) => {
+                    const { first, full } = rowNameFacts(row.name);
+                    return names.has(full) || names.has(first);
+                  })
+                  .map((row) => ({ tab, row })),
+              )
+          : [];
+      if (named.length) {
+        const resolved = proposals.get(hash)?.match;
+        const chosen =
+          named.length === 1
+            ? named[0]
+            : named.find(
+                ({ tab, row }) =>
+                  resolved &&
+                  !resolved.parts &&
+                  resolved.tab.gid === tab.gid &&
+                  resolved.row.rowIndex === row.rowIndex &&
+                  resolved.row.anchor?.col === row.anchor?.col,
+              );
+        const link = chosen && stableSelection(chosen, source);
+        if (!link)
+          return {
+            ...result,
+            reason: `${named.length} rows outside the learned tabs have exactly this name, and none resolves uniquely; no similar name offered.`,
+          };
+        return {
+          ...result,
+          action: 'link',
+          confidence: 'medium',
+          link,
+          ruleId: 'uncovered-element-tab',
+          references: support,
+          reason: `Exact name in uncovered tab ${chosen.tab.name}, row ${chosen.row.rowIndex}, instead of a similar name in a learned tab; confirm tab convention.`,
+        };
+      }
       // An exact or token choice reports its own score.
       if (best && !ranking) scored(best);
       if (!best) {
