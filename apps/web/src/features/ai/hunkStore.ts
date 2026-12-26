@@ -106,10 +106,24 @@ const archived = new Set<number>();
 
 /** A new reply became hunks: its run waits here until Save (or a full Reject) archives it. */
 export function startProposal(hash: number, started: ProposalStarted): void {
+  startProposals([[hash, started]]);
+}
+
+/** The same for many tooltips in one step. */
+export function startProposals(
+  all: readonly (readonly [hash: number, started: ProposalStarted])[],
+): void {
+  const sessions = { ...useAiHunks.getState().sessions };
+  for (const [hash, started] of all)
+    sessions[hash] = [...(sessions[hash] ?? []), newSession(hash, started)];
+  useAiHunks.setState({ sessions });
+}
+
+function newSession(hash: number, started: ProposalStarted): ProposalSession {
   const changes: Record<number, ProposalChange> = {};
   for (const change of started.changes)
     changes[change.id] = { old: change.old, new: change.new, note: '' };
-  const session: ProposalSession = {
+  return {
     run: nextRun++,
     hash,
     model: started.model,
@@ -119,10 +133,15 @@ export function startProposal(hash: number, started: ProposalStarted): void {
     changes,
     ...(started.stored ? { stored: started.stored } : {}),
   };
-  const { sessions } = useAiHunks.getState();
-  useAiHunks.setState({
-    sessions: { ...sessions, [hash]: [...(sessions[hash] ?? []), session] },
-  });
+}
+
+/** The changes of a stored draft that was started here before, undefined when it was not. */
+export function storedDraftChanges(hash: number, createdAt: string): number[] | undefined {
+  const session = useAiHunks
+    .getState()
+    .sessions[hash]?.filter(({ stored }) => stored?.createdAt === createdAt)
+    .at(-1);
+  return session && Object.keys(session.changes).map(Number);
 }
 
 const clampNote = (note: string) => note.slice(0, aiNoteLimit);

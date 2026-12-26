@@ -1,12 +1,14 @@
-import { tooltipSchema, type CompendiumData } from '@clarity/core';
+import { tooltipSchema, type CompendiumCell, type CompendiumData } from '@clarity/core';
 import { z } from 'zod';
+import { blobSha } from '../features/ai/styleGuide';
 
 /**
  * Agent-written drafts ("Load draft"): first drafts for empty tooltips, and updates for tooltips
  * that already have text. They live on the `editor-drafts` branch of Live-Clarity-Database (no
  * workflow runs there): `index.json` lists the hashes that have a draft, and `drafts/<hash>.json`
  * holds one draft. The editor reads the index once per session, after the workspace is ready, and
- * a draft only when its tooltip stays open. Nothing here writes; a loaded draft is a local edit.
+ * a draft only when its tooltip stays open. Review's Drafts view reads every draft at once from
+ * `all.json`, a copy of the single files. Nothing here writes; a loaded draft is a local edit.
  * The format is documented in apps/web/README.md ("Draft loader").
  */
 const source =
@@ -18,6 +20,8 @@ export const editorDraftIndexSchema = z.object({
   schemaVersion: z.literal(1),
   /** Empty tooltips with a first draft. */
   hashes: z.array(hashSchema).max(20000),
+  /** The `createdAt` of each first draft by hash: which draft a rejection was about. */
+  dates: z.record(z.string().regex(/^\d+$/), z.string().datetime({ offset: true })).optional(),
   /** Tooltips with text that have a draft update (tabs from before updates ignore the field). */
   updates: z
     .array(
@@ -76,6 +80,9 @@ export const editorDraftSchema = editorDraftFields.refine(
       : mismatchNote !== undefined && styleGuideSha !== undefined && english !== basedOn,
 );
 
+/** `all.json`: a copy of every single file. Each entry is checked on its own when it is used. */
+const allDraftsSchema = z.object({ schemaVersion: z.literal(1), drafts: z.array(z.unknown()) });
+
 type Fetcher = (path: string) => Promise<Response>;
 const network: Fetcher = (path) =>
   fetch(`${source}/${path}`, { credentials: 'omit', cache: 'no-cache' });
@@ -84,17 +91,26 @@ let index: Promise<ReadonlySet<number>> | undefined;
 let known: ReadonlySet<number> | undefined;
 export type DraftUpdates = ReadonlyMap<number, { basedOnSha: string; createdAt: string }>;
 let updates: DraftUpdates = new Map();
+let dates: Readonly<Record<string, string>> = {};
+/** The index could not be read; without a branch or a draft it is only empty. */
+let indexFailed = false;
 const drafts = new Map<number, Promise<EditorDraft | null>>();
 const arrived = new Map<number, EditorDraft>();
 
 /** Tests and browser fixtures supply their own files; `undefined` restores the network. */
 export function setEditorDraftFetch(next: Fetcher | undefined) {
   fetcher = next ?? network;
-  index = undefined;
   known = undefined;
   updates = new Map();
-  drafts.clear();
+  dates = {};
+  forgetEditorDrafts();
   arrived.clear();
+}
+
+/** The next request reads the index and the drafts again; until then the known ones stay. */
+export function forgetEditorDrafts() {
+  index = undefined;
+  drafts.clear();
 }
 
 /**
@@ -107,11 +123,14 @@ export function editorDraftIndex(): Promise<ReadonlySet<number>> {
       const response = await fetcher('index.json');
       const found = response.ok
         ? editorDraftIndexSchema.parse(await response.json())
-        : { hashes: [], updates: undefined };
+        : { hashes: [], updates: undefined, dates: undefined };
+      indexFailed = !response.ok;
       updates = new Map(found.updates?.map(({ hash, ...update }) => [hash, update]));
+      dates = found.dates ?? {};
       known = new Set(found.hashes);
     } catch {
-      known = new Set<number>();
+      indexFailed = true;
+      known ??= new Set<number>();
     }
     return known;
   })();
@@ -122,6 +141,9 @@ export function editorDraftIndex(): Promise<ReadonlySet<number>> {
 export function knownDraftIndex() {
   return known;
 }
+
+/** When a tooltip's first draft was written, if the index says so. */
+export const knownDraftDate = (hash: number): string | undefined => dates[hash];
 
 /** One tooltip's draft if it has already arrived and is the one the index lists (no request). */
 export function knownDraft(hash: number): EditorDraft | undefined {
@@ -163,6 +185,83 @@ export function editorDraft(hash: number): Promise<EditorDraft | null> {
   return found;
 }
 
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+/** Runs `each` over `items` in short slices, so that a long list never holds up the page. */
+export async function inSlices<T>(items: Iterable<T>, each: (item: T) => void): Promise<void> {
+  let until = performance.now() + 12;
+  for (const item of items) {
+    if (performance.now() > until) {
+      await nextTask();
+      until = performance.now() + 12;
+    }
+    each(item);
+  }
+}
+
+/** Whether a draft is the very one the index lists. */
+async function isListed(draft: EditorDraft): Promise<boolean> {
+  if (!isDraftUpdate(draft))
+    return known!.has(draft.hash) && (dates[draft.hash] ?? draft.createdAt) === draft.createdAt;
+  const listed = updates.get(draft.hash);
+  return (
+    listed?.createdAt === draft.createdAt &&
+    listed.basedOnSha === (await blobSha(new TextEncoder().encode(draft.basedOn)))
+  );
+}
+
+const singleRequests = 6;
+/**
+ * Every draft the index lists: from `all.json`, and from its single file where that copy is missing
+ * or another draft. `unread` are the listed ones that could not be read. Fails without the index.
+ */
+export async function allEditorDrafts(): Promise<{
+  drafts: ReadonlyMap<number, EditorDraft>;
+  unread: readonly number[];
+}> {
+  const hashes = await editorDraftIndex();
+  if (indexFailed) {
+    index = undefined; // The next request asks again.
+    throw new Error('The list of drafts could not be loaded');
+  }
+  const copies: EditorDraft[] = [];
+  try {
+    const response = await fetcher('all.json');
+    if (response.ok)
+      await inSlices(allDraftsSchema.parse(await response.json()).drafts, (entry) => {
+        const parsed = editorDraftSchema.safeParse(entry);
+        if (parsed.success) copies.push(parsed.data);
+      });
+  } catch {
+    // The single files are the source: they are all read instead.
+  }
+  const found = new Map<number, EditorDraft>();
+  const listed = await Promise.all(copies.map(isListed));
+  copies.forEach((draft, at) => listed[at] && found.set(draft.hash, draft));
+  const missing = [...new Set([...hashes, ...updates.keys()])].filter((hash) => !found.has(hash));
+  const unread: number[] = [];
+  const left = [...missing];
+  const readNext = async () => {
+    for (let hash = left.pop(); hash !== undefined; hash = left.pop()) {
+      let draft = await editorDraft(hash);
+      if (draft && !(await isListed(draft))) {
+        // Read earlier in this session, and replaced since.
+        drafts.delete(hash);
+        draft = await editorDraft(hash);
+      }
+      // One that is newer than the index is a draft all the same.
+      if (draft && isDraftUpdate(draft) === updates.has(hash)) found.set(hash, draft);
+      else unread.push(hash);
+    }
+  };
+  await Promise.all(Array.from({ length: singleRequests }, readNext));
+  // The editor offers these without another request.
+  for (const [hash, draft] of found) {
+    arrived.set(hash, draft);
+    drafts.set(hash, Promise.resolve(draft));
+  }
+  return { drafts: found, unread };
+}
+
 /** `C12` -> { row: 12, col: 2 } (rows 1-based, columns 0-based, as in the Compendium grid). */
 function cellAddress(a1: string) {
   const match = /^([A-Z]+)(\d+)$/.exec(a1);
@@ -178,9 +277,19 @@ function cellAddress(a1: string) {
  * newlines. Undefined when the tab or every cell of the range is gone.
  */
 export function rangeText(data: CompendiumData, gid: string, range: string): string | undefined {
+  const cells = rangeCells(data, gid, range);
+  return cells?.length ? cells.map(({ plain }) => plain).join('\n') : undefined;
+}
+
+/** The cells `rangeText` reads. */
+export function rangeCells(
+  data: CompendiumData,
+  gid: string,
+  range: string,
+): CompendiumCell[] | undefined {
   const sheet = data.tabs.find((tab) => tab.gid === gid);
   if (!sheet?.grid) return undefined;
-  const parts: string[] = [];
+  const parts: CompendiumCell[] = [];
   for (const region of range.split(', ')) {
     const [from, to = from] = region.split(':').map(cellAddress);
     if (!from || !to) return undefined;
@@ -195,10 +304,10 @@ export function rangeText(data: CompendiumData, gid: string, range: string): str
             cell.cell.plain.trim(),
         )
         .sort((a, b) => a.row - b.row || a.col - b.col)
-        .map((cell) => cell.cell.plain),
+        .map(({ cell }) => cell),
     );
   }
-  return parts.length ? parts.join('\n') : undefined;
+  return parts;
 }
 
 const normalised = (text: string) => text.replace(/\s+/g, ' ').trim();
