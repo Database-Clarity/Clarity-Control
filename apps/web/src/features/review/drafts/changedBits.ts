@@ -23,7 +23,9 @@ export interface ChangedBit {
 
 const leadWords = 3;
 
-const spanText = (spans: readonly DiffSpan[]) => spans.map(({ text }) => text ?? '').join('');
+/** An arrow is an icon without text, and "1s → 0.5s" means nothing without it. */
+const spanText = (spans: readonly DiffSpan[]) =>
+  spans.map(({ text, classNames }) => text ?? (classNames?.includes('arrow') ? '→' : '')).join('');
 function lineText(line: DiffLine | undefined): string {
   if (!line) return '';
   if (line.table)
@@ -81,6 +83,10 @@ export function changedBits(before: string, after: string, globals: MarkupGlobal
   const base = renderedBits(before, after, variantGlobals(reachable, false));
   const enhanced = renderedBits(before, after, variantGlobals(reachable, true))
     .filter((bit) => !base.some((known) => same(known, bit)))
-    .map((bit) => ({ ...bit, enhanced: true as const }));
+    .map((bit) => {
+      // The words around it stand right before already: the row then has room for both values.
+      const told = base.some(({ lead, tail }) => lead === bit.lead && tail === bit.tail);
+      return { ...bit, ...(told && { lead: '', tail: '' }), enhanced: true as const };
+    });
   return [...base, ...enhanced];
 }

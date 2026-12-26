@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LoaderFunctionArgs } from 'react-router-dom';
 import { initialReviewParams, reviewRoute } from './route';
+import { reviewSubview, reviewSubviews, subviewParams } from './subview';
 import { preparedPending, type PendingTooltip } from './model';
 import { getPushedVersion } from '../../services/history';
 import { useAuthStore } from '../../stores/auth';
@@ -16,6 +17,18 @@ vi.mock('./model', async (original) => ({
   ...(await original<typeof import('./model')>()),
   preparedPending: vi.fn(),
 }));
+
+it('offers Drafts to the people who can load a draft in the editor', () => {
+  const views = (role: string | null) =>
+    reviewSubviews(role && ({ id: 1, login: 'x', role } as never));
+  for (const role of ['maintainer', 'editor']) expect(views(role)).toContain('drafts');
+  for (const role of ['trial', 'translator', null]) expect(views(role)).not.toContain('drafts');
+  const params = new URLSearchParams('view=drafts&draft=5&hash=7&batch=b');
+  expect(reviewSubview(params, { id: 1, login: 'x', role: 'editor' } as never)).toBe('drafts');
+  expect(reviewSubview(params, { id: 1, login: 'x', role: 'trial' } as never)).toBe('saved');
+  // Each view keeps its own place in the address.
+  expect(String(subviewParams(params, 'saved'))).toBe('draft=5&hash=7&batch=b');
+});
 
 let previousUser = useAuthStore.getState().user;
 let previousData = useDataStore.getState().data;
