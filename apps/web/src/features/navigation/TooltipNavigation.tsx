@@ -1521,7 +1521,8 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         trigger: { left: trigger.left, right: trigger.right, top, bottom: trigger.bottom },
         area,
         width: Math.max(trigger.width, 30 * rem, selectionWidth.current() * rem),
-        height: Math.min(cap, (list.current?.scrollHeight ?? 0) + 2),
+        // Room for the longest list, not for these rows: typing must not move it to the other side.
+        height: cap,
         gap: 2,
       });
       applyPlacement(popup, { ...placed, maxHeight: Math.min(placed.maxHeight, cap) });
