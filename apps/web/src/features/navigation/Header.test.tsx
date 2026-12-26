@@ -721,3 +721,21 @@ describe('identity menu', () => {
     expect(load).toHaveBeenCalled();
   });
 });
+
+it('offers an export partner neither Worklists nor Drafts, except drafts already here', async () => {
+  const offered = () =>
+    [...host.querySelectorAll('button')]
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '')
+      .filter((label) => /^(Worklists|Drafts)/.test(label));
+  await mount(person(null, { projects: ['dim'] }), '/exports');
+  expect(offered()).toEqual([]);
+  await act(async () =>
+    useDraftStore.setState({
+      drafts: { 1: { base: tooltip(1, 'a'), next: tooltip(1, 'b') } } as never,
+    }),
+  );
+  expect(offered()).toEqual(['Drafts: 1 local draft']);
+  await act(async () => useDraftStore.setState({ drafts: {} }));
+  await mount(person('translator'));
+  expect(offered()).toEqual(['Worklists', 'Drafts: 0 local drafts']);
+});

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { errorMessage } from '../../services/http';
 import { useAuthStore } from '../../stores/auth';
+import { useDataStore } from '../../stores/data';
 import { PaneDivider } from '../../ui/PaneDivider';
 import { usePaneDivider } from '../../ui/usePaneDivider';
 import { useMedia } from '../../ui/useMedia';
@@ -22,6 +23,7 @@ import { KeptUrlConfirm } from './KeptUrlConfirm';
 import { ConfigPanel, RetainedSection } from './ConfigPanel';
 import {
   addFile,
+  everyCategory,
   fileKey,
   fromConfig,
   isDirty,
@@ -37,6 +39,12 @@ import styles from './Exports.module.scss';
 
 /** Phones and 768 get one column with tabs (spec section 8). */
 export const narrowQuery = '(max-width: 899px)';
+
+const formatDocs = 'https://data.d2clarity.com/reference/';
+
+/** Whether the person is in one of the config's text fields (a half-typed id must not be saved). */
+const typingInConfig = () =>
+  !!document.activeElement?.matches('#export-file-panel input:not([type="checkbox"])');
 
 /**
  * Unsaved edits per account and project for this session, so leaving the page and coming back
@@ -82,7 +90,8 @@ type SaveState =
   | { kind: 'saved' }
   | Extract<SaveOutcome, { kind: 'confirmation' }>
   | { kind: 'conflict'; message: string }
-  | { kind: 'cooldown'; until: number; message: string }
+  /** Refused as too soon after the last save: the page saves by itself at `until`. */
+  | { kind: 'cooldown'; until: number; confirmation?: ExportSaveConfirmation }
   | { kind: 'refused'; message: string; details?: unknown };
 
 export function ProjectPage() {
@@ -169,7 +178,7 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
   );
   // A save's reply (from this page instance or an earlier one of the same scope).
   const finishSave = useCallback(
-    async (pending: Promise<SaveOutcome>) => {
+    async (pending: Promise<SaveOutcome>, confirmation?: ExportSaveConfirmation) => {
       // Reads still on their way predate this save: their replies must not replace its result.
       loads.current += 1;
       setSave({ kind: 'saving' });
@@ -193,7 +202,7 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
         setSave({
           kind: 'cooldown',
           until: Date.now() + outcome.retryAfter * 1000,
-          message: outcome.message,
+          confirmation,
         });
         setNow(Date.now());
         return;
@@ -221,16 +230,6 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, []);
 
-  // Cooldown countdown (429): Save comes back by itself when the wait is over.
-  useEffect(() => {
-    if (save.kind !== 'cooldown') return;
-    const timer = window.setInterval(() => {
-      setNow(Date.now());
-      if (Date.now() >= save.until) setSave({ kind: 'idle' });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [save]);
-
   const files = state?.config.files ?? [];
   const fileParam = params.get('file');
   // The URL names the file by id (none: the first file). When the named id is gone because the
@@ -250,7 +249,8 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
     shown.current = { key, index };
   }, [key, index]);
   const view = narrow && params.get('view') === 'preview' ? 'preview' : 'config';
-  const previewState = usePreview(!!file);
+  // Also without a file: the engine's category list fills the first one.
+  const previewState = usePreview();
   const options =
     previewState.state.kind === 'ready'
       ? previewState.state.options
@@ -298,6 +298,15 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
   const invalid = validation && !validation.success ? validation.error.issues : null;
   const slots = files.length + (state?.config.retained?.length ?? 0);
   const canAdd = files.length < configLimits.files && slots < configLimits.urlSlots;
+  const catalog = useDataStore((data) => data.data?.categories);
+  const categoriesLoading = options === undefined;
+  /** Adds a file with every category ticked and returns its id. */
+  const add = () => {
+    if (!state || options === undefined) return null;
+    const next = addFile(state, 'structured', everyCategory(options, catalog));
+    setState(next);
+    return next.config.files.at(-1)!.id;
+  };
 
   // The config is read-only while a save is on its way, so no edit can land between the request
   // and its reply (the reply's config replaces the page's).
@@ -313,6 +322,20 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
       return;
     void finishSave(startSave(scope, id, state));
   };
+
+  // The wait after a save that came too soon (429): the page counts down, then saves the newest
+  // edits. A save makes the config read-only, so it waits for a text field still being typed in.
+  useEffect(() => {
+    if (save.kind !== 'cooldown') return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [save]);
+  useEffect(() => {
+    if (save.kind !== 'cooldown' || now < save.until) return;
+    if (!state || !dirty || invalid) setSave({ kind: 'idle' });
+    else if (!typingInConfig())
+      void finishSave(startSave(scope, id, state, save.confirmation), save.confirmation);
+  }, [now, save, state, dirty, invalid, finishSave, scope, id]);
 
   const loadingSkeleton = useSkeletonVisible(!state, 'Loading project…', true);
   if (loaded.kind === 'error' && !state)
@@ -337,7 +360,8 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
   if (!state || loadingSkeleton)
     return <LoadingSkeleton label="Loading project…" shape="page" visible={loadingSkeleton} />;
 
-  const cooling = save.kind === 'cooldown' ? Math.max(0, Math.ceil((save.until - now) / 1000)) : 0;
+  const waiting = save.kind === 'cooldown' && dirty && !invalid;
+  const cooling = waiting ? Math.max(0, Math.ceil((save.until - now) / 1000)) : 0;
   const shownLang = file ? shownLanguage(file, language) : null;
   const perLanguage = !!file && 'data' in file && file.data.languageFiles === 'perLanguage';
   const path = file ? urlFor(id, file, shownLang) : null;
@@ -382,24 +406,28 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
         <button
           type="button"
           className={styles.addFile}
-          disabled={!canAdd || saving}
+          disabled={!canAdd || saving || categoriesLoading}
           title={
             canAdd
-              ? 'Add a file'
+              ? categoriesLoading
+                ? 'Loading categories…'
+                : 'Add a file'
               : files.length >= configLimits.files
                 ? `At most ${configLimits.files} files per project`
                 : `At most ${configLimits.urlSlots} URLs per project, old URLs included`
           }
           onClick={() => {
-            const next = addFile(state);
-            setState(next);
-            setParam('file', next.config.files.at(-1)!.id);
+            const added = add();
+            if (added) setParam('file', added);
           }}
         >
           + File
         </button>
       </div>
       <div className={styles.headerActions}>
+        <a href={formatDocs} target="_blank" rel="noreferrer" className={styles.docsLink}>
+          Format documentation ↗
+        </a>
         {path && file && (
           <FileBuildStatus
             manifest={manifest}
@@ -431,6 +459,7 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
             onConfirm={() =>
               void finishSave(
                 startSave(scope, id, state, { confirmDelete: save.details.deletions }),
+                { confirmDelete: save.details.deletions },
               )
             }
           />
@@ -458,9 +487,11 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
         ))}{' '}
         Check the changes and save again.
       </p>
-    ) : save.kind === 'cooldown' ? (
+    ) : waiting ? (
       <p role="status" className={styles.banner} data-tone="warn">
-        {save.message.replace(/\d+ s$/, `${cooling} s`)}
+        {cooling
+          ? `The last save was moments ago. Your changes save by themselves in ${cooling} s.`
+          : 'Your changes save when you leave the text field.'}
       </p>
     ) : save.kind === 'refused' ? (
       <p role="alert" className={styles.banner} data-tone="bad">
@@ -497,7 +528,7 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
     ) : (
       // Old URLs stay manageable with no file left (an expired one can free a slot).
       <div className={styles.config}>
-        <EmptyProject canAdd={canAdd && !saving} onAdd={() => setState(addFile(state))} />
+        <EmptyProject canAdd={canAdd && !saving} loading={categoriesLoading} onAdd={add} />
         <RetainedSection state={state} maintainer={maintainer} projectId={id} update={setState} />
       </div>
     );
@@ -582,11 +613,25 @@ function ProjectView({ id, scope }: { id: string; scope: string }) {
 const inertWhile = (on: boolean) =>
   (on ? { inert: '', 'aria-busy': true } : {}) as Record<string, unknown>;
 
-function EmptyProject({ canAdd, onAdd }: { canAdd: boolean; onAdd(): void }) {
+function EmptyProject({
+  canAdd,
+  loading,
+  onAdd,
+}: {
+  canAdd: boolean;
+  loading: boolean;
+  onAdd(): void;
+}) {
   return (
     <div className={styles.emptyProject}>
-      <p>This project has no files yet. A file is one URL partners download.</p>
-      <button type="button" className={styles.button} onClick={onAdd} disabled={!canAdd}>
+      <p>This project has no files yet. Each file gets its own address for your app to download.</p>
+      <button
+        type="button"
+        className={styles.button}
+        onClick={onAdd}
+        disabled={!canAdd || loading}
+        title={loading ? 'Loading categories…' : undefined}
+      >
         Add a file
       </button>
     </div>
