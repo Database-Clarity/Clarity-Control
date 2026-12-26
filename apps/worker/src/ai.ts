@@ -32,10 +32,14 @@ const rowId = /^[0-9a-f]{32}$/;
  * StardustD2; change it only with an owner decision.
  */
 export const ARCHIVE_OWNER_GITHUB_ID = 117_818_418;
-/** Archive caps (spec 13 Q2): 8 KB of UTF-8 per text, 500 characters per note, 200 rows a day. */
+/**
+ * Archive caps (spec 13 Q2): 8 KB of UTF-8 per text, 500 characters per note, and 2,000 rows a day,
+ * which holds every waiting draft decided in one day. Each insert counts the rows of its day, so
+ * the reads grow with the square: about 2 million for a full day, of D1's 5 million free ones.
+ */
 export const proposalTextLimit = 8 * 1024;
 export const proposalNoteLimit = 500;
-export const proposalDayLimit = 200;
+export const proposalDayLimit = 2_000;
 const proposalBodyLimit = 64 * 1024;
 
 // --- grants -------------------------------------------------------------------------------

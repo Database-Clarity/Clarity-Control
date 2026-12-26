@@ -252,7 +252,7 @@ export interface DraftStorage {
 const unownedKey = 'tooltips';
 export const userDraftKey = (userId: string) => `${unownedKey}:user:${userId}`;
 
-function openDatabase(): Promise<IDBDatabase> {
+export function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('clarity-editor-v2', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('drafts');
