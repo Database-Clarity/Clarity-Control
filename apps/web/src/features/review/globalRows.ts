@@ -27,10 +27,8 @@ export const isFolded = ({
   translationOnly,
 }: Pick<PendingTooltip, 'markerOnly' | 'translationOnly'>) => markerOnly || !!translationOnly;
 
-export const routedRow = <T extends PendingTooltip>(
-  rows: readonly T[],
-  routed: string,
-): T | undefined => rows.find((row) => String(rowKey(row)) === routed);
+export const routedRow = <T extends PendingTooltip>(rows: readonly T[], routed: string): T | undefined =>
+  rows.find((row) => String(rowKey(row)) === routed);
 
 export const publishedOf = (entry: PendingTooltip, byHash: Parameters<typeof publishedFor>[0]) =>
   entry.lane

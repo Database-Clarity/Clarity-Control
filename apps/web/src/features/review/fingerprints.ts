@@ -60,12 +60,7 @@ export function prepareFingerprintWorker(): void {
 const noAliases: Aliases = {};
 async function digest(tooltip: Tooltip, aliases: Aliases): Promise<FingerprintDigest> {
   const hash = await publishableHash(tooltip, aliases);
-  return {
-    hash,
-    bare: incomingAliases(tooltip.hash, aliases).length
-      ? await publishableHash(tooltip, noAliases)
-      : hash,
-  };
+  return { hash, bare: incomingAliases(tooltip.hash, aliases).length ? await publishableHash(tooltip, noAliases) : hash };
 }
 
 function batch(tooltips: Tooltip[], aliases: Aliases): Promise<FingerprintDigest[]> {

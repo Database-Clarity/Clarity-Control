@@ -139,11 +139,9 @@ export async function publishReviewed(
       entries.map(({ tooltip }) => tooltip.hash),
       expected,
     );
-    useReviewQueue
-      .getState()
-      .removePublished(
-        entries.filter(({ tooltip }) => result.pushed[tooltip.hash] === expected[tooltip.hash]),
-      );
+    useReviewQueue.getState().removePublished(
+      entries.filter(({ tooltip }) => result.pushed[tooltip.hash] === expected[tooltip.hash]),
+    );
     useReviewSession.setState((state) => ({
       acknowledgments: {
         ...state.acknowledgments,

@@ -604,15 +604,11 @@ it('shows tooltips with the published globals, whatever is pending', async () =>
 });
 
 it('checks a row again when only a global it uses was saved', async () => {
-  const definition = (body: string) =>
-    state([row(ids.fresh, 'variables', 'Fresh', 'new', null, body)]);
+  const definition = (body: string) => state([row(ids.fresh, 'variables', 'Fresh', 'new', null, body)]);
   const data = await definition('Brand new');
   const other = await definition('Other words');
   // Saving a global leaves every tooltip as it was.
-  const globals = {
-    ...other.bundle.globals!,
-    entries: structuredClone(other.bundle.globals!.entries),
-  };
+  const globals = { ...other.bundle.globals!, entries: structuredClone(other.bundle.globals!.entries) };
   globals.entries[1]!.definitions.en!.body = 'Other words';
   const saved: EditorData = {
     ...data,
