@@ -33,11 +33,14 @@ import type {
   WorklistIndexEntry,
 } from '../../../../../packages/core/src/worklists';
 import styles from './WorklistsMenu.module.scss';
-import { canSeeWorklist } from '../auth/permissions';
+import { canSeeWorklist, signedInWithoutRole } from '../auth/permissions';
 import type { TrialGroup } from './trialChanges';
 
 /** `iconOnly`: the phone header, where the tooltip's name needs the room. */
 export function WorklistsMenu({ iconOnly = false }: { iconOnly?: boolean }) {
+  // The Worker keeps worklists for role holders only, so an export partner is not offered them.
+  const refused = useAuthStore((state) => signedInWithoutRole(state.user));
+  if (refused) return null;
   return (
     <Popover
       label="Worklists"
@@ -77,7 +80,7 @@ export function AddToWorklist({
   label?: ReactNode;
 }) {
   const user = useAuthStore((state) => state.user);
-  if (!user || !items.length) return null;
+  if (!user?.role || !items.length) return null;
   return (
     <Popover
       label="Add to worklist"
