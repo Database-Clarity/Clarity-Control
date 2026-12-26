@@ -50,6 +50,8 @@ export { pickerEntries, searchEntries } from './feedbackFinderCatalog';
 interface Row extends Entry {
   id: string;
   context: string;
+  /** The category of a row whose context names its weapon or activity. */
+  under?: string;
 }
 
 async function loadFinder() {
@@ -127,8 +129,8 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
   const groups: PickerSection[] = section?.groups
     ? [{ options: [{ id: '', label: section.allLabel! }, ...section.groups] }]
     : [];
-  const rows = useMemo(() => {
-    if (!open || !catalog) return [];
+  const { rows, reach } = useMemo((): { rows: Row[]; reach?: 'group' | 'categories' } => {
+    if (!open || !catalog) return { rows: [] };
     const adapt = (row: ProjectedRow, sectionName: string, groupId = ''): Row => {
       const entry = catalog.entries.get(row.hash)!;
       const name = row.name ?? entry.name;
@@ -144,19 +146,34 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
         key: [fold(name), entry.key, fold(context), String(row.hash)].join(' '),
       };
     };
-    let scoped: Row[];
-    if (group) {
-      scoped = group.rows.map((row) => adapt(row, group.label, group.id));
-    } else {
-      scoped = (section ? [section] : catalog.sections).flatMap((item) => [
-        ...(item.rows ?? []).map((row) => adapt(row, section ? '' : item.label)),
+    const within = (own: typeof section, only: typeof group): Row[] => {
+      if (only) return only.rows.map((row) => adapt(row, only.label, only.id));
+      return (own ? [own] : catalog.sections).flatMap((item) => [
+        ...(item.rows ?? []).map((row) => adapt(row, own ? '' : item.label)),
         ...(item.groups ?? []).flatMap(({ id, label, rows }) =>
-          rows.map((row) => adapt(row, label, id)),
+          rows.map((row) => ({ ...adapt(row, label, id), under: item.label })),
         ),
       ]);
+    };
+    if (!query.trim()) return { rows: within(section, group) };
+    const own = searchEntries(within(section, group), query);
+    if (own.length || !section) return { rows: own };
+    // Nothing where the search looked: the whole category, then every category.
+    if (group) {
+      const whole = searchEntries(within(section, undefined), query);
+      if (whole.length) return { rows: whole, reach: 'group' };
     }
-    return query.trim() ? searchEntries(scoped, query) : scoped;
+    const everywhere = searchEntries(within(undefined, undefined), query).map((row) =>
+      row.under ? { ...row, context: `${row.context} · ${row.under}` } : row,
+    );
+    return { rows: everywhere, reach: everywhere.length ? 'categories' : undefined };
   }, [open, catalog, section, group, query]);
+  const searched = reach === 'group' ? [group?.label] : [group?.label, section?.label];
+  const reachNote =
+    reach &&
+    `Nothing in ${searched.filter(Boolean).join(' or ')}. From ${
+      reach === 'group' ? section?.allLabel?.toLowerCase() : 'all categories'
+    }:`;
   const recent = recentItems().flatMap((hash) => catalog?.entries.get(hash) ?? []);
   const target = (hash: number) => {
     const next = new URLSearchParams({ lang });
@@ -265,7 +282,8 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
   };
   useFinderPopupWidth(root, open && !phone, `${scope}:${!query.trim()}`, () =>
     finderRowsWidth(
-      rows,
+      // Rows from outside the scope come while typing, which never changes the width.
+      reach ? [] : rows,
       (row) => row.name.length,
       (row) => row.context.length,
     ),
@@ -296,7 +314,7 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
         stacked={false}
         global={false}
         name={row.name}
-        allCategories={!section}
+        allCategories={!section || reach === 'categories'}
         enhanced={false}
         tail={row.context}
         onActive={setActive}
@@ -338,6 +356,7 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
       />
       {open && (
         <div className={finder.popup} data-variant={variant}>
+          {reachNote && <p className={finder.reach}>{reachNote}</p>}
           <FinderListbox
             listRef={list}
             id={listId}
@@ -356,7 +375,7 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
           </FinderListbox>
           <FinderHint list={list} activeId={rows[active] && optionId(rows[active])} />
           {!rows.length && <p className={finder.empty}>No tooltips match “{query.trim()}”.</p>}
-          {group && query.trim() && (
+          {group && rows.length > 0 && !reach && query.trim() && (
             <button
               type="button"
               className={finder.widen}
@@ -370,7 +389,7 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
               Search {section?.allLabel?.toLowerCase()}
             </button>
           )}
-          {section && query.trim() && (
+          {section && rows.length > 0 && reach !== 'categories' && query.trim() && (
             <button
               type="button"
               className={finder.widen}
@@ -387,7 +406,9 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
         </div>
       )}
       <span role="status" className="sr-only">
-        {open ? `${rows.length} tooltip${rows.length === 1 ? '' : 's'}` : ''}
+        {open
+          ? `${reachNote ? `${reachNote} ` : ''}${rows.length} tooltip${rows.length === 1 ? '' : 's'}`
+          : ''}
       </span>
     </div>
   );

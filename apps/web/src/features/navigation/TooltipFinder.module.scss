@@ -433,6 +433,15 @@
   }
 }
 
+.reach {
+  flex: none;
+  margin: 0;
+  padding: 0.25rem 0.625rem;
+  color: var(--text2);
+  font-size: 0.75rem;
+  border-bottom: 1px solid var(--hair);
+}
+
 .widen {
   @include controls.button;
   flex: none;

@@ -819,16 +819,13 @@ describe('tooltip finder combobox', () => {
     expect(route()).toBe('/t/11?lang=de');
   });
 
-  it('says why a search is empty and widens to every category on request', async () => {
+  it('shows the matches of every category when its own has none', async () => {
     await mount();
     await open();
     await type('rifle');
-    expect(options()).toHaveLength(0);
-    expect(host.textContent).toContain('No tooltips match “rifle” in Armor.');
-    const widen = [...host.querySelectorAll('button')].find(
-      (b) => b.textContent === 'Search all categories',
-    )!;
-    await act(async () => widen.click());
+    expect(host.querySelector('p')!.textContent).toBe('Nothing in Armor. From all categories:');
+    expect(host.textContent).not.toContain('Search all categories');
+    expect(picker(host, 'Category')!.dataset.value).toBe('armor');
     expect(options().map((o) => o.textContent)).toEqual([
       expect.stringContaining('Delta rifle'),
       expect.stringContaining('Epsilon rifle'),
@@ -841,12 +838,28 @@ describe('tooltip finder combobox', () => {
     expect(picker(host, 'Category')!.dataset.value).toBe('weapons');
   });
 
-  it('Enter on an empty result searches all categories instead of doing nothing', async () => {
+  it('goes back to its own category as soon as the words match there, or are gone', async () => {
+    await mount();
+    await open();
+    await type('rifle');
+    expect(options()).toHaveLength(2);
+    await type('helm');
+    expect(host.querySelector('p')).toBeNull();
+    expect(options().every((o) => o.textContent!.includes('helm'))).toBe(true);
+    await type('rifle');
+    await type('');
+    expect(host.querySelector('p')).toBeNull();
+    expect(options()).toHaveLength(3);
+    // Nothing anywhere: only then does it say so.
+    await type('zzz');
+    expect(options()).toHaveLength(0);
+    expect(host.querySelector('p')!.textContent).toBe('No tooltips match “zzz”. Clear');
+  });
+
+  it('Enter takes the marked row of a wider result', async () => {
     await mount();
     await open();
     await type('epsilon');
-    expect(options()).toHaveLength(0);
-    await press('Enter');
     expect(options()).toHaveLength(1);
     await press('Enter');
     expect(route()).toBe('/t/21?lang=de');
