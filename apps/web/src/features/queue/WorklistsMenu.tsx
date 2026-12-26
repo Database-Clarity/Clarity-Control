@@ -515,7 +515,7 @@ export function DraftWorklists({
   useEffect(() => {
     if (!data) return;
     let live = true;
-    void Promise.all([draftItems(data), draftUpdateItems(data, rejected)]).then(
+    void Promise.all([draftItems(data, rejected), draftUpdateItems(data, rejected)]).then(
       ([first, updates]) => {
         if (!live) return;
         setDrafts([

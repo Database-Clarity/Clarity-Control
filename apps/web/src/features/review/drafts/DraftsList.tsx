@@ -387,7 +387,7 @@ function AcceptAll({
             {takes.length > 0 ? (
               <button type="button" disabled={locked} onClick={() => setAsked(about)}>
                 Accept all {count.format(takes.length)}
-                {left > 0 && `, not ${count.format(left)}`}
+                {left > 0 && ` (${count.format(left)} left out)`}
               </button>
             ) : (
               leaves

@@ -1,6 +1,6 @@
 import { resolveAlias, resolveCompendiumLink, type CompendiumData } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
-import { editorDraftIndex, knownDraftUpdates } from '../../services/editorDrafts';
+import { editorDraftIndex, knownDraftDate, knownDraftUpdates } from '../../services/editorDrafts';
 import { blobSha } from '../ai/styleGuide';
 import {
   canonicalHash,
@@ -56,13 +56,19 @@ function editorPathSafe(hash: number, data: EditorData) {
     return `/t/${hash}`;
   }
 }
-export async function draftItems(data: EditorData): Promise<QueueItem[]> {
+/** Empty tooltips with a first draft, except the ones this account rejected in Review. */
+export async function draftItems(
+  data: EditorData,
+  rejected: Record<string, string>,
+): Promise<QueueItem[]> {
   const hashes = await editorDraftIndex();
   return savedItems(
     [...hashes]
       .filter(
         (hash) =>
-          worklistAvailable(hash, data) && !data.bundle.tooltips[hash]?.text.en?.text.trim(),
+          worklistAvailable(hash, data) &&
+          !data.bundle.tooltips[hash]?.text.en?.text.trim() &&
+          (!rejected[hash] || rejected[hash] !== knownDraftDate(hash)),
       )
       .map((hash) => ({
         hash,

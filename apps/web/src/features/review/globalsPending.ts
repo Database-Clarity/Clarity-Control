@@ -296,7 +296,12 @@ export function publishedCell(
   selected?: ReadonlySet<number>,
 ): { text: string; language: Lang } {
   const text = exportedText(tooltip, lang);
-  if (!data?.bundle.globalsPending || !tooltip || tooltip.hash < 0 || tooltip.hash === showcaseTooltipHash)
+  if (
+    !data?.bundle.globalsPending ||
+    !tooltip ||
+    tooltip.hash < 0 ||
+    tooltip.hash === showcaseTooltipHash
+  )
     return { text, language: lang };
   const { options } = reviewImportOptions(data, side, selected);
   try {

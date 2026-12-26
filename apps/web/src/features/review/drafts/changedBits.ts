@@ -34,15 +34,19 @@ function lineText(line: DiffLine | undefined): string {
 }
 
 const words = (text: string) => text.trim().split(/\s+/).filter(Boolean);
+/** The words right before a change; a list's bullet is none. */
+const leadOf = (text: string) =>
+  words(text)
+    .slice(-leadWords)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word))
+    .join(' ');
 
 function lineBits(before: string, after: string): ChangedBit[] {
   const parts = diffWords(before, after);
   const bits: ChangedBit[] = [];
   for (let at = 0; at < parts.length; at++) {
     if (parts[at]!.kind === 'equal') continue;
-    const lead = words(parts[at - 1]?.text ?? '')
-      .slice(-leadWords)
-      .join(' ');
+    const lead = leadOf(parts[at - 1]?.text ?? '');
     let removed = '';
     let added = '';
     // Changes with nothing but a space between them read as one.

@@ -114,14 +114,11 @@
 }
 
 .body {
-  display: -webkit-box;
-  overflow: hidden;
+  display: block;
   font-size: 0.75rem;
   line-height: 1rem;
   overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  line-clamp: 4;
+  white-space: normal;
 
   del {
     @include marks.del-mark;
@@ -132,11 +129,16 @@
   }
 }
 
-.changed {
-  display: block;
+// Two lines each at most, so both always show; the open draft has all of it.
+.changed,
+.why {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .why {
-  display: block;
   color: var(--text2);
 }
