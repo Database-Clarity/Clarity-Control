@@ -91,8 +91,11 @@ export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: 
   const settle = current && String(current.hash) !== named ? current.hash : undefined;
   const asked = useRef<number>();
   useEffect(() => {
-    if (settle !== undefined && asked.current === undefined) open(settle);
     if (asked.current !== undefined && String(asked.current) === named) asked.current = undefined;
+    if (settle === undefined || asked.current !== undefined) return;
+    // Not between two letters typed in Find: the address would lose the second one.
+    const timer = window.setTimeout(() => open(settle), 200);
+    return () => window.clearTimeout(timer);
   });
   /** Until the address follows, another press belongs to the row that was asked for. */
   const show = (hash: number) => {

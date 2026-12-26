@@ -32,12 +32,18 @@ const button = (label: RegExp) => {
   if (!found) throw new Error(`No button ${label}: ${host.textContent}`);
   return found;
 };
-const click = (label: RegExp) => act(async () => button(label).click());
+/** An address change is there only after the route's loader. */
+const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+const click = (label: RegExp) =>
+  act(async () => {
+    button(label).click();
+    await pause();
+  });
 const press = (key: string) =>
-  act(
-    async () =>
-      void document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })),
-  );
+  act(async () => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    await pause();
+  });
 const title = () => host.querySelector('h2')?.textContent;
 const counts = () => host.querySelector('p')!.textContent;
 const param = (name: string) => new URLSearchParams(router.state.location.search).get(name);
@@ -66,6 +72,9 @@ async function open(url = '/review?view=drafts') {
     [
       {
         path: '/review',
+        // As on the site, where the address follows only after the route's loader.
+        loader: () => new Promise((resolve) => setTimeout(resolve, 5, null)),
+        HydrateFallback: () => null,
         element: (
           <>
             <DraftsHeader />
@@ -84,10 +93,14 @@ async function open(url = '/review?view=drafts') {
 /** Lets React and the pending requests run before each look. */
 const waitFor = (check: () => void) =>
   vi.waitFor(async () => {
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 10))));
     check();
   });
-const settled = () => waitFor(() => expect(title()).toBeTruthy());
+const settled = () =>
+  waitFor(() => {
+    expect(title()).toBeTruthy();
+    expect(param('draft')).toBeTruthy();
+  });
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -188,6 +201,22 @@ it('offers no "Accept all" for rows that need a call', async () => {
   await settled();
   expect(host.textContent).not.toContain('Accept all');
   expect(host.textContent).toContain('2 need your call');
+});
+it('keeps every letter typed fast in Find, also when the open draft changes with it', async () => {
+  await open('/review?view=drafts');
+  await settled();
+  const find = host.querySelector<HTMLInputElement>('input[type=search]')!;
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  for (const letter of '9039') {
+    await act(async () => {
+      set.call(find, find.value + letter);
+      find.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 3))));
+  }
+  expect(find.value).toBe('9039');
+  await waitFor(() => expect(param('draft')).toBe('90392189'));
+  expect(param('draftFind')).toBe('9039');
 });
 it('opens the editor instead of accepting over an own unsaved edit', async () => {
   const hash = 2674202880;

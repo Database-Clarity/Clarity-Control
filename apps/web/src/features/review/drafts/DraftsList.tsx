@@ -196,6 +196,16 @@ export const DraftsList = memo(function DraftsList() {
     },
     [closeSheet],
   );
+  // The address follows a moment later, so the box shows what was typed until it is left.
+  const [typed, setTyped] = useState<string>();
+  const find = (query: string) => {
+    setTyped(query);
+    setFilter({ query });
+  };
+  const clear = () => {
+    setTyped(undefined);
+    setFilter({ query: '', group: '', category: '' });
+  };
   const skeleton = useDelayed(rows === null && !error);
   if (!rows || !data)
     return (
@@ -227,17 +237,18 @@ export const DraftsList = memo(function DraftsList() {
                 data-review-find
                 aria-label="Find draft"
                 placeholder="Find draft"
-                value={filter.query}
-                onChange={(event) => setFilter({ query: event.target.value })}
+                value={typed ?? filter.query}
+                onChange={(event) => find(event.target.value)}
+                onBlur={() => setTyped(undefined)}
                 onKeyDown={(event) => {
-                  if (event.key !== 'Escape' || !filter.query) return;
+                  if (event.key !== 'Escape' || !(typed ?? filter.query)) return;
                   // Clear Find before Escape can dismiss the phone's list sheet.
                   event.preventDefault();
                   event.stopPropagation();
-                  setFilter({ query: '' });
+                  find('');
                 }}
               />
-              {!filter.query && (
+              {!(typed ?? filter.query) && (
                 <kbd aria-hidden="true" className={queue.findKey}>
                   /
                 </kbd>
@@ -309,10 +320,7 @@ export const DraftsList = memo(function DraftsList() {
           ) : (
             <p className={queue.empty}>
               No draft matches.
-              <button
-                type="button"
-                onClick={() => setFilter({ query: '', group: '', category: '' })}
-              >
+              <button type="button" onClick={clear}>
                 Clear filters
               </button>
             </p>
