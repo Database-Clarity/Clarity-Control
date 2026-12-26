@@ -103,10 +103,11 @@ const options = () => [
 ];
 const click = (element: HTMLElement) => act(async () => element.click());
 const press = (element: HTMLElement, key: string, shiftKey = false) =>
-  act(async () =>
-    void element.dispatchEvent(
-      new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }),
-    ),
+  act(
+    async () =>
+      void element.dispatchEvent(
+        new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }),
+      ),
   );
 const enterQuery = (value: string) =>
   act(async () => {
@@ -346,9 +347,9 @@ it('opens on Keywords every time, and leaves the search unfocused on a coarse po
   expect(document.activeElement).not.toBe(field());
   await click(toggleRow());
   await click(add());
-  expect(
-    host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!.dataset.value,
-  ).toBe('verbs');
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="Category"]')!.dataset.value).toBe(
+    'verbs',
+  );
   expect(options().length).toBeGreaterThan(0);
   await click(options()[0]);
   expect(document.activeElement).not.toBe(field());

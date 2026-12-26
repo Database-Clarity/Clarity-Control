@@ -68,6 +68,22 @@ export function FinderField({
   );
 }
 
+/** The arrow at the end of a field whose list does not open by itself. */
+export function FinderListButton({ open, onToggle }: { open: boolean; onToggle(): void }) {
+  const label = open ? 'Hide the list' : 'Show the list';
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={styles.listButton}
+      aria-label={label}
+      title={label}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onToggle}
+    />
+  );
+}
+
 export function FinderListbox({
   listRef,
   count,

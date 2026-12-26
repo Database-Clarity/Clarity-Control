@@ -109,6 +109,7 @@ import {
   FinderFrame,
   FinderHint,
   FinderListbox,
+  FinderListButton,
   FinderOptionView,
   FinderVirtualRows,
 } from './FinderView';
@@ -516,7 +517,7 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   const targets = selection?.targets;
   const hasKeywordTargets = Boolean(targets?.some((item) => item.categoryId === 'verbs'));
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(selecting);
+  const [open, setOpen] = useState(false);
   const [selectionScope, setSelectionScope] = useState({
     category: selecting && hasKeywordTargets ? 'verbs' : '',
     group: 'all',
@@ -1344,8 +1345,8 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     if (!row) return;
     if (selection) {
       selection.onSelect(row.hash);
-      // The last match is taken: the search is done. Others left keep it.
-      if (rows.every((entry) => entry.hash === row.hash)) setQuery('');
+      // The field stays for the next one, empty and with its list closed.
+      restore();
       // Desktop returns to the search; a touch screen keeps the keyboard down after a choice.
       focusOnOpen(field.current, undefined, { preventScroll: true });
       return;
@@ -1400,10 +1401,9 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
     }
     if (!open) {
       if (selecting) {
-        if (['Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
-          event.preventDefault();
-          setOpen(true);
-        }
+        // Enter adds; on an empty field there is nothing to add yet.
+        if (['Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)) event.preventDefault();
+        if (event.key === 'ArrowDown') setOpen(true);
         return;
       }
       const paging =
@@ -1878,7 +1878,17 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
       <FinderField
         icon={selecting ? undefined : currentIcon}
         indicator={
-          selecting ? undefined : (
+          selecting ? (
+            <FinderListButton
+              open={open}
+              onToggle={() => {
+                if (open) restore();
+                else setOpen(true);
+                // On a touch screen the list opens without the keyboard.
+                focusOnOpen(field.current, undefined, { preventScroll: true });
+              }}
+            />
+          ) : (
             <FinderDraftIndicator hash={hash} global={selectedGlobal?.id} data={data} />
           )
         }
@@ -1893,10 +1903,10 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         value={open || selecting ? query : currentLabel}
         disabled={!selecting && !items.length && !found.length}
         onFocus={(event) => event.currentTarget.select()}
-        onClick={() => setOpen(true)}
+        onClick={selecting ? undefined : () => setOpen(true)}
         onChange={(event) => {
           setQuery(event.target.value);
-          setOpen(true);
+          setOpen(!selecting || Boolean(event.target.value.trim()));
         }}
         onKeyDown={onKeyDown}
       />

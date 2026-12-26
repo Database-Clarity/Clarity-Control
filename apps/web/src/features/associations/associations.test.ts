@@ -71,8 +71,8 @@ describe('association picker', () => {
 
   it('finds canonical targets by alias names and hashes through Finder search', () => {
     const find = (query: string) =>
-      navigationGroups(data, query, [], false, false, associationTargetItems(data)).flatMap((group) =>
-        group.sections.flatMap(({ items }) => items.map(({ hash }) => hash)),
+      navigationGroups(data, query, [], false, false, associationTargetItems(data)).flatMap(
+        (group) => group.sections.flatMap(({ items }) => items.map(({ hash }) => hash)),
       );
     expect(find('ALIAS')).toEqual([20]);
     expect(find(' 100 ')).toEqual([20]);
