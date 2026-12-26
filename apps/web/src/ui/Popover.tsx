@@ -81,6 +81,7 @@ export function Popover({
   bodyClassName,
   contain = false,
   gap = 4,
+  align,
   clearTop,
   open: controlledOpen,
   onOpenChange,
@@ -114,6 +115,8 @@ export function Popover({
   contain?: boolean;
   /** Space between the trigger and the surface (0: flush on a bar). */
   gap?: number;
+  /** Which edge of the trigger it lines up with; `end` (the right edges) unless named. */
+  align?: 'start' | 'end';
   /**
    * Phones: the lowest y the surface may reach up to (the sticky header's lower edge), read on each
    * placement; the surface then never covers that chrome.
@@ -247,6 +250,7 @@ export function Popover({
         area,
         width: anchorElement ? rect.width : phone ? Infinity : width,
         gap,
+        align,
         hover: openOnHover,
       };
       // Below first, at the final width, so the content's height is measured as it will wrap.
@@ -271,7 +275,7 @@ export function Popover({
     };
     place();
     return followPlacement(() => surface.current, place);
-  }, [open, gap, anchorElement, width, openOnHover, contentKey]);
+  }, [open, gap, align, anchorElement, width, openOnHover, contentKey]);
   useEffect(() => {
     if (!open || contain || anchorElement) return;
     // Preserve the trigger's place in sequential keyboard navigation across the portal.

@@ -183,6 +183,10 @@ async function mount(path: string) {
 }
 
 async function clickAssociation(page: Awaited<ReturnType<typeof mount>>, label: string) {
+  const row = page.host.querySelector<HTMLButtonElement>(
+    'section[aria-label="Associations for 10"] button[aria-expanded="false"]',
+  );
+  if (row && !row.hasAttribute('data-add')) await act(async () => row.click());
   const buttons = [
     ...page.host.querySelectorAll<HTMLButtonElement>(
       'section[aria-label="Associations for 10"] button',
@@ -404,7 +408,7 @@ it('stages references with the text and keeps existing association edits through
   await act(async () => {
     expect(undo(editor)).toBe(true);
   });
-  await clickAssociation(page, 'Add associated tooltip');
+  await clickAssociation(page, 'Add to References');
   await selectAssociation(page, 'Undrafted perk');
   await act(async () => {
     expect(redo(editor)).toBe(true);
@@ -462,18 +466,23 @@ it.each(['replacement', 'alias removal', 'kind edit'] as const)(
         }),
       );
     }
-    await clickAssociation(page, 'Add associated tooltip');
+    await clickAssociation(page, 'Add to References');
     if (action === 'kind edit') {
-      const select = page.host.querySelector<HTMLSelectElement>(
-        '[aria-label="Undrafted perk association kind"]',
+      await clickAssociation(page, 'Move Undrafted perk');
+      const move = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (item) => item.textContent === 'Move to References',
       )!;
-      await act(async () => {
-        select.value = 'related';
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      });
+      await act(async () => move.click());
       expect(associated()).toEqual([keyContext(11), ...related(12, 14)]);
     } else {
-      await clickAssociation(page, 'Remove Undrafted perk');
+      // After the alias refresh both groups show this name: the one stored as 13 is a reference.
+      await act(async () =>
+        page.host
+          .querySelector<HTMLElement>(
+            `[data-association="${aliasRefresh ? 13 : 12}"] [aria-label="Remove Undrafted perk"]`,
+          )!
+          .click(),
+      );
       expect(associated()).toEqual(
         aliasRefresh
           ? [keyContext(11), keyContext(12), ...related(14)]
@@ -499,7 +508,7 @@ it('loads, undoes, and redoes an older draft with its saved references intact', 
   const dialog = await page.open();
   const load = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Load draft')!;
   await act(async () => load.click());
-  await clickAssociation(page, 'Add associated tooltip');
+  await clickAssociation(page, 'Add to References');
   const editor = EditorView.findFromDOM(page.host.querySelector('.cm-editor')!)!;
   for (const [step, english] of [
     [undo, ''],
@@ -996,7 +1005,11 @@ describe('a draft for a tooltip that has text', () => {
     setEditorDraftFetch(async (path) => {
       requests.push(path);
       if (path === 'index.json')
-        return Response.json({ schemaVersion: 1, hashes: [], updates: [{ hash: 10, basedOnSha: 'b'.repeat(40), createdAt: stamp }] });
+        return Response.json({
+          schemaVersion: 1,
+          hashes: [],
+          updates: [{ hash: 10, basedOnSha: 'b'.repeat(40), createdAt: stamp }],
+        });
       if (fail) return new Response('', { status: 429 });
       await new Promise<void>((resolve) => (answer = resolve));
       return Response.json(update());
@@ -1024,7 +1037,15 @@ describe('a draft for a tooltip that has text', () => {
     setData({ 10: tooltip(10, saved), 11: tooltip(11, saved), 12: tooltip(12, '') });
     setEditorDraftFetch(async (path) =>
       path === 'index.json'
-        ? Response.json({ schemaVersion: 1, hashes: [], updates: [10, 11].map((hash) => ({ hash, basedOnSha: 'b'.repeat(40), createdAt: stamp })) })
+        ? Response.json({
+            schemaVersion: 1,
+            hashes: [],
+            updates: [10, 11].map((hash) => ({
+              hash,
+              basedOnSha: 'b'.repeat(40),
+              createdAt: stamp,
+            })),
+          })
         : Response.json(update({ hash: Number(/\d+/.exec(path)![0]) })),
     );
     const page = await mount('/t/11');

@@ -816,3 +816,40 @@ it('hides the Showcase in Feedback with a stale public catalog and refuses direc
   await search('Base Perk');
   expect(host.querySelector('[role="option"]')?.textContent).toContain('Base Perk');
 });
+
+it('looks in every category when the chosen one has no match, and keeps the choice', async () => {
+  const base = catalog.items['100'];
+  const heavy = { ...base, owner: 200, name: 'Heavy Mod', category: 'armor-mod-general' };
+  const items = { 100: base, 200: heavy };
+  stubFetch((url) => new Response(`Unexpected ${url}`, { status: 404 }), {
+    catalog: { ...catalog, items },
+    tooltip,
+  });
+  const { ReportPicker } = await import('./ReportPicker');
+  const router = createMemoryRouter([{ path: '/feedback', element: <ReportPicker /> }], {
+    initialEntries: ['/feedback?category=armor-mod-general'],
+  });
+  await act(async () => root.render(<RouterProvider router={router} />));
+  const field = () => host.querySelector<HTMLInputElement>('input[placeholder="Find a tooltip"]')!;
+  await until(() => field()?.disabled === false, 'the Finder');
+  const search = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        field(),
+        value,
+      );
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const rows = () => [...host.querySelectorAll('[role="option"]')].map((row) => row.textContent);
+  const note = () => host.querySelector('[role="listbox"]')!.parentElement!.querySelector('p');
+  await search('base');
+  expect(rows()).toEqual([expect.stringMatching(/^Base Perk.*Traits/)]);
+  expect(note()!.textContent).toMatch(/^Nothing in .*Mod.*\. From all categories:$/);
+  expect(router.state.location.search).toContain('category=armor-mod-general');
+  await search('heavy');
+  expect(rows()).toEqual(['Heavy Mod']);
+  expect(note()).toBeNull();
+  await search('zzz');
+  expect(rows()).toEqual([]);
+  expect(note()!.textContent).toBe('No tooltips match “zzz”.');
+});

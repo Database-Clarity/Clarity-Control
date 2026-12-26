@@ -253,6 +253,18 @@ const entry = (hash: number, text: string, categoryId = 'a'): FindEntry => ({
 
 
 describe('global text index', () => {
+  it('searches every category when the chosen one has no match', () => {
+    const index = new FindIndex();
+    index.update([entry(1, 'cat', 'a'), entry(2, 'dog', 'b')]);
+    const found = (search: string) => {
+      const { results, widened } = index.query({ ...options, search, categoryId: 'a' });
+      return [results.map(({ hash }) => hash), widened];
+    };
+    expect(found('cat')).toEqual([[1], undefined]);
+    expect(found('dog')).toEqual([[2], true]);
+    expect(found('fish')).toEqual([[], undefined]);
+  });
+
   it.each([
     { name: 'punctuation word boundaries', text: 'a(cat)b', search: '(cat)' },
     { name: 'escaped newline', text: 'a\nb', search: String.raw`a\nb` },
