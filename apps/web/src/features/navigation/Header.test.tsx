@@ -729,7 +729,11 @@ it('offers an export partner neither Worklists nor Drafts, except drafts already
       .filter((label) => /^(Worklists|Drafts)/.test(label));
   await mount(person(null, { projects: ['dim'] }), '/exports');
   expect(offered()).toEqual([]);
-  await act(async () => useDraftStore.setState({ drafts: { 1: { base: tooltip(1, 'a'), next: tooltip(1, 'b') } } as never }));
+  await act(async () =>
+    useDraftStore.setState({
+      drafts: { 1: { base: tooltip(1, 'a'), next: tooltip(1, 'b') } } as never,
+    }),
+  );
   expect(offered()).toEqual(['Drafts: 1 local draft']);
   await act(async () => useDraftStore.setState({ drafts: {} }));
   await mount(person('translator'));

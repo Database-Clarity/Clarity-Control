@@ -1640,6 +1640,11 @@ $format-gap: 0.375rem;
     margin-left: auto;
   }
 
+  // With no file there is no status row: the link stands before Save.
+  .projectHeader:not(:has(> .headerActions > .buildCell)) > .headerActions > .docsLink {
+    order: 0;
+  }
+
   // The empty break line still takes a row gap; the status row takes it back.
   .projectHeader:has(> .headerActions > .buildCell) > .headerActions > :not(.primary) {
     margin-top: -0.25rem;
