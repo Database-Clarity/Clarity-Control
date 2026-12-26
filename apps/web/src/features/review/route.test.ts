@@ -20,7 +20,7 @@ vi.mock('./model', async (original) => ({
 
 it('offers Drafts to the people who can load a draft in the editor', () => {
   const views = (role: string | null) =>
-    reviewSubviews(role && ({ id: 1, login: 'x', role } as never));
+    reviewSubviews(role ? ({ id: 1, login: 'x', role } as never) : null);
   for (const role of ['maintainer', 'editor']) expect(views(role)).toContain('drafts');
   for (const role of ['trial', 'translator', null]) expect(views(role)).not.toContain('drafts');
   const params = new URLSearchParams('view=drafts&draft=5&hash=7&batch=b');
