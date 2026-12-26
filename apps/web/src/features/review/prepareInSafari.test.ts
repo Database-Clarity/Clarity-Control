@@ -10,7 +10,7 @@ const { batches, digests, start } = vi.hoisted(() => {
   return { batches: vi.fn(), digests: vi.fn(async () => []), start: vi.fn() };
 });
 vi.mock('./fingerprints', () => ({ prepareFingerprintWorker: start, fingerprintDigests: digests }));
-vi.mock('./subview', () => ({ preloadBatches: batches }));
+vi.mock('./subview', () => ({ preloadSubviews: batches }));
 vi.mock('../../services/history', () => ({ getPushedVersion: () => new Promise(() => {}) }));
 
 afterEach(() => {

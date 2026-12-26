@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiUrl } from '../../services/api';
@@ -44,6 +43,7 @@ import {
   laneEntries,
   type LaneEntry,
 } from './lanes';
+import { More } from './More';
 import { neededGlobals, rowIdentity } from './globalsPending';
 import {
   classifyRows,
@@ -84,6 +84,7 @@ import {
   reviewPairCandidates,
 } from './publishPairs';
 import { PushConfirm } from './PushConfirm';
+import { useSavedFromDrafts } from './savedFromDrafts';
 import { matchesFilter, queueView, stepRow, type RowKinds } from './queueModel';
 import { useReviewQueue } from './queueStore';
 import { ReviewDetail, RestoreLive } from './ReviewDetail';
@@ -99,8 +100,9 @@ import {
 import {
   BatchesHeader,
   BatchesMain,
-  canReadBatches,
-  preloadBatches,
+  DraftsHeader,
+  DraftsMain,
+  preloadSubviews,
   reviewSubview,
 } from './subview';
 import { SubviewSwitch } from './SubviewSwitch';
@@ -108,44 +110,6 @@ import styles from './Review.module.scss';
 
 const count = new Intl.NumberFormat('en');
 const noEntries: PendingTooltip[] = [];
-
-/** The phone bar's "…" menu; it closes on Escape (focus back on "…"), a press outside, or use. */
-function More({ children }: { children: ReactNode }) {
-  const menu = useRef<HTMLDetailsElement>(null);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const close = (refocus: boolean) => {
-      if (!menu.current?.open) return;
-      menu.current.open = false;
-      if (refocus) menu.current.querySelector('summary')?.focus();
-    };
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      close(true);
-    };
-    const pointerdown = (event: PointerEvent) => {
-      if (!(event.target instanceof Node) || !menu.current?.contains(event.target)) close(false);
-    };
-    document.addEventListener('keydown', keydown);
-    document.addEventListener('pointerdown', pointerdown, true);
-    return () => {
-      document.removeEventListener('keydown', keydown);
-      document.removeEventListener('pointerdown', pointerdown, true);
-    };
-  }, [open]);
-  return (
-    <details
-      ref={menu}
-      className={styles.more}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary aria-label="More actions">…</summary>
-      <div className={styles.moreMenu}>{children}</div>
-    </details>
-  );
-}
 
 export function ReviewPage() {
   useLeftQueue();
@@ -168,11 +132,11 @@ export function ReviewPage() {
   const reloading = useDataStore((state) => state.refreshing);
   const load = useDataStore((state) => state.load);
   const user = useAuthStore((state) => state.user);
-  // Saved | Batches (scheduled changes; build switch OFF or no batch role: always Saved).
+  // Saved | Drafts | Batches; a view that this account cannot open is Saved.
   const subview = reviewSubview(searchParams, user);
-  const batchesView = useRef(subview === 'batches');
-  batchesView.current = subview === 'batches';
-  useEffect(() => preloadBatches(user), [user]);
+  const otherView = useRef(subview !== 'saved');
+  otherView.current = subview !== 'saved';
+  useEffect(() => preloadSubviews(user), [user]);
   const drafts = useDraftStore((state) => Object.keys(state.drafts).length);
   const {
     pushing,
@@ -423,7 +387,7 @@ export function ReviewPage() {
     if (entries) publishSidebar(entries);
   }, [entries]);
   useEffect(() => {
-    if (subview === 'batches' || !entries || selectionIntent.current || waitingRow) return;
+    if (subview !== 'saved' || !entries || selectionIntent.current || waitingRow) return;
     const params = new URLSearchParams(searchParams);
     if (!current) {
       if (!params.has('hash')) return;
@@ -786,8 +750,8 @@ export function ReviewPage() {
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || workspaceShortcutsBlocked(event)) return;
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || pushing) return;
-      // The Saved list's keys never act on it while Batches is shown.
-      if (batchesView.current) return;
+      // The Saved list's keys never act on it while another view is shown.
+      if (otherView.current) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       const control = !!target?.closest(
@@ -921,12 +885,39 @@ export function ReviewPage() {
   }, [current, list]);
   const refreshing = reloading || comparing;
   const unread = [...newerSaves].filter(([hash]) => !selected.has(hash)).map(([, name]) => name);
+  const fromDrafts = useSavedFromDrafts(list).filter(({ unpublishable }) => !unpublishable);
   const globalsAhead = useMemo(
     () => !!data?.bundle.globalsPending && savedGlobalsAhead(data).size > 0,
     [data],
   );
 
-  const switcher = canReadBatches(user) && <SubviewSwitch />;
+  const switcher = <SubviewSwitch />;
+  if (subview === 'drafts')
+    return (
+      <LoadBoundary what="drafts">
+        <article className={styles.page} data-subview="drafts">
+          <header className={styles.summary}>
+            <h1 className={styles.readyStatus}>Review changes: drafts</h1>
+            {switcher}
+            <Suspense
+              fallback={
+                // Keeps the line's place on a phone until the counts are there.
+                <span className={styles.summaryEnd}>
+                  <button type="button" disabled>
+                    Refresh
+                  </button>
+                </span>
+              }
+            >
+              <DraftsHeader />
+            </Suspense>
+          </header>
+          <Suspense fallback={<p className={styles.note}>Loading drafts…</p>}>
+            <DraftsMain phone={phone} />
+          </Suspense>
+        </article>
+      </LoadBoundary>
+    );
   if (subview === 'batches' && BatchesMain && BatchesHeader)
     return (
       <LoadBoundary what="batches">
@@ -1070,6 +1061,27 @@ export function ReviewPage() {
       {pushError && <p role="alert">{pushError}</p>}
       {notice && <p role="status">{notice}</p>}
       {unread.length > 0 && <p role="status">{newerSavesText(unread)}</p>}
+      {fromDrafts.length > 0 && mayPublish && (
+        <p className={styles.needed} role="note">
+          {count.format(fromDrafts.length)} saved from Drafts.{' '}
+          <button
+            type="button"
+            className={styles.textButton}
+            disabled={pushing || refreshing || fromDrafts.every((row) => chosen.includes(row))}
+            onClick={() => {
+              const hashes = fromDrafts.map(({ tooltip }) => tooltip.hash);
+              useReviewQueue.getState().includeAll(hashes);
+              useReviewQueue.getState().reveal(hashes);
+              setTellHidden(true);
+              focusPublish();
+            }}
+          >
+            {fromDrafts.every((row) => chosen.includes(row))
+              ? 'All included'
+              : `Include all ${count.format(fromDrafts.length)}`}
+          </button>
+        </p>
+      )}
       {globalsAhead && (
         <p role="status">A global you saved is not in this list yet. Refresh to check again.</p>
       )}

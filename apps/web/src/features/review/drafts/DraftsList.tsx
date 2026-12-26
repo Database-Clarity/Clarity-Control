@@ -1,0 +1,400 @@
+import {
+  memo,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import { useHref } from 'react-router-dom';
+import { useSettingsStore } from '../../../stores/settings';
+import type { EditorData } from '../../../stores/data';
+import { useSaveState } from '../../../services/save/state';
+import { InlineAlert } from '../../../ui/InlineAlert';
+import { SkeletonRows } from '../../../ui/Skeleton';
+import { VirtualList } from '../../../ui/VirtualList';
+import { touchQuery, useMedia } from '../../../ui/useMedia';
+import { useScaleFactor } from '../../../ui/usePaneDivider';
+import { FinderSheetCloseContext } from '../../navigation/FinderSheetContext';
+import queue from '../ReviewQueue.module.scss';
+import { useDelayed } from '../useDelayed';
+import { Changed } from './Changed';
+import {
+  draftGroupIds,
+  groupLabels,
+  isDraftUpdate,
+  isTrivial,
+  matchesDraft,
+  type DraftGroupId,
+  type DraftRow,
+  type DraftState,
+} from './model';
+import { useDraftReview } from './store';
+import { useDraftsView } from './view';
+import styles from './Drafts.module.scss';
+
+const count = new Intl.NumberFormat('en');
+
+interface Group {
+  id: DraftGroupId;
+  count: number;
+  collapsed: boolean;
+}
+type Item = { group: Group; row?: undefined } | { row: DraftRow; group?: undefined };
+const itemKey = (item: Item) => (item.row ? item.row.hash : item.group.id);
+
+const stateWords: Partial<Record<DraftState, string>> = { accepted: 'Accepted', own: 'Your edit' };
+
+const Row = memo(function Row({
+  row,
+  data,
+  state,
+  current,
+  locked,
+  editorHref,
+  onToggle,
+  onOpen,
+}: {
+  row: DraftRow;
+  data: EditorData;
+  state: DraftState;
+  current: boolean;
+  locked: boolean;
+  editorHref: string;
+  onToggle(row: DraftRow): void;
+  onOpen(row: DraftRow): void;
+}) {
+  const { hash, name, category, draft } = row;
+  const word = stateWords[state];
+  return (
+    <div
+      className={`${queue.row} ${styles.row}`}
+      data-current={current || undefined}
+      data-size={isTrivial(row.group) ? 'trivial' : undefined}
+    >
+      <label className={queue.check}>
+        <input
+          type="checkbox"
+          checked={state === 'accepted'}
+          disabled={locked || state === 'own'}
+          title={state === 'own' ? 'You have an unsaved edit of this tooltip' : undefined}
+          aria-label={`Accept ${name}, ${category.label}, ${hash}`}
+          onChange={() => onToggle(row)}
+        />
+      </label>
+      <a
+        className={styles.link}
+        href={`?draft=${hash}`}
+        data-draft-row={hash}
+        title={`${name} · ${category.label} · ${hash}`}
+        aria-current={current ? 'page' : undefined}
+        // The keys stay with the page: Enter after a click accepts the row it opened.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={(event) => {
+          event.preventDefault();
+          onOpen(row);
+        }}
+      >
+        <span className={styles.head}>
+          <span className={styles.name}>{name}</span>
+          <small className={queue.kind} data-state={word && state}>
+            {word ?? category.label}
+          </small>
+        </span>
+        {isTrivial(row.group) && isDraftUpdate(draft) && (
+          <span className={styles.body}>
+            <span className={styles.changed}>
+              <Changed draft={draft} data={data} />
+            </span>
+            <span className={styles.why}>{draft.mismatchNote}</span>
+          </span>
+        )}
+      </a>
+      <a
+        className={queue.edit}
+        href={`${editorHref}${row.path}`}
+        title="Open in editor"
+        aria-label={`Open ${name} in editor`}
+      >
+        <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  );
+});
+
+function Header({ group, onToggle }: { group: Group; onToggle(id: string): void }) {
+  return (
+    <div className={queue.group}>
+      <button type="button" aria-expanded={!group.collapsed} onClick={() => onToggle(group.id)}>
+        <span className={queue.chevron} aria-hidden="true" />
+        <span className={queue.groupName}>{groupLabels[group.id]}</span>
+        <span className={queue.groupCount}>{count.format(group.count)}</span>
+      </button>
+    </div>
+  );
+}
+
+/** The left column (and the phone's list sheet) of Drafts: filters over the grouped rows. */
+export function DraftsList() {
+  const view = useDraftsView();
+  const { data, rows, matching, shown, current, filter, stateOf, setFilter } = view;
+  const collapsed = useDraftReview((state) => state.collapsed);
+  const toggleGroup = useDraftReview((state) => state.toggleGroup);
+  const unread = useDraftReview((state) => state.unread);
+  const error = useDraftReview((state) => state.error);
+  const load = useDraftReview((state) => state.load);
+  const locked = useSaveState((state) => state.inFlight);
+  const closeSheet = useContext(FinderSheetCloseContext);
+  const editorHref = useHref('/').replace(/\/$/, '');
+  const touch = useMedia(touchQuery);
+  const scale = useScaleFactor();
+  const large = useSettingsStore((state) => state.device.touchSize) === 'large';
+  const line = touch ? (large ? Math.max(44 / (16 * scale), 2.75) : 2.25) : 2;
+  const itemHeight = useCallback(
+    (item: Item) =>
+      item.row ? (isTrivial(item.row.group) ? line + 4.25 : line) : touch ? line : 1.5,
+    [line, touch],
+  );
+  const items = useMemo(
+    () =>
+      draftGroupIds.flatMap((id): Item[] => {
+        const own = matching.filter((row) => row.group === id);
+        const closed = collapsed.has(id);
+        if (!own.length) return [];
+        return [
+          { group: { id, count: own.length, collapsed: closed } },
+          ...(closed ? [] : own.map((row) => ({ row }))),
+        ];
+      }),
+    [matching, collapsed],
+  );
+  const groupStart = useCallback(
+    (index: number) => {
+      while (index >= 0 && !items[index]?.group) index--;
+      return index;
+    },
+    [items],
+  );
+  const reveal = useMemo(
+    () => items.findIndex(({ row }) => row !== undefined && row === current),
+    [items, current],
+  );
+  // One handler for every row, so that a step redraws the two rows it changes.
+  const latest = useRef(view);
+  latest.current = view;
+  const toggle = useCallback((row: DraftRow) => {
+    const { data, stateOf } = latest.current;
+    const { accept, takeBack } = useDraftReview.getState();
+    if (stateOf(row) === 'accepted') takeBack(row, data!);
+    else accept([row], data!);
+  }, []);
+  const open = useCallback(
+    (row: DraftRow) => {
+      latest.current.open(row.hash);
+      closeSheet?.();
+    },
+    [closeSheet],
+  );
+  const skeleton = useDelayed(rows === null && !error);
+  if (!rows || !data)
+    return (
+      <div className={queue.queue} aria-busy={!error}>
+        {error ? (
+          <InlineAlert onRetry={() => void load(true)}>{error}.</InlineAlert>
+        ) : (
+          skeleton && <SkeletonRows count={12} columns={[70, 30]} rowHeight="2rem" />
+        )}
+      </div>
+    );
+  const inGroup = rows.filter((row) => matchesDraft(row, { ...filter, category: '' }));
+  const inCategory = rows.filter((row) => matchesDraft(row, { ...filter, group: '' }));
+  const categories = new Map<string, { label: string; count: number }>();
+  for (const { category } of inGroup)
+    categories.set(category.id, {
+      label: category.label,
+      count: (categories.get(category.id)?.count ?? 0) + 1,
+    });
+  return (
+    <div className={queue.queue} style={{ '--line': `${line}rem` } as CSSProperties}>
+      {!rows.length ? (
+        <p>No draft is waiting.</p>
+      ) : (
+        <>
+          <div className={queue.filters} data-languages>
+            <span className={queue.find}>
+              <input
+                type="search"
+                data-review-find
+                aria-label="Find draft"
+                placeholder="Find draft"
+                value={filter.query}
+                onChange={(event) => setFilter({ query: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape' || !filter.query) return;
+                  // Clear Find before Escape can dismiss the phone's list sheet.
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setFilter({ query: '' });
+                }}
+              />
+              {!filter.query && (
+                <kbd aria-hidden="true" className={queue.findKey}>
+                  /
+                </kbd>
+              )}
+            </span>
+            <select
+              aria-label="Group"
+              value={filter.group}
+              onChange={(event) => setFilter({ group: event.target.value })}
+            >
+              <option value="">All drafts</option>
+              {draftGroupIds.map((id) => (
+                <option key={id} value={id}>
+                  {groupLabels[id]} (
+                  {count.format(inCategory.filter(({ group }) => group === id).length)})
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Category"
+              value={filter.category}
+              onChange={(event) => setFilter({ category: event.target.value })}
+            >
+              <option value="">All categories</option>
+              {[...categories].map(([id, { label, count: n }]) => (
+                <option key={id} value={id}>
+                  {label} ({count.format(n)})
+                </option>
+              ))}
+              {filter.category && !categories.has(filter.category) && (
+                <option value={filter.category}>
+                  {rows.find(({ category }) => category.id === filter.category)?.category.label ??
+                    'This category'}{' '}
+                  (0)
+                </option>
+              )}
+            </select>
+          </div>
+          <AcceptAll shown={shown} data={data} stateOf={stateOf} locked={locked} />
+          {items.length ? (
+            <VirtualList
+              className={styles.list}
+              label="Drafts"
+              items={items}
+              heightRem={itemHeight}
+              itemKey={itemKey}
+              reveal={reveal}
+              groupStart={groupStart}
+              stickyFor={(item) =>
+                item.group ? <Header group={item.group} onToggle={toggleGroup} /> : null
+              }
+              renderItem={(item) =>
+                item.group ? (
+                  <Header group={item.group} onToggle={toggleGroup} />
+                ) : (
+                  <Row
+                    row={item.row}
+                    data={data}
+                    state={stateOf(item.row)}
+                    current={item.row === current}
+                    locked={locked}
+                    editorHref={editorHref}
+                    onToggle={toggle}
+                    onOpen={open}
+                  />
+                )
+              }
+            />
+          ) : (
+            <p className={queue.empty}>
+              No draft matches.
+              <button
+                type="button"
+                onClick={() => setFilter({ query: '', group: '', category: '' })}
+              >
+                Clear filters
+              </button>
+            </p>
+          )}
+        </>
+      )}
+      {unread > 0 && (
+        <div className={queue.footer}>
+          <p>
+            {count.format(unread)} {unread === 1 ? 'draft' : 'drafts'} could not be loaded.{' '}
+            <button type="button" className={queue.textButton} onClick={() => void load(true)}>
+              Try again
+            </button>
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Accept all 46": every waiting row the filter shows, except the ones that ask for a decision. */
+function AcceptAll({
+  shown,
+  data,
+  stateOf,
+  locked,
+}: {
+  shown: readonly DraftRow[];
+  data: EditorData;
+  stateOf(row: DraftRow): DraftState;
+  locked: boolean;
+}) {
+  const waiting = shown.filter((row) => stateOf(row) === 'waiting');
+  const takes = waiting.filter(({ group }) => group !== 'call');
+  const left = waiting.length - takes.length;
+  // The question is about these rows: another filter or a decision closes it.
+  const [asked, setAsked] = useState<string>();
+  const about = takes.map(({ hash }) => hash).join();
+  const asking = asked !== undefined && asked === about;
+  if (!waiting.length) return <div className={styles.all}>{count.format(shown.length)} shown</div>;
+  const leaves = left > 0 && `${count.format(left)} ${left === 1 ? 'needs' : 'need'} your call`;
+  return (
+    <div className={styles.all} role={asking ? 'group' : undefined} aria-label="Accept all">
+      {asking ? (
+        <>
+          <span>
+            Accept {count.format(takes.length)} {takes.length === 1 ? 'draft' : 'drafts'}?
+            {leaves && ` ${leaves} and stay.`}
+          </span>
+          <span className={styles.answer}>
+            <button
+              type="button"
+              autoFocus
+              disabled={locked}
+              onClick={() => {
+                setAsked(undefined);
+                useDraftReview.getState().accept(takes, data);
+              }}
+            >
+              Accept {count.format(takes.length)}
+            </button>
+            <button type="button" onClick={() => setAsked(undefined)}>
+              Cancel
+            </button>
+          </span>
+        </>
+      ) : (
+        <>
+          <span>{count.format(shown.length)} shown</span>
+          <span className={styles.answer}>
+            {takes.length > 0 ? (
+              <button type="button" disabled={locked} onClick={() => setAsked(about)}>
+                Accept all {count.format(takes.length)}
+                {left > 0 && `, not ${count.format(left)}`}
+              </button>
+            ) : (
+              leaves
+            )}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}

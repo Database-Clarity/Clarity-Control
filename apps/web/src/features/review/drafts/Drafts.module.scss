@@ -1,0 +1,142 @@
+@use '../../../data/variables' as theme;
+@use '../../../ui/controls';
+@use '../../../ui/diff/marks';
+
+.segment {
+  white-space: nowrap;
+}
+
+.written {
+  margin-block: 0.25rem 0.75rem;
+}
+
+.warn {
+  margin: 0 0 0.75rem;
+  color: var(--warn);
+}
+
+.quiet {
+  color: var(--text3);
+}
+
+// "46 shown" and "Accept all 46", or the question in its place: the rows below never move.
+.all {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 1.75rem;
+  padding-inline: 0.125rem;
+  color: var(--text2);
+  font-size: 0.75rem;
+
+  @include theme.mobile-or-coarse {
+    min-height: var(--tap);
+  }
+}
+
+.answer {
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
+
+  button {
+    @include controls.button;
+    white-space: nowrap;
+  }
+}
+
+.list {
+  height: auto;
+  flex: 1 1 0;
+  margin-inline: -0.375rem;
+
+  @include theme.mobile {
+    margin-inline: 0;
+  }
+}
+
+// A row is one line; the trivial ones add what changed and why below it, in at most four lines.
+.row.row {
+  > .link {
+    display: block;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: var(--line);
+    min-width: 0;
+  }
+
+  &[data-size] {
+    align-items: flex-start;
+
+    > :not(.link) {
+      height: var(--line);
+    }
+  }
+}
+
+.name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.head > small {
+  flex: 0 1 auto;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &[data-state='accepted'] {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  &[data-state='own'] {
+    color: var(--warn);
+  }
+}
+
+// A narrow column gives the room to the names.
+@container review-list (max-width: 17rem) {
+  .head > small:not([data-state]) {
+    display: none;
+  }
+}
+
+.body {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+
+  del {
+    @include marks.del-mark;
+  }
+
+  ins {
+    @include marks.ins-mark;
+  }
+}
+
+.changed {
+  display: block;
+}
+
+.why {
+  display: block;
+  color: var(--text2);
+}

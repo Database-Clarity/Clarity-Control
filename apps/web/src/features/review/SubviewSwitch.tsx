@@ -1,19 +1,29 @@
 import { useSearchParams } from 'react-router-dom';
+import { useAuthStore } from '../../stores/auth';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
-import { subviewParams } from './subview';
+import { reviewSubview, reviewSubviews, subviewParams, type ReviewSubview } from './subview';
 import styles from './Review.module.scss';
 
+const labels: Record<ReviewSubview, string> = {
+  saved: 'Saved',
+  drafts: 'Drafts',
+  batches: 'Batches',
+};
+
 /**
- * Review header: Saved | Batches. Saved keeps its filters and open change in the URL. Not in the
- * Batches chunk: it must be there in the header's first picture.
+ * Review header: Saved | Drafts | Batches. Each keeps its filters and open row in the URL. Not in
+ * their chunks: it must be there in the header's first picture.
  */
 export function SubviewSwitch() {
   const [params, setParams] = useSearchParams();
   const phone = useMedia(phoneQuery);
-  const view = params.get('view') === 'batches' ? 'batches' : 'saved';
+  const user = useAuthStore((state) => state.user);
+  const views = reviewSubviews(user);
+  const view = reviewSubview(params, user);
+  if (views.length < 2) return null;
   return (
     <span className={styles.subviews} role="group" aria-label="Review view">
-      {(['saved', 'batches'] as const).map((value) => (
+      {views.map((value) => (
         <button
           key={value}
           type="button"
@@ -26,7 +36,7 @@ export function SubviewSwitch() {
             setParams(next);
           }}
         >
-          {value === 'saved' ? 'Saved' : 'Batches'}
+          {labels[value]}
         </button>
       ))}
     </span>

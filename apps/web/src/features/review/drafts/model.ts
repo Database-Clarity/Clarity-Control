@@ -121,18 +121,31 @@ export const addedReferences = (draft: EditorDraft, base: Tooltip, data: EditorD
     : [];
 
 /** The tooltip as accepting the draft leaves it, for the comparison beside the list. */
-export function withDraft(draft: EditorDraft, data: EditorData): { before: Tooltip; after: Tooltip } {
+export function withDraft(
+  draft: EditorDraft,
+  data: EditorData,
+): { before: Tooltip; after: Tooltip } {
   const before = tooltipFor(draft.hash, data);
   return {
     before,
-    after: { ...before, associated: [...before.associated, ...addedReferences(draft, before, data)] },
+    after: {
+      ...before,
+      associated: [...before.associated, ...addedReferences(draft, before, data)],
+    },
   };
 }
 
 /** `accepted`: this browser's unsaved edit is this draft and nothing else. `own`: any other edit. */
 export type DraftState = 'waiting' | 'accepted' | 'own';
-const states = new WeakMap<Drafts[string], { draft: EditorDraft; data: EditorData; own: boolean }>();
-export function draftState(row: DraftRow, local: Drafts[string] | undefined, data: EditorData): DraftState {
+const states = new WeakMap<
+  Drafts[string],
+  { draft: EditorDraft; data: EditorData; own: boolean }
+>();
+export function draftState(
+  row: DraftRow,
+  local: Drafts[string] | undefined,
+  data: EditorData,
+): DraftState {
   if (!local) return 'waiting';
   let known = states.get(local);
   if (known?.draft !== row.draft || known.data !== data) {
@@ -156,4 +169,4 @@ export function draftState(row: DraftRow, local: Drafts[string] | undefined, dat
   return known.own ? 'own' : 'accepted';
 }
 
-export type { EditorDraft, EditorDraftUpdate };
+export { isDraftUpdate, type EditorDraftUpdate };

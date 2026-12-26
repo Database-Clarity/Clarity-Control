@@ -1,7 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { EditorDraft } from '../../../services/editorDrafts';
-import type { Drafts } from '../../../services/draftStorage';
 import { useDataStore, type EditorData } from '../../../stores/data';
 import { useDraftStore } from '../../../stores/drafts';
 import { useRejectedDrafts } from '../../ai/rejectedDrafts';
@@ -42,8 +41,9 @@ export interface DraftsView {
   /** Those outside collapsed groups, as the keys walk them. */
   shown: readonly DraftRow[];
   current: DraftRow | undefined;
+  /** The draft the address names. */
+  asked: string | null;
   filter: DraftFilter;
-  local: Drafts;
   stateOf(row: DraftRow): DraftState;
   open(hash: number): void;
   setFilter(change: Partial<DraftFilter>): void;
@@ -113,8 +113,8 @@ export function useDraftsView(): DraftsView {
     matching,
     shown,
     current,
+    asked,
     filter,
-    local,
     stateOf,
     open: (hash) => change((next) => next.set(draftParam, String(hash))),
     setFilter: (values) =>
