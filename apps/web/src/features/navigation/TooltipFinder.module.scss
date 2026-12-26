@@ -10,9 +10,13 @@
   min-width: 0;
   width: 100%;
 
-  // One line: a group picker (weapons, activities) takes its room from the field.
+  // One line. A category with groups (weapons, activities) puts the field under its two pickers.
   &[data-variant='selection'] {
     gap: 0.25rem;
+
+    &:has(.group) {
+      flex-wrap: wrap;
+    }
   }
 
   // The phone finder: the controls on top, then the field, and the list open and filling the rest.
@@ -48,9 +52,13 @@
   }
 
   .finder[data-variant='selection'] & {
-    flex: 0 1 7rem;
+    flex: 0 1 6.25rem;
     width: auto;
     min-width: 0;
+  }
+
+  .finder[data-variant='selection']:has(.group) & {
+    flex: 1 1 6rem;
   }
 }
 
@@ -80,9 +88,13 @@
   }
 
   .finder[data-variant='selection'] & {
-    flex: 1 1 8rem;
-    min-width: 5.5rem;
+    flex: 1 1 5rem;
+    min-width: 0;
     max-width: none;
+  }
+
+  .finder[data-variant='selection']:has(.group) & {
+    flex-basis: 100%;
   }
 }
 

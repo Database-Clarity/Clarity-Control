@@ -1899,7 +1899,8 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
         aria-activedescendant={open && rows[active] ? optionId(rows[active]) : undefined}
         aria-describedby={selecting ? undefined : 'tooltip-stepping-help'}
         title={selecting ? undefined : sharedLabel}
-        placeholder={!selecting && open ? currentLabel : 'Find a tooltip'}
+        // The association field is short, and says its whole name to a screen reader.
+        placeholder={selecting ? 'Find' : open ? currentLabel : 'Find a tooltip'}
         value={open || selecting ? query : currentLabel}
         disabled={!selecting && !items.length && !found.length}
         onFocus={(event) => event.currentTarget.select()}
@@ -1918,7 +1919,17 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
   );
   if (selecting) {
     return (
-      <FinderFrame variant="selection">
+      <FinderFrame
+        variant="selection"
+        onKeyDown={(event) => {
+          // Escape on a picker beside the field: the open list goes first, then the whole field.
+          if (event.key !== 'Escape' || event.defaultPrevented) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (open) restore();
+          else selection?.onDismiss();
+        }}
+      >
         {categoryNode}
         {groupNode}
         {comboNode}

@@ -136,16 +136,7 @@ export function AssociationsPanel({
           picker={
             targets &&
             adding && (
-              <div
-                className={styles.field}
-                onKeyDown={(event) => {
-                  // Escape that no list took: the field closes, whichever of its controls has focus.
-                  if (event.key !== 'Escape' || event.defaultPrevented) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  closeField(adding);
-                }}
-              >
+              <div className={styles.field}>
                 <TooltipSelectionFinder
                   key={adding}
                   data={data}
@@ -196,6 +187,9 @@ export function AssociationsPanel({
   );
 }
 
+/** For the narrowest column. Suggestions are only made for English. */
+const shortLabels = { 'key-context': 'Builds', related: 'Refs' };
+
 /** The tagged keywords the tooltip does not list yet: one line each, with the two kinds beside it. */
 function Suggestions({
   data,
@@ -223,7 +217,9 @@ function Suggestions({
   };
   return (
     <>
-      <p className={styles.heading}>Suggested from tagged keywords</p>
+      <p className={styles.heading} title="Keywords tagged in the text">
+        Suggested keywords
+      </p>
       <ul ref={list} className={styles.rows} aria-label="Suggested associated tooltips">
         {suggested.map((target, at) => {
           const name = itemFor(target, data)?.name ?? `Tooltip ${target}`;
@@ -237,9 +233,11 @@ function Suggestions({
                   data-settle={kind}
                   className={styles.kind}
                   aria-label={`${labels[kind]} ${name}`}
+                  title={`Add to ${labels[kind]}`}
                   onClick={() => settle(at, kind)}
                 >
-                  {labels[kind]}
+                  <span className={styles.long}>{labels[kind]}</span>
+                  <span className={styles.short}>{shortLabels[kind]}</span>
                 </button>
               ))}
               <button

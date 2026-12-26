@@ -57,6 +57,7 @@
   --line: 1.75rem;
   @include controls.contain-focus-rings;
   position: relative;
+  container-type: inline-size;
   @include theme.mobile-or-coarse {
     --line: var(--tap);
   }
@@ -75,6 +76,9 @@
 }
 .group {
   position: relative;
+  + .group [data-group-head] {
+    padding-top: 0.25rem;
+  }
 }
 .heading {
   display: flex;
@@ -102,6 +106,10 @@
     align-items: center;
     height: var(--line);
     border-radius: 0.1875rem;
+    // Without a handle the icon stands under the heading's first letter.
+    > .icon:first-child {
+      margin-left: 0.25rem;
+    }
     @media (hover: hover) {
       &:hover {
         background: var(--hover);
@@ -114,7 +122,8 @@
       position: relative;
       z-index: 1;
       background: var(--sel);
-      box-shadow: var(--shadow);
+      outline: 1px solid var(--ctl-hover-edge);
+      outline-offset: -1px;
     }
   }
 }
@@ -247,6 +256,31 @@
   font-size: 0.75rem;
   @include theme.mobile-or-coarse {
     min-height: calc(var(--tap) - 0.25rem);
+  }
+}
+.short {
+  display: none;
+}
+@container (max-width: 17rem) {
+  .long {
+    display: none;
+  }
+  .short {
+    display: inline;
+  }
+  // No frames either: the name needs the room.
+  .kind {
+    margin: 0;
+    padding: 0 0.1875rem;
+    color: var(--link);
+    background: none;
+    border-color: transparent;
+  }
+  .suggestion .quiet {
+    width: 1.25rem;
+  }
+  .field {
+    padding-left: 0.25rem;
   }
 }
 .menu {
