@@ -77,10 +77,8 @@ export function useRowDrag({
     const follow = () => {
       if (!current || !list.current) return;
       const { shape, to } = current;
-      const top = Math.max(
-        0,
-        Math.min(y - grab - list.current.getBoundingClientRect().top, lowest()),
-      );
+      const listTop = list.current.getBoundingClientRect().top;
+      const top = Math.max(shape.heads[0], Math.min(y - grab - listTop, lowest()));
       row.style.transform = `translateY(${top - slotTop(shape, latest.current.counts, from)}px)`;
       const next = nearestSlot(
         shape,
