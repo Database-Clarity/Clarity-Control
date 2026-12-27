@@ -577,7 +577,7 @@ const lines = file.descriptions[perk.description].en;`;
         .join('')}${linkRows
         .map(
           ({ key, label, description, hashes, from }) =>
-            `<tr id="perk-${key}"><th scope="row">${label} <small>${inline(key)}</small><p>${html(description)}</p></th><td>${code(JSON.stringify({ [key]: hashes }))}</td><td><div class="tip" data-link-row="${key}">${html(linkTags[key]!.map(({ name }) => name).join(', '))}</div>${from ? `<small class="part-source">From ${html(from)}</small>` : ''}</td></tr>`,
+            `<tr id="perk-${key}"><th scope="row">${label} <small>${inline(key)}</small><p>${html(description)}</p></th><td>${code(JSON.stringify({ [key]: hashes }))}</td><td><div class="tip" data-link-row="${key}">${html(linkTags[key]!.map(({ name }) => name).join(', '))}</div><small class="part-source">${from ? `From ${html(from)}` : 'Form only, not a published link'}</small></td></tr>`,
         )
         .join('')}</tbody></table>${wrapSection}${arrowTipSection}`,
     ],

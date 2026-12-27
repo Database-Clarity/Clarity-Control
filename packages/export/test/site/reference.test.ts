@@ -995,7 +995,9 @@ describe('only published tooltips on the page', () => {
     for (const hint of Array.from(page.querySelectorAll('.concept-hint')))
       expect(hint.textContent).not.toMatch(/reference|Show all/i);
     expect(rowText(page, 'perk-buildsOn')).toContain('{"buildsOn":[4620383]}');
-    expect(page.querySelector('#perk-buildsOn .part-source')).toBeNull();
+    expect(page.querySelector('#perk-buildsOn .part-source')!.textContent).toBe(
+      'Form only, not a published link',
+    );
     // Only the showcase shows an arrow and an element here, so those rows name it.
     for (const id of ['part-symbol-arrow', 'part-element'])
       expect(page.querySelector(`#${id} .part-source`)!.textContent).toBe('From Feature showcase');
