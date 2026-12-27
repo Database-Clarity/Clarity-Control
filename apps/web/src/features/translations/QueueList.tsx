@@ -33,6 +33,7 @@ export function rememberOpenedFirst(signature: string, key: string) {
 export function stateText(row: QueueRow): string {
   if (row.reason === 'numbers') return 'Numbers';
   // The deadline says more than how far behind it is.
+  if (row.daysLeft === 0) return '0 days left';
   if (row.daysLeft) return daysText(row.daysLeft);
   if (row.reason === 'lines' && !row.ageMs) return 'Outdated';
   return row.state === 'missing' ? 'Missing' : `Outdated · ${behindLabel(row.ageMs ?? 0)}`;
@@ -57,7 +58,8 @@ export interface RowState {
 const queueRowState = (row: QueueRow): RowState => ({
   text: stateText(row),
   state: row.state,
-  exported: row.exportedInEnglish,
+  // Out of time reads like English in the apps: the next publish does it.
+  exported: row.exportedInEnglish || row.daysLeft === 0,
   title:
     row.reason === 'numbers'
       ? row.exportedInEnglish
@@ -67,7 +69,9 @@ const queueRowState = (row: QueueRow): RowState => ({
         ? 'Apps show this tooltip in English now'
         : row.exportedInEnglish
           ? 'More than 90 days behind English, so the exported text is English'
-          : undefined,
+          : row.daysLeft === 0
+            ? daysText(0)
+            : undefined,
 });
 
 /**

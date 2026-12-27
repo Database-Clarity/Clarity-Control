@@ -575,6 +575,15 @@
   a {
     grid-template-columns: minmax(0, 1fr) minmax(0, 12rem) 7rem 6.5rem;
   }
+  // The name shares its cell with the reason, which needs the room more than a category does.
+  @container (max-width: 48rem) {
+    a {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 9rem) 6rem 5.5rem;
+    }
+    .extra {
+      width: 5.5rem;
+    }
+  }
   .extra {
     position: absolute;
     inset-inline-end: 0.5rem;

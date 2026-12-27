@@ -153,7 +153,7 @@ const Row = memo(function Row({
       aria-disabled={stale || undefined}
       className={styles.row}
       data-active={active || undefined}
-      title={`${name} · ${row.tag}`}
+      title={`${name} · ${row.tag}${row.revisionNote ? `\n${row.revisionNote}` : ''}`}
       onClick={() => {
         if (!stale) onOpen(row.key);
       }}

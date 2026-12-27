@@ -411,15 +411,6 @@ function SaveSession({
   );
   const [reloadRequired, setReloadRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The pressed control is disabled while saving, which drops its focus. After a failed save it
-  // comes back into the dialog, so Escape and Tab work there again.
-  useEffect(() => {
-    if (pending || !error) return;
-    const dialog = list.current?.closest<HTMLElement>('[role="dialog"]');
-    if (!dialog || dialog.contains(document.activeElement)) return;
-    const save = dialog.querySelector<HTMLElement>('[data-save-primary]:not(:disabled)');
-    (save ?? dialog).focus({ preventScroll: true });
-  }, [pending, error]);
   /** The rows a failed save can go on without, and what the offer says. */
   const [leaveOut, setLeaveOut] = useState<{ keys: Set<DraftKey>; label: string } | null>(null);
   /** Which rows stayed behind with them, and why. */
@@ -495,6 +486,16 @@ function SaveSession({
   } | null>(null);
   const validation =
     validated?.data === data && validated?.key === validationKey ? validated : null;
+  // The pressed control is disabled while saving, which drops its focus. After a failed save it
+  // comes back into the dialog, so Escape and Tab work there again. New data after a refusal
+  // validates again, which disables the control once more.
+  useEffect(() => {
+    if (pending || !error) return;
+    const dialog = list.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!dialog || dialog.contains(document.activeElement)) return;
+    const save = dialog.querySelector<HTMLElement>('[data-save-primary]:not(:disabled)');
+    (save ?? dialog).focus({ preventScroll: true });
+  }, [pending, error, validation]);
   useEffect(() => {
     let current = true;
     if (data) {
