@@ -12,6 +12,10 @@ import { useDraftReview } from './store';
 import { byHash, dataFor, realDrafts } from './testData.testSupport';
 
 const post = vi.hoisted(() => vi.fn());
+vi.mock('../../../services/editorDrafts', async (original) => ({
+  ...(await original<typeof import('../../../services/editorDrafts')>()),
+  allEditorDrafts: async () => ({ drafts: byHash(), unread: [] }),
+}));
 vi.mock('../../ai/archive', () => ({ postArchivedProposal: post, sendArchivedProposals: vi.fn() }));
 vi.mock('../../../services/apiAuth', async (original) => ({
   ...(await original<typeof import('../../../services/apiAuth')>()),
@@ -116,6 +120,42 @@ it('never replaces an edit of the person, and leaves one alone that was made aft
   review().undo(data);
   expect(Object.keys(drafts()).sort()).toEqual([String(mine.hash), String(later.hash)].sort());
   expect(review().message).toBe('Undone: 2 drafts. 1 saved or edited since stayed as they are.');
+});
+/** What a new page starts from: the stores are empty, the tab's and the browser's storage are not. */
+async function reload() {
+  useAiHunks.setState({ counts: {}, sessions: {} });
+  useDraftReview.setState({ drafts: null, steps: [], message: '' });
+  await review().load();
+}
+it('undoes each step after a reload, and "Accept all" still as one', async () => {
+  const [first, ...rest] = rows as [DraftRow, ...DraftRow[]];
+  review().reject(first);
+  review().accept(rest, data);
+  await reload();
+  review().undo(data);
+  expect(drafts()).toEqual({});
+  await reload();
+  expect(review().steps).toHaveLength(1);
+  review().undo(data);
+  expect(listed()).toContain(first.hash);
+  await reload();
+  expect(review().steps).toEqual([]);
+});
+it('gives another account none of these steps', async () => {
+  review().reject(rows[0]!);
+  useAuthStore.setState({ user: { id: 2, login: 'other', role: 'maintainer' } as never });
+  await reload();
+  expect(review().steps).toEqual([]);
+});
+it('never accepts again over a text that was saved since', () => {
+  const one = row(2674202880);
+  review().accept([one], data);
+  review().takeBack(one, data);
+  const now = structuredClone(data);
+  now.bundle.tooltips[one.hash]!.text.en!.text = 'Saved by another person';
+  review().undo(now);
+  expect(drafts()).toEqual({});
+  expect(review().message).toBe(`${one.name} saved or edited since: nothing undone.`);
 });
 it('puts a rejected draft on the account list and archives it as rejecting every change does', () => {
   const update = row(2674202880);

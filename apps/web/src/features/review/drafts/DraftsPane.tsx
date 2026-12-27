@@ -211,9 +211,10 @@ export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: 
       const keys: Record<string, (() => void) | undefined> = {
         '/': () => document.querySelector<HTMLInputElement>('[data-review-find]')?.focus(),
         escape: pause && stopPause,
-        x: run.reject,
+        // Held down, one press must not decide a row that was never looked at.
+        x: event.repeat ? undefined : run.reject,
         s: run.skip,
-        u: run.undo,
+        u: event.repeat ? undefined : run.undo,
         e: run.edit,
         r: () => setRaw(!raw),
         arrowdown: pause ? run.now : () => move(1),
@@ -236,6 +237,8 @@ export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: 
     ) : (
       <p className={review.note}>Loading drafts…</p>
     );
+  // The list from before still works.
+  const failed = error && <InlineAlert onRetry={() => void load(true)}>{error}.</InlineAlert>;
   const undo = (
     <button type="button" disabled={!steps.length || locked} onClick={run.undo}>
       Undo <kbd>U</kbd>
@@ -249,6 +252,7 @@ export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: 
   if (!current)
     return (
       <>
+        {failed}
         <section className={review.empty}>
           <p>
             {!rows.length ? (
@@ -295,6 +299,7 @@ export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: 
   );
   return (
     <>
+      {failed}
       <div className={review.identity}>
         {phone && step(-1)}
         <span className={review.identityText}>

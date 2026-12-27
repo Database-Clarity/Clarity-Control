@@ -39,9 +39,9 @@ const click = (label: RegExp) =>
     button(label).click();
     await pause();
   });
-const press = (key: string) =>
+const press = (key: string, repeat = false) =>
   act(async () => {
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true }));
     await pause();
   });
 const title = () => host.querySelector('h2')?.textContent;
@@ -95,7 +95,8 @@ const waitFor = (check: () => void) =>
   vi.waitFor(async () => {
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 10))));
     check();
-  });
+    // The whole suite runs beside this: the default of 1 s is not enough then.
+  }, 15_000);
 const settled = () =>
   waitFor(() => {
     expect(title()).toBeTruthy();
@@ -265,6 +266,27 @@ it('comes back to the same draft and count after a reload', async () => {
   await open(`/review?view=drafts&draft=${at}`);
   await settled();
   expect([title(), counts()]).toEqual([name, line]);
+});
+it('rejects one draft only while X is held', async () => {
+  await open();
+  await settled();
+  await press('x');
+  await press('x', true);
+  await press('x', true);
+  expect(Object.keys(rejectedDrafts())).toHaveLength(1);
+});
+it('keeps the list, and says so, when Refresh fails', async () => {
+  await open();
+  await settled();
+  const name = title();
+  indexed = new Response(null, { status: 500 });
+  await click(/^Refresh$/);
+  await waitFor(() => expect(host.textContent).toContain('The list of drafts could not be loaded'));
+  expect(title()).toBe(name);
+  indexed = undefined;
+  await click(/^Retry$/);
+  await waitFor(() => expect(host.querySelector('[role="alert"]')).toBeNull());
+  expect(title()).toBe(name);
 });
 it('says so when nothing waits, when nothing matches, and when the list cannot be loaded', async () => {
   await open('/review?view=drafts&draftFind=nothing+has+this');

@@ -16,7 +16,7 @@ import {
 import { changeId, lineEdits } from '../../ai/lineDiff';
 import { rejectDraftUpdate, restoreDraftUpdate } from '../../ai/rejectedDrafts';
 import { tooltipFor } from '../../navigation/catalogItem';
-import { addedReferences, draftState, type DraftRow } from './model';
+import { addedReferences, draftState, fitsSaved, type DecidedDraft } from './model';
 
 /** The changes of these updates as the editor would show them; a first draft has none to decide. */
 function changesOf(drafts: readonly EditorDraft[]): number[] {
@@ -46,10 +46,10 @@ function changesOf(drafts: readonly EditorDraft[]): number[] {
 export const recordAccepted = (drafts: readonly EditorDraft[]) =>
   recordDecisions(changesOf(drafts), 'kept', '');
 
-/** Accepts every one without an edit of its own; says which. */
-export function acceptDrafts(rows: readonly DraftRow[], data: EditorData): DraftRow[] {
+/** Accepts every one without an edit of its own whose saved text is still the same; says which. */
+export function acceptDrafts(rows: readonly DecidedDraft[], data: EditorData): DecidedDraft[] {
   const { drafts, editMany } = useDraftStore.getState();
-  const taken = rows.filter(({ hash }) => !drafts[hash]);
+  const taken = rows.filter(({ hash, draft }) => !drafts[hash] && fitsSaved(draft, data));
   if (!taken.length) return taken;
   const author = useAuthStore.getState().user?.login ?? 'local draft';
   editMany(
@@ -70,19 +70,19 @@ export function acceptDrafts(rows: readonly DraftRow[], data: EditorData): Draft
 }
 
 /** Takes accepted drafts back; one that was edited since stays as it is. Says which it took. */
-export function takeBackDrafts(rows: readonly DraftRow[], data: EditorData): DraftRow[] {
+export function takeBackDrafts(rows: readonly DecidedDraft[], data: EditorData): DecidedDraft[] {
   const { drafts, discardMany } = useDraftStore.getState();
   const taken = rows.filter((row) => draftState(row, drafts[row.hash], data) === 'accepted');
   if (taken.length) discardMany(taken.map(({ hash }) => hash));
   return taken;
 }
 
-export function rejectDraft({ hash, draft }: DraftRow): void {
+export function rejectDraft({ hash, draft }: DecidedDraft): void {
   if (isDraftUpdate(draft)) recordDecisions(changesOf([draft]), 'undone', draft.basedOn);
   else rejectDraftUpdate(hash, draft.createdAt);
 }
 
-export function unrejectDraft({ hash, draft }: DraftRow): void {
+export function unrejectDraft({ hash, draft }: DecidedDraft): void {
   if (isDraftUpdate(draft)) reopenChanges(storedDraftChanges(hash, draft.createdAt) ?? []);
   // After a reload no change is left to reopen, and a first draft never has one.
   restoreDraftUpdate(hash, draft.createdAt);

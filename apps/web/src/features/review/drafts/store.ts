@@ -10,13 +10,8 @@ import { useAuthStore } from '../../../stores/auth';
 import type { EditorData } from '../../../stores/data';
 import { rememberAccepted } from '../savedFromDrafts';
 import { acceptDrafts, rejectDraft, takeBackDrafts, unrejectDraft } from './decide';
-import { prepareGroups, type DraftRow } from './model';
-
-/** One press, as Undo takes it back: "Accept all" is one step. */
-interface Step {
-  kind: 'accepted' | 'takenBack' | 'rejected';
-  rows: readonly DraftRow[];
-}
+import { prepareGroups, type DecidedDraft } from './model';
+import { storeSteps, storedSteps, type Step } from './steps';
 
 interface DraftsState {
   /** Every draft of the last read; null before the first one. */
@@ -30,16 +25,16 @@ interface DraftsState {
   message: string;
   collapsed: ReadonlySet<string>;
   load(again?: boolean): Promise<void>;
-  accept(rows: readonly DraftRow[], data: EditorData): void;
-  takeBack(row: DraftRow, data: EditorData): void;
-  reject(row: DraftRow): void;
+  accept(rows: readonly DecidedDraft[], data: EditorData): void;
+  takeBack(row: DecidedDraft, data: EditorData): void;
+  reject(row: DecidedDraft): void;
   /** Takes the last step back and says which row to show. */
   undo(data: EditorData): number | undefined;
   toggleGroup(id: string): void;
 }
 
 const number = new Intl.NumberFormat('en');
-const named = (rows: readonly DraftRow[]) =>
+const named = (rows: readonly DecidedDraft[]) =>
   rows.length === 1 ? rows[0]!.name : `${number.format(rows.length)} drafts`;
 
 const collapsedKey = 'clarity-review-drafts-collapsed:v1';
@@ -57,14 +52,20 @@ function readCollapsed(): ReadonlySet<string> {
 const saving = () => useSaveState.getState().inFlight;
 
 export const useDraftReview = create<DraftsState>((set, get) => {
-  const step = (kind: Step['kind'], rows: readonly DraftRow[], message: string) =>
-    set(({ steps }) => ({ steps: rows.length ? [...steps, { kind, rows }] : steps, message }));
-  const accept = (rows: readonly DraftRow[], data: EditorData) => {
+  const step = (kind: Step['kind'], rows: readonly DecidedDraft[], message: string) => {
+    set({ message });
+    if (rows.length) keep([...get().steps, { kind, rows }]);
+  };
+  const keep = (steps: readonly Step[]) => {
+    set({ steps });
+    storeSteps(steps);
+  };
+  const accept = (rows: readonly DecidedDraft[], data: EditorData) => {
     const taken = acceptDrafts(rows, data);
     rememberAccepted(taken.map(({ hash, draft }) => [hash, draft.english]));
     return taken;
   };
-  const takeBack = (rows: readonly DraftRow[], data: EditorData) => {
+  const takeBack = (rows: readonly DecidedDraft[], data: EditorData) => {
     const taken = takeBackDrafts(rows, data);
     rememberAccepted(taken.map(({ hash }) => [hash]));
     return taken;
@@ -84,7 +85,8 @@ export const useDraftReview = create<DraftsState>((set, get) => {
         if (again) forgetEditorDrafts();
         const { drafts, unread } = await allEditorDrafts();
         await prepareGroups(drafts.values());
-        set({ drafts, unread: unread.length });
+        const first = !get().drafts;
+        set({ drafts, unread: unread.length, ...(first && { steps: storedSteps(drafts) }) });
       } catch (error) {
         set({ error: errorMessage(error) });
       } finally {
@@ -110,7 +112,7 @@ export const useDraftReview = create<DraftsState>((set, get) => {
       const last = get().steps.at(-1);
       if (!last || saving()) return undefined;
       const { kind, rows } = last;
-      set(({ steps }) => ({ steps: steps.slice(0, -1) }));
+      keep(get().steps.slice(0, -1));
       if (kind === 'rejected') rows.forEach(unrejectDraft);
       const done =
         kind === 'accepted'
@@ -120,9 +122,10 @@ export const useDraftReview = create<DraftsState>((set, get) => {
             : rows;
       const kept = rows.length - done.length;
       set({
-        message:
-          `Undone: ${named(rows)}.` +
-          (kept ? ` ${number.format(kept)} saved or edited since stayed as they are.` : ''),
+        message: !done.length
+          ? `${named(rows)} saved or edited since: nothing undone.`
+          : `Undone: ${named(rows)}.` +
+            (kept ? ` ${number.format(kept)} saved or edited since stayed as they are.` : ''),
       });
       return rows[0]!.hash;
     },
@@ -141,5 +144,7 @@ export const useDraftReview = create<DraftsState>((set, get) => {
 
 // Another account's steps and accepted drafts are not this one's to undo.
 useAuthStore.subscribe((state, previous) => {
-  if (state.user?.id !== previous.user?.id) useDraftReview.setState({ steps: [], message: '' });
+  if (state.user?.id === previous.user?.id) return;
+  const { drafts } = useDraftReview.getState();
+  useDraftReview.setState({ steps: drafts ? storedSteps(drafts) : [], message: '' });
 });

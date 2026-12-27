@@ -42,6 +42,9 @@ export interface DraftRow {
   group: DraftGroupId;
 }
 
+/** What deciding a row, and undoing that, needs of it. */
+export type DecidedDraft = Pick<DraftRow, 'hash' | 'name' | 'draft'>;
+
 const groups = new WeakMap<EditorDraft, DraftGroupId>();
 function groupOf(draft: EditorDraft): DraftGroupId {
   let group = groups.get(draft);
@@ -66,6 +69,10 @@ const savedEnglish = (hash: number, data: EditorData) =>
 const fits = (draft: EditorDraft, saved: string) =>
   isDraftUpdate(draft) ? draft.basedOn === saved : !/\S/.test(saved);
 
+/** The saved text is still the one this draft was written for. */
+export const fitsSaved = (draft: EditorDraft, data: EditorData) =>
+  fits(draft, savedEnglish(draft.hash, data));
+
 /** Every draft that can be decided now: by group, and in a group by category in finder order. */
 export function waitingDrafts(
   data: EditorData,
@@ -77,7 +84,7 @@ export function waitingDrafts(
       draft.hash > 3 &&
       draft.hash !== showcaseTooltipHash &&
       rejected[draft.hash] !== draft.createdAt &&
-      fits(draft, savedEnglish(draft.hash, data)) &&
+      fitsSaved(draft, data) &&
       worklistAvailable(draft.hash, data) &&
       combinedDraftBase(draft.hash, data) === undefined,
   );
@@ -142,7 +149,7 @@ const states = new WeakMap<
   { draft: EditorDraft; data: EditorData; own: boolean }
 >();
 export function draftState(
-  row: DraftRow,
+  row: DecidedDraft,
   local: Drafts[string] | undefined,
   data: EditorData,
 ): DraftState {
