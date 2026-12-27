@@ -1,14 +1,15 @@
 /**
  * Armour set bonuses (owner 2026-11-11). Their tooltips are keyed by the sandbox perk hash and use
- * the generator's `armor-set-bonus` category. The 7 legacy files gain them only at cut-over, built
- * by the new converter with the legacy type name below, so until then they are held: editors write
- * and save them, but nothing pushes them live. Cut-over removes the hold hooks (`isHeldSetBonus`).
+ * the generator's `armor-set-bonus` category. The legacy files show them with the legacy type name
+ * below. They publish only to production, with a converter and a publisher that release them
+ * (`publishHoldsRelease`). Without both they are held: editors write and save them, but nothing
+ * publishes them (`isHeldSetBonus`).
  */
 export const setBonusCategoryId = 'armor-set-bonus';
 /** The type name set bonuses have in the legacy files. */
 export const setBonusLegacyType = 'Armor Set Bonus';
 export const setBonusHoldMessage =
-  'Set bonuses need the new converter; they can be pushed after cut-over';
+  'Set bonuses need the new converter and publisher, and can be published only to production';
 
 /** A category id or legacy type (`type`, `categoryId`) that names a set bonus. */
 export const isSetBonusType = (type: unknown): boolean =>

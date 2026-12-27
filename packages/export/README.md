@@ -70,8 +70,9 @@ converter, the decided cut-over exception of G-PARITY:
   `sandboxPerks` to `bungieIdentical`).
 
 Other sandbox perks stay out of the legacy files: their alias entries are skipped, as before.
-Until cut-over the editor does not push set bonuses live (`isHeldSetBonus` in core), so the files
-built by the held converter never contain them.
+Set bonuses publish only to production, and only with the production file builder and publisher
+version 3 installed (`isHeldSetBonus` in core), so files built by the held converter never contain
+them.
 
 ## Checks
 
