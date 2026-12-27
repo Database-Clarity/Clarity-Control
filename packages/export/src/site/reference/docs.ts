@@ -1,5 +1,9 @@
 import { iconSymbols, type ExportLanguage } from '../../v2/vocabulary.js';
 
+/** What a part's element key promises, and what is only our way to draw it. */
+export const elementNote =
+  'The file names the element. Showing its symbol before the words is our suggestion.';
+
 export const languageNames: Record<ExportLanguage, string> = {
   en: 'English',
   de: 'Deutsch',
@@ -66,7 +70,7 @@ export const partDocs: Record<
   },
   'line-style': {
     description:
-      'A style on the line applies to every part in it, here a line that only covers PvE.',
+      'A style on the line applies to every part in it, such as a whole line that only covers PvE.',
     lines: [[557221067, 5]],
   },
   symbol: {
@@ -88,7 +92,8 @@ export const partDocs: Record<
   },
   element: {
     description:
-      'Tints a word in its element colour. The element symbol before it is a separate part, unless the file turns Tag symbols off.',
+      elementNote +
+      ' The reference renderer draws the symbol and tints the words. A symbol the author typed is its own part.',
   },
   link: {
     description: 'A word that opens a web page. Open only http, https, and mailto addresses.',
@@ -281,7 +286,7 @@ export const rendererApi = [
   ],
   [
     'renderDom(lines, options)',
-    'notes: popover, numbered, expand, inline, or trigger for host-handled notes. interactive: true or false. symbol(id) can provide custom artwork.',
+    'notes: popover, numbered, expand, inline, or trigger for host-handled notes. interactive: true or false. symbol(id) can provide custom artwork, also for the symbols drawn before element words.',
     'Tooltip content as a DOM element.',
   ],
   [
@@ -342,7 +347,7 @@ export const partNames: Record<string, string> = {
   symbol: 'Game symbols',
   'symbol-arrow': 'Arrow',
   'symbol-enhanced-arrow': 'Enhanced arrow',
-  element: 'Element tint',
+  element: 'Element',
   link: 'Link',
   note: 'Note',
   spacer: 'Spacer',

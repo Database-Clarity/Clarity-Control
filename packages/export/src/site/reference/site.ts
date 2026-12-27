@@ -27,6 +27,7 @@ import { sha256 } from '../util.js';
 import type { ReferenceInventory } from './manifest.js';
 import {
   compactJson,
+  elementNote,
   fileKeys,
   fileSample,
   languageNames,
@@ -470,7 +471,8 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
       ),
     ]),
   );
-  const wrapDocs = `When a game symbol touches the next word, keep them on the same line. The regular arrow (→) always stays with the text on its left, even across a space. Keep the next word with it too if the whole group is ${arrowGlueLimit} characters or fewer, counting spaces and symbols. Longer groups can wrap after the arrow.`;
+  const formOnly = 'Form only, not a published link';
+  const wrapDocs = `When a game symbol touches the next word, keep them on the same line. This includes a symbol you draw before element words. The regular arrow (→) always stays with the text on its left, even across a space. Keep the next word with it too if the whole group is ${arrowGlueLimit} characters or fewer, counting spaces and symbols. Longer groups can wrap after the arrow.`;
   const wrapExample = docExamples['symbol-arrow'];
   const wrapSection = `<h3 id="line-wrap">Line wrapping</h3><p>${wrapDocs}</p>${wrapExample ? `<div data-js><div class="tip wrap-example" data-feature="part-symbol-arrow"></div><small class="part-source">From ${html(wrapExample.from.join(' and '))} in a narrow tooltip</small></div>` : ''}`;
   const arrowTipCss = 'position: relative; top: -0.08em;';
@@ -577,7 +579,7 @@ const lines = file.descriptions[perk.description].en;`;
         .join('')}${linkRows
         .map(
           ({ key, label, description, hashes, from }) =>
-            `<tr id="perk-${key}"><th scope="row">${label} <small>${inline(key)}</small><p>${html(description)}</p></th><td>${code(JSON.stringify({ [key]: hashes }))}</td><td><div class="tip" data-link-row="${key}">${html(linkTags[key]!.map(({ name }) => name).join(', '))}</div><small class="part-source">${from ? `From ${html(from)}` : 'Form only, not a published link'}</small></td></tr>`,
+            `<tr id="perk-${key}"><th scope="row">${label} <small>${inline(key)}</small><p>${html(description)}</p></th><td>${code(JSON.stringify({ [key]: hashes }))}</td><td><div class="tip" data-link-row="${key}">${html(linkTags[key]!.map(({ name }) => name).join(', '))}</div><small class="part-source">${from ? `From ${html(from)}` : formOnly}</small></td></tr>`,
         )
         .join('')}</tbody></table>${wrapSection}${arrowTipSection}`,
     ],
@@ -660,10 +662,10 @@ const lines = file.descriptions[perk.description].en;`;
             '`' + JSON.stringify(docExamples[f.id]?.lines ?? partSample(f.id, f.example)) + '`',
             partDocs[f.id]?.description ?? partDescription(f.id, f.description),
           ]),
-          ...linkRows.map(({ key, label, description, hashes }) => [
+          ...linkRows.map(({ key, label, description, hashes, from }) => [
             label,
             '`' + JSON.stringify({ [key]: hashes }) + '`',
-            description,
+            from ? description : `${description} ${formOnly}.`,
           ]),
         ],
       ) +
@@ -746,6 +748,7 @@ const lines = file.descriptions[perk.description].en;`;
       'The header contains format, shape, and languages. Each perk points to an entry in the shared descriptions table.',
       'The lines shape contains parts and spacers. The text shape contains one string per language.',
       'Game symbols use the symbol key in a part. That key also carries arrow and enhancedArrow.',
+      `Words with an element have the element key. ${elementNote} The reference renderer does this.`,
       'Ignore unknown keys and styles. For unknown symbols, keep their text.',
       'Use buildsOn for context and references for further reading. Resolve both one level deep in the same file, in authored order.',
       'The edited key is optional. Unknown .at and .by fields are left out. In per-language files, English stand-ins carry edited.en when edited or editedBy is selected. The marker can be {} if both fields are unknown. With neither selected, there is no edited key or stand-in marker.',

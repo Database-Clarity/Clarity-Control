@@ -10,7 +10,7 @@ import { compile, exportLanguages, symbolIds } from '../../src/index.js';
 import { configSchema } from '../../src/config.js';
 import { referenceProject } from '../../src/site/reference/project.js';
 import { rendererSource } from '../../src/site/reference/renderer.js';
-import { features, featureTable } from '../../src/site/reference/features.js';
+import { features, featureTable, formatSchema } from '../../src/site/reference/features.js';
 import { referenceSite } from '../../src/site/reference/site.js';
 import { safeSitePath } from '../../src/site/build-site.js';
 import { behaviorSource } from '../../src/site/reference/behaviors.js';
@@ -117,6 +117,47 @@ test('untrusted data stays text, unsafe links never navigate, and unknown values
   expect(output.querySelector('img,a,script')).toBeNull();
   expect(output.textContent).toBe('<img src=x onerror=alert(1)>fallbackbad');
   expect(renderer.renderText(content)).toContain('Unsafe link omitted');
+});
+
+test('an element part gets its symbol before the words, on the same line as the first word', () => {
+  const [line]: HTMLElement[] = Array.from(
+    renderer.renderDom([
+      {
+        parts: [
+          { text: 'Applies ' },
+          { text: 'Woven Mail', element: 'strand' },
+          { text: ' and ' },
+          { symbol: 'strand' },
+          { text: 'typed, ' },
+          { text: 'unknown', element: 'taken' },
+        ],
+      },
+    ]).children,
+  ) as HTMLElement[];
+  expect(
+    Array.from(line!.querySelectorAll('[role=img]')).map((icon) => icon.getAttribute('aria-label')),
+  ).toEqual(['strand', 'strand']);
+  const [tagged, typed] = Array.from(line!.querySelectorAll('.clarity-glue'));
+  expect(tagged!.querySelector('[role=img]')!.getAttribute('aria-label')).toBe('strand');
+  expect(tagged!.textContent).toBe('Woven');
+  expect(typed!.textContent).toBe('typed,');
+  expect(
+    Array.from(line!.querySelectorAll('.clarity-element-strand'))
+      .map((word) => word.textContent)
+      .join(''),
+  ).toBe('Woven Mail');
+  expect(line!.textContent).toBe('Applies Woven Mail and typed, unknown');
+  // As text there is only the word: no symbol was in the file.
+  expect(renderer.renderText([{ parts: [{ text: 'Jolt', element: 'arc' }] }])).toBe('Jolt');
+});
+
+test('page, schema, features, and llms.txt call the element symbol a suggestion', () => {
+  const note = 'The file names the element. Showing its symbol before the words is our suggestion.';
+  const artifacts = referenceSite(() => undefined);
+  for (const path of ['reference/index.html', 'reference/reference.md', 'llms.txt'])
+    expect(Buffer.from(artifacts.get(path)!).toString(), path).toContain(note);
+  expect(formatSchema().$defs.part.properties.element.description).toBe(note);
+  expect(features.find(({ id }) => id === 'element')!.description).toBe(note);
 });
 
 test('DOM symbol runs keep their touching words and leave spaced words outside', () => {
@@ -987,7 +1028,8 @@ describe('only published tooltips on the page', () => {
   const rowText = (page: Element, id: string) => page.querySelector('#' + id)!.textContent!;
 
   test('without links: no invented link, and no hint about tags, Show all, or E', () => {
-    const { page, data } = build(plain);
+    const { page, data, markdown } = build(plain);
+    expect(markdown.match(/Form only, not a published link\./g)).toHaveLength(2);
     expect(data.tooltips).toEqual(['2', '1']);
     expect(Object.keys(data.perks)).toEqual(['1', '2']);
     expect(data.perks['2']).not.toHaveProperty('buildsOn');

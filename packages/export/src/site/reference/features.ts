@@ -5,6 +5,7 @@ import {
   itemKeys,
   symbolIds,
 } from '../../v2/vocabulary.js';
+import { elementNote } from './docs.js';
 
 const symbolDescription: Record<string, string> = {
   kinetic: 'Kinetic damage',
@@ -98,12 +99,7 @@ export const features: Feature[] = [
   ),
   feature('symbol-arrow', 'A value changes into another value.', { symbol: 'arrow' }, '→'),
   feature('symbol-enhanced-arrow', 'An enhanced value.', { symbol: 'enhancedArrow' }, '🡅'),
-  feature(
-    'element',
-    'Text carries an element tint. The matching symbol is a separate preceding part.',
-    { text: 'Scorch', element: 'solar' },
-    'Scorch',
-  ),
+  feature('element', elementNote, { text: 'Scorch', element: 'solar' }, 'Scorch'),
   feature(
     'link',
     'A labelled web address. Reject unsafe URL schemes.',
@@ -347,7 +343,10 @@ export function formatSchema() {
           text: string,
           symbol: { enum: [...iconSymbols, 'arrow', 'enhancedArrow'] },
           style: ref('style'),
-          element: { enum: ['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand', 'prismatic'] },
+          element: {
+            description: elementNote,
+            enum: ['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand', 'prismatic'],
+          },
           link: string,
           note: ref('lines'),
         },
