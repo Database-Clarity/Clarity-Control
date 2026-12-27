@@ -229,9 +229,19 @@ const documentName = (hash: number, data: EditorData, change?: Pick<Change, 'bas
   data.bundle.tooltips[hash]?.custom?.name ??
   String(hash);
 
-/** The name to put before a refusal: the server's words about a global begin with it already. */
-export const refusalPrefix = (name: string, error: string): string =>
-  error.startsWith(`${name}: `) || error.startsWith(`${name} (`) ? '' : `${name}: `;
+/**
+ * A refusal with the name of what it is about. The server's words about a global begin with the name
+ * already, and have the language as its code.
+ */
+export function refusalText(name: string, error: string): string {
+  if (error.startsWith(`${name}: `)) return error;
+  if (!error.startsWith(`${name} (`)) return `${name}: ${error}`;
+  const rest = error.slice(name.length);
+  return name + rest.replace(/^ \(([a-z-]+)\)/, (_, lang: string) => ` (${languageLabel(lang)})`);
+}
+/** A mark as still correct that has to be made again: the same save would only be refused again. */
+export const needsNewMark = (error: string): boolean =>
+  / mark it (?:again|as still correct)\b/.test(error);
 
 /** Where a row opens in the editor. */
 export const rowPath = (key: DraftKey, data: EditorData, lang?: Lang): string =>

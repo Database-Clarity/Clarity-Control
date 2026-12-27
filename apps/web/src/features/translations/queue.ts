@@ -20,7 +20,7 @@ import {
 import { exoticArmourCategory, exoticArmourLabel, itemFor, listName } from '../navigation/catalog';
 import type { EditorData } from '../../stores/data';
 import { changeKey, changeSizeMemory } from './changeSize';
-import { gapsText, parityStateOf } from './parity';
+import { gapsDaysLeft, gapsLabel, gapsText, parityStateOf } from './parity';
 
 /** Shared texts are listed as one category, with the id and label that Review gives them. */
 export const globalsCategory = { id: '~globals', label: 'Globals' };
@@ -55,6 +55,9 @@ export interface QueueRow {
   reason?: 'numbers' | 'lines';
   /** Which global or exported line differs from English, in words. */
   lines?: string;
+  linesInFull?: string;
+  /** Until apps show English because of them; undefined without a clock. */
+  daysLeft?: number;
   /** Outdated only: how far the translation's English source trails the current English. */
   ageMs?: number;
   /** Outdated only: the gap exceeds the export limit, so English is exported instead. */
@@ -287,7 +290,11 @@ function buildQueue(
       category: entry.category,
       state: result.state,
       reason: result.reason,
-      ...(result.gaps && { lines: gapsText(result.gaps) }),
+      ...(result.gaps && {
+        lines: gapsLabel(result.gaps),
+        linesInFull: gapsText(result.gaps, !result.exportedInEnglish),
+        ...(!result.exportedInEnglish && { daysLeft: gapsDaysLeft(result.gaps) }),
+      }),
       ageMs: result.ageMs,
       exportedInEnglish: result.exportedInEnglish,
       haystack: entry.haystack,

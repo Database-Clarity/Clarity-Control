@@ -63,7 +63,14 @@ import {
 } from './openReview';
 import { changedSources, linksCompendium, sourceKey, type ChangedSource } from './compendiumSource';
 import { SaveSummary, type RowState } from './SaveSummary';
-import { autoMessage, blocksOrClears, refusalPrefix, saveGroups, tooltipName } from './saveGroups';
+import {
+  autoMessage,
+  blocksOrClears,
+  needsNewMark,
+  refusalText,
+  saveGroups,
+  tooltipName,
+} from './saveGroups';
 import type { Destination } from '../../features/review/batches/saveDestination';
 import {
   archiveConfirmedProposals,
@@ -757,10 +764,10 @@ function SaveSession({
         const status = saved
           ? `Saved ${saved} of ${saved + changes.length - result.accepted.size} ${changes.some((change) => change.global) ? 'changes' : 'tooltips'}. Remaining drafts were kept.`
           : 'Nothing was confirmed as saved.';
-        const name =
+        const refusal =
           result.refused === undefined
-            ? ''
-            : refusalPrefix(
+            ? result.error
+            : refusalText(
                 tooltipName(
                   result.refused,
                   data,
@@ -769,9 +776,10 @@ function SaveSession({
                 result.error,
               );
         // "The server had a problem. Nothing was confirmed as saved. Try again in a minute."
-        const [problem, wait] = `${result.error}.`.split(` ${tryAgain}`);
+        const [problem, wait] = `${refusal}.`.split(` ${tryAgain}`);
         const next = wait === undefined ? 'Retry when ready.' : tryAgain;
-        setError(`${name}${problem} ${status}${result.reload ? '' : ` ${next}`}`);
+        const again = !result.reload && !needsNewMark(result.error);
+        setError(`${problem} ${status}${again ? ` ${next}` : ''}`);
       } else {
         if (source) useCompendiumStore.setState({ data: source });
         kept.current = null;

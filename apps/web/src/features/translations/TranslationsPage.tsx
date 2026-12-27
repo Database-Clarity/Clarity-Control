@@ -930,7 +930,7 @@ export function TranslationsPage() {
               onVisible={onVisible}
               secondary={category ? null : undefined}
               extra={(row) =>
-                row.state === 'outdated' && !row.global ? (
+                row.state === 'outdated' && !row.global && row.ageMs ? (
                   <ChangeCount
                     value={sizes.get(row.key)}
                     identity={row.key}

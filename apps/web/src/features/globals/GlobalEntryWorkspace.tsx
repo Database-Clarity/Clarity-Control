@@ -487,6 +487,8 @@ function Workspace({
                 outdated?.gaps && (
                   <LineGapsControl
                     gaps={outdated.gaps}
+                    behind={!!outdated.ageMs}
+                    inEnglish={!!outdated.exportedInEnglish}
                     text={outdated.translation}
                     data={data}
                     view={() => {
@@ -578,7 +580,8 @@ function Workspace({
                   <span>
                     {!global.text[value]
                       ? 'Missing'
-                      : global.text[value]?.text !== base.text[value]?.text
+                      : global.text[value]?.text !== base.text[value]?.text ||
+                          confirmedGlobal(draft, value, savedEnglish)
                         ? 'Unsaved'
                         : value === 'en' ||
                             entry?.definitions[value]?.sourceRevision ===

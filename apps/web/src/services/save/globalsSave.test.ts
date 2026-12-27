@@ -24,7 +24,7 @@ import { useSaveNotice } from './notice';
 import { openDraftSaveReview } from './openReview';
 import { permissionError } from './pipeline';
 import { startSaveRecovery } from './recovery';
-import { autoMessage, refusalPrefix, saveGroups, tooltipName } from './saveGroups';
+import { autoMessage, needsNewMark, refusalText, saveGroups, tooltipName } from './saveGroups';
 import { useSaveState } from './state';
 import { validateChanges } from './validation';
 
@@ -381,8 +381,12 @@ it('lists globals in the Save popover as one group with the same kind of rows', 
   ]);
   const nameOf = (key: number | string) =>
     tooltipName(key, data, changes.find((change) => change.global === key));
-  expect(refusalPrefix('Damage', 'Damage (de): English changed.')).toBe('');
-  expect(refusalPrefix('Damage', 'Damaged: not now.')).toBe('Damage: ');
+  expect(refusalText('Damage', 'Damage (de): English changed.')).toBe(
+    'Damage (German): English changed.',
+  );
+  expect(refusalText('Damage', 'Damaged: not now.')).toBe('Damage: Damaged: not now.');
+  expect(needsNewMark('English changed after you opened it. Compare, then mark it again')).toBe(true);
+  expect(needsNewMark('The server had a problem.')).toBe(false);
   expect(autoMessage(groups, nameOf)).toBe('Updated 3 globals');
   expect(autoMessage(saveGroups(changes.slice(1, 2)), nameOf)).toBe('Updated global Focus');
 });

@@ -24,7 +24,7 @@ import {
 import { savedGlobals } from '../globalDrafts';
 import { renameDrafts, savedRenames } from './drafts';
 import { conflictNotice, useSaveNotice } from './notice';
-import { refusalPrefix, tooltipName } from './saveGroups';
+import { refusalText, tooltipName } from './saveGroups';
 import { readCurrentSaveOutcome, readStagedConflicts, readStagedSaved } from './stagedCurrentSave';
 import { useSaveState } from './state';
 
@@ -171,17 +171,17 @@ export function startSaveRecovery(): () => void {
                   const refused =
                     result.details &&
                     ('hash' in result.details ? result.details.hash : result.details.global);
-                  const name =
+                  const refusal =
                     refused === undefined
-                      ? ''
-                      : refusalPrefix(
+                      ? result.error
+                      : refusalText(
                           tooltipName(refused, data, receipt.submitted[refused]),
                           result.error,
                         );
                   useSaveNotice
                     .getState()
                     .show(
-                      `Your last large save did not land. ${name}${result.error.replace(/\.+$/, '')}. The drafts were kept: review and save again.`,
+                      `Your last large save did not land. ${refusal.replace(/\.+$/, '')}. The drafts were kept: review and save again.`,
                     );
                 }
                 records.splice(records.indexOf(receipt), 1);

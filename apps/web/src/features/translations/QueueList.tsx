@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigationType } from 'react-router-dom';
+import { daysText } from './parity';
 import { behindLabel, type QueueRow } from './queue';
 
 import styles from './TranslationsPage.module.scss';
@@ -31,6 +32,8 @@ export function rememberOpenedFirst(signature: string, key: string) {
 
 export function stateText(row: QueueRow): string {
   if (row.reason === 'numbers') return 'Numbers';
+  // The deadline says more than how far behind it is.
+  if (row.daysLeft) return daysText(row.daysLeft);
   if (row.reason === 'lines' && !row.ageMs) return 'Outdated';
   return row.state === 'missing' ? 'Missing' : `Outdated · ${behindLabel(row.ageMs ?? 0)}`;
 }
@@ -81,8 +84,8 @@ export function QueueList<Row extends ListRow = QueueRow>({
   secondary = (row) => (row as unknown as QueueRow).category,
   rowState = (row) => queueRowState(row as unknown as QueueRow),
   title = (row) => {
-    const { global, category, lines } = row as unknown as Partial<QueueRow>;
-    return `${row.name} · ${global ? category : row.hash}${lines ? `\n${lines}` : ''}`;
+    const { global, category, linesInFull } = row as unknown as Partial<QueueRow>;
+    return `${row.name} · ${global ? category : row.hash}${linesInFull ? `\n${linesInFull}` : ''}`;
   },
   reason = (row) => (row as unknown as Partial<QueueRow>).lines,
   extra,

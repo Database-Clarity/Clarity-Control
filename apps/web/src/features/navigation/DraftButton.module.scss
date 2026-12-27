@@ -214,6 +214,8 @@
 
 .meta {
   justify-self: end;
+  // It ends in an ellipsis instead of running over the name.
+  max-width: 100%;
 }
 
 .drafts .discard {

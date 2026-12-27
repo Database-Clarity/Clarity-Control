@@ -16,7 +16,7 @@ Shared lines follow English, and only English: a global or an exported line is c
 removed in English, and the Worker refuses anything else (`packages/core/src/languageLines.ts`,
 `globals/plan.ts`). What is left for a translation is work in this queue (`parity.ts`). A tooltip that
 still uses a global or line English removed or renamed, or misses one that English added, is outdated
-with the reason `lines` and names it ("English no longer uses #Burn"). Where the removal is published
+with the reason `lines` and names it ("#Burn removed in English" in the list, "English no longer uses #Burn" in the banner). Where the removal is published
 and the age rule runs, it adds the days left. A rename is named as one only when the published
 English had the same words under the old name. An import that English itself still has is
 not listed here: it is broken in English first. Globals that a language misses or has fallen behind with have rows of

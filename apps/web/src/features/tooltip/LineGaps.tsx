@@ -7,14 +7,21 @@ import styles from './TranslationBanner.module.scss';
 import pageStyles from './TooltipPage.module.scss';
 
 const excerptLength = 60;
-/** The line a place stands on, as the person sees it. */
+const wordsBefore = 16;
+/** A place in its line, with a little of what stands before it, so two on one line differ. */
 function lineOf(text: string, { from }: Place) {
-  const start = text.lastIndexOf('\n', from - 1) + 1;
+  const start = from ? text.lastIndexOf('\n', from - 1) + 1 : 0;
   const end = text.indexOf('\n', from);
-  const line = text.slice(start, end < 0 ? undefined : end).trim();
+  let cut = start;
+  if (from - start > wordsBefore) {
+    // At the start of a word, if there is one near enough.
+    const space = text.indexOf(' ', from - wordsBefore);
+    cut = space >= 0 && space < from ? space + 1 : from;
+  }
+  const line = text.slice(cut, end < 0 ? undefined : end).trim();
   return {
     number: text.slice(0, from).split('\n').length,
-    excerpt: line.length > excerptLength ? `${line.slice(0, excerptLength)}…` : line,
+    excerpt: `${cut > start ? '…' : ''}${line.length > excerptLength ? `${line.slice(0, excerptLength)}…` : line}`,
   };
 }
 
@@ -28,11 +35,17 @@ const addHint = (gap: LineGap) => `Translate the block "export ${gap.name}" from
  */
 export function LineGapsControl({
   gaps,
+  behind,
+  inEnglish,
   text,
   data,
   view: editor,
 }: {
   gaps: readonly LineGap[];
+  /** The English text changed too since this translation. */
+  behind: boolean;
+  /** Apps show English already, so no days are left. */
+  inEnglish: boolean;
   /** The text being judged, with \n line ends as in the editor. */
   text: string;
   data: EditorData;
@@ -57,7 +70,7 @@ export function LineGapsControl({
     );
   };
   const listed = gaps.map((gap) => ({ gap, places: placesOf(text, gap, data) }));
-  if (listed.length === 1 && listed[0]!.places.length === 1)
+  if (!behind && listed.length === 1 && listed[0]!.places.length === 1)
     return (
       <button type="button" className={pageStyles.ghost} onClick={() => show(listed[0]!.gap, 0)}>
         Show
@@ -74,7 +87,7 @@ export function LineGapsControl({
         <ul className={styles.gaps}>
           {listed.map(({ gap, places }) => (
             <li key={`${gap.change}/${JSON.stringify(gap.use)}/${gap.name}`}>
-              <p>{gapText(gap)}</p>
+              <p>{gapText(gap, !inEnglish)}</p>
               {gap.change === 'added' && <p className={styles.hint}>{addHint(gap)}</p>}
               {places.map((place, index) => {
                 const { number, excerpt } = lineOf(text, place);
@@ -94,6 +107,14 @@ export function LineGapsControl({
               })}
             </li>
           ))}
+          {behind && (
+            <li>
+              <p>English changed since this translation</p>
+              <p className={styles.hint}>
+                Compare the whole text with the English before you save.
+              </p>
+            </li>
+          )}
         </ul>
       )}
     </Popover>

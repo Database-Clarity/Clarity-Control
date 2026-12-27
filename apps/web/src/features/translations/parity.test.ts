@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { GlobalRecord, RemovedLine, Tooltip } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import { setTranslationAge } from '../../services/translationAge';
-import { gapText, gapsText, lineGaps, parityStateOf, placesOf } from './parity';
+import { gapText, gapsLabel, gapsText, lineGaps, parityStateOf, placesOf } from './parity';
 import { globalNeedsUpdate, needsUpdate } from './pendingState';
 import { translationIndex } from './queue';
 
@@ -67,7 +67,8 @@ const age = (removedLines: RemovedLine[], english: Record<number, string[]> = {}
   translationAge: { removedLines, readers: {}, english, usableUntil: {} },
 });
 const line = (name: string, text = 'Line') => `export ${name} (\n${text}\n)`;
-const texts = (tooltip: Tooltip, all: EditorData) => lineGaps(tooltip, 'de', all).map(gapText);
+const texts = (tooltip: Tooltip, all: EditorData) =>
+  lineGaps(tooltip, 'de', all).map((gap) => gapText(gap));
 afterEach(() => setTranslationAge(false));
 
 describe('what differs from English', () => {
@@ -127,11 +128,11 @@ describe('what differs from English', () => {
     };
     const tooltip = doc(10, 'Damage.', 'Macht #Burn Schaden.');
     expect(texts(tooltip, data([tooltip], [], age([kept])))).toEqual([
-      'English no longer uses #Burn · 10 days left',
+      '10 days left: English no longer uses #Burn',
     ]);
     const late = { ...kept, removedAt: new Date(Date.now() - 91 * day).toISOString() };
     expect(texts(tooltip, data([tooltip], [], age([late])))).toEqual([
-      'English no longer uses #Burn · English at the next publish',
+      'Apps show English from the next publish: English no longer uses #Burn',
     ]);
   });
 
@@ -141,7 +142,9 @@ describe('what differs from English', () => {
       { change: 'removed', name: 'A', label: '#A', use: 'variables' },
       { change: 'removed', name: 'B', label: '#B', use: 'variables', until: Date.now() + day },
     ] as const;
-    expect(gapsText(gaps)).toBe('English no longer uses #B · 1 day left, and 2 more');
+    expect(gapsText(gaps)).toBe('1 day left: English no longer uses #B, and 2 more');
+    expect(gapsText(gaps, false)).toBe('English no longer uses #B, and 2 more');
+    expect(gapsLabel(gaps)).toBe('#B removed in English, and 2 more');
   });
 
   it('finds every place in the text', () => {
@@ -167,7 +170,8 @@ describe('the queue', () => {
         key: '10:de',
         state: 'outdated',
         reason: 'lines',
-        lines: 'English no longer uses #Burn',
+        lines: '#Burn removed in English',
+        linesInFull: 'English no longer uses #Burn',
       }),
     ]);
     expect(

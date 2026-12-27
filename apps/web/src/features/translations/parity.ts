@@ -208,25 +208,41 @@ export const daysLeft = (gap: LineGap, now = Date.now()): number | undefined =>
     ? undefined
     : Math.max(0, Math.ceil((gap.until - now) / 86_400_000));
 
-const daysText = (days: number) =>
-  days ? `${days} ${days === 1 ? 'day' : 'days'} left` : 'English at the next publish';
+export const daysText = (days: number) =>
+  days ? `${days} ${days === 1 ? 'day' : 'days'} left` : 'Apps show English from the next publish';
 
-/** "English no longer uses #Name · 12 days left". */
-export function gapText(gap: LineGap): string {
-  const days = daysLeft(gap);
+/**
+ * "12 days left: English no longer uses #Name". The days come first, so a narrow row never cuts
+ * them; `clock: false` leaves them out where apps show English already.
+ */
+export function gapText(gap: LineGap, clock = true): string {
+  const days = clock ? daysLeft(gap) : undefined;
   const what =
     gap.change === 'renamed'
       ? `English renamed ${gap.label} to ${gap.to}`
       : gap.change === 'added'
         ? `English added ${gap.label}`
         : `English no longer uses ${gap.label}`;
-  return days === undefined ? what : `${what} · ${daysText(days)}`;
+  return days === undefined ? what : `${daysText(days)}: ${what}`;
 }
 
+const mostUrgent = (gaps: readonly LineGap[]) =>
+  [...gaps].sort((a, b) => (daysLeft(a) ?? Infinity) - (daysLeft(b) ?? Infinity) || 0)[0]!;
+const andMore = (gaps: readonly LineGap[]) =>
+  gaps.length > 1 ? `, and ${gaps.length - 1} more` : '';
+
 /** The most urgent difference first, and how many more there are. */
-export function gapsText(gaps: readonly LineGap[]): string {
-  const first = [...gaps].sort(
-    (a, b) => (daysLeft(a) ?? Infinity) - (daysLeft(b) ?? Infinity) || 0,
-  )[0]!;
-  return `${gapText(first)}${gaps.length > 1 ? `, and ${gaps.length - 1} more` : ''}`;
+export const gapsText = (gaps: readonly LineGap[], clock = true): string =>
+  `${gapText(mostUrgent(gaps), clock)}${andMore(gaps)}`;
+
+/** The same for a list row, which has less room: the name first. Its days have their own column. */
+export function gapsLabel(gaps: readonly LineGap[]): string {
+  const gap = mostUrgent(gaps);
+  const what =
+    gap.change === 'renamed'
+      ? `${gap.label} renamed to ${gap.to} in English`
+      : `${gap.label} ${gap.change} in English`;
+  return `${what}${andMore(gaps)}`;
 }
+export const gapsDaysLeft = (gaps: readonly LineGap[]): number | undefined =>
+  daysLeft(mostUrgent(gaps));

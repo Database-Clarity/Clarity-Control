@@ -94,7 +94,12 @@ export function draftRows(drafts: Drafts): DraftRow[] {
         .filter(([, proof]) => proof.restore)
         .map(([lang]) => languageLabel(lang));
       const revisionNote = [
-        marks.length ? `Marked as still correct (${marks.join(', ')})` : '',
+        // The row names its languages already, unless the mark is about some of them only.
+        marks.length && marks.length === languages.length
+          ? 'Marked as still correct'
+          : marks.length
+            ? `Marked as still correct (${marks.join(', ')})`
+            : '',
         restores.length ? `Restored translation revision (${restores.join(', ')})` : '',
       ]
         .filter(Boolean)

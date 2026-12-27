@@ -30,9 +30,13 @@ function bannerText(update: Shown, words: number | undefined): { full: string; s
           short: 'Uses a number English removed',
         };
   if (update.gaps) {
-    const what = gapsText(update.gaps);
-    return update.exportedInEnglish
-      ? { full: `Published in English until this is updated: ${what}`, short: what }
+    const inEnglish = !!update.exportedInEnglish;
+    const what = `${gapsText(update.gaps, !inEnglish)}${ageMs ? '. The English text changed too' : ''}`;
+    return inEnglish
+      ? {
+          full: `Published in English until this is updated: ${what}`,
+          short: `Published in English: ${what}`,
+        }
       : { full: what, short: what };
   }
   if (update.exportedInEnglish) {
@@ -146,6 +150,8 @@ export function TranslationBanner({
         update?.gaps && (
           <LineGapsControl
             gaps={update.gaps}
+            behind={!!update.ageMs}
+            inEnglish={!!update.exportedInEnglish}
             text={update.translation}
             data={data}
             view={() => translationView(saved.hash)}
