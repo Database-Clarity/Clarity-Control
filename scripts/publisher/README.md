@@ -196,8 +196,10 @@ item list, by the rule Archive uses, and `removedPerks` both miss the perk.
 The same item list decides here and in Archive. While more than 5% of the saved perks are missing
 from it, Archive is paused, the bundle names nothing, and no removal can be published. There is no
 way past that on the site, on purpose. If an item list is that wrong, put the previous files back
-with a new commit on the generator's v2: the Worker and the publisher both follow it. If Bungie
-really removed that many at once, ask the owner first.
+with a new commit on the generator's v2: the Worker and the publisher both follow it. If the wrong
+list added so many perks that the previous one lacks more than 5% of them, the publisher refuses to
+go back: correct the wrong entries in a new commit instead, or install a config with the previous
+list. If Bungie really removed that many at once, ask the owner first.
 
 The item list follows the generator by itself. The first step of the publish job
 (`publisher.mjs --item-list .`, itemList.ts) compares the installed `generatorSha` with the head of

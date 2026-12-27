@@ -82,7 +82,7 @@ it('takes the newest item list before it publishes, and never fails the run over
   const step = steps.findIndex(({ name }) => name === 'Take the newest item list');
   expect(steps[step]).toEqual({
     name: 'Take the newest item list',
-    'timeout-minutes': 5,
+    'timeout-minutes': 10,
     'continue-on-error': true,
     run: 'node .publisher/publisher.mjs --item-list .',
   });

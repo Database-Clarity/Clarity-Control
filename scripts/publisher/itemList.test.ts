@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -196,6 +196,8 @@ it('keeps the list when more than 5% of the perks are gone, or a file is broken'
   await kept('lacks too many perks (3 of 40)');
   publishList({ ...list(41), files: { ...list(41).files, categories: [] } });
   await kept('Generator category is missing');
+  publishList({ ...list(41), files: { ...list(41).files, sandboxConflicts: null as never } });
+  await kept('sandboxConflicts.json of item list');
   const noIcon = list(41);
   delete (noIcon.files.items[41] as { icon?: string }).icon;
   publishList(noIcon);
@@ -299,6 +301,52 @@ it('starts over on the new head when somebody saves in between', async () => {
   taken(sha, next);
   expect(data.commitParents(head())).toEqual([save]);
   expect(stored('tooltips/1.json')).toBe('{"saved":true}');
+});
+
+/** Git runs `script` in place of its own command for the remote side; $1 is the repository. */
+function remoteCommand(kind: 'receivepack' | 'uploadpack', script: string) {
+  const file = join(root, `${kind}.sh`).replaceAll('\\', '/');
+  writeFileSync(file, `#!/bin/sh\n${script}\n`);
+  execFileSync('git', ['-C', checkout, 'config', `remote.origin.${kind}`, `sh '${file}'`]);
+}
+it('uses the new list when the push arrives, but its answer is lost', async () => {
+  const next = list(41);
+  const sha = publishList(next);
+  const before = head();
+  remoteCommand('receivepack', 'git-receive-pack "$1"; exit 1');
+  // The first question after the push fails, too.
+  const [pushed, failed] = ['pushed', 'failed'].map((name) =>
+    join(root, name).replaceAll('\\', '/'),
+  );
+  writeFileSync(join(data.path, 'hooks/post-receive'), `#!/bin/sh\ntouch '${pushed}'\n`, {
+    mode: 0o755,
+  });
+  remoteCommand(
+    'uploadpack',
+    `if [ -e '${pushed}' ] && [ ! -e '${failed}' ]; then touch '${failed}'; exit 1; fi\ngit-upload-pack "$1"`,
+  );
+  await take();
+  expect(existsSync(failed!)).toBe(true);
+  taken(sha, next);
+  expect(data.commitParents(head())).toEqual([before]);
+  expect(log.at(-1)).toContain('41 perks, 1 new');
+});
+
+it('keeps the list when too many grouped perks lost their facts', async () => {
+  const group = {
+    members: [1, 2],
+    kind: 'S',
+    basis: { name: 'Perk 1', categoryId: 'weapon-trait' },
+    by: { id: '1', login: 'alice' },
+    at: '2030-01-01T00:00:00.000Z',
+  };
+  commit(data, 'editor-data', {
+    'config/alias-groups.json': json({ version: 1, groups: { 1: group }, rejected: {} }),
+  });
+  const next = list(41);
+  delete (next.files.items[2] as { plugCategoryHash?: number }).plugCategoryHash;
+  publishList(next);
+  await kept('lacks 1 of 2 grouped perks');
 });
 
 it('stops when the publisher is installed again, or GitHub never accepts the push', async () => {

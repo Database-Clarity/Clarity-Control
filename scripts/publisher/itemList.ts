@@ -7,6 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import publisherConfig from '../../config/publisher.json';
 import {
   aliasGroupsPath,
   historicalCategoryKey,
@@ -29,10 +31,27 @@ const generator = 'https://github.com/Database-Clarity/Description-data-generato
 const attempts = 3;
 /** Why the installed list stays. */
 export class ItemListKept extends Error {}
+/** The push was sent, and GitHub cannot be asked what became of it. */
+class ItemListUnknown extends Error {}
 
 /** The server's own code turns a list into the publisher's facts; its downloads come from `read`. */
 async function listAt(read: ReadFile, sha: string): Promise<List> {
-  const part = (name: string) => JSON.parse(read(sha, `${name}.json`));
+  const part = (name: string) => {
+    let value: unknown;
+    try {
+      value = JSON.parse(read(sha, `${name}.json`));
+    } catch {
+      // Named below.
+    }
+    if (typeof value !== 'object' || value === null)
+      throw new ItemListKept(`${name}.json of item list ${sha} cannot be read`);
+    return value as never;
+  };
+  const list = {
+    aliases: part('aliases'),
+    sandboxConflicts: part('sandboxConflicts'),
+    aliasFacts: { generatorSha: sha, items: part('items'), categories: part('categories') },
+  };
   const real = globalThis.fetch;
   globalThis.fetch = async (url) => new Response(read(sha, String(url).split('/').at(-1)!));
   try {
@@ -41,12 +60,7 @@ async function listAt(read: ReadFile, sha: string): Promise<List> {
       undefined,
       sha,
     );
-    return {
-      facts,
-      aliases: part('aliases'),
-      sandboxConflicts: part('sandboxConflicts'),
-      aliasFacts: { generatorSha: sha, items: part('items'), categories: part('categories') },
-    };
+    return { facts, ...list };
   } finally {
     globalThis.fetch = real;
   }
@@ -174,7 +188,8 @@ async function take(cwd: string, config: PipelineConfig, temp: string): Promise<
   const newest = run(['--git-dir', list, 'rev-parse', 'refs/heads/v2']);
   try {
     run(['--git-dir', list, 'merge-base', '--is-ancestor', config.generatorSha, newest]);
-  } catch {
+  } catch (error) {
+    if ((error as { status?: number }).status !== 1) throw error;
     throw new ItemListKept(`the newest list ${newest} does not follow the installed one`);
   }
   let summary = '';
@@ -198,7 +213,17 @@ async function take(cwd: string, config: PipelineConfig, temp: string): Promise<
   let ours: string | undefined;
   for (let attempt = 0; ; attempt++) {
     const branches = [dataBranch, liveBranch].map((name) => `+refs/heads/${name}:${remote(name)}`);
-    git('fetch', '--no-tags', ...depth, 'origin', ...branches);
+    for (let failures = 0; ;)
+      try {
+        git('fetch', '--no-tags', ...depth, 'origin', ...branches);
+        break;
+      } catch (error) {
+        // After a push, only GitHub knows which list the publisher has to run with.
+        if (!ours) throw error;
+        if (++failures === attempts)
+          throw new ItemListUnknown('It is not known whether the item list was updated');
+        await sleep(failures * 5_000);
+      }
     const head = git('rev-parse', remote(dataBranch));
     const publisher = git('rev-parse', `${head}:.publisher`);
     // The answer to an earlier push may have been lost.
@@ -249,7 +274,7 @@ export async function takeNewestList(checkout: string): Promise<void> {
     const config: PipelineConfig = JSON.parse(
       readFileSync(join(cwd, '.publisher/config.json'), 'utf8'),
     );
-    if (config.publishWritesEnabled !== true) return;
+    if (!publisherConfig.enabled || config.publishWritesEnabled !== true) return;
     const newest = run(['ls-remote', generator, 'refs/heads/v2']).split('\t')[0];
     if (newest === config.generatorSha) {
       console.log(`The item list ${newest.slice(0, 9)} is the newest.`);
@@ -263,7 +288,10 @@ export async function takeNewestList(checkout: string): Promise<void> {
     const reason = String(error instanceof ItemListKept ? error.message : error)
       .replace(/\s+/g, ' ')
       .slice(0, 400);
-    const line = `The item list was not updated, so new perks still wait: ${reason}`;
+    const line =
+      error instanceof ItemListUnknown
+        ? `${error.message}. If a publish is refused in this run, publish again.`
+        : `The item list was not updated, so new perks still wait: ${reason}`;
     console.log(`::warning::${line}`);
     say(line);
   } finally {

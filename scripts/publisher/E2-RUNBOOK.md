@@ -346,8 +346,9 @@ invocation 1, 20 warm on invocation > 1; incomplete cases retry once. Delete the
 `node scripts/publisher/dist/parity.mjs <scratch-data-repo> <exact-live-commit> <receipt-path> <public-config.json> <converter-adapters.mjs> <output-directory>`
 
 Fetch source/parent objects read-only into a scratch clone first. The script reads the receipt's
-frozen tooltip blobs/time/requester, verifies digests and generator pin, runs exportLegacy +
-stampUploads + merge, and requires byte-identical liveDescriptions. Following parity-1103.md,
+frozen tooltip blobs/time/requester (use `.publisher/config.json` from the receipt's
+`sourceCommit`, because the installed item list may have moved on since), verifies digests and
+generator pin, runs exportLegacy + stampUploads + merge, and requires byte-identical liveDescriptions. Following parity-1103.md,
 provide TWO pinned converter adapters (deployed and held); adapter exports `adapters` array of
 `{sha,convert(input)->{filename:serializedString}}` and `production` map of seven original consumer
 files. Controls on the unmodified parent input must reproduce all seven files byte-for-byte.
