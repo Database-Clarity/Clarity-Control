@@ -20,8 +20,11 @@ it('replans a moved head and records the exact returned tooltips before the one 
   const receipts = vi.fn(async () => {});
   const attempts: string[] = [];
   let lands = 0;
-  vi.stubGlobal('fetch', async (_path: string, init: RequestInit) => {
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
     const input = JSON.parse(String(init.body));
+    const { searchParams } = new URL(path, 'https://worker.test');
+    // Only the request that writes asks for a note, and it names every part's tooltips.
+    expect(searchParams.get('keys')).toBe(input.phase === 'land' ? '123,124' : null);
     if (input.phase === 'plan') {
       attempts.push(input.attempt);
       return Response.json(planFor(input.changes[0]));
@@ -35,10 +38,10 @@ it('replans a moved head and records the exact returned tooltips before the one 
       return Response.json({ error: 'Save inputs moved; prepare the save again' }, { status: 409 });
     return Response.json({ commit: 'landed', tooltips: changes.map(({ next }) => next) });
   });
-  expect(await atomicSave(parts, 'Save together', false, () => {}, receipts)).toMatchObject({
-    kind: 'saved',
-    commit: 'landed',
-  });
+
+  expect(
+    await atomicSave(parts, 'Save together', false, () => {}, receipts, () => {}),
+  ).toMatchObject({ kind: 'saved', commit: 'landed' });
   expect(attempts).toHaveLength(4);
   expect(attempts[0]).toBe(attempts[1]);
   expect(attempts[2]).toBe(attempts[3]);
@@ -54,8 +57,8 @@ it('never lands another part when a tooltip was refused', async () => {
       return Response.json({ error: 'Refused', details: { hash: 124 } }, { status: 422 });
     return Response.json(planFor(input.changes[0]));
   });
-  await expect(atomicSave(parts, 'Save together', false, () => {}, receipts)).rejects.toMatchObject(
-    { key: 124, message: 'Refused' } satisfies Partial<SaveRefusal>,
-  );
+  await expect(
+    atomicSave(parts, 'Save together', false, () => {}, receipts, () => {}),
+  ).rejects.toMatchObject({ key: 124, message: 'Refused' } satisfies Partial<SaveRefusal>);
   expect(receipts).not.toHaveBeenCalled();
 });

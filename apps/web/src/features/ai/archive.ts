@@ -1,4 +1,6 @@
 import { apiRequest } from '../../services/apiAuth';
+import { openDatabase } from '../../services/draftStorage';
+import { useSaveNotice } from '../../services/save/notice';
 import { useAuthStore } from '../../stores/auth';
 
 /**
@@ -22,31 +24,148 @@ export interface ArchivedProposal {
   note: string;
 }
 
-async function send(row: ArchivedProposal): Promise<boolean> {
-  const response = await apiRequest('/ai/proposals', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(row),
-  });
-  return response.ok;
+/**
+ * Rows wait in this browser until the Worker has them, so a closed page, a lost connection, or the
+ * daily limit loses none. Without storage they wait in this tab.
+ */
+const waitingKey = (account: string) => `ai-archive:user:${account}:`;
+const memory = new Map<string, ArchivedProposal>();
+let sequence = 0;
+const newKey = (account: string) =>
+  `${waitingKey(account)}${Date.now()}-${String(++sequence).padStart(6, '0')}-${Math.random().toString(36).slice(2)}`;
+
+async function storage<T>(
+  mode: IDBTransactionMode,
+  work: (store: IDBObjectStore) => IDBRequest<T> | void,
+): Promise<T | undefined> {
+  const db = await openDatabase();
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = db.transaction('drafts', mode);
+      const request = work(transaction.objectStore('drafts'));
+      transaction.oncomplete = () => resolve(request?.result);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    db.close();
+  }
 }
 
+async function keep(rows: readonly (readonly [string, ArchivedProposal])[]) {
+  try {
+    await storage('readwrite', (store) => {
+      for (const [key, row] of rows) store.put(row, key);
+    });
+  } catch {
+    for (const [key, row] of rows) memory.set(key, row);
+  }
+}
+async function waitingKeys(account: string): Promise<string[]> {
+  const prefix = waitingKey(account);
+  const kept = await storage('readonly', (store) =>
+    store.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`)),
+  ).catch(() => undefined);
+  return [
+    ...((kept ?? []) as string[]),
+    ...[...memory.keys()].filter((key) => key.startsWith(prefix)),
+  ];
+}
+const read = async (key: string) =>
+  memory.get(key) ??
+  ((await storage('readonly', (store) => store.get(key))) as ArchivedProposal | undefined);
+async function forget(key: string) {
+  if (!memory.delete(key)) await storage('readwrite', (store) => void store.delete(key));
+}
+
+/** Sent, refused for good (with the reason), or to be sent again later. */
+type Sent = 'stored' | 'later' | { refused: string };
+async function send(row: ArchivedProposal): Promise<Sent> {
+  try {
+    const response = await apiRequest('/ai/proposals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(row),
+    });
+    if (response.ok) return 'stored';
+    // Only an answer about the row itself is final; a limit, a sign-in, or a fault passes.
+    if (![400, 413, 422].includes(response.status)) return 'later';
+    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+    return { refused: error ?? `status ${response.status}` };
+  } catch {
+    return 'later';
+  }
+}
+
+const atOnce = 3;
+const retryAfter = 10 * 60_000;
+const mayArchive = (account: string) => {
+  const { user } = useAuthStore.getState();
+  return user?.aiArchive === true && String(user.id) === account;
+};
+
+async function sendWaiting(account: string): Promise<void> {
+  const refused: string[] = [];
+  let left = true;
+  for (let keys = await waitingKeys(account); keys.length && left;) {
+    const sendNext = async () => {
+      for (let key = keys.shift(); key !== undefined && left; key = keys.shift()) {
+        if (!mayArchive(account)) return void (left = false);
+        const row = await read(key);
+        if (!row) continue;
+        const sent = await send(row);
+        if (sent === 'later') return void (left = false);
+        if (sent !== 'stored') refused.push(`${row.hash} (${sent.refused})`);
+        await forget(key);
+      }
+    };
+    await Promise.all(Array.from({ length: atOnce }, sendNext));
+    // Decided meanwhile.
+    if (left) keys = await waitingKeys(account);
+  }
+  if (refused.length) {
+    const { notice, show, review } = useSaveNotice.getState();
+    const text = `The AI archive refused the record of ${refused.join(', ')}. The saved text is not affected.`;
+    show(notice ? `${notice} ${text}` : text, review ?? undefined);
+  }
+  if (!left) {
+    clearTimeout(retry);
+    retry = setTimeout(() => void sendArchivedProposals(), retryAfter);
+  }
+}
+
+let retry: ReturnType<typeof setTimeout> | undefined;
+let running: Promise<void> | undefined;
 /**
- * Fire-and-forget, one retry: a failed post never blocks, delays, or fails Save. Only the owner's
- * browser posts (the `/me` flag); the Worker refuses everyone else anyway.
+ * Sends what waits, a few at a time and in one tab at once. Runs after a decision, on load, on
+ * focus, and some minutes after a failure. Never delays or fails Save.
  */
+export function sendArchivedProposals(): Promise<void> {
+  const account = String(useAuthStore.getState().user?.id ?? '');
+  if (!mayArchive(account)) return Promise.resolve();
+  if (running) return running;
+  const work = () => sendWaiting(account).catch(() => {});
+  const done = navigator.locks
+    ? navigator.locks.request(waitingKey(account), { ifAvailable: true }, (lock) =>
+        lock ? work() : undefined,
+      )
+    : work();
+  running = Promise.resolve(done).finally(() => (running = undefined));
+  return running;
+}
+
+let incoming: (readonly [string, ArchivedProposal])[] = [];
+/** Only the owner's browser posts (the `/me` flag); the Worker refuses everyone else anyway. */
 export function postArchivedProposal(row: ArchivedProposal): void {
-  if (useAuthStore.getState().user?.aiArchive !== true) return;
-  void (async () => {
-    try {
-      if (await send(row)) return;
-    } catch {
-      // Retried once below.
-    }
-    try {
-      await send(row);
-    } catch {
-      // Dropped: the archive is best effort and must never surface in the editor.
-    }
-  })();
+  const { user } = useAuthStore.getState();
+  if (user?.aiArchive !== true) return;
+  incoming.push([newKey(String(user.id)), row]);
+  if (incoming.length > 1) return;
+  // The rows of one save are stored together.
+  queueMicrotask(() => {
+    const rows = incoming;
+    incoming = [];
+    void keep(rows)
+      .then(() => running)
+      .then(sendArchivedProposals);
+  });
 }

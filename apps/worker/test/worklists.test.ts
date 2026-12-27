@@ -273,6 +273,17 @@ it('never replaces or removes a newer draft, and writes nothing for a repeat', a
   expect(db.prepare('SELECT * FROM user_worklists').get()).toEqual(row);
   expect(await change({}, { 11: day21 })).toEqual({ 12: day20 });
 });
+it('keeps a rejection of every draft there is, sent 500 at a time', async () => {
+  const all = Array.from({ length: 1_500 }, (_, at) => [String(4_294_967_295 - at), day20]);
+  for (let at = 0; at < all.length; at += 500)
+    await change(Object.fromEntries(all.slice(at, at + 500)));
+  expect(await turnedDown()).toEqual(Object.fromEntries(all));
+  // One more decision on the full list.
+  await change({}, { [all[0]![0]!]: day20 });
+  expect(Object.keys(await turnedDown())).toHaveLength(1_499);
+  const [row] = db.prepare('SELECT length(ct) AS size FROM user_worklists').all();
+  expect(row!.size).toBeLessThan(200_000);
+});
 it('refuses other roles, other methods, and malformed changes', async () => {
   expect((await fixture.request(rejectedPath, 'GET', undefined, 5)).status).toBe(403);
   expect((await fixture.request(rejectedPath, 'PUT', { add: {}, remove: {} }, 5)).status).toBe(403);

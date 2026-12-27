@@ -23,7 +23,7 @@ import { sameUser, useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { publishLanguages } from '../auth/permissions';
 import { publishMoves } from './cleared';
-import { neededGlobals } from './globalsPending';
+import { neededGlobals, rowIdentity } from './globalsPending';
 import { publishedOf } from './globalRows';
 import type { LaneEntry } from './lanes';
 import { canPush, type PendingTooltip } from './model';
@@ -32,6 +32,7 @@ import { reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
 import {
   activeGlobals,
   activeHashes,
+  firstFew,
   publishChunks,
   PublishClosureLimitError,
   publishTiming,
@@ -51,15 +52,9 @@ export function withNeededGlobals(
   data: EditorData,
 ) {
   const needed = neededGlobals(chosen, pending, data);
-  for (const { global, by } of needed) {
-    if (global.unpublishable)
-      throw new Error(
-        `${by.name} uses the new global ${global.name}, which can't be published yet. ${global.unpublishable}`,
-      );
-    if (inFlight.has(global.tooltip.hash))
-      throw new Error(
-        `${by.name} uses the new global ${global.name}, which is being published. Publish it once that is live.`,
-      );
+  for (const use of needed) {
+    const reason = heldGlobal(use, inFlight);
+    if (reason) throw new Error(reason);
   }
   return {
     picked: [...chosen, ...needed.map(({ global }) => global)],
@@ -67,11 +62,127 @@ export function withNeededGlobals(
   };
 }
 
+/** Why a new global cannot publish along with the row that uses it. */
+function heldGlobal(
+  { global, by }: ReturnType<typeof neededGlobals>[number],
+  inFlight: ReadonlySet<number>,
+) {
+  if (global.unpublishable)
+    return `${by.name} uses the new global ${global.name}, which can't be published yet. ${global.unpublishable}`;
+  if (inFlight.has(global.tooltip.hash))
+    return `${by.name} uses the new global ${global.name}, which is being published. Publish it once that is live.`;
+}
+
+export interface NeededChange {
+  hash: number;
+  name: string;
+}
+
+export const includeText = (needed: readonly NeededChange[]) =>
+  needed.length
+    ? `Include ${new Intl.ListFormat('en').format(firstFew(needed.map(({ name }) => name)))} before publishing.`
+    : '';
+
+/** The chosen rows can only publish with others: those to include, and why some cannot be. */
+export class ChangesNeeded extends Error {
+  constructor(
+    readonly needed: readonly NeededChange[],
+    readonly held: readonly string[],
+    /** Every row it names, the held ones too. */
+    readonly rows: readonly number[],
+  ) {
+    super([includeText(needed), ...held].join(' ').trim());
+  }
+}
+
+/**
+ * Everything that has to publish with the chosen rows, with what those changes need in turn. It
+ * stops at a change that cannot be included: until that one can, nothing it needs is of use.
+ */
+function changesNeeded(
+  missing: Iterable<number>,
+  chosen: readonly PendingTooltip[],
+  pending: PendingTooltip[],
+  waiting: ReadonlySet<number>,
+  pairs: ReturnType<typeof reviewEnhancedPairs>,
+  inFlight: ReadonlySet<number>,
+  data: EditorData,
+) {
+  const rows = new Map(
+    pending.filter(({ part }) => !part).map((entry) => [entry.tooltip.hash, entry]),
+  );
+  const seen = new Set(chosen.map(({ tooltip }) => tooltip.hash));
+  const needed = new Set<PendingTooltip>();
+  const held = new Map<PendingTooltip, string>();
+  const blocked = ({ unpublishable, tooltip }: PendingTooltip) =>
+    unpublishable ??
+    (inFlight.has(tooltip.hash)
+      ? 'It is being published. Publish again once that is live.'
+      : undefined);
+  /** Notes the change, and the other half of its pair; answers with those that can be included. */
+  const add = (hash: number): PendingTooltip[] => {
+    const row = rows.get(hash);
+    if (!row || seen.has(hash)) return [];
+    seen.add(hash);
+    const pair = pairs.find(({ base, enhanced }) => base === hash || enhanced === hash);
+    const other = pair && (pair.base === hash ? pair.enhanced : pair.base);
+    const mate = other === undefined ? undefined : rows.get(other);
+    const reason =
+      blocked(row) ??
+      (pair && (!mate || blocked(mate)) ? enhancedPairPublishMessage(pair) : undefined);
+    if (reason) held.set(row, reason);
+    else needed.add(row);
+    return [...(reason ? [] : [row]), ...(other === undefined ? [] : add(other))];
+  };
+  for (let open = [...missing].flatMap(add); open.length;)
+    open = [
+      ...publishDependencies(
+        data.bundle.tooltips,
+        data.aliases,
+        waiting,
+        open.map(({ tooltip }) => tooltip),
+        { moves: publishMoves(data, open) },
+      ).values(),
+    ]
+      .flat()
+      .flatMap(add);
+
+  const times = new Map<string, number>();
+  for (const { name } of [...chosen, ...needed, ...held.keys()])
+    times.set(name, (times.get(name) ?? 0) + 1);
+  const nameOf = (entry: PendingTooltip) =>
+    times.get(entry.name)! > 1 ? `${entry.name} (${rowIdentity(entry)})` : entry.name;
+  const byReason = new Map<string, string[]>();
+  for (const [entry, reason] of held)
+    byReason.set(reason, [...(byReason.get(reason) ?? []), nameOf(entry)]);
+  const heldGlobals = neededGlobals([...chosen, ...needed], pending, data).flatMap((use) => {
+    const reason = heldGlobal(use, inFlight);
+    return reason ? [{ reason, hash: use.global.tooltip.hash }] : [];
+  });
+  return new ChangesNeeded(
+    pending
+      .filter((entry) => needed.has(entry))
+      .map((entry) => ({ hash: entry.tooltip.hash, name: nameOf(entry) })),
+    [
+      ...[...byReason].map(
+        ([reason, names]) =>
+          `${new Intl.ListFormat('en').format(firstFew(names))} must publish too, but can't be included yet. ${reason.replace(/[.!?]*$/, '.')}`,
+      ),
+      ...heldGlobals.map(({ reason }) => reason),
+    ],
+    [
+      ...[...needed, ...held.keys()].map(({ tooltip }) => tooltip.hash),
+      ...heldGlobals.map(({ hash }) => hash),
+    ],
+  );
+}
+
 /** The chosen tooltips' requests; globals join the first (`queuePublish`). */
 export function planReviewedPublish(
   chosen: PendingTooltip[],
   pending: PendingTooltip[],
   data: EditorData,
+  inFlight: ReadonlySet<number> = new Set(),
 ) {
   const entries = chosen.filter(({ part }) => !part?.pending);
   const { bundle, aliases } = data;
@@ -120,7 +231,8 @@ export function planReviewedPublish(
     entries.map((entry) => entry.tooltip),
     { moves: publishMoves(data, entries), published },
   );
-  for (const pair of reviewEnhancedPairs(reviewPairCandidates(pending, data), byHash)) {
+  const pairs = reviewEnhancedPairs(reviewPairCandidates(pending, data), byHash);
+  for (const pair of pairs) {
     const base = dependencies.get(pair.base);
     const enhanced = dependencies.get(pair.enhanced);
     if (!!base !== !!enhanced) throw new Error(enhancedPairPublishMessage(pair));
@@ -131,10 +243,16 @@ export function planReviewedPublish(
   }
   const missing = new Set([...dependencies.values()].flat());
   for (const { tooltip } of entries) missing.delete(tooltip.hash);
-  if (missing.size) {
-    const names = [...missing].map((hash) => pendingByHash.get(hash)!.name);
-    throw new Error(`Include ${new Intl.ListFormat('en').format(names)} before publishing.`);
-  }
+  if (missing.size)
+    throw changesNeeded(
+      missing,
+      chosen,
+      pending,
+      new Set(pendingByHash.keys()),
+      pairs,
+      inFlight,
+      data,
+    );
   const planned = inputs.map((input) => ({
     ...input,
     dependencies: dependencies.get(input.hash),

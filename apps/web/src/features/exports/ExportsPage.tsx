@@ -217,6 +217,20 @@ function ProjectListRow({
   );
 }
 
+/** The usernames typed or pasted (also `@name` and profile links); null when one cannot be one. */
+export function partnerLogins(text: string): string[] | null {
+  const logins = text
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((entry) =>
+      entry.replace(/^@/, '').replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/]+)\/?$/i, '$1'),
+    );
+  // The Worker's own rule for a login.
+  if (!logins.every((login) => /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(login))) return null;
+  // It refuses a name given twice, such as a profile link pasted beside the name.
+  return [...new Map(logins.map((login) => [login.toLowerCase(), login])).values()];
+}
+
 function PartnersCell({
   row,
   revision,
@@ -233,12 +247,13 @@ function PartnersCell({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (draft === null || !revision) return;
+    const next = partnerLogins(draft);
+    if (!next) {
+      setError('Enter GitHub usernames, separated by commas.');
+      return;
+    }
     setBusy(true);
     try {
-      const next = draft
-        .split(/[\s,]+/)
-        .map((login) => login.replace(/^@/, '').trim())
-        .filter(Boolean);
       await setPartners(row.id, revision, next);
       await onSaved();
       setDraft(null);

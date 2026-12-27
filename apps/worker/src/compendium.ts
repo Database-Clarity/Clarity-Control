@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { GitHub } from './github.js';
 import { HttpError, json } from './http.js';
-import { permissions, requireAccess } from './permissions.js';
+import { currentPermissions } from './access.js';
+import { requireAccess } from './permissions.js';
 import type { Env, Identity } from './types.js';
 import { isActive, runSchema, workflowClient } from './workflowRuns.js';
 
@@ -220,7 +221,7 @@ export async function compendiumRefresh(
   github: GitHub,
   user: Identity,
 ): Promise<Response> {
-  requireAccess(await permissions(github, await github.head()), user, ['maintainer', 'editor']);
+  requireAccess((await currentPermissions(github)).config, user, ['maintainer', 'editor']);
   const client = compendiumClient(github.env, request.method === 'POST' ? 'write' : 'read');
   const includeHistory =
     request.method === 'GET' && new URL(request.url).searchParams.get('includeHistory') === '1';

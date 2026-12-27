@@ -2773,7 +2773,7 @@ describe('in-place atomic landing fences', () => {
     await f.pub.operation(A);
     expect(f.read(paths(A).log).result).toMatchObject({
       status: 'rejected',
-      error: expect.stringContaining('Global receipt identity mismatch'),
+      error: expect.stringContaining('Something else changed while this publish was being built.'),
     });
     expect(f.git.head(L)).toBe(live);
     expect(f.read('live/tooltips/142.json')).toEqual(tooltip(142, 'unrelated'));
@@ -2797,7 +2797,7 @@ describe('in-place atomic landing fences', () => {
     await f.pub.operation(A);
     expect(f.read(paths(A).log).result).toMatchObject({
       status: 'rejected',
-      error: expect.stringContaining('Global receipt identity mismatch'),
+      error: expect.stringContaining('Something else changed while this publish was being built.'),
     });
     expect(f.git.head(L)).toBe(live);
   });

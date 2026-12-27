@@ -473,12 +473,17 @@ $symbol: 0.75rem;
   vertical-align: $fallback;
   vertical-align: calc(0.5cap - #{$height} / 2);
 }
-@mixin light-symbol($url, $sym, $mask) {
-  background: var(#{$sym});
-  -webkit-mask: url($url) center / $mask no-repeat;
-  mask: url($url) center / $mask no-repeat;
+// From symbolPictures.ts, which loads apart from this file. Without it, Bungie sends the picture.
+@function symbol($name, $file) {
+  $url: 'https://www.bungie.net/common/destiny2_content/icons/#{$file}';
+  @return var(--symbol-#{$name}, url($url));
 }
-@mixin icon($url, $size: 0.75rem 0.75rem, $wide: false, $sym: null, $mask: 0.75rem 0.75rem) {
+@mixin light-symbol($picture, $sym, $mask) {
+  background: var(#{$sym});
+  -webkit-mask: $picture center / $mask no-repeat;
+  mask: $picture center / $mask no-repeat;
+}
+@mixin icon($picture, $size: 0.75rem 0.75rem, $wide: false, $sym: null, $mask: 0.75rem 0.75rem) {
   &::before {
     content: '';
     display: inline-block;
@@ -491,57 +496,57 @@ $symbol: 0.75rem;
       margin: 0 0.125rem;
     }
     @include symbol-centre($symbol);
-    background: url($url) center / $size no-repeat;
+    background: $picture center / $size no-repeat;
   }
   @if $sym {
     :global(:root[data-theme='light']) &::before {
-      @include light-symbol($url, $sym, $mask);
+      @include light-symbol($picture, $sym, $mask);
     }
     @media (prefers-color-scheme: light) {
       :global(:root:not([data-theme])) &::before {
-        @include light-symbol($url, $sym, $mask);
+        @include light-symbol($picture, $sym, $mask);
       }
     }
   }
 }
 .kinetic {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/DestinyDamageTypeDefinition_3385a924fd3ccb92c343ade19f19a370.png',
+    symbol(kinetic, 'DestinyDamageTypeDefinition_3385a924fd3ccb92c343ade19f19a370.png'),
     $size: 0.75rem 0.75rem,
     $sym: --sym-neutral
   );
 }
 .arc {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/DestinyDamageTypeDefinition_092d066688b879c807c3b460afdd61e6.png',
+    symbol(arc, 'DestinyDamageTypeDefinition_092d066688b879c807c3b460afdd61e6.png'),
     $size: 0.75rem 0.75rem,
     $sym: --sym-arc
   );
 }
 .solar {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/DestinyDamageTypeDefinition_2a1773e10968f2d088b97c22b22bba9e.png',
+    symbol(solar, 'DestinyDamageTypeDefinition_2a1773e10968f2d088b97c22b22bba9e.png'),
     $size: 0.75rem 0.75rem,
     $sym: --sym-solar
   );
 }
 .void {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/DestinyDamageTypeDefinition_ceb2f6197dccf3958bb31cc783eb97a0.png',
+    symbol(void, 'DestinyDamageTypeDefinition_ceb2f6197dccf3958bb31cc783eb97a0.png'),
     $size: 0.75rem 0.75rem,
     $sym: --sym-void
   );
 }
 .stasis {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/DestinyDamageTypeDefinition_530c4c3e7981dc2aefd24fd3293482bf.png',
+    symbol(stasis, 'DestinyDamageTypeDefinition_530c4c3e7981dc2aefd24fd3293482bf.png'),
     $size: 0.75rem 0.75rem,
     $sym: --sym-stasis
   );
 }
 .strand {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/DestinyDamageTypeDefinition_b2fe51a94f3533f97079dfa0d27a4096.png',
+    symbol(strand, 'DestinyDamageTypeDefinition_b2fe51a94f3533f97079dfa0d27a4096.png'),
     $size: 0.75rem 0.75rem,
     $sym: --sym-strand
   );
@@ -561,7 +566,7 @@ $symbol: 0.75rem;
 }
 .primary {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/99f3733354862047493d8550e46a45ec.png',
+    symbol(primary, '99f3733354862047493d8550e46a45ec.png'),
     1.25rem 1.25rem,
     true,
     $sym: --sym-neutral,
@@ -570,7 +575,7 @@ $symbol: 0.75rem;
 }
 .special {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/d920203c4fd4571ae7f39eb5249eaecb.png',
+    symbol(special, 'd920203c4fd4571ae7f39eb5249eaecb.png'),
     1.25rem 1.25rem,
     true,
     $sym: --sym-special,
@@ -579,7 +584,7 @@ $symbol: 0.75rem;
 }
 .heavy {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/78ef0e2b281de7b60c48920223e0f9b1.png',
+    symbol(heavy, '78ef0e2b281de7b60c48920223e0f9b1.png'),
     1.25rem 1.25rem,
     true,
     $sym: --sym-heavy,
@@ -588,33 +593,33 @@ $symbol: 0.75rem;
 }
 .barrier {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/DestinyBreakerTypeDefinition_07b9ba0194e85e46b258b04783e93d5d.png',
+    symbol(barrier, 'DestinyBreakerTypeDefinition_07b9ba0194e85e46b258b04783e93d5d.png'),
     $size: 0.75rem 0.75rem,
     $sym: --sym-barrier
   );
 }
 .overload {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/DestinyBreakerTypeDefinition_da558352b624d799cf50de14d7cb9565.png',
+    symbol(overload, 'DestinyBreakerTypeDefinition_da558352b624d799cf50de14d7cb9565.png'),
     $size: 0.75rem 0.75rem,
     $sym: --sym-overload
   );
 }
 .unstoppable {
   @include icon(
-    'https://www.bungie.net/common/destiny2_content/icons/DestinyBreakerTypeDefinition_825a438c85404efd6472ff9e97fc7251.png',
+    symbol(unstoppable, 'DestinyBreakerTypeDefinition_825a438c85404efd6472ff9e97fc7251.png'),
     $size: 0.75rem 0.75rem,
     $sym: --sym-unstoppable
   );
 }
 .hunter {
-  @include icon('./assets/hunter.svg', contain);
+  @include icon(url('./assets/hunter.svg'), contain);
 }
 .titan {
-  @include icon('./assets/titan.svg', contain);
+  @include icon(url('./assets/titan.svg'), contain);
 }
 .warlock {
-  @include icon('./assets/warlock.svg', contain);
+  @include icon(url('./assets/warlock.svg'), contain);
 }
 
 // Element-tagged text (`<solar Scorch />`): the icon is its own span before the text, exactly as

@@ -73,14 +73,14 @@ export type PreviewState =
  * One preview (two workers) per page, on the snapshot the page first read. `adopt` moves it to
  * the newest status (the "newer build" notice); until then the preview stays on its snapshot.
  */
-export function usePreview(enabled = true) {
+export function usePreview() {
   const status = useSiteStore((state) => state.status);
   const [buildId, setBuildId] = useState<string | null>(null);
   const [state, setState] = useState<PreviewState>({ kind: 'loading' });
   const current = buildId ?? status?.buildId ?? null;
   const snapshot = useSnapshotStatus(current, status);
   useEffect(() => {
-    if (!enabled || !snapshot) {
+    if (!snapshot) {
       setState((previous) => (previous.kind === 'loading' ? previous : { kind: 'loading' }));
       return;
     }
@@ -96,12 +96,12 @@ export function usePreview(enabled = true) {
       live = false;
       client.dispose();
     };
-  }, [snapshot, enabled]);
+  }, [snapshot]);
   useEffect(() => {
     if (buildId === null && status) setBuildId(status.buildId);
   }, [buildId, status]);
   return {
-    state: enabled && snapshot ? state : ({ kind: 'loading' } as const),
+    state: snapshot ? state : ({ kind: 'loading' } as const),
     buildId: current,
     newer: status && current && status.buildId !== current ? status : null,
     adopt: () => status && setBuildId(status.buildId),

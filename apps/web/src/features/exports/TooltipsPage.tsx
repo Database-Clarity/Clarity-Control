@@ -43,15 +43,21 @@ export function TooltipsPage() {
       ? null
       : (requestedHash ?? recent[0]?.hash ?? null);
   const [published, setPublished] = useState<{ lang: Lang; value: Published } | null>(null);
+  const [failed, setFailed] = useState<{ lang: Lang; error: unknown } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const client = preview.state.kind === 'ready' ? preview.state.client : null;
   useEffect(() => {
     if (!client) return;
     let live = true;
-    client.published(lang).then((value) => live && setPublished({ lang, value }));
+    setFailed(null);
+    client.published(lang).then(
+      (value) => live && setPublished({ lang, value }),
+      (error: unknown) => live && setFailed({ lang, error }),
+    );
     return () => {
       live = false;
     };
-  }, [client, lang]);
+  }, [client, lang, attempt]);
   const globals = useMemo<MarkupGlobals | null>(
     () =>
       published && published.lang === lang
@@ -63,6 +69,7 @@ export function TooltipsPage() {
         : null,
     [published, lang],
   );
+  const failure = failed?.lang === lang && !globals ? failed : null;
   const choose = (pick: Pick) => {
     setRecent(rememberPick('tooltips', pick));
     setParams((current) => {
@@ -144,10 +151,15 @@ export function TooltipsPage() {
               The published data cannot load: {plainError(preview.state.message)}
             </InlineAlert>
           )}
+          {failure && (
+            <InlineAlert onRetry={() => setAttempt((count) => count + 1)}>
+              The published data cannot load: {plainError(failure.error)}
+            </InlineAlert>
+          )}
 
           <SkeletonBoundary
             pending={!globals}
-            error={!!siteError || preview.state.kind === 'error'}
+            error={!!siteError || preview.state.kind === 'error' || !!failure}
             identity={hash}
             label="Loading the published data…"
           >

@@ -8,6 +8,7 @@ import {
   type AccountPublishes,
 } from '../../services/publisher/api';
 import { publisherEnabled } from '../../services/publisher/flag';
+import { useLateSaves } from '../../services/save/lateSaves';
 import { sessionToken } from '../../services/session';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
@@ -75,16 +76,20 @@ export const usePublishAttention = create<PublishAttention>((set, get) => ({
     const key = settledKey();
     if (key === null || !publisherEnabled() || !apiUrl) {
       set({ key: null, entries: [], readAt: 0 });
+      useLateSaves.setState({ saves: [] });
       return;
     }
     const now = Date.now();
     if (get().key === key && now - get().readAt < rereadMs) return;
+    if (get().key !== key) useLateSaves.setState({ saves: [] });
     set({ key, readAt: now, ...(get().key === key ? {} : { entries: [] }) });
     const read = ++reads;
     const current = () => read === reads && get().key === key && settledKey() === key;
     try {
-      const { entries, acknowledged } = await getAccountPublishes();
+      const { entries, acknowledged, saves = [] } = await getAccountPublishes();
       if (!current()) return;
+      // The same answer holds the account's saves that failed after their page had closed.
+      void useLateSaves.getState().adopt(saves, key.split('|', 1)[0]!, current);
       const seen = new Set(acknowledged ?? []);
       const open: AttentionEntry[] = entries.filter(
         (entry) => needsAttention(entry) && !seen.has(entry.opId),

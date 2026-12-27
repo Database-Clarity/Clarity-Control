@@ -23,7 +23,7 @@ import { rawMode, showCode } from '../editor/symbols';
 import { changedInkShare } from '../manifest/manifestText';
 import { aiIcon } from './aiIcons';
 import { HunkNote } from './HunkNote';
-import { lineEdits, oldLines, type LineEdit } from './lineDiff';
+import { changeId, lineEdits, oldLines, type LineEdit } from './lineDiff';
 
 /**
  * AI changes ("hunks") in the editor, Copilot-style (spec 9.4): the proposal is already in the
@@ -142,8 +142,6 @@ function newLines(doc: Text, hunk: Hunk): [number, number] | null {
   ];
 }
 
-let nextId = 1;
-
 /**
  * Puts a proposal into the editor as hunks: one transaction (one undo step) that turns the text
  * as it is now into `proposal`, line by line. False when nothing would change or the editor is
@@ -163,7 +161,7 @@ export function applyProposal(
   const changes = view.state.changes(edits.map(({ from, to, insert }) => ({ from, to, insert })));
   const hunks = edits.map(({ insert, ...edit }): Hunk => ({
     ...edit,
-    id: nextId++,
+    id: changeId(),
     next: insert,
     from: changes.mapPos(edit.from, -1),
     to: changes.mapPos(edit.from, -1) + insert.length,

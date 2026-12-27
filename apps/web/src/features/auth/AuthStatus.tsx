@@ -4,19 +4,22 @@ import { useLocation } from 'react-router-dom';
 import { apiUrl, loginUrl, rememberSignIn, subscribeSession } from '../../services/api';
 import { rememberReturnPath } from '../../services/returnPath';
 import { useAuthStore } from '../../stores/auth';
+import { askBeforeSignOut } from '../../stores/leaveGuard';
 
 /**
- * Loads the login status once and follows session changes from other tabs. Mounted once by the
- * shell (the identity button), never by the menu that shows the result.
+ * Loads the login status once, unless the sign-in callback just did, and follows session changes
+ * from other tabs. Mounted once by the shell (the identity button), never by the menu that shows
+ * the result.
  */
 export function useAuthSession() {
   const load = useAuthStore((state) => state.load);
+  const start = useAuthStore((state) => state.start);
   useEffect(() => {
-    void load();
+    void start();
     return subscribeSession(() => {
       void load();
     });
-  }, [load]);
+  }, [load, start]);
 }
 
 /** What the identity button shows: short, one line, never wider than a name. */
@@ -124,7 +127,7 @@ export function IdentityStatus({
           type="button"
           onClick={() => {
             onAction?.();
-            logout();
+            askBeforeSignOut(logout);
           }}
         >
           Sign out

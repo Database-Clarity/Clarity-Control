@@ -131,10 +131,10 @@ it('saved overlay expires after the TTL so newer edits by others show up, and ha
   expect(expired).toBe(bundle);
 });
 
-// The Worker's pre-write refusals: native base/enhanced markup, and set bonuses held until cut-over.
+// The Worker's pre-write refusals: native base/enhanced markup, and held set bonuses.
 const refusals = [
-  'Base/enhanced markup needs the new converter; it can be pushed after cut-over',
-  'Set bonuses need the new converter; they can be pushed after cut-over',
+  'Base/enhanced markup needs the new converter and publisher; it cannot be published until both are installed',
+  'Set bonuses need the new converter and publisher, and can be published only to production',
 ];
 it.each(
   ['plain', 'wrapped', 'partial'].flatMap((kind) => refusals.map((reason) => ({ kind, reason }))),

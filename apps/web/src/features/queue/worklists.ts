@@ -13,6 +13,7 @@ import { apiRequest } from '../../services/apiAuth';
 import { useAuthStore } from '../../stores/auth';
 import { errorMessage } from '../../services/httpError';
 import { sessionToken } from '../../services/session';
+import { sendArchivedProposals } from '../ai/archive';
 import { syncRejectedDrafts } from '../ai/rejectedDrafts';
 
 const replySchema = z.object({
@@ -267,6 +268,7 @@ export function connectWorklists(): () => void {
     }
     void syncWorklists();
     void syncRejectedDrafts();
+    void sendArchivedProposals();
   };
   const unsubscribe = useAuthStore.subscribe(account);
   account();
@@ -274,6 +276,7 @@ export function connectWorklists(): () => void {
     if (document.visibilityState !== 'visible') return;
     void syncWorklists();
     void syncRejectedDrafts();
+    void sendArchivedProposals();
   };
   window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', refresh);

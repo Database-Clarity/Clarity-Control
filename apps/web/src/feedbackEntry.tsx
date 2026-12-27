@@ -8,6 +8,7 @@ import ReportPublicPage, {
 import { feedbackPath, ReportBase } from './features/reports/public/feedbackRoutes';
 import { reportAppearance } from './features/reports/public/appearance';
 import { SkeletonSuspense } from './ui/Skeleton';
+import { LoadBoundary } from './ui/LoadBoundary';
 import { trackKeyboardInset } from './ui/useKeyboardInset';
 import './ui/global.scss';
 
@@ -27,9 +28,11 @@ ReactDOM.createRoot(root).render(
         <Route
           path="/auth/callback"
           element={
-            <SkeletonSuspense label="Completing GitHub sign-in…">
-              <Callback returnLabel="Return to Feedback" returnTo={feedbackPath} />
-            </SkeletonSuspense>
+            <LoadBoundary>
+              <SkeletonSuspense label="Completing GitHub sign-in…">
+                <Callback returnLabel="Return to Feedback" returnTo={feedbackPath} />
+              </SkeletonSuspense>
+            </LoadBoundary>
           }
         />
         <Route
@@ -45,3 +48,4 @@ ReactDOM.createRoot(root).render(
     </HashRouter>
   </React.StrictMode>,
 );
+window.clarityStart?.worked();

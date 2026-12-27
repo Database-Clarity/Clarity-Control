@@ -174,7 +174,7 @@ describe('POST /ai/proposals', () => {
     expect(rows()).toHaveLength(0);
   });
 
-  it('refuses more than 200 rows in one account day with 429', async () => {
+  it('refuses more than 2,000 rows in one account day with 429', async () => {
     const account = await aiAccountId(secret, owner);
     const insert = db.prepare(
       `INSERT INTO ai_proposals
@@ -185,8 +185,17 @@ describe('POST /ai/proposals', () => {
     for (let index = 0; index < proposalDayLimit; index++) insert.run(account, 'a'.repeat(40), now);
     const response = await call();
     expect(response.status).toBe(429);
-    expect(((await response.json()) as { error: string }).error).toContain('200');
+    expect(((await response.json()) as { error: string }).error).toContain('2000');
     expect(rows()).toHaveLength(proposalDayLimit);
+    // Every insert counts the rows of its day: by the index alone, never over the whole archive.
+    const plan = db
+      .prepare(
+        'EXPLAIN QUERY PLAN SELECT count(*) FROM ai_proposals WHERE account_id = ? AND created >= ?',
+      )
+      .all(account, 0) as { detail: string }[];
+    expect(plan.map(({ detail }) => detail)).toEqual([
+      'SEARCH ai_proposals USING COVERING INDEX ai_proposals_account_created (account_id=? AND created>?)',
+    ]);
   });
 
   it('rejects a malformed row and a foreign origin', async () => {

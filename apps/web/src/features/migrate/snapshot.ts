@@ -49,6 +49,8 @@ const settingPrefixes = [
   'clarity-compendium-advance-ms',
   'clarity-diff-raw:v1',
   'clarity-suggest-recent:v1',
+  // Says that the drafts of an earlier save are here (services/save/lateSaves.ts).
+  'clarity-save-browser',
 ];
 /** Work that exists only in the browser: what does not move is reported, never passed over. */
 const workPrefixes = [

@@ -8,6 +8,7 @@ import { acknowledgedGlobals, acknowledgedMarkers, acknowledgedTranslations } fr
 import { useAuthStore } from '../../stores/auth';
 import { apiUrl } from '../../services/api';
 import { loadPublished, publishedRows } from './published';
+import { reviewSubview } from './subview';
 
 export function initialReviewParams(
   params: URLSearchParams,
@@ -50,12 +51,12 @@ function arrived({ pathname, search }: URL): boolean {
 export function reviewRoute({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const params = url.searchParams;
-  // Batches carries the Saved filters for later. Canonicalizing the Saved hash here would
-  // redirect a batch navigation and discard its history state.
-  if (params.get('view') === 'batches') return null;
+  // The other views carry the Saved filters for later. Canonicalizing the Saved hash here would
+  // redirect their navigation and discard its history state.
+  const { user } = useAuthStore.getState();
+  if (params.get('view') === 'batches' || reviewSubview(params, user) !== 'saved') return null;
   const data = useDataStore.getState().data;
   if (!data) return null;
-  const { user } = useAuthStore.getState();
   const languages = publishLanguages(user);
   // A bundle without the lanes is still being checked: the page settles the route later.
   const translator = canPublishTranslations(user);

@@ -26,7 +26,7 @@ export interface BaseEnhancedPair {
 export const baseEnhancedMessage =
   'Use {{base}{enhanced}} with two nonempty inline arms on one line; pairs cannot nest.';
 export const baseEnhancedPublishMessage =
-  'Base/enhanced markup needs the new converter; it can be pushed after cut-over';
+  'Base/enhanced markup needs the new converter and publisher; it cannot be published until both are installed';
 
 /** Native syntax only: no generated declarations, reserved names, or persistence transform. */
 export function scanBaseEnhanced(

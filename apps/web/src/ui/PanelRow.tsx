@@ -50,11 +50,15 @@ export function PanelRow({
             <span className={styles.label}>{label}</span>
           </span>
         )}
-        {summary !== undefined && <span className={styles.summary}>{summary}</span>}
+        {summary !== undefined && (
+          <span className={styles.summary} data-entry-text>
+            {summary}
+          </span>
+        )}
         {actions && <span className={styles.actions}>{actions}</span>}
       </div>
       {open && expandable && (
-        <div id={body} className={styles.body}>
+        <div id={body} className={styles.body} data-entry-text>
           {children}
         </div>
       )}

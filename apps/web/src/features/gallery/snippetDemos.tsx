@@ -38,7 +38,10 @@ export function SnippetListDemo({
       snippets={loading || error ? null : list}
       limit={50}
       status={{ loading, error }}
-      onReload={() => setList(start)}
+      onReload={async () => {
+        setList(start);
+        return start;
+      }}
       newId={() => `me:${Date.now()}`}
       save={async (current, next) => {
         if (conflict) throw new SnippetConflictError(null);

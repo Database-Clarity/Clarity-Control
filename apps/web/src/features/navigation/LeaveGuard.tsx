@@ -2,7 +2,12 @@ import { useContext, useEffect, useRef } from 'react';
 import { UNSAFE_DataRouterContext, useBlocker } from 'react-router-dom';
 import { Dialog } from '../../ui/Dialog';
 import dialogStyles from '../../ui/Dialog.module.scss';
-import { dropPreviewRecords, useUnsavedWork, type UnsavedWork } from '../../stores/leaveGuard';
+import {
+  dropPreviewRecords,
+  lostBySignOut,
+  useUnsavedWork,
+  type UnsavedWork,
+} from '../../stores/leaveGuard';
 
 /**
  * The router's one blocker: leaving a page with unsaved work (stores/leaveGuard.ts) asks first, or
@@ -12,7 +17,35 @@ import { dropPreviewRecords, useUnsavedWork, type UnsavedWork } from '../../stor
 export function LeaveGuard() {
   // The app always runs under a data router (main.tsx), which `useBlocker` requires. Only tests that
   // render the Layout under a declarative router lack one, and have nothing to register.
-  return useContext(UNSAFE_DataRouterContext) ? <Blocking /> : null;
+  return useContext(UNSAFE_DataRouterContext) ? (
+    <>
+      <Blocking />
+      <SigningOut />
+    </>
+  ) : null;
+}
+
+/** The same question before signing out drops an open form. */
+function SigningOut() {
+  const { signOut, kept } = useUnsavedWork();
+  const what = signOut && lostBySignOut();
+  const stay = () => useUnsavedWork.setState({ signOut: null });
+  // Saved while the question was open: nothing is left to ask about.
+  useEffect(() => {
+    if (what === '') stay();
+  }, [what]);
+  if (!signOut || !what) return null;
+  return (
+    <Question
+      what={what}
+      onStay={stay}
+      onLeave={() => {
+        stay();
+        kept?.drop();
+        signOut();
+      }}
+    />
+  );
 }
 
 function Blocking() {
@@ -29,6 +62,13 @@ function Blocking() {
   });
 
   useEffect(dropPreviewRecords, []);
+
+  // Saved while the question was open: nothing is left to ask about.
+  const work = useUnsavedWork((state) => state.work);
+  useEffect(() => {
+    if (blocker.state !== 'blocked' || !unsaved.current) return;
+    if (!work || work.keeps(blocker.location.pathname)) blocker.reset();
+  }, [work, blocker]);
 
   if (blocker.state !== 'blocked' || !unsaved.current) return null;
   if (unsaved.current.refusal)
@@ -52,9 +92,23 @@ function Blocking() {
       </Dialog>
     );
   return (
+    <Question
+      what={unsaved.current.what}
+      onStay={() => blocker.reset()}
+      onLeave={() => {
+        unsaved.current = null;
+        useUnsavedWork.setState({ work: null });
+        blocker.proceed();
+      }}
+    />
+  );
+}
+
+function Question({ what, onStay, onLeave }: { what: string; onStay(): void; onLeave(): void }) {
+  return (
     <Dialog
       title="Leave without saving?"
-      onClose={() => blocker.reset()}
+      onClose={onStay}
       compact
       footer={
         <>
@@ -62,23 +116,17 @@ function Blocking() {
             type="button"
             data-primary
             ref={(button) => button?.setAttribute('autofocus', '')}
-            onClick={() => blocker.reset()}
+            onClick={onStay}
           >
             Stay<kbd className={dialogStyles.hint}>Enter</kbd>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              useUnsavedWork.setState({ work: null });
-              blocker.proceed();
-            }}
-          >
+          <button type="button" onClick={onLeave}>
             Leave and discard
           </button>
         </>
       }
     >
-      <p>You have {unsaved.current.what}. Leaving discards them.</p>
+      <p>You have {what}. Leaving discards them.</p>
     </Dialog>
   );
 }

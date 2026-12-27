@@ -10,6 +10,7 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import { aiAccessPath, teamGrants } from '@clarity/core/aiAccess';
+import { currentPermissions } from './access.js';
 import { grantFile } from './ai.js';
 import { RefRace, type GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
@@ -85,10 +86,7 @@ export async function translatorsRoute(
   // Resolved once, before the CAS loop: the account itself does not change between attempts.
   let account: { id: number; login: string } | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const head = await github.head();
-    const config = permissionsSchema.parse(
-      (await github.requiredFile(permissionsPath, head)).value,
-    );
+    const { head, config } = await currentPermissions(github);
     requireManager(config, user, lang);
     if (method === 'GET') return json({ lang, translators: translatorsOf(config, lang) });
     const users = { ...config.users };
@@ -230,8 +228,7 @@ export async function rollbackUpload(
     if (access?.role !== 'maintainer' && !managedLanguages(access).includes(lang))
       throw new HttpError(403, `Only maintainers and ${lang} translation managers can roll back`);
   };
-  const head = await github.head();
-  const config = permissionsSchema.parse((await github.requiredFile(permissionsPath, head)).value);
+  const { head, config } = await currentPermissions(github);
   authorize(config.users[String(user.id)]);
   const read = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => {
     const response = await github.request(path);

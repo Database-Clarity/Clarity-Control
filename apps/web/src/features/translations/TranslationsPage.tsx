@@ -32,6 +32,7 @@ import {
   SkeletonStatus,
   useSkeletonVisible,
 } from '../../ui/Skeleton';
+import { LoadBoundary } from '../../ui/LoadBoundary';
 import { QueueList, rememberOpenedFirst } from './QueueList';
 import {
   categoryOptions,
@@ -789,32 +790,34 @@ export function TranslationsPage() {
   );
   if (upcoming)
     return (
-      <Suspense fallback={<Loading />}>
-        <UpcomingTranslations
-          language={language}
-          available={available}
-          translator={translator}
-          unavailable={unavailable ? requested : null}
-          category={category}
-          query={query}
-          text={text}
-          setText={setText}
-          deferredText={deferredText}
-          stateParam={params.get('state')}
-          opened={params.get('open')}
-          phone={phone}
-          update={update}
-          onPick={pick}
-          sourceSwitch={sourceSwitch}
-          showSide={!!language && (!narrow || tab === 'progress')}
-          onCategory={(id) => update({ cat: id && currentCategoryKey(id), ...toList }, true)}
-          paneTabs={paneTabs || null}
-          showList={!narrow || tab === 'list'}
-          filterField={renderFilter}
-          onClickCapture={onClickCapture}
-          onKeyDown={() => {}}
-        />
-      </Suspense>
+      <LoadBoundary>
+        <Suspense fallback={<Loading />}>
+          <UpcomingTranslations
+            language={language}
+            available={available}
+            translator={translator}
+            unavailable={unavailable ? requested : null}
+            category={category}
+            query={query}
+            text={text}
+            setText={setText}
+            deferredText={deferredText}
+            stateParam={params.get('state')}
+            opened={params.get('open')}
+            phone={phone}
+            update={update}
+            onPick={pick}
+            sourceSwitch={sourceSwitch}
+            showSide={!!language && (!narrow || tab === 'progress')}
+            onCategory={(id) => update({ cat: id && currentCategoryKey(id), ...toList }, true)}
+            paneTabs={paneTabs || null}
+            showList={!narrow || tab === 'list'}
+            filterField={renderFilter}
+            onClickCapture={onClickCapture}
+            onKeyDown={() => {}}
+          />
+        </Suspense>
+      </LoadBoundary>
     );
 
   const categoryName = category

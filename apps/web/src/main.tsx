@@ -11,7 +11,7 @@ if (import.meta.env.VITE_MOVED_MODE === '1') {
 }
 
 // Keep vendor initialization and the application/data graph in separate tasks.
-// Every entry route follows the same bootstrap; facts resolve before sync consumers run.
+// Every entry route follows the same bootstrap.
 // Schema constructors account for most of the application graph's synchronous
 // initialization. Evaluate a small schema entry first, then give input/paint a
 // turn before evaluating the data schemas and their consumers (even on warm loads).
@@ -55,7 +55,7 @@ const router = createHashRouter(routes);
 for (const match of router.state.matches) {
   const preload = match.route.handle?.preload as (() => Promise<unknown>) | undefined;
   void preload?.().catch(() => {
-    /* The route's retry boundary reports a failed import. */
+    /* The route's boundary reports a failed import. */
   });
 }
 

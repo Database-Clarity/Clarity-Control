@@ -206,7 +206,7 @@ try {
     // Source changed.
     await page.evaluate(() => window.draftFixture.sourceChanged());
     await trigger(page).click();
-    await page.getByText('Source changed since this draft').waitFor();
+    await page.getByText('The Compendium cell changed after this draft was written.').waitFor();
     await page.screenshot({ path: `${shots}/flow-source-changed.png` });
     await page.keyboard.press('Escape');
     // Saved elsewhere: the tooltip has text now.
@@ -225,7 +225,8 @@ try {
     await context.close();
   }
 
-  // Phone: Discard (inline at 100%, in More at 125%) asks first; the editor then has focus.
+  // Phone: Discard (inline at 100%, in More at 125%) asks first; the editor then takes no focus,
+  // which would raise the keyboard.
   for (const scale of full ? [100, 125] : []) {
     const { context, page, errors } = await open('dark', 390, 844, { phone: true, scale });
     await trigger(page).click();
@@ -238,8 +239,8 @@ try {
     await ask.getByRole('button', { name: 'Discard', exact: true }).click();
     assert.equal(await editorText(page), '', `phone s${scale}: discarded`);
     assert.ok(
-      await page.evaluate(() => Boolean(document.activeElement?.closest('.cm-editor'))),
-      `phone s${scale}: the editor has focus after the confirm`,
+      await page.evaluate(() => !document.activeElement?.closest('.cm-editor')),
+      `phone s${scale}: the keyboard stays down after the confirm`,
     );
     assert.deepEqual(errors, [], `phone s${scale}: no page errors`);
     await context.close();

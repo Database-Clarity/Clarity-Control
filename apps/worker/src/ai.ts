@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { permissionsSchema, type Permissions } from '@clarity/core';
 import { aiAccessPath, aiGrantsOf, anthropicVersion, type AiGrants } from '@clarity/core/aiAccess';
+import { currentPermissions } from './access.js';
 import { callbackUrls, siteOrigins } from './auth.js';
 import { base64url, unbase64 } from './crypto.js';
 import type { GitHub, RepoFile } from './github.js';
@@ -31,10 +32,14 @@ const rowId = /^[0-9a-f]{32}$/;
  * StardustD2; change it only with an owner decision.
  */
 export const ARCHIVE_OWNER_GITHUB_ID = 117_818_418;
-/** Archive caps (spec 13 Q2): 8 KB of UTF-8 per text, 500 characters per note, 200 rows a day. */
+/**
+ * Archive caps (spec 13 Q2): 8 KB of UTF-8 per text, 500 characters per note, and 2,000 rows a day,
+ * which holds every waiting draft decided in one day. Each insert counts the rows of its day, so
+ * the reads grow with the square: about 2 million for a full day, of D1's 5 million free ones.
+ */
 export const proposalTextLimit = 8 * 1024;
 export const proposalNoteLimit = 500;
-export const proposalDayLimit = 200;
+export const proposalDayLimit = 2_000;
 const proposalBodyLimit = 64 * 1024;
 
 // --- grants -------------------------------------------------------------------------------
@@ -70,6 +75,14 @@ export async function readTeam(github: GitHub, head: string): Promise<AiTeam> {
   if (!read[0])
     throw new HttpError(502, 'Required repository file is missing: config/permissions.json');
   return { config: permissionsSchema.parse(read[0].value), grants: aiGrantsOf(read[1]?.value) };
+}
+
+/** The same at the current head, found in that one read. */
+export async function currentTeam(github: GitHub): Promise<AiTeam & { head: string }> {
+  const { head, config, files } =
+    (await tolerant(() => currentPermissions(github, [aiAccessPath]))) ??
+    (await currentPermissions(github));
+  return { head, config, grants: aiGrantsOf(files[0]?.value) };
 }
 
 // The AI routes' read of the newest head, parsed once per commit; only this one entry is kept.

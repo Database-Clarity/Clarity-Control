@@ -139,7 +139,7 @@ describe('"No translation impact" in the save review', () => {
       undefined,
       { noTranslationImpact: false, clearing: true },
     );
-    expect(mocks.save).toHaveBeenCalledWith(expect.anything(), 'Updated Perk', false);
+    expect(mocks.save.mock.calls[0]!.slice(1, 3)).toEqual(['Updated Perk', false]);
     // German is based on English from 2026-01-01: a new English revision now puts it over the
     // 90-day gap, so the review validates its live English fallback.
     expect(mocks.validate.mock.calls.at(-1)?.[2]).toEqual({ 123: ['de'] });
@@ -156,7 +156,7 @@ describe('"No translation impact" in the save review', () => {
       undefined,
       { noTranslationImpact: true, clearing: true },
     );
-    expect(mocks.save).toHaveBeenCalledWith(expect.anything(), 'Updated Perk', true);
+    expect(mocks.save.mock.calls[0]!.slice(1, 3)).toEqual(['Updated Perk', true]);
     // Ticked, English keeps its revision: nothing falls back, the review revalidates without it.
     expect(mocks.validate.mock.calls.at(-1)?.[2]).toEqual({});
   });

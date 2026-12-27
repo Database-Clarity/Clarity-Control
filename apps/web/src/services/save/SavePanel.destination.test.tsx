@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto';
-import { act, createElement, type ReactNode } from 'react';
+import { act, createElement, useEffect, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
@@ -255,7 +255,13 @@ describe('Review save destination (scheduled changes)', () => {
     const { batch } = await call('/batches', { name: 'December patch' });
     await call(`/batches/${batch.id}/save`, {
       revision: batch.revision,
-      changes: [{ hash: 200, base: extra(200), next: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] } }],
+      changes: [
+        {
+          hash: 200,
+          base: extra(200),
+          next: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] },
+        },
+      ],
     });
     await call(`/batches/${batch.id}/schedule`, {
       revision: 2,
@@ -308,8 +314,19 @@ describe('Review save destination (scheduled changes)', () => {
       view.useSaveState.setState({
         locked: true,
         review: {
-          changes: [{ hash: 200, base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: english }],
-          submitted: { 200: { base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: english } },
+          changes: [
+            {
+              hash: 200,
+              base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] },
+              next: english,
+            },
+          ],
+          submitted: {
+            200: {
+              base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] },
+              next: english,
+            },
+          },
         },
       }),
     );
@@ -329,17 +346,38 @@ describe('Review save destination (scheduled changes)', () => {
       view.useSaveState.setState({
         locked: true,
         review: {
-          changes: [{ hash: 200, base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: member }],
-          submitted: { 200: { base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: member } },
+          changes: [
+            {
+              hash: 200,
+              base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] },
+              next: member,
+            },
+          ],
+          submitted: {
+            200: {
+              base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] },
+              next: member,
+            },
+          },
         },
       }),
     );
     view.useDraftStore.setState({
-      drafts: { 200: { base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: member } },
+      drafts: {
+        200: {
+          base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] },
+          next: member,
+        },
+      },
     });
     onSave = () =>
       view.useDraftStore.setState({
-        drafts: { 200: { base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] }, next: after } },
+        drafts: {
+          200: {
+            base: { ...extra(200), associated: [{ hash: 5, kind: 'related' as const }] },
+            next: after,
+          },
+        },
       });
     await view.click('Batch');
     await view.click('Save to batch');
@@ -349,6 +387,67 @@ describe('Review save destination (scheduled changes)', () => {
     expect(notice).toContain('1 draft changed during the save and stayed in Current.');
     expect(view.useDraftStore.getState().drafts[200]?.next).toEqual(after);
     expect(fixture.members.get(batch.id)?.get(200)?.proposed.text.de?.text).toBe('Deutsch');
+  });
+
+  it('keeps Save to batch off while the chosen batch refuses, whichever way it was chosen', async () => {
+    const scheduled = async (name: string, hash: number) => {
+      const { batch } = await call('/batches', { name });
+      const next = { ...extra(hash), associated: [{ hash: 5, kind: 'related' as const }] };
+      await call(`/batches/${batch.id}/save`, {
+        revision: batch.revision,
+        changes: [{ hash, base: extra(hash), next }],
+      });
+      const notBefore = '2026-12-03T16:00:00.000Z';
+      await call(`/batches/${batch.id}/schedule`, { revision: 2, notBefore, zone: 'UTC' });
+      return batch.id;
+    };
+    const ids = [await scheduled('December patch', 200), await scheduled('January patch', 201)];
+    const view = await setup('editor');
+    await view.settle(() => Boolean(view.button('Batch') && !view.button('Batch')!.disabled));
+    const off = () => {
+      expect(host.querySelector('[data-scheduled-refusal]')).toBeTruthy();
+      expect(view.button('Save to batch')!.disabled).toBe(true);
+    };
+    await view.click('Batch');
+    off();
+    await view.click('Batch');
+    off();
+    const batches = () => host.querySelector<HTMLSelectElement>('select[aria-label="Batch"]')!;
+    await type(
+      batches(),
+      ids.find((id) => id !== batches().value)!,
+    );
+    off();
+    await view.click('Current');
+    expect(host.querySelector('[data-scheduled-refusal]')).toBeNull();
+    expect(view.button('Save to batch')).toBeUndefined();
+    await view.click('New batch…');
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="New batch name"]')!, 'New');
+    expect(view.button('Save to batch')!.disabled).toBe(false);
+  });
+
+  it('goes on naming the chosen batch when it takes no saves for a while', async () => {
+    const { batch } = await call('/batches', { name: 'Chosen' });
+    await call('/batches', { name: 'Another' });
+    const view = await setup('editor');
+    await view.settle(() => Boolean(view.button('Batch') && !view.button('Batch')!.disabled));
+    await view.click('Batch');
+    const batches = () => host.querySelector<HTMLSelectElement>('select[aria-label="Batch"]')!;
+    await type(batches(), batch.id);
+    const { useBatches } = await import('../../features/review/batches/store');
+    const status = (next: 'preparing' | 'draft') =>
+      act(async () =>
+        useBatches.setState(({ entries }) => ({
+          entries: entries!.map((entry) =>
+            entry.id === batch.id ? { ...entry, status: next } : entry,
+          ),
+        })),
+      );
+    await status('preparing');
+    expect(batches().selectedOptions[0]?.textContent).toBe('Chosen · Preparing');
+    await status('draft');
+    expect(batches().selectedOptions[0]?.textContent).toBe('Chosen · Draft');
+    expect(batches().options).toHaveLength(2);
   });
 
   it('adds a tooltip to a batch that already holds fifteen members', async () => {
@@ -376,7 +475,10 @@ describe('Review save destination (scheduled changes)', () => {
     // A batch of 12, scheduled: translation saves go 10 per request.
     const hashes = Array.from({ length: 12 }, (_, i) => 400 + i);
     for (const hash of hashes) fixture.setCurrent(hash, extra(hash));
-    const staged = (hash: number): Tooltip => ({ ...extra(hash), associated: [{ hash: 1, kind: 'related' as const }] });
+    const staged = (hash: number): Tooltip => ({
+      ...extra(hash),
+      associated: [{ hash: 1, kind: 'related' as const }],
+    });
     const { batch } = await call('/batches', { name: 'Twelve' });
     await call(`/batches/${batch.id}/save`, {
       revision: batch.revision,
@@ -441,7 +543,10 @@ describe('Review save destination (scheduled changes)', () => {
   it('stops sending chunks when the signed-in account changes mid-save (code review round 1)', async () => {
     const hashes = Array.from({ length: 12 }, (_, i) => 500 + i);
     for (const hash of hashes) fixture.setCurrent(hash, extra(hash));
-    const staged = (hash: number): Tooltip => ({ ...extra(hash), associated: [{ hash: 1, kind: 'related' as const }] });
+    const staged = (hash: number): Tooltip => ({
+      ...extra(hash),
+      associated: [{ hash: 1, kind: 'related' as const }],
+    });
     const { batch } = await call('/batches', { name: 'Switch' });
     await call(`/batches/${batch.id}/save`, {
       revision: batch.revision,
@@ -483,7 +588,10 @@ describe('Review save destination (scheduled changes)', () => {
   it('stops sending chunks when the session token changes while /me reloads (code review round 2)', async () => {
     const hashes = Array.from({ length: 12 }, (_, i) => 600 + i);
     for (const hash of hashes) fixture.setCurrent(hash, extra(hash));
-    const staged = (hash: number): Tooltip => ({ ...extra(hash), associated: [{ hash: 1, kind: 'related' as const }] });
+    const staged = (hash: number): Tooltip => ({
+      ...extra(hash),
+      associated: [{ hash: 1, kind: 'related' as const }],
+    });
     const { batch } = await call('/batches', { name: 'Token' });
     await call(`/batches/${batch.id}/save`, {
       revision: batch.revision,
@@ -586,7 +694,13 @@ describe('Review save destination (scheduled changes)', () => {
       changes: [{ hash: 200, base: extra(200), next: proposal }],
     });
     const view = await setup('editor');
-    const more = { ...proposal, associated: [{ hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }] };
+    const more = {
+      ...proposal,
+      associated: [
+        { hash: 2, kind: 'related' as const },
+        { hash: 3, kind: 'related' as const },
+      ],
+    };
     view.useBatchDraftStore.setState({
       drafts: { [`batch:${batch.id}:200`]: { base: proposal, next: more } },
       hydrated: true,
@@ -601,7 +715,10 @@ describe('Review save destination (scheduled changes)', () => {
     await view.click('Save to batch');
     await view.settle(() => view.useSaveState.getState().review === null);
     expect(saves).toBe(1);
-    expect(fixture.members.get(batch.id)?.get(200)?.proposed.associated).toEqual([{ hash: 2, kind: 'related' as const }, { hash: 3, kind: 'related' as const }]);
+    expect(fixture.members.get(batch.id)?.get(200)?.proposed.associated).toEqual([
+      { hash: 2, kind: 'related' as const },
+      { hash: 3, kind: 'related' as const },
+    ]);
     expect(fixture.members.get(batch.id)?.get(123)?.proposed.text.en?.text).toBe('Batch English');
     expect(view.useBatchDraftStore.getState().drafts).toEqual({});
     expect(view.useDraftStore.getState().drafts).toEqual({});
@@ -797,5 +914,66 @@ describe('Review save destination (scheduled changes)', () => {
     await view.settle();
     expect(view.button('New batch…')).toBeUndefined();
     expect(fixture.log).toEqual([]);
+  });
+});
+
+describe('a batch choice whose file does not load', () => {
+  const choice = '../../features/review/batches/Destination';
+  let gone = false;
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.resetModules();
+    loadedEnabled = undefined;
+    vi.doMock(choice, () => ({
+      DestinationRow: ({
+        onChange,
+        onBlocked,
+      }: {
+        onChange(value: unknown): void;
+        onBlocked(reason: string | null): void;
+      }) => {
+        // As the real row does when it goes.
+        useEffect(() => () => onBlocked(null), [onBlocked]);
+        if (gone) throw new TypeError('Importing a module script failed.');
+        return createElement(
+          'button',
+          { onClick: () => onChange({ kind: 'new', name: 'Later' }) },
+          'New batch',
+        );
+      },
+    }));
+  });
+  afterEach(() => {
+    vi.doUnmock(choice);
+    vi.resetModules();
+    loadedEnabled = undefined;
+    vi.restoreAllMocks();
+  });
+  const message = 'The choice of a batch could not be loaded.';
+  const primary = () => host.querySelector<HTMLButtonElement>('[data-save-primary]')!;
+
+  it('says so in its place, and the save to Current still works', async () => {
+    gone = true;
+    mocks.save.mockResolvedValue({ kind: 'retry', error: 'try later' });
+    const { settle } = await setup('editor');
+    await settle(() => host.textContent!.includes(message) && !primary().disabled);
+    expect(host.textContent).toContain(message);
+    await act(async () => primary().click());
+    await settle(() => mocks.save.mock.calls.length > 0);
+    expect(mocks.save).toHaveBeenCalledOnce();
+  });
+
+  it('keeps Save off when a batch was chosen: it never goes to Current by surprise', async () => {
+    gone = false;
+    const { settle, click, button } = await setup('editor');
+    await settle(() => !!button('New batch') && !primary().disabled);
+    gone = true;
+    await click('New batch');
+    await settle(() => host.textContent!.includes(message));
+    expect(host.textContent).toContain(message);
+    expect(primary().disabled).toBe(true);
+    await act(async () => primary().click());
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(saves).toBe(0);
   });
 });

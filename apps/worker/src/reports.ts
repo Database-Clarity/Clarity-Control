@@ -29,7 +29,8 @@ import { reportFileUpload, reportImage, reportImageBody } from './reportsFiles.j
 import { identity, siteOrigins } from './auth.js';
 import { GitHub } from './github.js';
 import { body as jsonBody, hashParam, HttpError, json } from './http.js';
-import { permissions, type Access } from './permissions.js';
+import { currentPermissions } from './access.js';
+import type { Access } from './permissions.js';
 import type { Env, Identity } from './types.js';
 
 /** Narrow structural binding contract; no dependency on global Workers DOM types. */
@@ -205,7 +206,7 @@ export function reportCatalogEntry(catalog: Catalog, hash: number): unknown {
     : catalog.items[hash];
 }
 let reportPermissionsCache:
-  { key: string; head: string; until: number; users: Record<string, Access> } | undefined;
+  { key: string; until: number; users: Record<string, Access> } | undefined;
 async function catalog(env: Env) {
   const key = `${env.GITHUB_OWNER}/${env.GITHUB_REPO}`;
   if (catalogCache?.key === key && catalogCache.until > Date.now()) return catalogCache.data;
@@ -754,11 +755,8 @@ export async function reports(request: Request, env: Env): Promise<Response> {
       return undefined;
     // A cached absence only affects submission trust. Reviewers are authorized against the
     // current head, so language and role revocations apply on the next request.
-    const github = new GitHub(env);
-    const head = await github.head();
-    if (cached?.head === head && cached.until > Date.now()) return cached.users[id];
-    const { users } = await permissions(github, head);
-    reportPermissionsCache = { key, head, until: Date.now() + 60_000, users };
+    const { users } = (await currentPermissions(new GitHub(env))).config;
+    reportPermissionsCache = { key, until: Date.now() + 60_000, users };
     return users[id];
   };
   if (path === '/reports' && method === 'POST')
@@ -1065,9 +1063,6 @@ export async function reports(request: Request, env: Env): Promise<Response> {
   reportAccess(access);
   const scope = reportScope(access);
   if (method === 'GET' && path === '/reports/index') {
-    const cached = await db
-      .prepare("SELECT value FROM meta WHERE key='marker_rev'")
-      .first<{ value: string }>();
     const scopeTag =
       access.role === 'maintainer'
         ? 'all'
@@ -1076,13 +1071,19 @@ export async function reports(request: Request, env: Env): Promise<Response> {
           : 'ordinary';
     const indexTag = async (rev: string) => `"${await reportDigest(`${rev}:${scopeTag}`)}"`;
     const headers = {
-      ETag: await indexTag(String(cached!.value)),
+      ETag: '',
       'Cache-Control': 'private, max-age=0',
       Vary: 'Authorization',
       'Access-Control-Expose-Headers': 'ETag',
     };
-    if (request.headers.get('If-None-Match') === headers.ETag)
-      return new Response(null, { status: 304, headers });
+    const known = request.headers.get('If-None-Match');
+    if (known) {
+      const current = await db
+        .prepare("SELECT value FROM meta WHERE key='marker_rev'")
+        .first<{ value: string }>();
+      headers.ETag = await indexTag(String(current!.value));
+      if (known === headers.ETag) return new Response(null, { status: 304, headers });
+    }
     // Snapshot revision and counts together: never label an old snapshot with a new revision.
     const result = await db.batch([
       db.prepare("SELECT value FROM meta WHERE key='marker_rev'"),

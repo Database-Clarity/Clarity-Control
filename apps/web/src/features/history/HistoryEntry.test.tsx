@@ -158,14 +158,12 @@ it('is keyboard reachable: focus opens it and Esc closes it and keeps focus on t
 });
 
 it('positions from ResizeObserver sizes without synchronously measuring the new diff', async () => {
-  const observers: ResizeObserverCallback[] = [];
+  const observers = new Map<Element, ResizeObserverCallback>();
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      constructor(callback: ResizeObserverCallback) {
-        observers.push(callback);
-      }
-      observe = vi.fn();
+      constructor(private callback: ResizeObserverCallback) {}
+      observe = (target: Element) => observers.set(target, this.callback);
       disconnect = vi.fn();
     },
   );
@@ -180,7 +178,7 @@ it('positions from ResizeObserver sizes without synchronously measuring the new 
     await act(async () => entries()[0].click());
     expect(bounds).toHaveBeenCalled();
     await act(async () =>
-      observers[0](
+      observers.get(dialog()!.firstElementChild!.firstElementChild!)!(
         [
           {
             target: dialog()!.firstElementChild!.firstElementChild,
@@ -194,7 +192,7 @@ it('positions from ResizeObserver sizes without synchronously measuring the new 
     expect(dialog()!.style.left).toBe('322px');
     bounds.mockReturnValue(new DOMRect(100, 200, 200, 50));
     await act(async () =>
-      observers[0](
+      observers.get(row.parentElement!)!(
         [
           {
             target: row.parentElement,
@@ -376,14 +374,12 @@ it('keeps the desktop fallback placement left of the reserved scrollbar gutter',
 });
 
 it('never covers its entry when neither side fits: the larger side, height capped', async () => {
-  const observers: ResizeObserverCallback[] = [];
+  const observers = new Map<Element, ResizeObserverCallback>();
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      constructor(callback: ResizeObserverCallback) {
-        observers.push(callback);
-      }
-      observe = vi.fn();
+      constructor(private callback: ResizeObserverCallback) {}
+      observe = (target: Element) => observers.set(target, this.callback);
       disconnect = vi.fn();
     },
   );
@@ -394,7 +390,7 @@ it('never covers its entry when neither side fits: the larger side, height cappe
     .mockReturnValue(new DOMRect(window.innerWidth - 424, 300, 400, 50));
   const size = () =>
     act(async () =>
-      observers[0](
+      observers.get(dialog()!.firstElementChild!.firstElementChild!)!(
         [
           {
             target: dialog()!.firstElementChild!.firstElementChild,

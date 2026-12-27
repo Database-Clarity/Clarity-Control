@@ -5,6 +5,7 @@ import { useAuthStore } from '../../stores/auth';
 import { FinderSheetCloseContext, FinderSheetContext } from '../navigation/FinderSheetContext';
 import { useDraftStore } from '../../stores/drafts';
 import { SkeletonRows } from '../../ui/Skeleton';
+import { LoadBoundary } from '../../ui/LoadBoundary';
 import { languageLabel } from '../../languageLabels';
 import { canPublishTranslations, publishLanguages } from '../auth/permissions';
 import { isFolded, rowKey } from './globalRows';
@@ -24,7 +25,7 @@ import { usePublished } from './published';
 import { useReviewQueue } from './queueStore';
 import { ReviewQueue } from './ReviewQueue';
 import { useReviewSession } from './session';
-import { BatchesList, reviewSubview } from './subview';
+import { BatchesList, DraftsList, reviewSubview } from './subview';
 import { useDelayed } from './useDelayed';
 import styles from './ReviewQueue.module.scss';
 
@@ -127,18 +128,29 @@ export function SelectionCounts({ changes }: { changes: number }) {
   );
 }
 
-/** The Review left column (and the phone's list sheet): the Saved queue, or the batch list. */
+/** The Review left column (and the phone's list sheet): the open view's list. */
 export function ReviewSidebar() {
   const [searchParams] = useSearchParams();
   const user = useAuthStore((state) => state.user);
   const inSheet = Boolean(useContext(FinderSheetCloseContext));
   const sheetOpen = useContext(FinderSheetContext);
-  if (reviewSubview(searchParams, user) === 'batches' && BatchesList) {
+  const subview = reviewSubview(searchParams, user);
+  if (subview === 'drafts')
+    return inSheet && !sheetOpen ? null : (
+      <LoadBoundary what="the list of drafts">
+        <Suspense fallback={null}>
+          <DraftsList />
+        </Suspense>
+      </LoadBoundary>
+    );
+  if (subview === 'batches' && BatchesList) {
     if (inSheet && !sheetOpen) return null;
     return (
-      <Suspense fallback={null}>
-        <BatchesList phone={inSheet} />
-      </Suspense>
+      <LoadBoundary what="the list of batches">
+        <Suspense fallback={null}>
+          <BatchesList phone={inSheet} />
+        </Suspense>
+      </LoadBoundary>
     );
   }
   return <SavedSidebar />;

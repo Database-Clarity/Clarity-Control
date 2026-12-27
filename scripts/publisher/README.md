@@ -280,8 +280,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `174360cb739d0af422cf58b9f2522ea5ed34dda9` (production release).
-Runtime SHA-256: `fabcb486241f841b44b4f8b5fabb576e585a27003f5a5c14785ac0df70fa7552`.
+Current template source: `02206f110462beeb3edfd2dff0827a3ea60d0e75` (production release).
+Runtime SHA-256: `ff284eb3148ec56c2fdea4d6be97d6e95cedd2da3af208f86ebed9353ce4b3a3`.
 
 Publisher version 1 lowers `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -375,11 +375,14 @@ writers control workflows and .publisher; the neighboring PIN detects corruption
 
 The installed command is:
 `node .publisher/publisher.mjs --pipeline-dry-run . .publisher/config.json <artifact directory>`.
-The workflow checks out one commit. The runtime restores full history and fetches current
-branch heads after getting the serialized slot. It publishes the real data bundle with an
-explicit lease, simulates at most 20 operations/20 minutes in a no-remote bare copy,
-then unconditionally fetches again and catches the real bundle up. Prior sourceCommit must be
-an ancestor. Ref reads still check the remote and skip object fetches for a matching cached head.
+The workflow checks out one commit. After getting the serialized slot, the runtime fetches the
+current heads and their full history. A publishing run fetches only the branches it reads: the
+live branch, publish-candidate/*, and every branch whose name starts with editor-data or
+export-pins. A dry run fetches every branch. It publishes the real data bundle with an explicit
+lease, simulates at most 20 operations/20 minutes in a no-remote bare copy, then unconditionally
+fetches again and catches the real bundle up. A publishing run asks GitHub for every head, so it
+keeps its first copy for the catch-up, unless the run failed. Prior sourceCommit must be an
+ancestor.
 Bundle writes retry confirmed forward races twice against the winning base. Source and live branches,
 candidate refs, requests, logs, and pushed markers are
 NEVER pushed by this transport. The simulation's bundle is artifact-only. Public-key fetches are
@@ -465,6 +468,10 @@ remote refs to editor-data, converter-v2-test, editor-data-bundle and validated 
 The GitHub target is fixed to Database-Clarity/Live-Clarity-Database; credentials come from
 GITHUB_TOKEN via process-local Git configuration, never the URL or command line. Remote
 diagnostics are redacted and subprocesses have a 120-second timeout.
+
+One request reads where data, live, and the bundle stand, and its answer serves for two seconds.
+The transport asks again right before and after each of its writes, also a failed one, and after
+the key fetch, so an old answer can cost a retry but never a write.
 
 Every push uses an explicit expected-old lease (empty for create-only candidates). Data/live
 and bundle commits must also descend from that old commit; unconditional force is never used.

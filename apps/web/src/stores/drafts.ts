@@ -19,6 +19,8 @@ import {
 import { isCurrentKey, type DraftKey } from '../services/draftKeys';
 import { fillCopies } from '../services/compendiumCopies';
 import { errorMessage } from '../services/http';
+import { beforeReload } from '../services/reload';
+import { sameContent } from '../services/sameContent';
 import { reconcileDrafts } from '../features/conflicts/rebase';
 
 export interface AdoptionResult {
@@ -28,6 +30,14 @@ export interface AdoptionResult {
 /** Whether a tooltip needs an answer before another tab's change to it may replace it here. */
 type AskAbout = (key: string) => boolean;
 type EditAssociations = (associated: readonly Association[]) => Association[];
+/** One new text of a tooltip. */
+export interface TextEdit {
+  base: Tooltip;
+  lang: Lang;
+  text: string;
+  author: string;
+  associations?: EditAssociations;
+}
 
 interface DraftState {
   drafts: Drafts;
@@ -74,6 +84,8 @@ interface DraftState {
     author: string,
     associations?: EditAssociations,
   ): void;
+  /** `edit` for many tooltips in one step: one change of the store, one write. */
+  editMany(edits: readonly TextEdit[]): void;
   setTranslationRevision(
     base: Tooltip,
     lang: Exclude<Lang, 'en'>,
@@ -84,6 +96,8 @@ interface DraftState {
   stageCompendiumReview(base: Tooltip, snapshot: CompendiumLink): void;
   undoCompendiumReview(hash: number): void;
   discard(key: DraftKey): void;
+  /** `discard` for many in one step. */
+  discardMany(keys: readonly DraftKey[]): void;
   /**
    * The same three by draft key. The Current store keys a tooltip draft by its hash (`edit` =
    * `editAt` with `String(base.hash)`) and a global's by its stable ID; the batch draft store (services/scheduled/batchDrafts.ts) keys
@@ -112,8 +126,8 @@ interface DraftState {
   keepMine(): Promise<void>;
   /** Asks about a tooltip for which this says so, although only the other tab changed it. */
   askAbout(ask: AskAbout): () => void;
-  /** Calls back after a draft is deliberately discarded (not when it is saved or reverted). */
-  onDiscard(listener: (key: DraftKey) => void): () => void;
+  /** Calls back after drafts are deliberately discarded (not when saved or reverted). */
+  onDiscard(listener: (keys: readonly DraftKey[]) => void): () => void;
   /** Runs after a bound account write, before it is considered safely stored. */
   onStored(listener: (owner: string | null, drafts: Drafts) => void): () => void;
   /**
@@ -166,9 +180,8 @@ function withKeys(target: Drafts, keys: readonly string[], source: Drafts): Draf
 const sameDraft = (a: Drafts[string] | undefined, b: Drafts[string] | undefined) =>
   a === b || (!!a && !!b && sameDraftContent(a, b));
 
-/** Exactly as stored: cheap, and never the same for different drafts. */
-const sameBytes = (a: Drafts[string] | undefined, b: Drafts[string] | undefined) =>
-  a === b || JSON.stringify(a) === JSON.stringify(b);
+/** All that is stored of a draft, with when it was changed. */
+const sameStored: typeof sameDraft = sameContent;
 
 /** The keys whose drafts differ. */
 const changedKeys = (a: Drafts, b: Drafts, same: typeof sameDraft) =>
@@ -203,6 +216,53 @@ export interface DraftStoreOptions {
   ownsKey?: (key: string, hash: number) => boolean;
 }
 
+/** Puts one new text into `drafts`; a text back at its saved value leaves no draft. */
+function putText(
+  drafts: Drafts,
+  key: string,
+  { base, lang, text, author, associations }: TextEdit,
+  changedAt: string,
+): void {
+  const draft = drafts[key] ?? { base, next: base };
+  const next: Tooltip = {
+    ...draft.next,
+    ...(associations && { associated: associations(draft.next.associated) }),
+    text: {
+      ...draft.next.text,
+      [lang]: {
+        text,
+        updatedAt: changedAt,
+        updatedBy: author,
+        ...(lang !== 'en' && draft.next.text.en
+          ? { sourceUpdatedAt: draft.next.text.en.updatedAt }
+          : {}),
+      },
+    },
+  };
+  if (text === (draft.base.text[lang]?.text ?? '')) {
+    if (draft.base.text[lang]) next.text[lang] = draft.base.text[lang];
+    else delete next.text[lang];
+  }
+  const translationRevisions = retainedRevisions(draft.translationRevisions, draft.next, next);
+  drafts[key] = {
+    base: draft.base,
+    next,
+    changedAt,
+    ...(translationRevisions && { translationRevisions }),
+    ...retainedCompendiumReview(draft, draft.base, next),
+  };
+  // Returning text to its base value should not create a metadata-only draft.
+  // A changed edited string already proves inequality. Compare all fields
+  // only on a return to the saved text, rather than serializing every
+  // language and metadata field on each ordinary native keystroke.
+  if (
+    !translationRevisions &&
+    text === (draft.base.text[lang]?.text ?? '') &&
+    JSON.stringify(next) === JSON.stringify(draft.base)
+  )
+    delete drafts[key];
+}
+
 export function stagedCompendiumReview(draft: Drafts[string] | undefined): boolean {
   return !!draft && !!retainedCompendiumReview(draft, draft.base, draft.next);
 }
@@ -227,7 +287,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
       if (last === queue) return;
     }
   };
-  const discardListeners = new Set<(key: DraftKey) => void>();
+  const discardListeners = new Set<(keys: readonly DraftKey[]) => void>();
   const storedListeners = new Set<(owner: string | null, drafts: Drafts) => void>();
   // Keep failed snapshots in this tab until their account can retry them. A switch must
   // not turn a failed write into a successful read of an older disk snapshot.
@@ -235,6 +295,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
   let askAbout: AskAbout = () => false;
   /** The last `previousAccountError` about edits that are not stored. */
   let reported: string | null = null;
+  beforeReload(settled);
   return create<DraftState>((set, get) => {
     /** The account a read or write is for: a later switch must never redirect it. */
     const here = () => ({ owner, bucket: target, generation });
@@ -272,7 +333,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
       const mine = (record ?? get()).drafts;
       const seen = record?.ancestor ?? get().stored;
       const ancestor = merge ? seen : withKeys(seen, answered, theirs);
-      const changed = changedKeys(ancestor, theirs, sameBytes);
+      const changed = changedKeys(ancestor, theirs, sameStored);
       const clashes = changed.filter(
         (key) =>
           !answered.includes(key) &&
@@ -353,7 +414,7 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
             // The write failed because another tab wrote first: it can succeed now.
             const now = unsaved.get(account.owner)!;
             const stored = withKeys(now.ancestor, now.clashes, now.theirs);
-            if (changedKeys(stored, seen, sameBytes).length) continue;
+            if (changedKeys(stored, seen, sameStored).length) continue;
           } catch (unread) {
             if (unread instanceof UnreadableDrafts) {
               reason = errorMessage(unread).replace(/\.+$/, '');
@@ -408,6 +469,15 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
       }
       unsaved.set(owner, record);
       queueWrite(here());
+    }
+    function remove(keys: readonly DraftKey[]) {
+      if (!get().hydrated) throw new Error('Drafts must finish recovery before discarding');
+      if (options.requireOwner && owner === null)
+        throw new Error('Sign in to discard these drafts');
+      const drafts: Drafts = { ...get().drafts };
+      for (const key of keys) delete drafts[key];
+      set({ drafts });
+      persist(drafts);
     }
     /** Another tab wrote: brings its drafts in. */
     function watch(account: Account) {
@@ -616,53 +686,19 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         if (!get().hydrated) throw new Error('Drafts must finish recovery before editing');
         if (options.requireOwner && owner === null) throw new Error('Sign in to edit these drafts');
         checkKey(key, base.hash);
-        const draft = get().drafts[key] ?? { base, next: base };
+        const drafts: Drafts = { ...get().drafts };
+        putText(drafts, key, { base, lang, text, author, associations }, new Date().toISOString());
+        set({ drafts });
+        persist(drafts);
+      },
+      editMany(edits) {
+        if (!get().hydrated) throw new Error('Drafts must finish recovery before editing');
+        if (options.requireOwner && owner === null) throw new Error('Sign in to edit these drafts');
+        if (!edits.length) return;
+        for (const { base } of edits) checkKey(String(base.hash), base.hash);
+        const drafts: Drafts = { ...get().drafts };
         const changedAt = new Date().toISOString();
-        const next: Tooltip = {
-          ...draft.next,
-          ...(associations && { associated: associations(draft.next.associated) }),
-          text: {
-            ...draft.next.text,
-            [lang]: {
-              text,
-              updatedAt: changedAt,
-              updatedBy: author,
-              ...(lang !== 'en' && draft.next.text.en
-                ? { sourceUpdatedAt: draft.next.text.en.updatedAt }
-                : {}),
-            },
-          },
-        };
-        if (text === (draft.base.text[lang]?.text ?? '')) {
-          if (draft.base.text[lang]) next.text[lang] = draft.base.text[lang];
-          else delete next.text[lang];
-        }
-        const translationRevisions = retainedRevisions(
-          draft.translationRevisions,
-          draft.next,
-          next,
-        );
-        const drafts: Drafts = {
-          ...get().drafts,
-          [key]: {
-            base: draft.base,
-            next,
-            changedAt,
-            ...(translationRevisions && { translationRevisions }),
-            ...retainedCompendiumReview(draft, draft.base, next),
-          },
-        };
-        // Returning text to its base value should not create a metadata-only draft.
-        // A changed edited string already proves inequality. Compare all fields
-        // only on a return to the saved text, rather than serializing every
-        // language and metadata field on each ordinary native keystroke.
-        if (
-          !translationRevisions &&
-          text === (draft.base.text[lang]?.text ?? '') &&
-          JSON.stringify(next) === JSON.stringify(draft.base)
-        ) {
-          delete drafts[key];
-        }
+        for (const one of edits) putText(drafts, String(one.base.hash), one, changedAt);
         set({ drafts });
         persist(drafts);
       },
@@ -732,17 +768,14 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
         });
       },
       discard(key) {
-        get().discardAt(String(key));
-        for (const listener of discardListeners) listener(key);
+        get().discardMany([key]);
+      },
+      discardMany(keys) {
+        remove(keys);
+        for (const listener of discardListeners) listener(keys);
       },
       discardAt(key) {
-        if (!get().hydrated) throw new Error('Drafts must finish recovery before discarding');
-        if (options.requireOwner && owner === null)
-          throw new Error('Sign in to discard these drafts');
-        const drafts: Drafts = { ...get().drafts };
-        delete drafts[key];
-        set({ drafts });
-        persist(drafts);
+        remove([key]);
       },
       reloadFromStorage(merge) {
         return answer('Cannot reload the drafts another tab stored', merge);

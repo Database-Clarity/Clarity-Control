@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { permissionsSchema, stableStringify, tooltipSchema, type Permissions } from '@clarity/core';
 import { aiAccessPath, aiGrantsSchema, teamGrants, type AiGrants } from '@clarity/core/aiAccess';
+import { currentPermissions } from './access.js';
 import { deleteAiKeys, grantFile } from './ai.js';
 import { blobContent, blobSha, RefRace, type GitHub } from './github.js';
 import { body, hashParam, HttpError, json } from './http.js';
@@ -122,18 +123,19 @@ export async function history(
   const hash = hashParam(rawHash);
   const url = new URL(request.url);
   const commit = url.searchParams.get('commit');
-  // One fresh upstream read ties this request's access check to the exact head being read.
-  const { head, permissions: access } = await github.exportsRead(null, false);
-  requireAccess(permissionsSchema.parse(access.value), user, [
-    'maintainer',
-    'editor',
-    'trial',
-    'translator',
-  ]);
+  // A version is fixed by its commit: it starts beside the access check, and waits for its result.
+  await github.prepareSaveReads();
+  const version =
+    commit && /^[0-9a-f]{40}$/.test(commit)
+      ? github.file(`tooltips/${hash}.json`, commit)
+      : undefined;
+  version?.catch(() => undefined);
+  const { head, config } = await currentPermissions(github);
+  requireAccess(config, user, ['maintainer', 'editor', 'trial', 'translator']);
   if (url.searchParams.get('live') === '1') return pushedVersion(github, hash, head);
   if (commit) {
-    if (!/^[0-9a-f]{40}$/.test(commit)) throw new HttpError(400, 'Invalid commit SHA');
-    const file = await github.file(`tooltips/${hash}.json`, commit);
+    if (!version) throw new HttpError(400, 'Invalid commit SHA');
+    const file = await version;
     if (!file) throw new HttpError(404, 'Tooltip did not exist at that commit');
     const tooltip = tooltipSchema.parse(file.value);
     if (tooltip.hash !== hash) throw new HttpError(502, 'Stored tooltip hash mismatch');

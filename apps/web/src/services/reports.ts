@@ -20,7 +20,8 @@ const tooltipFileSchema = z.object({
 export type ReportTooltipFile = z.infer<typeof tooltipFileSchema>;
 
 export type { ReportCatalog, ReportCatalogItem } from './reportCatalog';
-import { reportCatalogSchema, reportCatalogUrl, type ReportCatalog } from './reportCatalog';
+import { reportCatalogSchema, type ReportCatalog } from './reportCatalog';
+import { reportCatalogResponse } from './reportCatalogRequest';
 export { reportCatalogUrl } from './reportCatalog';
 export type { MyReport, ReportPayload, ReportReceipt, ReporterDetail } from './reportAccount';
 
@@ -95,8 +96,8 @@ export async function call<T>(
 }
 
 /** The picker's catalog: every hash a consumer may show, with its editable owner and variant. */
-export async function loadReportCatalog(signal?: AbortSignal): Promise<ReportCatalog> {
-  const response = await fetch(reportCatalogUrl, { signal, cache: 'no-cache' });
+export async function loadReportCatalog(): Promise<ReportCatalog> {
+  const response = await reportCatalogResponse();
   if (!response.ok) throw new Error(`Report catalog: HTTP ${response.status}`);
   return reportCatalogSchema.parse(await response.json());
 }

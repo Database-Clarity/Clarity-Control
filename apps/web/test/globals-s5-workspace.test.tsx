@@ -20,6 +20,7 @@ import { globalUsageStampInputs } from '../src/features/globals/usageStamp';
 import { bundleGlobalUsages } from '../src/features/globals/usages';
 import type { GlobalActor, GlobalEntry } from '../src/services/globals';
 import { fixtureHead, globalFixtureSnapshot } from './globals-entries-fixture';
+import { useSteppingActivity } from '../src/features/navigation/steppingActivity';
 import { useDataStore, type EditorData } from '../src/stores/data';
 import { clearSavedOverlay } from '../src/stores/savedOverlay';
 import { applyHeadToData } from '../src/stores/conflicts';
@@ -164,6 +165,42 @@ it('opens the entry named by the stable-ID path and keeps selection in the path'
   });
   expect(path).toBe('/globals/g_title00001?lang=de');
   expect(host.querySelector('h1')!.textContent).toBe('Reload');
+});
+
+it("hides its own text from the frame that names another entry until that one's page is there", async () => {
+  load();
+  await mount('/globals/g_title00001');
+  const hidden = () => host.querySelector('article')!.hasAttribute('data-other-entry');
+  const name = (target: string | undefined) =>
+    act(async () => useSteppingActivity.setState({ target }));
+  /** What the rule in TooltipPage.module.scss leaves on screen (the textarea is the mocked editor). */
+  const shown = () => {
+    const copy = host.cloneNode(true) as HTMLElement;
+    const gone = '[data-other-entry] :is([data-entry-text], textarea), .sr-only, h1';
+    for (const node of copy.querySelectorAll(gone)) node.remove();
+    return copy.textContent;
+  };
+  expect(hidden()).toBe(false);
+  expect(shown()).toContain('Reload');
+  await name('/globals/g_title00001?lang=en');
+  expect(hidden()).toBe(false);
+  await name('/globals/g_damage0001?lang=en');
+  expect(hidden()).toBe(true);
+  // The preview's own name goes too; the controls stay.
+  expect(shown()).not.toContain('Reload');
+  expect(shown()).toContain('Filter usages');
+  await act(async () => navigate('/globals/g_title00001?tab=translations'));
+  expect(hidden()).toBe(true);
+  expect(button('German').closest('[data-entry-text]')).toBeNull();
+  expect(shown()).not.toMatch(/Reload|Missing|Current/);
+  await act(async () => navigate('/globals/g_damage0001?lang=en'));
+  expect(host.querySelector('h1')!.textContent).not.toBe('Reload');
+  expect(hidden()).toBe(false);
+  // A step onto a tooltip.
+  await name('/t/20');
+  expect(hidden()).toBe(true);
+  await name(undefined);
+  expect(hidden()).toBe(false);
 });
 
 it('opens an export body at hash 1 and preserves its draft through typing and discard', async () => {
@@ -547,6 +584,8 @@ it('lists the tooltips an unedited global is used by, once per alias group, and 
     await act(async () => {});
     expect(tab.textContent).toBe('Usages 3');
   });
+  // The count goes with this global's text; the tab stays.
+  expect(tab.querySelector('[data-entry-text]')!.textContent).toBe(' 3');
   // One Usages place: the pane tab carries the count; the left column has no Usages row.
   expect(host.querySelector('[aria-label="Show usages"]')).toBeNull();
   expect(host.textContent).not.toContain('Usages:');

@@ -106,6 +106,10 @@ export function lineEdits(before: string, after: string): LineEdit[] {
   return joined;
 }
 
+let nextId = 1;
+/** Names one proposed change, in the editor and in Review alike. */
+export const changeId = () => nextId++;
+
 /** The lines an old text showed, for the read-only block (no lines for an insertion). */
 export function oldLines({ old, lead, trail }: Pick<LineEdit, 'old' | 'lead' | 'trail'>) {
   if (!old) return [];

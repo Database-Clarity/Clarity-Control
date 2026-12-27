@@ -3,14 +3,18 @@ import { dataVersionMessage } from '@clarity/core';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { siteOutdated, subscribeSiteOutdated } from '../../services/dataVersion';
+import { reloadPage } from '../../services/reload';
 import { retryCopies, useDataStore } from '../../stores/data';
 import { clashError, useDraftStore } from '../../stores/drafts';
 import { isGlobalKey, type DraftKey } from '../../services/draftKeys';
 import { useNavigate } from 'react-router-dom';
 import { useConflictStore, useOpenConflicts } from '../../stores/conflicts';
 import { tooltipPath } from './stepping';
+import { endStep } from './steppingActivity';
 import { reconcileDrafts } from '../conflicts/rebase';
 import { signInAgainMessage } from '../../services/apiAuth';
+import { useLateSaveText } from '../../services/save/lateSaveText';
+import { useLateSaves } from '../../services/save/lateSaves';
 import { useSaveNotice } from '../../services/save/notice';
 import { useAuthStore } from '../../stores/auth';
 import { publishLanguages } from '../auth/permissions';
@@ -163,6 +167,7 @@ export function useShellNotices(): ShellNotice[] {
   const [adoptNote, setAdoptNote] = useState<string | null>(null);
   const saveNotice = useSaveNotice((state) => state.notice);
   const saveReview = useSaveNotice((state) => state.review);
+  const lateSaves = useLateSaveText();
   const assigned = publishLanguages(useAuthStore((state) => state.user));
   const dismissSaveNotice = useSaveNotice((state) => state.dismiss);
   const settingsOpen = useSettingsPanel((state) => state.open);
@@ -186,14 +191,7 @@ export function useShellNotices(): ShellNotice[] {
   const copiesFailed = useDataStore((state) => state.copies === 'failed');
   const refreshFailed = useDataStore((state) => state.refreshFailed);
   const unreadable = useDataStore((state) => state.data?.bundle.unreadable);
-  const reload = {
-    label: 'Reload',
-    onClick: () =>
-      void useDraftStore
-        .getState()
-        .flush()
-        .then(() => location.reload()),
-  };
+  const reload = { label: 'Reload', onClick: () => void reloadPage() };
   const notices: ShellNotice[] = [];
 
   if (outdated)
@@ -245,6 +243,7 @@ export function useShellNotices(): ShellNotice[] {
           label: 'Open',
           onClick: () => {
             const { hash, global } = rowConflicts[0]!;
+            endStep();
             navigate(global ? `/globals/${global}` : tooltipPath(hash, ''));
           },
         },
@@ -301,12 +300,21 @@ export function useShellNotices(): ShellNotice[] {
                 label: 'Review changes',
                 onClick: () => {
                   dismissSaveNotice();
+                  endStep();
                   navigate(`/review?hash=${encodeURIComponent(saveReview.key)}`);
                 },
               },
             ],
           }
         : {}),
+    });
+  // Saves that failed after their page had closed, on this or any other device of the account.
+  if (lateSaves)
+    notices.push({
+      id: 'late-saves',
+      level: 'warning',
+      text: lateSaves,
+      onDismiss: () => useLateSaves.getState().seen(),
     });
   // A publish whose rows were held, or that went nowhere, on this or any other device of the
   // account: shown until acknowledged here or there.
@@ -317,7 +325,13 @@ export function useShellNotices(): ShellNotice[] {
       text: attentionText(publishAttention),
       onDismiss: dismissPublishAttention,
       actions: [
-        { label: 'Review changes', onClick: () => navigate(attentionTarget(publishAttention)) },
+        {
+          label: 'Review changes',
+          onClick: () => {
+            endStep();
+            navigate(attentionTarget(publishAttention));
+          },
+        },
       ],
     });
   if (savingDrafts)

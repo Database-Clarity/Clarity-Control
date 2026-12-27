@@ -1,10 +1,12 @@
 import { SkeletonSuspense } from '../../../ui/Skeleton';
+import { LoadBoundary } from '../../../ui/LoadBoundary';
 import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams, useRoutes } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/auth';
 import { phoneQuery, useMedia } from '../../../ui/useMedia';
 import { Brand, BrandMark } from '../../navigation/Brand';
+import { requestReportCatalog } from '../../../services/reportCatalogRequest';
 import { ReportIdentityMenu } from './ReportIdentityMenu';
 import { feedbackPath, feedbackUrl, useReportBase } from './feedbackRoutes';
 const MyReports = lazy(() => import('./MyReports').then((m) => ({ default: m.MyReports })));
@@ -19,7 +21,10 @@ const ReportReceipt = lazy(() =>
 import styles from './ReportPage.module.scss';
 
 export function warmFeedbackItemRoute(hash: string) {
-  if (/^#\/feedback\/\d+(?:[/?]|$)/.test(hash)) void loadForm().catch(() => undefined);
+  // Only the form's own address: elsewhere nobody would take the early catalog.
+  if (!/^#\/feedback\/\d+\/?(?:\?|$)/.test(hash)) return;
+  requestReportCatalog();
+  void loadForm().catch(() => undefined);
 }
 
 /** The picker's height before its catalog arrives, so the form never moves when it mounts. */
@@ -41,13 +46,17 @@ function FormForItem() {
   return (
     <>
       {picker ? (
-        <Suspense fallback={pickerSlot}>
-          <ReportPicker embedded />
-        </Suspense>
+        <LoadBoundary what="the list of items">
+          <Suspense fallback={pickerSlot}>
+            <ReportPicker embedded />
+          </Suspense>
+        </LoadBoundary>
       ) : (
         pickerSlot
       )}
-      <ReportForm key={hash} onSettled={settled} />
+      <LoadBoundary key={hash}>
+        <ReportForm onSettled={settled} />
+      </LoadBoundary>
     </>
   );
 }
@@ -89,12 +98,14 @@ export function MyReportsForAccount() {
   );
 }
 
+/** The key: another page is tried afresh, not shown as failed too. */
+const page = (key: string, element: ReactNode) => <LoadBoundary key={key}>{element}</LoadBoundary>;
 const accountRoutes = [
-  { path: 'mine', element: <MyReportsForAccount /> },
-  { path: 'r/:id', element: <ReceiptForReport /> },
+  { path: 'mine', element: page('mine', <MyReportsForAccount />) },
+  { path: 'r/:id', element: page('receipt', <ReceiptForReport />) },
 ];
 const feedbackRoutes = [
-  { index: true, element: <ReportPicker /> },
+  { index: true, element: page('picker', <ReportPicker />) },
   ...accountRoutes,
   { path: ':hash', element: <FormForItem /> },
 ];

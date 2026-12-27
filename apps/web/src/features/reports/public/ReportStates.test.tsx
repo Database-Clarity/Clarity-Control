@@ -32,6 +32,13 @@ const globalsFile = { text: { en: { text: '' } } };
 
 const mount = vi.fn();
 vi.mock('./turnstile', () => ({ mountHumanCheck: (...args: unknown[]) => mount(...args) }));
+const symbolsAsked = vi.hoisted(() => vi.fn());
+vi.mock('../../preview/symbolPictures', () => ({
+  get symbolPictures() {
+    symbolsAsked();
+    return { arc: 'data:image/webp;base64,AA' };
+  },
+}));
 
 let root: Root;
 let host: HTMLElement;
@@ -132,6 +139,39 @@ async function writeOverallNote(text: string) {
 }
 
 describe('report form states', () => {
+  it('draws text symbols from our own file, and leaves it out for a text without any', async () => {
+    const drawn = () => document.documentElement.style.getPropertyValue('--symbol-arc');
+    const phone = { matches: false };
+    vi.stubGlobal('matchMedia', () => ({
+      ...phone,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    const open = async (text: string) => {
+      vi.resetModules();
+      document.documentElement.removeAttribute('style');
+      symbolsAsked.mockReset();
+      act(() => root.unmount());
+      root = createRoot(host);
+      stubFetch(() => json({}, 404), { catalog, tooltip: { text: { en: { text } } } } as never);
+      await renderForm('/report/100?lang=en');
+      // Longer than the form's own "it has painted".
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
+    };
+    await open('Grants 5% damage.');
+    expect(symbolsAsked).not.toHaveBeenCalled();
+    await open('Grants <arc/>5% damage.');
+    expect(drawn()).toContain('data:image/webp');
+
+    // A phone gets them after the text, and a later visit at its start, whatever its text.
+    localStorage.removeItem('clarity-symbols-cached');
+    phone.matches = true;
+    await open('Grants <arc/>5% damage.');
+    expect(drawn()).toContain('data:image/webp');
+    await open('Grants 5% damage.');
+    expect(drawn()).toContain('data:image/webp');
+    document.documentElement.removeAttribute('style');
+  });
   it('marks both renditions in one Compare view and sends each note with its own rendition', async () => {
     vi.stubEnv('VITE_API_URL', 'https://worker.example');
     mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
@@ -775,4 +815,41 @@ it('hides the Showcase in Feedback with a stale public catalog and refuses direc
   expect(host.textContent).toContain('No tooltips match');
   await search('Base Perk');
   expect(host.querySelector('[role="option"]')?.textContent).toContain('Base Perk');
+});
+
+it('looks in every category when the chosen one has no match, and keeps the choice', async () => {
+  const base = catalog.items['100'];
+  const heavy = { ...base, owner: 200, name: 'Heavy Mod', category: 'armor-mod-general' };
+  const items = { 100: base, 200: heavy };
+  stubFetch((url) => new Response(`Unexpected ${url}`, { status: 404 }), {
+    catalog: { ...catalog, items },
+    tooltip,
+  });
+  const { ReportPicker } = await import('./ReportPicker');
+  const router = createMemoryRouter([{ path: '/feedback', element: <ReportPicker /> }], {
+    initialEntries: ['/feedback?category=armor-mod-general'],
+  });
+  await act(async () => root.render(<RouterProvider router={router} />));
+  const field = () => host.querySelector<HTMLInputElement>('input[placeholder="Find a tooltip"]')!;
+  await until(() => field()?.disabled === false, 'the Finder');
+  const search = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        field(),
+        value,
+      );
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const rows = () => [...host.querySelectorAll('[role="option"]')].map((row) => row.textContent);
+  const note = () => host.querySelector('[role="listbox"]')!.parentElement!.querySelector('p');
+  await search('base');
+  expect(rows()).toEqual([expect.stringMatching(/^Base Perk.*Traits/)]);
+  expect(note()!.textContent).toMatch(/^Nothing in .*Mod.*\. From all categories:$/);
+  expect(router.state.location.search).toContain('category=armor-mod-general');
+  await search('heavy');
+  expect(rows()).toEqual(['Heavy Mod']);
+  expect(note()).toBeNull();
+  await search('zzz');
+  expect(rows()).toEqual([]);
+  expect(note()!.textContent).toBe('No tooltips match “zzz”.');
 });

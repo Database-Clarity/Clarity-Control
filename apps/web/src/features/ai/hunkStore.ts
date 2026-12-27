@@ -95,9 +95,9 @@ export function useDraftNote(hash: number): string {
   return useAiHunks((state) => state.sessions[hash]?.at(-1)?.note ?? '');
 }
 
-/** Why the stored draft being decided changed the text, '' for a model run in this tab. */
-export function useMismatchNote(hash: number): string {
-  return useAiHunks((state) => state.sessions[hash]?.at(-1)?.stored?.mismatchNote ?? '');
+/** The stored draft being decided, undefined for a model run in this tab. */
+export function useStoredDraft(hash: number): StoredDraft | undefined {
+  return useAiHunks((state) => state.sessions[hash]?.at(-1)?.stored);
 }
 
 let nextRun = 1;
@@ -106,10 +106,24 @@ const archived = new Set<number>();
 
 /** A new reply became hunks: its run waits here until Save (or a full Reject) archives it. */
 export function startProposal(hash: number, started: ProposalStarted): void {
+  startProposals([[hash, started]]);
+}
+
+/** The same for many tooltips in one step. */
+export function startProposals(
+  all: readonly (readonly [hash: number, started: ProposalStarted])[],
+): void {
+  const sessions = { ...useAiHunks.getState().sessions };
+  for (const [hash, started] of all)
+    sessions[hash] = [...(sessions[hash] ?? []), newSession(hash, started)];
+  useAiHunks.setState({ sessions });
+}
+
+function newSession(hash: number, started: ProposalStarted): ProposalSession {
   const changes: Record<number, ProposalChange> = {};
   for (const change of started.changes)
     changes[change.id] = { old: change.old, new: change.new, note: '' };
-  const session: ProposalSession = {
+  return {
     run: nextRun++,
     hash,
     model: started.model,
@@ -119,10 +133,15 @@ export function startProposal(hash: number, started: ProposalStarted): void {
     changes,
     ...(started.stored ? { stored: started.stored } : {}),
   };
-  const { sessions } = useAiHunks.getState();
-  useAiHunks.setState({
-    sessions: { ...sessions, [hash]: [...(sessions[hash] ?? []), session] },
-  });
+}
+
+/** The changes of a stored draft that was started here before, undefined when it was not. */
+export function storedDraftChanges(hash: number, createdAt: string): number[] | undefined {
+  const session = useAiHunks
+    .getState()
+    .sessions[hash]?.filter(({ stored }) => stored?.createdAt === createdAt)
+    .at(-1);
+  return session && Object.keys(session.changes).map(Number);
 }
 
 const clampNote = (note: string) => note.slice(0, aiNoteLimit);
@@ -281,9 +300,10 @@ export function recordDecisions(
       list.map((session) => {
         const changes = { ...session.changes };
         let edited = false;
-        for (const id of decided) {
-          const change = changes[id];
-          if (!change || change.decision === decision) continue;
+        // By the session's own changes: "Accept all" decides over a thousand in many sessions.
+        for (const id of Object.keys(changes).map(Number)) {
+          const change = changes[id]!;
+          if (!decided.has(id) || change.decision === decision) continue;
           changes[id] = { ...change, decision, restored: undefined };
           edited = true;
         }
@@ -399,16 +419,19 @@ let beforeChange: Drafts = {};
 useDraftStore.subscribe((state, previous) => {
   if (state.drafts !== previous.drafts) beforeChange = previous.drafts;
 });
-useDraftStore.getState().onDiscard((key) => {
-  const draft = beforeChange[key];
-  const hash = Number(key);
-  const { sessions } = useAiHunks.getState();
-  if (!sessions[hash] || !draft || draft.base.text.en?.text === draft.next.text.en?.text) return;
-  const next = { ...sessions };
-  const kept = sessions[hash].filter(undoneCompletely);
-  if (kept.length) next[hash] = kept;
-  else delete next[hash];
-  useAiHunks.setState({ sessions: next });
+useDraftStore.getState().onDiscard((keys) => {
+  const next = { ...useAiHunks.getState().sessions };
+  let changed = false;
+  for (const key of keys) {
+    const draft = beforeChange[key];
+    const hash = Number(key);
+    if (!next[hash] || !draft || draft.base.text.en?.text === draft.next.text.en?.text) continue;
+    changed = true;
+    const kept = next[hash].filter(undoneCompletely);
+    if (kept.length) next[hash] = kept;
+    else delete next[hash];
+  }
+  if (changed) useAiHunks.setState({ sessions: next });
 });
 
 /** A batch confirmation names the hashes that landed; archive only those with prepared English. */

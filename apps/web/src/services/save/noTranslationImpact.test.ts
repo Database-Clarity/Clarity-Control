@@ -8,6 +8,7 @@ import {
 } from '@clarity/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Change, Me } from '../api';
+import { pendingCell } from '../pendingCopy';
 import { noImpactApplies, stampEnglish, stampRevisions } from './enrichers/metadata';
 import { liveFallback, noImpactAvailable } from './fallback';
 import { editorData } from './fixtures.testSupport';
@@ -308,6 +309,18 @@ describe('EXPORT-FALLBACK-VALIDATION: the live English fallback is validated', (
         false,
       ),
     ).toEqual({ 124: ['de'] });
+  });
+  it('judges a "Still correct" while the Compendium copy of the saved entry still loads', () => {
+    const { data } = fixture(91 * DAY);
+    const base = data.bundle.tooltips[124]!;
+    const link = { gid: '1', rowKey: 'Perk', snapshot: pendingCell('copy'), snapshotAt: iso(T0) };
+    const translationRevisions = {
+      de: { commit: 'a'.repeat(40), sourceUpdatedAt: base.text.en!.updatedAt },
+    };
+    const change: Change = { hash: 124, base, next: base, translationRevisions };
+    expect(liveFallback([change], iso(NOW), false)).toEqual({});
+    const saved = { 124: { ...base, compendium: link } };
+    expect(liveFallback([change], iso(NOW), false, saved)).toEqual({});
   });
   it('a translation edited in the same save is stamped current: no flip', () => {
     const { edit } = fixture(LIMIT);

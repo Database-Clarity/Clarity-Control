@@ -7,7 +7,7 @@ import { translationKey } from '../../services/translationPublish';
 import { sameUser, useAuthStore } from '../../stores/auth';
 import { applyHeadToData } from '../../stores/conflicts';
 import { useDataStore } from '../../stores/data';
-import { savedTooltipCommit } from '../../stores/savedOverlay';
+import { savedTooltipAt, savedTooltipCommit } from '../../stores/savedOverlay';
 
 /**
  * Tooltips whose saved text changed after this page loaded it, by hash, with their names. Review
@@ -60,6 +60,9 @@ interface NewerSave {
   at: number | undefined;
 }
 
+/** GitHub's clock dates the commits and the Worker's this tab's saves: allow them to differ a little. */
+const clockSkewMs = 5 * 1000;
+
 /** A bundle this much newer than a save holds it, however long its build took. */
 const buildTimeMs = 60 * 60 * 1000;
 
@@ -87,7 +90,10 @@ async function readNewest(
     return { shown, newest };
   const saved = await versionAt(hash, newest.commit, signal);
   if (publishes(saved) === publishes(shown)) return { shown, newest };
-  return unlisted && !(englishAt(saved) > englishAt(shown))
+  // Without the listing, only a later save is surely not the one before this page's.
+  const savedAt = shown && savedTooltipAt(shown);
+  const later = !!at && !!savedAt && at > savedAt + clockSkewMs;
+  return unlisted && !later && !(englishAt(saved) > englishAt(shown))
     ? { shown }
     : { shown, newest, newer: { hash, name, shown, saved, commit: newest.commit, at } };
 }

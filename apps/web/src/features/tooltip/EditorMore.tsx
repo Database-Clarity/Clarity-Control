@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Popover } from '../../ui/Popover';
@@ -8,6 +8,19 @@ import type { GroupedPerk } from './grouping';
 import { groupedLabel, groupedTitle } from './GroupedPerks';
 import { editLabel, type OverrideTarget } from './variants';
 import styles from './EditorMore.module.scss';
+
+/** A Popover `width` design pixels wide. The scale is read only while it is open, not per step. */
+function ToolsPopover({ width, ...props }: ComponentProps<typeof Popover> & { width: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover
+      {...props}
+      open={open}
+      onOpenChange={setOpen}
+      width={open ? scaledPx(width) : undefined}
+    />
+  );
+}
 
 /** The way back from queue mode to its list (the phone's More sheet). */
 export interface QueueBack {
@@ -92,13 +105,13 @@ export function EditorMore({
   )
     return null;
   return (
-    <Popover
+    <ToolsPopover
       label="Editor tools"
       className={styles.trigger}
       flush
       contain
       // A short menu of actions; the grouped list needs room for its kind, hash, and name columns.
-      width={scaledPx(grouped ? 460 : 280)}
+      width={grouped ? 460 : 280}
       triggerLabel="More editor tools"
       triggerTitle="More editor tools"
       trigger={<span className={styles.dots} aria-hidden="true" />}
@@ -196,7 +209,7 @@ export function EditorMore({
           </ul>
         </div>
       )}
-    </Popover>
+    </ToolsPopover>
   );
 }
 
@@ -282,13 +295,13 @@ export function DiscardConfirm({
       </button>
     );
   return (
-    <Popover
+    <ToolsPopover
       label="Discard draft"
       className={className}
       flush
       contain
       // A short question on one line, its buttons below: no wide bar beside the header.
-      width={scaledPx(320)}
+      width={320}
       triggerLabel="Discard this draft"
       trigger="Discard"
     >
@@ -305,7 +318,7 @@ export function DiscardConfirm({
           />
         </ul>
       )}
-    </Popover>
+    </ToolsPopover>
   );
 }
 

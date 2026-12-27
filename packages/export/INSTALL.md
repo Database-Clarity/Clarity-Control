@@ -164,7 +164,7 @@ components are installed. Installs and cut-over remain owner-gated.
 ## Native enhanced symbol
 
 Install the A5 `.exports/` engine on `converter-v2-test` before activating an `enhancedSymbolV1`
-test publisher and deploying the Worker. Production cut-over requires the same order on
+test publisher and deploying the Worker. Production requires the same order on
 `converter`, or installation of both as one rollout. The installer writes
 `.exports/capabilities.json` with the Git blob IDs of
 `engine.mjs` and `PIN`. The publisher requires those exact IDs at the target head if the candidate
@@ -189,11 +189,11 @@ bound to the engine and PIN blobs. The TEST target must also have
 a publisher of version 1 or later installed.
 
 The release applies to `Database-Clarity/Live-Clarity-Database` on `converter-v2-test`.
-Keep production held through G5. During rollback, pause intake before changing the
+Never install this build on `converter`. During rollback, pause intake before changing the
 capability and keep an engine compatible with the stored input.
 
-For the separately approved production release, build with `--production-publish-holds`
-instead. Install the resulting engine and bound capabilities before enabling the
+Production always needs the build with `--production-publish-holds` instead, also for every
+later update of the file builder. Install the resulting engine and bound capabilities before enabling the
 publisher (version 3) and switching the Worker to `converter`.
 The production attestation is for signed native and armor set bonus publication.
 

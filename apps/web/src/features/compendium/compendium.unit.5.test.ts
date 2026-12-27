@@ -15,6 +15,45 @@ import { createWorkerBridge } from './workerBridge';
 import { receiveWorkerResult, sendWorkerResult, sendWorkerResultYielding, type WorkerReply } from './workerReplies';
 import { backgroundDecodePaused, createPaneDecodeGuard } from './paneDecodeActivity';
 
+describe('remembered item classes', () => {
+  it('answers again for the same facts, and anew when the text, category, or move changes', () => {
+    const facts = loadManifestFacts();
+    // A real stat-only part: text, its own category, and a move each change its class.
+    const items = Object.entries(facts.items).map(
+      ([hash, fact]): Item => ({
+        hash: Number(hash),
+        name: fact.inventory?.displayName ?? '',
+        icon: '',
+        categoryId: 'weapon-perk',
+        inGameDescription: '',
+      }),
+    );
+    const part = items.find((item) => classifyItem(item)?.ruleId === 'weapon-attachment')!;
+    const tooltip = (text: string, categoryId?: string) =>
+      ({
+        hash: part.hash,
+        text: { en: { text } },
+        associated: [],
+        ...(categoryId && { custom: { name: part.name, categoryId } }),
+      }) as unknown as Tooltip;
+    const plain = classifyItem(part);
+    expect(classifyItem(part)).toBe(plain);
+    expect(classifyItem(part, tooltip(' '))).toBe(plain);
+    const written = classifyItem(part, tooltip('Has text'));
+    expect(written?.ruleId).toBe('attachment-saved-text');
+    expect(classifyItem(part, tooltip('Other text'))).toBe(written);
+    expect(classifyItem(part, tooltip('Has text', attachmentCategory))?.categoryId).toBe(
+      attachmentCategory,
+    );
+    expect(classifyItem(part, tooltip('', effectCategory))?.categoryId).toBe(effectCategory);
+    const moves = { [part.hash]: { inactive: true } } as unknown as Parameters<
+      typeof classifyItem
+    >[2];
+    expect(classifyItem(part, undefined, moves)?.ruleId).toBe('maintainer-inactive');
+    expect(classifyItem(part)).toEqual(plain);
+  });
+});
+
 describe("sourceLocation", () => {
 const cell = (plain: string) => ({ plain, runs: [{ text: plain }] });
 

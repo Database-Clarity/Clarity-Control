@@ -119,6 +119,12 @@ export function useDisplayMatches(
     remembered?.evidence === evidence &&
     remembered.userId === userId &&
     remembered.inputs.key === inputs.key;
+  // Another part of the page fills the cache between renders, and React must hear of it: it drops
+  // a render in which no state changed but keeps its effect dependencies, and the effect below
+  // finds an answer there that its own render has not seen.
+  const found = cacheValid ? remembered : undefined;
+  const [heard, setHeard] = useState(found);
+  if (heard !== found) setHeard(found);
   const [revision, refresh] = useState(0);
   const [earlyMatches, setEarlyMatches] = useState<{
     editor: EditorData;
@@ -172,8 +178,10 @@ export function useDisplayMatches(
       previous?.evidence === evidence &&
       previous.userId === userId &&
       previous.inputs.key === inputs.key
-    )
+    ) {
+      setHeard(previous);
       return;
+    }
     let cancelled = false;
     let idlePublication: number | undefined;
     let quietPublication: ReturnType<typeof setTimeout> | undefined;

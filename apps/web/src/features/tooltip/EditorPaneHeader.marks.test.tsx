@@ -18,6 +18,8 @@ const at = '2026-11-15T00:00:00Z';
 let state: Marks;
 let host: HTMLDivElement;
 let root: Root;
+/** How often the observer started again, each time with a new measurement. */
+let passes: number;
 const button = (name: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find(
     (element) =>
@@ -26,6 +28,7 @@ const button = (name: string) =>
 const click = (element: HTMLElement | undefined) => act(async () => element!.click());
 
 beforeEach(() => {
+  passes = 0;
   vi.stubGlobal('matchMedia', (media: string) => ({
     matches: false,
     media,
@@ -44,26 +47,21 @@ beforeEach(() => {
         // inside the synchronous act, so the first commit already has it).
         this.report([{ target } as unknown as ResizeObserverEntry]);
       }
-      disconnect() {}
+      disconnect() {
+        passes++;
+      }
     },
   );
   // The marks' names are 200px; the compact "Marks (1)" 50px; the line has 100px.
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
-    const width = (element: Element): number => {
-      const spill = (element as HTMLElement).dataset?.spill;
-      if (spill === 'marksLabels') return 200;
-      if (spill === 'marks') return 50;
-      if (spill === 'discard') return 140;
-      if (element.hasAttribute('data-tool-fit'))
-        return [...element.children].reduce((sum, child) => sum + width(child), 0);
-      return 0;
-    };
-    const value = width(this);
+    // The line is 100px; the sizes come from the header's hidden copy of its tools.
+    const value = this.querySelector(':scope > [data-tool-fit]')
+      ? 100
+      : ({ marksLabels: 200, marks: 50, discard: 140 }[this.dataset.copy ?? ''] ?? 0);
     return { width: value, height: 24, top: 0, left: 0, right: value, bottom: 24 } as DOMRect;
   });
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => 100);
   state = {
     types: [{ id: 'contradiction', label: 'Compendium contradiction', colour: 'red', by: 1, at }],
     entries: { 42: [{ type: 'contradiction', note: 'Burst radius', by: 2, at }] },
@@ -115,10 +113,13 @@ it('keeps the compact Marks popover open with Undo when its only mark is resolve
   // The names did not fit: the line shows the count, and More holds nothing.
   const trigger = button('Entry marks')!;
   expect(trigger.textContent).toBe('Marks (1)');
+  // Goes with this entry's text while a step names the next one; "Marks" alone is every entry's.
+  expect(trigger.matches('[class*="entryControl"]')).toBe(true);
   expect(button('More editor tools')).toBeUndefined();
   await click(trigger);
   await click(button('Resolve Compendium contradiction'));
   expect(useMarksStore.getState().index.get(42)).toBeUndefined();
+  expect(trigger.matches('[class*="entryControl"]')).toBe(false);
   // Still open, in place, with Undo (the control was not remounted into More).
   expect(document.querySelector('[data-entry-marks-popup] [data-resolved]')).not.toBeNull();
   expect(button('More editor tools')).toBeUndefined();
@@ -128,6 +129,56 @@ it('keeps the compact Marks popover open with Undo when its only mark is resolve
     { type: 'contradiction', note: 'Burst radius' },
   ]);
   expect(button('Resolve Compendium contradiction')).toBeDefined();
+});
+
+it('keeps the Marks popover open when the first mark leaves no room for the button', async () => {
+  state.entries = {};
+  useMarksStore.getState().accept(structuredClone(state));
+  // "Marks" and "Markup tools" fill 90 of the 100px; "Marks (1)" is 20px wider.
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const marks = this.textContent === 'Marks' ? 50 : 70;
+    const width = this.querySelector(':scope > [data-tool-fit]')
+      ? 100
+      : ({ marksLabels: 200, marks, markup: 40 }[this.dataset.copy ?? ''] ?? 0);
+    return { width, height: 24, top: 0, left: 0, right: width, bottom: 24 } as DOMRect;
+  });
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <EditorPaneHeader
+          lang="en"
+          onLanguage={() => {}}
+          draft={false}
+          saving={false}
+          onDiscard={() => {}}
+          reason={null}
+          onSwitch={() => {}}
+          overrides={[]}
+          activeOverride={undefined}
+          onEditOverride={() => {}}
+          onBack={() => {}}
+          markHash={42}
+          markup={{ open: false, toggle: () => {} }}
+        />
+      </MemoryRouter>,
+    ),
+  );
+  expect(button('More editor tools')).toBeUndefined();
+  await click(button('Entry marks'));
+  const type = document.querySelector<HTMLSelectElement>('[data-focus="mark-type"]')!;
+  await act(async () => {
+    type.value = 'contradiction';
+    type.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await click(button('Save mark'));
+  expect(useMarksStore.getState().index.get(42)).toHaveLength(1);
+  // The popover still shows the new mark; the other tool made room for it.
+  expect(button('Resolve Compendium contradiction')).toBeDefined();
+  expect(host.querySelector('[data-spill="marks"]')?.textContent).toBe('Marks (1)');
+  expect(host.querySelector('[data-spill="markup"]')).toBeNull();
+  expect(button('More editor tools')).toBeDefined();
 });
 
 it('puts Discard in More where the line has no room, so the first edit adds no row', async () => {
@@ -153,6 +204,8 @@ it('puts Discard in More where the line has no room, so the first edit adds no r
     ),
   );
   expect(host.querySelector('[data-spill="discard"]')).toBeNull();
+  // Discard left the line, and that alone asks for no other answer.
+  expect(passes).toBe(1);
   await click(button('More editor tools'));
   expect(button('Discard draft')).toBeDefined();
 });

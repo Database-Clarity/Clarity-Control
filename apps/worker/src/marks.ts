@@ -1,9 +1,10 @@
 import type { MarkAction } from '@clarity/core/marks';
 import { newMarkScope } from '@clarity/core/marks';
 import { changeMarksSchema } from '@clarity/core/markRows';
+import { currentPermissions } from './access.js';
 import type { GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
-import { permissions, requireAccess } from './permissions.js';
+import { requireAccess } from './permissions.js';
 import type { SettingsDatabase, SettingsStatement } from './settings.js';
 import type { Env, Identity } from './types.js';
 
@@ -327,7 +328,7 @@ export async function marksRoute(request: Request, github: GitHub, user: Identit
           invalid = error;
           return null;
         });
-  const config = await permissions(github, await github.head());
+  const { config } = await currentPermissions(github);
   if (request.method === 'GET') {
     const { role } = requireAccess(config, user, ['maintainer', 'editor', 'trial', 'translator']);
     const after = Number(new URL(request.url).searchParams.get('after') ?? 0);

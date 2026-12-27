@@ -19,6 +19,7 @@ import { useDataStore } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { useDraftStore } from '../../stores/drafts';
 import { loadGenerator } from '../../services/generator';
+import { pendingCell } from '../../services/pendingCopy';
 import { loadBundle, type Bundle } from '../../services/bundle';
 import { useReviewSession } from './session';
 import { pendingTooltips, prepareReviewQueue } from './model';
@@ -265,14 +266,14 @@ const withList = (page = <ReviewPage />) => (
   </>
 );
 
-async function mountDelayedReview(review = withList()) {
-  for (const hash of [20, 30]) bundle.tooltips[hash] ??= { ...structuredClone(tooltip), hash };
+async function mountDelayedReview(review = withList(), hashes = [10, 20, 30]) {
+  for (const hash of hashes) bundle.tooltips[hash] ??= { ...structuredClone(tooltip), hash };
   // Published before: each change needs its published text (one background load for all).
-  bundle.pushed = { 10: 'published', 20: 'published', 30: 'published' };
+  bundle.pushed = Object.fromEntries(hashes.map((hash) => [hash, 'published']));
   vi.mocked(loadGenerator).mockResolvedValue({
     categories: [],
     items: Object.fromEntries(
-      [10, 20, 30].map((hash) => [
+      hashes.map((hash) => [
         hash,
         { hash, name: `Abacus ${hash}`, categoryId: 'other', icon: '', inGameDescription: '' },
       ]),
@@ -327,10 +328,7 @@ async function typeSearch(letter: string) {
   const typed = input.value + letter;
   input.focus();
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
-      input,
-      typed,
-    );
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, typed);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   // The field shows the address's query, so the letters stand once the navigation is through.
@@ -358,6 +356,22 @@ it('loads every published text once in the background; search keeps both letters
     expect(requests).toHaveLength(3);
     expect(requests.some(({ signal }) => signal?.aborted)).toBe(false);
     expect(post).not.toHaveBeenCalled();
+  } finally {
+    router.dispose();
+  }
+});
+
+it('asks for the published text of the change somebody opens before those that wait', async () => {
+  const hashes = [10, 20, 30, 40, 50, 60, 70, 80];
+  const { router, requests } = await mountDelayedReview(withList(), hashes);
+  const asked = () => requests.map(({ hash }) => hash);
+  try {
+    await waitFor(() => expect(asked()).toEqual([10, 20, 30, 40]));
+    await act(async () => router.navigate('/review?hash=70'));
+    await act(async () => requests[0]!.resolve('Published'));
+    await waitFor(() => expect(asked()).toEqual([10, 20, 30, 40, 70]));
+    await act(async () => requests[1]!.resolve('Published'));
+    await waitFor(() => expect(asked()).toEqual([10, 20, 30, 40, 70, 80]));
   } finally {
     router.dispose();
   }
@@ -425,7 +439,7 @@ it('retains both arrow intents before React effects flush, and resets them for a
     });
     expect(router.state.location.search).toBe('?hash=30');
     expect(host.querySelector('article h2')?.textContent).toBe('Abacus 30');
-    expect(requests.at(-1)!.hash).toBe(30);
+    expect(requests.map(({ hash }) => hash).sort()).toEqual([10, 20, 30]);
     await act(async () => router.navigate('/review?hash=10&query=Abacus'));
     await act(async () => {
       down();
@@ -466,7 +480,7 @@ it('handles the second arrow between a router commit and passive listener effect
     });
     expect(router.state.location.search).toBe('?hash=30');
     expect(host.querySelector('article h2')?.textContent).toBe('Abacus 30');
-    expect(requests.at(-1)!.hash).toBe(30);
+    expect(requests.map(({ hash }) => hash).sort()).toEqual([10, 20, 30]);
   } finally {
     router.dispose();
   }
@@ -561,6 +575,63 @@ it('selects pending changes from the sidebar and restores the selected item afte
   ).toContain('Tooltip 20');
 });
 
+it('gives a row its word once its Compendium copy arrives on the open page', async () => {
+  const { router, requests } = await mountDelayedReview();
+  try {
+    await waitFor(() => expect(requests).toHaveLength(3));
+    const saved = useDataStore.getState().data!.bundle.tooltips[10]!;
+    const link = {
+      gid: '1',
+      rowKey: 'Perk',
+      section: 'Traits',
+      snapshotAt: '2026-01-01T00:00:00Z',
+    };
+    saved.compendium = { ...link, snapshot: pendingCell('copy') };
+    await act(async () => {
+      useDataStore.setState({ copies: 'loading' });
+      requests.forEach(({ resolve }) => resolve('Saved'));
+    });
+    const word = (hash: number) =>
+      host.querySelector(`a[data-review-hash="${hash}"] small[data-kind]`)?.textContent;
+    await waitFor(() => expect(word(20)).toBe('No visible change'));
+    expect(word(10)).toBeUndefined();
+    saved.compendium = { ...link, snapshot: { plain: 'Copy', runs: [{ text: 'Copy' }] } };
+    await act(async () => useDataStore.setState({ copies: 'ready' }));
+    await waitFor(() => expect(word(10)).toBe('Links changed'));
+  } finally {
+    router.dispose();
+  }
+});
+
+it('keeps the change a link names under a kind filter while its Compendium copy loads', async () => {
+  const { router, requests } = await mountDelayedReview();
+  const address = '?kind=Links+changed&hash=30';
+  const checked = (hash: number) =>
+    Object.values(useKinds.getState().byHash).find(({ saved }) => saved.hash === hash);
+  try {
+    await waitFor(() => expect(requests).toHaveLength(3));
+    const saved = useDataStore.getState().data!.bundle.tooltips[30]!;
+    const link = {
+      gid: '1',
+      rowKey: 'Perk',
+      section: 'Traits',
+      snapshotAt: '2026-01-01T00:00:00Z',
+    };
+    saved.compendium = { ...link, snapshot: pendingCell('copy') };
+    await act(async () => useDataStore.setState({ copies: 'loading' }));
+    await act(async () => router.navigate(`/review${address}`));
+    await act(async () => requests.forEach(({ resolve }) => resolve('Saved')));
+    await waitFor(() => expect(checked(30)?.awaitsCopy).toBe(true));
+    expect(router.state.location.search).toBe(address);
+    saved.compendium = { ...link, snapshot: { plain: 'Copy', runs: [{ text: 'Copy' }] } };
+    await act(async () => useDataStore.setState({ copies: 'ready' }));
+    await waitFor(() => expect(checked(30)?.value?.kind).toBe('Links changed'));
+    expect(router.state.location.search).toBe(address);
+  } finally {
+    router.dispose();
+  }
+});
+
 it('lists association changes with a word, filters them, and shows them in the diff look', async () => {
   bundle.tooltips[10]!.associated = [{ hash: 20, kind: 'key-context' }];
   // Tooltip 20 changes its text and its associations; 30 only its text.
@@ -582,7 +653,7 @@ it('lists association changes with a word, filters them, and shows them in the d
       host.querySelector(`a[data-review-hash="${hash}"] small[data-kind]`)?.textContent;
     await waitFor(() => expect(word(10)).toBe('Associations changed'));
     await waitFor(() => expect(word(20)).toBe('Text changed · Associations'));
-    expect(word(30)).toBe('Text changed');
+    await waitFor(() => expect(word(30)).toBe('Text changed'));
     // The kind filter: Associations finds both rows; Text changed finds the mixed row too.
     const filter = host.querySelector<HTMLSelectElement>('select[aria-label="Kind of change"]')!;
     expect([...filter.options].map((option) => option.textContent)).toEqual([

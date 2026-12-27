@@ -87,7 +87,15 @@ export class FindIndex {
     }
   }
 
-  query(options: FindOptions): { results: FindResult[]; capped: boolean } {
+  /** A category without a match is searched again as all of them (`widened`). */
+  query(options: FindOptions): { results: FindResult[]; capped: boolean; widened?: boolean } {
+    const own = this.search(options);
+    if (own.results.length || options.categoryId === undefined) return own;
+    const all = this.search({ ...options, categoryId: undefined });
+    return all.results.length ? { ...all, widened: true } : own;
+  }
+
+  private search(options: FindOptions): { results: FindResult[]; capped: boolean } {
     const results: FindResult[] = [];
     if (!options.search) return { results, capped: false };
     // Reuse the widget's literal matcher, normalization, escaping, and word boundaries.

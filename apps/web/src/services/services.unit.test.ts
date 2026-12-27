@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { categoryGroups, categorySpecs, nonEmptyCategories, presentCategories, previousCategoryLabel, unknownCategoryLabel } from './categoryLabels';
 import { createDraftStore } from '../stores/drafts';
 import { createIndexedDbStorage, type Drafts } from './draftStorage';
-import { editorDraft, type EditorDraft, editorDraftIndex, editorDraftSchema, knownDraftIndex, rangeText, setEditorDraftFetch, sourceChanged } from './editorDrafts';
+import { editorDraft, type EditorDraft, editorDraftIndex, editorDraftSchema, knownDraft, knownDraftIndex, rangeText, setEditorDraftFetch, sourceChanged } from './editorDrafts';
 import { z } from 'zod';
 import { errorMessage, fetchJson, fetchOptionalJson } from './http';
 import { validateJsonBytes } from './jsonValidation';
@@ -668,6 +668,54 @@ it('reads one draft per tooltip, rejects another hash, and retries a failure', a
   expect(fetcher.mock.calls.filter(([path]) => path === 'drafts/10.json')).toHaveLength(2);
   expect(await editorDraft(12)).toBeNull();
   expect(await editorDraft(13)).toBeNull();
+});
+
+
+it('knows a draft without a request only once it arrived, and only the one the index lists', async () => {
+  const newer = '2026-11-12T00:00:00Z';
+  const update = { basedOn: 'Saved', mismatchNote: 'Numbers.', styleGuideSha: 'a'.repeat(40) };
+  const fetcher = vi.fn(async (path: string) => {
+    if (path === 'index.json')
+      return json({
+        schemaVersion: 1,
+        hashes: [10],
+        // The branch moved on after this index was read: 12's file is newer than its entry.
+        updates: [11, 12].map((hash) => ({
+          hash,
+          basedOnSha: 'b'.repeat(40),
+          createdAt: draftFixture(hash).createdAt,
+        })),
+      });
+    const hash = Number(/\d+/.exec(path)![0]);
+    if (hash === 14) return json({}, 404);
+    return json({
+      ...draftFixture(hash),
+      ...(hash === 11 || hash === 12 ? update : {}),
+      ...(hash === 12 ? { createdAt: newer } : {}),
+    });
+  });
+  setEditorDraftFetch(fetcher);
+  const all = [10, 11, 12, 13, 14];
+  const known = () => all.filter((hash) => knownDraft(hash));
+  const pending = all.map(editorDraft);
+  expect(known()).toEqual([]);
+  await Promise.all(pending);
+  // Without an index nothing is listed yet.
+  expect(known()).toEqual([]);
+  await editorDraftIndex();
+  const asked = fetcher.mock.calls.length;
+  expect(known()).toEqual([10, 11]);
+  expect(knownDraft(10)).toBe(await editorDraft(10));
+  expect(fetcher).toHaveBeenCalledTimes(asked);
+  // A new source starts from nothing, also when an answer of the old one comes late.
+  let answer!: (response: Response) => void;
+  setEditorDraftFetch(() => new Promise((resolve) => (answer = resolve)));
+  const late = editorDraft(10);
+  setEditorDraftFetch(async () => json({ schemaVersion: 1, hashes: [10] }));
+  await editorDraftIndex();
+  answer(json(draftFixture(10)));
+  await late;
+  expect(known()).toEqual([]);
 });
 
 

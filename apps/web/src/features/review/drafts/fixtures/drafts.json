@@ -1,0 +1,251 @@
+[
+  {
+    "schemaVersion": 1,
+    "hash": 2674202880,
+    "english": "Temporal Sprint is granted 58.3% faster (1.2s<arrow/>0.5s).",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Exotic Weapons",
+      "gid": "441434520",
+      "range": "D155:I155",
+      "text": "Arc Adaptive Sword\n\nAfter sprinting for 1.2 second, while at 100% Sword Energy:\nGrants Temporal Sprint until no longer sprinting.\n \nTesseract:\nGrounded Powered Heavy Attack while Temporal Sprint is active launch a Heavy Blink Attack.\nHeavy Blink Attacks drain 50% Sword Energy and consume 3 ammo.\nTeleports the user 10 metres forward, dealing up to 530 [353] damage 7 times to enemies that are within 2 metres of the teleport path.\nScoring a Tesseract kill allows performing another Heavy Blink Attack within 2.5 seconds that consume ? Ammo and drain 10% Sword Energy.\n\n↑Another Dimension:\nTemporal Sprint is granted after sprinting for 0.5 seconds."
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T21:15:52.135Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "Temporal Sprint is granted 50% faster (1s<arrow/>0.5s).",
+    "mismatchNote": "Base sprint time is 1.2 seconds (was 1), so 58.3% faster (was 50%).",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 1882549863,
+    "english": "Passively grants {{6}{<enhanced/>7}} Draw Time Stat and {{6}{<enhanced/>7}} Accuracy.",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Weapon Perks",
+      "gid": "1662574278",
+      "range": "C310:F310",
+      "text": "+6 ↑+7 Draw Time and +6 ↑+7 Accuracy."
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T22:52:10.003Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "Passively grants 6 Draw Time Stat and 6 Accuracy.",
+    "mismatchNote": "Added the enhanced values: 7 Draw Time and 7 Accuracy.",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 566815328,
+    "english": "<title Refills [G_refill] /> {{50}{<enhanced/> 60}}% of the Magazine (rounded up) from reserves upon breaking Elemental, Barrier Champion, or Player Shields.",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Weapon Perks",
+      "gid": "1662574278",
+      "range": "C416:F416",
+      "text": "On Elemental, Barrier Champion, or Guardian Shield Break:\nRefills 50% ↑60% of Magazine."
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T21:14:13.442Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "<title Refills [G_refill] /> 50% of the Magazine (rounded up) from reserves upon breaking Elemental, Barrier Champion, or Player Shields.",
+    "mismatchNote": "Added enhanced 60% refill.",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 4208512211,
+    "english": "<strand/>Threadlings deal <pve 33% /> <pvp [10%] /> increased damage, move 30?% faster, and travel farther.",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Strand",
+      "gid": "1870531554",
+      "range": "D19:M19, N19",
+      "text": "Threadling move 30?% faster, travel further, and deal 33% [10%] increased damage.\n+10 Super"
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T20:59:16.693Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "<strand/>Threadlings deal <pve 33% /> <pvp [12.5%] /> increased damage, move 30?% faster, and travel farther.",
+    "mismatchNote": "PvP damage increase is 10%, not 12.5%.",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 90392189,
+    "english": "Fires two tracking <void/>Void Bolts that heal on hit for 11 HP each.",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Exotic Weapons",
+      "gid": "441434520",
+      "range": "D61:I61",
+      "text": "Void Rocket-Assisted Frame Sidearm\n\nFires two tracking bolts per shot, each dealing 249 [42.3] Void Damage with a 1.2x Precision Multiplier.\n\nEach bolt restores 11 HP upon scoring a hit.\n\nKills progress a counter that grants Devour upon reaching 100%. Counter has no timer. Kills will not count while Devour is active.\nRank-And-File = 25% | Elite+ = 100% | Guardians = 25%\n\n↑Splitvein Lineage: While Devour is active:\nHits inflict Weaken for 5 [?] seconds.\n0.9x Handling Duration Multiplier, 0.7x Reload Duration Multiplier, and -20% ADS Movement Penalty."
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T20:46:12.177Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "Fires two <void/>Void Bolts that heal on hit for 11 HP each.",
+    "mismatchNote": "The bolts are tracking.",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 2804762401,
+    "english": "<title Refills [G_refill] /> 10% Ammo every 0.33 seconds while sprinting.",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Exotic Weapons",
+      "gid": "441434520",
+      "range": "D62:I62",
+      "text": "Arc Precision Auto Rifle\n\nRefills 10% Ammo every 0.33 seconds while sprinting.\n\nSprinting, sliding, and shooting builds up charge, granting up to +25 Range, 0.75x Reload Duration Multiplier, +10% Auto Aim Cone, and 20% Increased Recoil.\nShooting = +20%/s after firing 3 rounds automatically | Sliding = +10% Charge per slide.\nSprinting = +20% Charge/s after a 0.25 second delay. Movement Speed must be above ~6m/s to build up charge.\nCharge decays at a rate of -33% per second after not doing any of those actions for 1.1 seconds. Manual Reloads instantly empty the charge.\n\nKills while at ≥40% Charge cause the enemy to explode, dealing up to 95 [76] Damage, down to 30% damage, and blind enemies for 10 seconds in a 7 meter radius.\nExplosions triggered while at 100% Charge deal 189 [?] Damage, down to 40% damage, and blind enemies for 10 seconds in a 8 meter radius.\n\n↑Static Buildup:\nPassively generates 7% Charge per second and removes Passive Decay while Amplified.\n Passive Charge is additive to Active Charge. Manual Reloads still empty the charge."
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T23:08:39.485Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "<title Refills [G_refill] /> 5 ammo every 0.34 seconds while sprinting.",
+    "mismatchNote": "Refills 10% every 0.33 s (was 5 ammo every 0.34 s).",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 1763668984,
+    "english": "import main from 953234331\n\nvar element = Damage from PVE Combatants within 5 meters",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Armor Mods",
+      "gid": "1934379638",
+      "range": "J7",
+      "text": "15% | 25% | 30% Damage Resist against Combatants.\n\nElemental Mods reduce Mod-Matching Elemental damage.\nSniper reduces damage from >=30 metres.\nMelee reduces damage from <=5 metres.\nConcussive Dampener reduces Splash-tagged Damage.\n\nDifferent Resist Mods, as well as other sources of Resist all stack multiplicatively with each other."
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T20:29:13.588Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "import main from 953234331\n\nvar element = Damage from PVE Combatants less than 4 meters away",
+    "mismatchNote": "Melee Damage Resistance works within 5 meters (5 or closer), not less than 4 meters.",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 136852797,
+    "english": "Increases Reserves by 2 (14<arrow/>16) and decreases Charge Time by 250ms (1024<arrow/>774) without reducing damage.",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Exotic Weapons",
+      "gid": "441434520",
+      "range": "D140:I140",
+      "text": "Solar Linear Fusion Rifle\n\nFires overpenetrating shots that deal 1,802 [death lol] Solar Damage with a 1.38x Precision Multiplier.\nShots pierce through unlimited enemies and refract upon impacting a surface, splitting into 5 lasers that deal 369 [145] damage.\nBosses take 18 damage from each refracted laser.\n\n↑Deeper Pockets and Accelerated Coils:\nPassively grants +2 Reserves (14 -> 16) and decreases Charge Time by 250ms (1024ms -> 774ms)\nCharge Time Reduction does not decrease damage."
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T20:44:22.192Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "Increases Reserves by 2 (14<arrow/>16) and decreases Charge Time by 33% (1024<arrow/>774) without reducing damage.",
+    "mismatchNote": "Charge Time drops by 250ms (1024 to 774), which is not 33%.",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 941997506,
+    "english": "Passively grants 15 Airborne Effectiveness.\n\nenhanced (\n<enhanced/> Passively grants 5 Handling.\n)",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Weapon Perks",
+      "gid": "1662574278",
+      "range": "C299:F299",
+      "text": "+15 Airborne Effectiveness ↑and +5 Handling."
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T21:18:40.175Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "Passively grants 15 Airborne Effectiveness.",
+    "mismatchNote": "Added the enhanced-only 5 Handling.",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 456628589,
+    "english": "Increases Magazine Size by 3 (4<arrow/>7) and Reserves by 3 (15<arrow/>18), and grants 50 Ammo Generation.",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Exotic Weapons",
+      "gid": "441434520",
+      "range": "D148:I148",
+      "text": "Void Blast Shotgun\n\nVoid Blast deals up to 491 x 2 [??] damage and knocks enemies back, down to a minimum of 10% damage over 10 meters.\nKnockback has no effect on Minibosses and Bosses and scales with distance/enemy mass.\n\nVoid Blast hits inflict suppression and a stronger weaken that increases damage received by 30% for 10 seconds.\nHits grant 0.8x Handling Duration Multiplier and 50% Increased Movement Speed for 6 seconds.\nScientific Method remains active while stowed and cannot be refreshed.\n\n↑Deeper Pockets:\nPassively grants +3 Magazine Size (4 -> 7) and +3 Reserves (15 -> 18)"
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T20:44:22.031Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "Increases Magazine Size by 3 (4<arrow/>7) and grants 50 Ammo Generation.",
+    "mismatchNote": "Added the +3 Reserves. Kept 50 Ammo Generation, which the sheet does not mention.",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 818211479,
+    "english": "Grants 65% increased damage for Grounded Heavy Attacks that consume all remaining ammo, and 70% increased damage for Explosive and Splash Damage.",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Weapon Perks",
+      "gid": "1662574278",
+      "range": "C195:F195",
+      "text": "If Heavy Attack consumes all remaining Heavy Ammo:\n65% Increased damage for Grounded Heavy Attack.\n70% increased damage for Explosive/Splash Damage."
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T22:58:17.172Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "Grants 67% increased damage for Grounded Heavy Attacks that consume all remaining ammo.",
+    "mismatchNote": "Heavy attack bonus is 65%, not 67%. Added 70% for explosive and splash damage.",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 861489047,
+    "english": "Finishing a reload within 3 seconds of a kill grants <void/>Void Invisibility for 6 seconds.",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Exotic Weapons",
+      "gid": "441434520",
+      "range": "D43:I43",
+      "text": "Kinetic Rapid-Fire Sidearm\n\nUpon finishing a reload within 3 seconds of a kill:\nGrants Invisibility for 6 seconds.\n\nGrants a stack of Rat Pack per ally with a readied Rat King within 20 metres, up to a maximum of 5 stacks.\nRat Pack grants a 🐀ratful of bonuses.\n+14 Range, +12 Stability/Handling/Reload Speed, +8 Aim Assistance, larger Magazine, -4% ADS Movement Penalty, 0.9x Refire Delay, and increased accuracy.\n\nRat Pack x1 | 0.9x Refire Delay, +14 Range, +12 Stability+Handling+Reload Speed, +8 Aim Assist, +1 Magazine, and -4% ADS Movement Penalty.\nRat Pack x2 | 0.8x Refire Delay, +28 Range, +24 Stability+Handling+Reload Speed, +16 Aim Assist, +2 Magazine, and -8% ADS Movement Penalty.\nRat Pack x3 | 0.7x Refire Delay, +42 Range, +36 Stability+Handling+Reload Speed, +24 Aim Assist, +4 Magazine, and -12% ADS Movement Penalty.\nRat Pack x4 | 0.6x Refire Delay, +56 Range, +48 Stability+Handling+Reload Speed, +32 Aim Assist, +6 Magazine, and -16% ADS Movement Penalty.\nRat Pack x5 | 0.5x Refire Delay, +70 Range, +60 Stability+Handling+Reload Speed, +40 Aim Assist, +9 Magazine, and -20% ADS Movement Penalty.\n\n↑Infestation:\nPassively grants +20 Aim Assist and +20 Recoil Direction.\nFinishing a reload within 3 seconds of a kill begins Health Regeneration and restores 1 HP."
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T20:10:15.968Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "Finishing a reload within 3 seconds of a kill grants <void/>Void Invisibility for 5.8 seconds.",
+    "mismatchNote": "Owner: sheet says 6 s Invisibility, yours is 5.8 s. Keep yours if you measured it.",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 48578555,
+    "english": "Breaking a Combatant Shield with the matching Elemental Damage Type grants 1|2 Stacks of Armor Charge with 1|2 Mods equipped.",
+    "sourceCommit": "ff8afa124644f53d5ce577962ac37dc9cda09ecd",
+    "source": {
+      "tab": "Armor Mods",
+      "gid": "1934379638",
+      "range": "G15",
+      "text": "Upon breaking a Combatant Shield with Matching Damage:\n\nGrants x1 | x2 Armor Charge."
+    },
+    "styleGuide": "v4.15",
+    "createdAt": "2026-12-22T20:29:44.370Z",
+    "model": "claude-sonnet-5-6",
+    "basedOn": "Breaking a Combatant Shield with the matching Elemental Damage Type grants 1 Stack of Armor Charge.",
+    "mismatchNote": "Owner: two copies grant 2 stacks. The cell says x1 | x2 without naming the selector; read as mod count.",
+    "styleGuideSha": "5741a43d616ce155ffc6487885d891cdace2d0a2"
+  },
+  {
+    "schemaVersion": 1,
+    "hash": 3461249873,
+    "english": "import main from 1130820873",
+    "sourceCommit": "379a7bf462f6b605aa4a7ac0d129ca9574934765",
+    "source": {
+      "tab": "Armor Mods",
+      "gid": "1934379638",
+      "range": "D12",
+      "text": "While Armor Charge is active:\n\n+20 | +40 | +50 Super."
+    },
+    "styleGuide": "v4.12",
+    "createdAt": "2026-11-23T01:07:41.634Z",
+    "model": "opencode-go/deepseek-v4.1-flash"
+  }
+]

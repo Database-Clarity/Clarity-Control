@@ -17,12 +17,18 @@ import {
 } from '../../services/snippets';
 import { invalidateSnippetCatalogue } from '../editor/suggest/custom';
 import {
+  afterReload,
+  ChangedNotice,
+  NoticeLine,
+  deletedMessage,
   draftOf,
   sameDraft,
   SnippetFields,
   saveError,
   type SnippetDraft,
   type SnippetErrors,
+  type SnippetNotice,
+  type ChangedSnippet,
 } from './SnippetFields';
 import { conflictMessage, SnippetScopeNote } from './SnippetManager';
 import styles from './Snippets.module.scss';
@@ -97,10 +103,9 @@ export function SnippetWords({
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{
-    text: string;
-    kind: 'done' | 'conflict' | 'error';
-  } | null>(null);
+  const [notice, setNotice] = useState<SnippetNotice | null>(null);
+  /** Stays as long as its form: start() clears it. */
+  const [changed, setChanged] = useState<ChangedSnippet | null>(null);
 
   const { ask, dialog } = useUnsavedForm(
     editing && !sameDraft(draft, draftOf(opened ?? editing))
@@ -121,47 +126,83 @@ export function SnippetWords({
     setFocus(null);
   }, [focus, busy, english, loadError]);
 
-  const reload = useCallback(() => {
+  const load = useCallback(async () => {
     const version = ++loadVersion.current;
     setLoadError(null);
-    setNotice(null);
     setRemoving(null);
-    setFocus('[data-edit]');
+    try {
+      const [team, stored, effective] = await Promise.all([
+        getTeamSnippets(),
+        getSnippetTranslations(lang),
+        getLocalizedSnippets(lang),
+      ]);
+      if (version !== loadVersion.current) return null;
+      const snippets = localizedSnippetSources(team.team.snippets).map((snippet) => ({
+        ...snippet,
+        keywords: snippet.keywords ?? '',
+      }));
+      setEnglish(snippets);
+      setTranslations(stored.translations);
+      setOutdated(new Set(effective.outdated));
+      return { snippets, translations: stored.translations };
+    } catch (error) {
+      if (version === loadVersion.current) {
+        setLoadError(`Snippet translations could not load: ${saveError(error)}`);
+        setFocus('[data-retry]');
+      }
+      return null;
+    }
+  }, [lang]);
+  /** Reads everything again; an open form keeps its words. */
+  async function reload() {
+    if (busy) return;
+    setBusy(true);
+    const found = await load();
+    setBusy(false);
+    if (!found) return;
+    setNotice(null);
+    setFocus(editing ? 'form' : '[data-edit]');
+    const source = editing && found.snippets.find((snippet) => snippet.id === editing.id);
+    // Deleted: only that is said.
+    if (!source) return setChanged(null);
+    const current = found.translations[source.id] ?? null;
+    const next = afterReload(
+      draftOf(opened ?? editing),
+      draft,
+      draftOf(current ?? source),
+      changed,
+    );
+    setEditing(source);
+    setOpened(current);
+    setDraft(next.draft);
+    setErrors({});
+    setChecked(false);
+    setChanged(
+      source.template === editing.template || next.changed !== changed
+        ? next.changed
+        : {
+            text: 'The English changed somewhere else. The form shows it as it is now.',
+          },
+    );
+  }
+  useEffect(() => {
     setEnglish(null);
     setEditing(null);
-    Promise.all([getTeamSnippets(), getSnippetTranslations(lang), getLocalizedSnippets(lang)])
-      .then(([team, stored, effective]) => {
-        if (version !== loadVersion.current) return;
-        setEnglish(
-          localizedSnippetSources(team.team.snippets).map((snippet) => ({
-            ...snippet,
-            keywords: snippet.keywords ?? '',
-          })),
-        );
-        setTranslations(stored.translations);
-        setOutdated(new Set(effective.outdated));
-      })
-      .catch((error: unknown) => {
-        if (version === loadVersion.current) {
-          setLoadError(`Snippet translations could not load: ${saveError(error)}`);
-          setFocus('[data-retry]');
-        }
-      });
-  }, [lang]);
-  useEffect(() => {
-    reload();
+    setNotice(null);
+    void load();
     return () => {
       // This is a request generation, not a DOM ref: invalidate the latest reload on cleanup.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       loadVersion.current++;
     };
-  }, [reload]);
+  }, [load]);
 
   function start(snippet: EnglishSnippet) {
     const current = translations[snippet.id] ?? null;
     setEditing(snippet);
     setOpened(current);
     setDraft(draftOf(current ?? snippet));
+    setChanged(null);
     setErrors({});
     setChecked(false);
     setNotice(null);
@@ -193,10 +234,11 @@ export function SnippetWords({
       invalidateSnippetCatalogue();
     } catch (error) {
       setFocus(retry);
+      const inForm = retry === '[data-save]';
       setNotice(
         error instanceof SnippetConflictError
-          ? { text: conflictMessage, kind: 'conflict' }
-          : { text: saveError(error), kind: 'error' },
+          ? { text: conflictMessage, kind: 'conflict', inForm }
+          : { text: saveError(error), kind: 'error', inForm },
       );
     } finally {
       setBusy(false);
@@ -227,7 +269,9 @@ export function SnippetWords({
   const stateOf = (id: string) =>
     outdated.has(id) ? 'outdated' : translations[id] ? 'translated' : 'missing';
   const stale = (english ?? []).filter((snippet) => outdated.has(snippet.id));
-  const ordered = [...(english ?? [])].sort(
+  /** The snippet being translated was deleted somewhere else: its form keeps the words. */
+  const missing = !!english && !!editing && !english.some((snippet) => snippet.id === editing.id);
+  const ordered = [...(missing ? [editing] : []), ...(english ?? [])].sort(
     (a, b) => Number(outdated.has(b.id)) - Number(outdated.has(a.id)),
   );
   const needle = query.trim().toLowerCase();
@@ -264,25 +308,17 @@ export function SnippetWords({
         words; snippets without a current translation show in English, marked EN. Change only the
         words: tags, fields, references, names, and line breaks stay as in English.
       </p>
-      {notice &&
-        (notice.kind === 'done' ? (
-          <p className={styles.notice} role="status">
-            {notice.text}
+      {notice && !notice.inForm && <NoticeLine notice={notice} onReload={() => void reload()} />}
+      {loadError && (
+        <InlineAlert onRetry={() => void reload()}>{plainError(loadError)}</InlineAlert>
+      )}
+      {missing && <InlineAlert>{deletedMessage}</InlineAlert>}
+      {!english ? (
+        !loadError && (
+          <p className={styles.muted} role="status">
+            Loading snippet translations…
           </p>
-        ) : (
-          <InlineAlert
-            retryLabel="Reload"
-            onRetry={notice.kind === 'conflict' ? () => ask(reload) : undefined}
-          >
-            {plainError(notice.text)}
-          </InlineAlert>
-        ))}
-      {loadError ? (
-        <InlineAlert onRetry={reload}>{plainError(loadError)}</InlineAlert>
-      ) : !english ? (
-        <p className={styles.muted} role="status">
-          Loading snippet translations…
-        </p>
+        )
       ) : (
         <>
           {stale.length > 0 && (
@@ -322,9 +358,13 @@ export function SnippetWords({
                           if (checked) setErrors(translationErrors(snippet, next));
                         }}
                       />
+                      <ChangedNotice changed={changed} />
+                      {notice?.inForm && (
+                        <NoticeLine notice={notice} onReload={() => void reload()} />
+                      )}
                       <div className={styles.actions}>
                         <button type="submit" data-primary data-save disabled={busy}>
-                          {busy ? 'Saving…' : 'Save translation'}
+                          {busy && !notice ? 'Saving…' : 'Save translation'}
                         </button>
                         <button
                           type="button"
