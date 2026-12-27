@@ -1,4 +1,4 @@
-import { lowerElementTags } from './elementTags.js';
+import { hasElementTags, lowerElementTags } from './elementTags.js';
 import { markupCommentContext, removeMarkupComments } from './comments.js';
 import { resolveNumberTokens, type NumberValues } from '../numbers/map.js';
 
@@ -194,6 +194,19 @@ export function lowerConsumerMarkup(text: string, arrow?: 'legacy' | 'fallback')
   const lowered = lowerDelimitedMarkup(lowerElementTags(lowerExoticMarkup(text)));
   // The shared intermediate keeps the symbol; only final legacy files lower it.
   return arrow ? lowered.replaceAll('<arrow/>', arrow === 'legacy' ? '🠚' : '→') : lowered;
+}
+
+/**
+ * What the publisher writes to `liveDescriptions.json`: as above, but an element tag stays, so the
+ * export engine can name the element of its words in format v2. The engine lowers it for the
+ * legacy files (packages/export/src/elementTags.ts). A text whose tags the engine would not lower
+ * to exactly today's form (`<solar #{d} />x`) is written lowered, so no legacy file can change.
+ */
+export function publishedMarkup(text: string): string {
+  const lowered = lowerConsumerMarkup(text);
+  if (!hasElementTags(text)) return lowered;
+  const tagged = lowerDelimitedMarkup(lowerExoticMarkup(text));
+  return lowerConsumerMarkup(tagged) === lowered ? tagged : lowered;
 }
 
 /**

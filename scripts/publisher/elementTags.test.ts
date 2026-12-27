@@ -1,5 +1,5 @@
 // ELEMENT-TAGS-2 AC1, the publisher template (the bundled core that runs in editor-data
-// `.publisher/`): its own exportLegacy, taken from the shipped publisher.mjs bytes, lowers
+// `.publisher/`): its own exportLegacy, taken from the shipped publisher.mjs bytes, writes
 // element-tagged text exactly as core does, and its PIN declares the capability the Worker checks.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, expect, it } from 'vitest';
 import {
   exportLegacy,
+  lowerConsumerMarkup,
   migrateLegacy,
   type LegacyCatalog,
   type Tooltip,
@@ -37,6 +38,12 @@ function templateExportLegacy(): Promise<typeof exportLegacy> {
   })());
 }
 
+/** Every text of an export as the export engine lowers it for the legacy files. */
+const engineLowered = (value: unknown) =>
+  JSON.stringify(value, (_, field: unknown) =>
+    typeof field === 'string' ? lowerConsumerMarkup(field) : field,
+  );
+
 const unlowered = /<(?:kinetic|arc|solar|void|stasis|strand|prismatic) [^<>]*\/>/;
 
 it('markupBraces: the template lowers variables and retains the enhanced arrow', async () => {
@@ -51,7 +58,7 @@ it('markupBraces: the template lowers variables and retains the enhanced arrow',
   expect(unloweredEntry(exported)).toBeUndefined();
 });
 
-it('real data: the template build exports raised tags byte for byte as core exports today', async () => {
+it('real data: raised tags in the template build lower byte for byte to the text without them', async () => {
   const templated = await templateExportLegacy();
   const live = database('live');
   const original = migrateLegacy(live);
@@ -61,27 +68,28 @@ it('real data: the template build exports raised tags byte for byte as core expo
     Object.entries(live.perks).map(([hash, perk]) => [hash, { name: perk.name, type: perk.type }]),
   );
   const expected = JSON.stringify(exportLegacy(original, 0, facts));
-  const actual = JSON.stringify(templated(tooltips, 0, facts));
-  expect(actual).toBe(expected);
-  expect(actual).not.toMatch(unlowered);
+  const actual = templated(tooltips, 0, facts);
+  expect(JSON.stringify(actual)).toMatch(unlowered);
+  expect(unloweredEntry(actual)).toBeUndefined();
+  expect(engineLowered(actual)).toBe(expected);
 });
 
 it.each(loweredFixtures)(
-  '%s: the template build writes the hand-written lowered form',
+  '%s: the template build writes a tag that lowers to the hand-written form',
   async (_, tagged, lowered) => {
     const templated = await templateExportLegacy();
     const base = tooltip();
     const make = (text: string): Tooltip => ({ ...base, text: { en: { ...base.text.en!, text } } });
-    expect(JSON.stringify(templated([make(tagged)], 0))).toBe(
+    expect(engineLowered(templated([make(tagged)], 0))).toBe(
       JSON.stringify(exportLegacy([make(lowered)], 0)),
     );
   },
 );
 
-it('fails closed on an export that still holds a tagged span or a preview marker', () => {
+it('accepts a tagged span the engine lowers, and fails closed on a preview marker', () => {
   const entry = (main: string) => ({ 42: { hash: 42, editor: { en: { main, secondary: main } } } });
   expect(unloweredEntry(entry('Gain <solar/>Scorch.'))).toBeUndefined();
-  expect(unloweredEntry(entry('Gain <solar Scorch />.'))).toBe('42');
+  expect(unloweredEntry(entry('Gain <solar Scorch />.'))).toBeUndefined();
   expect(unloweredEntry(entry(`Gain ${String.fromCharCode(0xe000)}Scorch.`))).toBe('42');
 });
 
@@ -124,7 +132,7 @@ it('numberTokens: the template resolves live and frozen values before consumer m
   };
   const exported = templated([source], 0);
   expect(exported).toEqual(exportLegacy([source], 0));
-  expect(JSON.stringify(exported)).toContain('<solar/>Schaden 6.5 / 4.5 / ${5+1.5}.');
+  expect(JSON.stringify(exported)).toContain('<solar Schaden 6.5 /> / 4.5 / ${5+1.5}.');
   expect(JSON.stringify(exported)).not.toContain('#{=');
   expect(unloweredEntry(exported)).toBeUndefined();
   for (const text of ['#{=9}', '// #{=9}', '/* #{=bad} */']) {

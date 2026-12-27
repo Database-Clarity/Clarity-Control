@@ -111,6 +111,31 @@ test publisher and deploying the Worker. Production cut-over requires the same o
 intermediate contains `<enhanced/>`. The older intermediate continues to work with the A5 engine.
 Keep the A5 engine in place during rollback while any stored intermediate contains the native tag.
 
+## Element tags
+
+The publisher keeps element tags such as `<arc Jolt />` in `liveDescriptions.json`. The engine reads
+them: format v2 names the element of the words, and the legacy files get today's `<arc/>Jolt`.
+Install the engine that attests `elementTags: true` first, then the publisher. The publisher
+requires the attestation, bound to the engine and PIN blobs at the target head, as soon as a row of
+the candidate holds a tag, so the wrong order is refused and writes nothing.
+
+A row published before that holds `<arc/>Jolt`. It stays as it is until its tooltip is published
+again. A change that only adds tags is not a pending change, because the legacy files stay the
+same: publishing the row anyway writes the tags and keeps its upload date.
+
+Going back never breaks the legacy files: every engine since 12 November 2026 lowers tags for them.
+Once a row in `liveDescriptions.json` holds a tag, two things stop publishing, and nothing wrong is
+written:
+
+- This publisher with an engine that lacks the attestation refuses every publish.
+- An older publisher refuses a change to a shared text that a row with a tag uses, until that row's
+  tooltip is published again. Publishing it with the older publisher writes `<arc/>Jolt` again.
+
+So go back with the publisher first, then the engine, and publish the tooltips with tags again
+before you change a shared text. An older engine also writes the symbol of a tag as a part of its
+own in format v2 again, which changes what apps receive. After the first production publish, keep an
+engine with this attestation and go back with the publisher only.
+
 ## Enhanced origin variants
 
 Install the engine that attests `enhancedOriginVariant: true` before refreshing publisher or

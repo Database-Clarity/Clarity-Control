@@ -8,7 +8,7 @@ import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView, keymap, runScopeHandlers, showTooltip, type ViewUpdate } from '@codemirror/view';
 import { useSettingsStore } from '../../stores/settings';
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
-import { countConflicts, enhancedMarkupType, exportLegacy, lowerElementTags, markupColors, type MarkupGlobals, markupIcons, markupLineClasses, markupRetired, parseMarkup, type Tooltip, writeConflictMarkers, writeVariable } from '@clarity/core';
+import { countConflicts, enhancedMarkupType, exportLegacy, isLegacyAliasStub, lowerElementTags, markupColors, type MarkupGlobals, markupIcons, markupLineClasses, markupRetired, parseMarkup, type Tooltip, writeConflictMarkers, writeVariable } from '@clarity/core';
 import { markupEntries, seedMigratedSnippets } from './suggest/snippetTestSupport';
 import { requestItems, suggestContext, suggestItems, unavailableReasons } from './suggest/source';
 import { offeredHere } from './markupScope';
@@ -2275,9 +2275,13 @@ describe('wrap rules', () => {
     const tagged = wrapped(doc, 'Elemental Pickup')!;
     const lowered = doc.replace('Elemental Pickup', '<solar/>Elemental Pickup');
     expect(lowerElementTags(tagged)).toBe(lowered);
-    expect(JSON.stringify(exportLegacy([tooltip(42, tagged)], 0))).toBe(
-      JSON.stringify(exportLegacy([tooltip(42, lowered)], 0)),
-    );
+    // The published text keeps the tag; the export engine lowers it for the legacy files.
+    const main = (text: string) => {
+      const row = exportLegacy([tooltip(42, text)], 0)[42]!;
+      return isLegacyAliasStub(row) ? undefined : row.editor.en?.main;
+    };
+    expect(main(tagged)).toContain('<solar Elemental Pickup />');
+    expect(lowerElementTags(main(tagged)!)).toBe(main(lowered));
   });
 
   it.each([
