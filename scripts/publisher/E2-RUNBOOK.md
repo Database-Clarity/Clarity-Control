@@ -287,6 +287,8 @@ Going back to TEST is possible only before the first production publish:
 3. On `editor-data`, revert the bot's commit "Index active translation sources", the production
    installation, and the shared text switch, newest first. On `converter`, revert the shared text
    switch. Push both branches in ONE `git push --atomic`.
+4. If `main.yml` was disabled meanwhile, enable it and start it once. Otherwise `live` keeps naming the
+   reverted commit; its files are the same.
 
 Installing with `--target=test` alone does not go back: every run stays red ("belongs to another
 LIVE branch"), because the shared text still belongs to production. After the first production
