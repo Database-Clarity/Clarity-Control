@@ -17,7 +17,10 @@ import { liveFallback } from './fallback';
 import { unreadableMessage } from '../bundle';
 
 /** The Worker's own rules for a global (apps/worker/src/globals/plan.ts), said before the save. */
-function globalPermissionError({ base, next }: Change, user: Me): string | null {
+function globalPermissionError(
+  { base, next, translationRevisions }: Change,
+  user: Me,
+): string | null {
   const name = next.custom?.name ?? 'This global';
   if (!base && !canEditTooltipFields(user)) return 'Translators cannot create globals.';
   if ((next.archive || (base?.text.en && !next.text.en)) && user.role !== 'maintainer')
@@ -30,7 +33,10 @@ function globalPermissionError({ base, next }: Change, user: Me): string | null 
   )
     return `${name}: only editors and maintainers can rename a global.`;
   const denied = languages.find(
-    (lang) => base?.text[lang]?.text !== next.text[lang]?.text && !canEditLanguage(user, lang),
+    (lang) =>
+      (base?.text[lang]?.text !== next.text[lang]?.text ||
+        (lang !== 'en' && translationRevisions?.[lang])) &&
+      !canEditLanguage(user, lang),
   );
   return denied
     ? `${name}: you cannot edit ${languageLabel(denied)}. Your draft was preserved.`

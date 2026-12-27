@@ -45,6 +45,7 @@ import {
   clearedSaveMessage,
   checkEdit,
   checkEnglishRevision,
+  checkLanguageLines,
   checkTranslationStamps,
   keepsTranslationRevision,
   requireAccess,
@@ -686,6 +687,7 @@ export async function planSaveChanges(
         revisionHistory,
       );
       checkTranslationStamps(head, merged, merged.text.en, revisions.verified);
+      checkLanguageLines(head, merged);
       if (
         change.translationRevisions &&
         head &&

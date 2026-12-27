@@ -127,7 +127,9 @@ export function saveBody(
   message: string,
   noTranslationImpact: boolean,
 ) {
-  const globals = changes.flatMap(({ global: id, base, next }) => (id ? [{ id, base, next }] : []));
+  const globals = changes.flatMap(({ global: id, base, next, translationRevisions }) =>
+    id ? [{ id, base, next, ...(translationRevisions && { translationRevisions }) }] : [],
+  );
   const tooltips = changes.filter((change) => !change.global);
   assertNoGlobalAggregates(tooltips.map(({ hash }) => hash));
   return {

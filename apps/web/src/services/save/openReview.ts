@@ -48,7 +48,13 @@ function draftChange(
   data: EditorData,
 ): Change {
   if (isGlobalKey(key))
-    return { hash: next.hash, global: key, base: base.custom ? base : null, next };
+    return {
+      hash: next.hash,
+      global: key,
+      base: base.custom ? base : null,
+      next,
+      ...(translationRevisions && { translationRevisions }),
+    };
   return {
     hash: next.hash,
     base: data.bundle.tooltips[next.hash] ? base : null,

@@ -78,6 +78,8 @@ interface DraftState {
     base: Tooltip,
     lang: Exclude<Lang, 'en'>,
     revision: TranslationRevisions[Exclude<Lang, 'en'>],
+    /** A global's stable ID; a tooltip's draft goes by its hash. */
+    key?: string,
   ): void;
   updateDraft(base: Tooltip, update: (tooltip: Tooltip) => Tooltip): void;
   updateDrafts(updates: { base: Tooltip; update: (tooltip: Tooltip) => Tooltip }[]): void;
@@ -596,9 +598,8 @@ export function createDraftStore(storage: DraftStorage, options: DraftStoreOptio
       edit(base, lang, text, author, associations) {
         get().editAt(String(base.hash), base, lang, text, author, associations);
       },
-      setTranslationRevision(base, lang, revision) {
+      setTranslationRevision(base, lang, revision, key = String(base.hash)) {
         if (!get().hydrated) throw new Error('Drafts must finish recovery before editing');
-        const key = String(base.hash);
         checkKey(key, base.hash);
         const draft = get().drafts[key] ?? { base, next: base };
         const translationRevisions = { ...draft.translationRevisions };

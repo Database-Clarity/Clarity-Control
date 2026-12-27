@@ -139,14 +139,18 @@ export function saveGroups(
 }
 
 function globalRows(change: Change, id: string): SaveRow[] {
-  const { hash, base, next } = change;
+  const { hash, base, next, translationRevisions } = change;
   const whole = (word: string) => ({ key: `other:${id}`, hash, change, word });
   if (next.archive) return [whole('Removed')];
   const rows: SaveRow[] = [];
   if (base && base.custom?.name !== next.custom?.name)
     rows.push(whole(`Renamed from ${base.custom?.name}`));
   for (const lang of languages) {
-    if (base?.text[lang]?.text === next.text[lang]?.text) continue;
+    if (base?.text[lang]?.text === next.text[lang]?.text) {
+      if (lang !== 'en' && translationRevisions?.[lang])
+        rows.push({ key: `${lang}:${id}`, hash, change, lang, word: 'Marked as still correct' });
+      continue;
+    }
     const word = !base
       ? 'New global'
       : !next.text[lang]
@@ -224,6 +228,10 @@ const documentName = (hash: number, data: EditorData, change?: Pick<Change, 'bas
   change?.base?.custom?.name ??
   data.bundle.tooltips[hash]?.custom?.name ??
   String(hash);
+
+/** The name to put before a refusal: the server's words about a global begin with it already. */
+export const refusalPrefix = (name: string, error: string): string =>
+  error.startsWith(`${name}: `) || error.startsWith(`${name} (`) ? '' : `${name}: `;
 
 /** Where a row opens in the editor. */
 export const rowPath = (key: DraftKey, data: EditorData, lang?: Lang): string =>

@@ -1,14 +1,17 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { type Lang, type Tooltip } from '@clarity/core';
 import { translationStateOf } from '../../services/translationAge';
 import type { EditorData } from '../../stores/data';
 import { needsUpdate, type Update } from '../translations/pendingState';
+import { gapsText } from '../translations/parity';
 import { useChangeSize } from '../translations/useChangeSizes';
 import type { TranslationRevisions } from '../../../../../packages/core/src/translationRevision';
+import { translationView } from '../terms/insert';
+import { LineGapsControl } from './LineGaps';
 import styles from './TranslationBanner.module.scss';
 import pageStyles from './TooltipPage.module.scss';
 
-type Shown = Omit<Update, 'english'>;
+type Shown = Omit<Update, 'english' | 'translation'>;
 
 /** Live output falls back strictly after 90 days, so 90 and a bit must not read "90 days". */
 const daysBehind = (ageMs: number) => Math.ceil(ageMs / 86_400_000);
@@ -26,6 +29,12 @@ function bannerText(update: Shown, words: number | undefined): { full: string; s
           full: 'English removed a number this translation uses',
           short: 'Uses a number English removed',
         };
+  if (update.gaps) {
+    const what = gapsText(update.gaps);
+    return update.exportedInEnglish
+      ? { full: `Published in English until this is updated: ${what}`, short: what }
+      : { full: what, short: what };
+  }
   if (update.exportedInEnglish) {
     const days = `${daysBehind(ageMs)} days behind`;
     return {
@@ -45,9 +54,12 @@ export function TranslationBannerView({
   words,
   onConfirm,
   onUndo,
+  gaps,
 }: {
   update?: Shown;
   words?: number;
+  /** Leads to the lines that differ from English. */
+  gaps?: ReactNode;
   onConfirm?: () => void;
   onUndo?: () => void;
 }) {
@@ -59,7 +71,8 @@ export function TranslationBannerView({
     <div
       className={styles.banner}
       data-level={update ? (update.exportedInEnglish ? 'published' : 'behind') : undefined}
-      data-action={Boolean(onConfirm || onUndo) || undefined}
+      data-action={Boolean(onConfirm || onUndo || gaps) || undefined}
+      data-lines={Boolean(update?.gaps) || undefined}
     >
       <p role="status" className={styles.message} title={full}>
         <span className={styles.full}>{full}</span>
@@ -68,6 +81,7 @@ export function TranslationBannerView({
           {update ? (update.exportedInEnglish ? 'Published in English' : 'English changed') : short}
         </span>
       </p>
+      {gaps}
       {(onConfirm || onUndo) && (
         <button
           type="button"
@@ -128,7 +142,18 @@ export function TranslationBanner({
     <TranslationBannerView
       update={update ?? undefined}
       words={words}
+      gaps={
+        update?.gaps && (
+          <LineGapsControl
+            gaps={update.gaps}
+            text={update.translation}
+            data={data}
+            view={() => translationView(saved.hash)}
+          />
+        )
+      }
       onConfirm={
+        !update?.gaps &&
         update?.reason !== 'numbers' &&
         reviewed &&
         reviewed.state === 'outdated' &&

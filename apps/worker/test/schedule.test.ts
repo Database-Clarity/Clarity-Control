@@ -401,6 +401,34 @@ describe('scheduled number-map authority', () => {
   });
 });
 
+it('lets a translation in a batch only follow the exported lines of English', async () => {
+  const line = (name: string, words: string) => `Text.\nexport ${name} (\n${words}\n)`;
+  const base = withText(withText(tooltip(), 'en', line('Info', 'Line')), 'de', line('Info', 'Zeile'));
+  f.moveData({
+    '.publisher/PIN': pin,
+    'tooltips/123.json': base,
+    [memberPath()]: member(base, base),
+  });
+  const send = (route: 'save' | 'rebase', text: string) => {
+    const next = withText(base, 'de', text);
+    return route === 'save'
+      ? call(`/batches/${ID}/save`, saveBody(next, base), TRANSLATOR)
+      : call(`/batches/${ID}/rebase`, { revision: storedBatch().revision, hash: 123, base, next });
+  };
+  for (const route of ['save', 'rebase'] as const) {
+    const dropped = await send(route, 'Nur Text.');
+    expect(dropped.status).toBe(422);
+    expect(dropped.body.error).toContain(
+      'Tooltip 123 (de): English still has the exported line Info.',
+    );
+    const renamed = await send(route, line('Auskunft', 'Zeile'));
+    expect(renamed.status).toBe(422);
+    expect(renamed.body.error).toContain('English has no exported line Auskunft');
+  }
+  const saved = await send('save', line('Info', 'Neue Zeile'));
+  expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+});
+
 it('schedules a never-published item moved back out of Inactive', async () => {
   f.moveData({
     '.publisher/PIN': pin,

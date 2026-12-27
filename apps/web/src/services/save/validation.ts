@@ -4,6 +4,8 @@ import {
   countConflicts,
   emptyEnglishMessage,
   hasTooltipText,
+  languageLineIssues,
+  languageLineMessage,
   languages,
   maskConflicts,
   resolveAlias,
@@ -169,6 +171,16 @@ export function validateChanges(
           ]
         : []),
       ...conflictMarkerIssues([{ hash: unmasked.hash, base, next: unmasked }]),
+      ...languageLineIssues(base ? withoutMarkers(base).text : undefined, raw.text).map(
+        (issue) => ({
+          hash: next.hash,
+          lang: issue.lang,
+          severity: 'error' as const,
+          message: languageLineMessage(issue),
+          from: 0,
+          to: 0,
+        }),
+      ),
       ...languages.flatMap((lang) =>
         blockEndIssues(raw.text[lang]?.text ?? '').map((issue) => ({
           ...issue,

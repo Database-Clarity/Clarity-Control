@@ -96,7 +96,9 @@ export function UploadRollback({
   }
 
   const reverted = plan?.reverted.map(names) ?? [];
-  const skipped = plan?.skipped.map(({ hash }) => names(hash)) ?? [];
+  const later = plan?.skipped.filter(({ reason }) => reason !== 'english') ?? [];
+  const skipped = later.map(({ hash }) => names(hash));
+  const unlikeEnglish = plan?.skipped.filter(({ reason }) => reason === 'english') ?? [];
   return (
     <div className={styles.revisionActions}>
       {error && <InlineAlert>{plainError(error)}</InlineAlert>}
@@ -119,13 +121,35 @@ export function UploadRollback({
               {listed(reverted)}.
             </p>
           ) : (
-            <p>Nothing to roll back: a later save changed every {language} text in this upload.</p>
+            <p>
+              Nothing to roll back
+              {unlikeEnglish.length
+                ? '.'
+                : `: a later save changed every ${language} text in this upload.`}
+            </p>
           )}
           {skipped.length > 0 && (
             <p>
               Skips {skipped.length} changed by a later save (restore{' '}
               {skipped.length === 1 ? 'it' : 'those'} per tooltip): {listed(skipped)}.
             </p>
+          )}
+          {unlikeEnglish.length > 0 && (
+            <>
+              <p>
+                Skips {unlikeEnglish.length} because the old {language} text no longer matches the
+                lines in English:
+              </p>
+              <ul>
+                {unlikeEnglish.slice(0, 6).map(({ hash, detail }) => (
+                  <li key={hash}>
+                    {names(hash)}
+                    {detail && `: ${detail.replace(/^Tooltip [^:]*?(\([^)]*\))?:? /, '')}`}
+                  </li>
+                ))}
+              </ul>
+              {unlikeEnglish.length > 6 && <p>And {unlikeEnglish.length - 6} more.</p>}
+            </>
           )}
           <span className={styles.confirmRow}>
             {reverted.length > 0 && (

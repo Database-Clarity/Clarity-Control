@@ -10,7 +10,7 @@ import {
   useParams,
   type NavigateFunction,
 } from 'react-router-dom';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash, webcrypto } from 'node:crypto';
 import { emptyGlobal, GlobalActions } from '../src/features/globals/GlobalActions';
 import { GlobalEntryWorkspace } from '../src/features/globals/GlobalEntryWorkspace';
@@ -235,7 +235,71 @@ it('says why the globals are missing and offers a reload', async () => {
   expect(reload).toHaveBeenCalledExactlyOnceWith({ background: true });
 });
 
-it('lets a translator withdraw only their own translation', async () => {
+describe('a translation of a global', () => {
+  const newer = '2026-02-01T00:00:00Z';
+  const outdated = () => {
+    const entries = catalogue();
+    const { en } = entries[0]!.definitions;
+    entries[0]!.definitions.de = { ...en!, body: '15 %', sourceUpdatedAt: en!.updatedAt };
+    entries[0]!.definitions.en = { ...en!, updatedAt: newer };
+    return entries;
+  };
+  const translator: GlobalActor = { role: 'translator', languages: ['de'] };
+  const banner = () => host.querySelector('[data-translation-row]')?.textContent;
+
+  it('is marked as still correct like a tooltip, until the save, and can be undone', async () => {
+    load(outdated());
+    await mount('/globals/g_damage0001?lang=de', undefined, translator);
+    expect(banner()).toContain('English changed since this translation');
+    await act(async () => button('Still correct').click());
+    expect(drafts().g_damage0001).toMatchObject({
+      translationRevisions: { de: { commit: fixtureHead(1), sourceUpdatedAt: newer } },
+    });
+    expect(banner()).toContain('Marked as still correct');
+    await act(async () => button('Undo').click());
+    expect(drafts()).toEqual({});
+    // Typing replaces the mark.
+    await act(async () => button('Still correct').click());
+    await act(async () => change('16 %'));
+    expect(drafts().g_damage0001!.translationRevisions).toBeUndefined();
+    expect(banner()).toBe('');
+  });
+
+  it('asks again when English changed after the mark', async () => {
+    load(outdated());
+    await mount('/globals/g_damage0001?lang=de', undefined, translator);
+    await act(async () => button('Still correct').click());
+    const entries = outdated();
+    entries[0]!.definitions.en = {
+      ...entries[0]!.definitions.en!,
+      body: '20%',
+      updatedAt: '2026-02-02T00:00:00Z',
+    };
+    await act(async () => load(entries));
+    expect(banner()).toContain('English changed since this translation');
+  });
+
+  it('is offered to nobody without the language, and not for English', async () => {
+    load(outdated());
+    await mount('/globals/g_damage0001?lang=de', undefined, { role: 'editor', languages: [] });
+    expect(banner()).toContain('English changed');
+    expect(banner()).not.toContain('Still correct');
+    await act(async () => navigate('/globals/g_damage0001?lang=en'));
+    expect(banner()).toBeUndefined();
+  });
+
+  it('says that it is missing, and waits for an English text', async () => {
+    load();
+    await mount('/globals/g_title00001?lang=de', undefined, translator);
+    expect(host.textContent).toContain('Not translated yet.');
+    const [first, second] = catalogue();
+    second!.definitions = { fr: second!.definitions.en! };
+    await act(async () => load([first!, second!]));
+    expect(host.textContent).toContain('Read-only');
+  });
+});
+
+it('gives a translator no way to create or remove a global', async () => {
   const entries = catalogue();
   const entry = entries[0]!;
   entry.definitions.de = { ...entry.definitions.en! };
@@ -254,8 +318,8 @@ it('lets a translator withdraw only their own translation', async () => {
     host.remove();
     return labels;
   };
-  expect(await open('de')).toContain('Remove language');
-  expect(await open('de')).not.toContain('Create global');
+  // A global comes and goes in English only: another language has no action at all.
+  expect(await open('de')).toEqual([]);
   expect(await open('en')).toEqual([]);
 });
 
@@ -436,7 +500,6 @@ it('keeps it, and is closed again, when the phone closes the tools around it', a
             disabled={false}
             allowed={{ create: true, rename: false, remove: false, 'remove-language': false }}
             unsaved={false}
-            lang="en"
             nameTaken={() => false}
             onCreate={() => {}}
             onRename={() => {}}
@@ -462,7 +525,7 @@ it('keeps it, and is closed again, when the phone closes the tools around it', a
 });
 
 it.each([
-  ['maintainer', ['Create global', 'Rename', 'Remove', 'Remove language']],
+  ['maintainer', ['Create global', 'Rename', 'Remove', 'Remove English']],
   ['editor', ['Create global', 'Rename']],
   ['trial', ['Create global']],
 ] as const)('offers a %s only what their role may do', async (role, expected) => {

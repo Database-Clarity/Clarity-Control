@@ -4,6 +4,7 @@ import { languages, type Lang } from '../languages.js';
 import { reservedNamePattern, variableReferences } from '../markup/braces.js';
 import { extractBlocks, extractVariables } from '../markup/syntax.js';
 import { tooltipSchema, type Tooltip } from '../schemas.js';
+import { translationRevisionsSchema } from '../translationRevision.js';
 import {
   globalAggregateHash,
   globalAggregateKind,
@@ -50,9 +51,15 @@ export function removedGlobalDocument(document: Tooltip, removedAt: string): Too
 /**
  * One global in a save: the document the edit started from (null: a new global, under an ID the
  * browser chose) and the edited one. Only names, texts, and removal are read from it.
+ * `translationRevisions` marks translations as still correct, with the field a tooltip's save has.
  */
 export const globalChangeSchema = z
-  .object({ id: globalIdSchema, base: tooltipSchema.nullable(), next: tooltipSchema })
+  .object({
+    id: globalIdSchema,
+    base: tooltipSchema.nullable(),
+    next: tooltipSchema,
+    translationRevisions: translationRevisionsSchema.optional(),
+  })
   .strict()
   .refine(
     ({ base, next }) =>

@@ -17,13 +17,14 @@ import { changeKey, isGlobalKey, type DraftKey } from '../draftKeys';
 import {
   readSaveReceipts,
   sameDraftContent,
+  type Drafts,
   writeSaveReceipt,
   type SaveReceipt,
 } from '../draftStorage';
 import { savedGlobals } from '../globalDrafts';
 import { renameDrafts, savedRenames } from './drafts';
 import { conflictNotice, useSaveNotice } from './notice';
-import { tooltipName } from './saveGroups';
+import { refusalPrefix, tooltipName } from './saveGroups';
 import { readCurrentSaveOutcome, readStagedConflicts, readStagedSaved } from './stagedCurrentSave';
 import { useSaveState } from './state';
 
@@ -63,12 +64,23 @@ export function expectedSubmission(
 }
 
 /** Whether the saved global already holds what was sent (stamps and revisions are the server's). */
-function sameGlobal(saved: Tooltip | undefined, sent: Tooltip): boolean {
+function sameGlobal(
+  saved: Tooltip | undefined,
+  { next: sent, translationRevisions }: Drafts[string],
+): boolean {
   if (!saved || !saved.archive !== !sent.archive) return false;
   if (sent.archive) return true;
   return (
     saved.custom?.name === sent.custom?.name &&
-    languages.every((lang) => saved.text[lang]?.text === sent.text[lang]?.text)
+    languages.every(
+      (lang) =>
+        saved.text[lang]?.text === sent.text[lang]?.text &&
+        // A mark as still correct changes no text: the saved one has to be as new as the mark.
+        (lang === 'en' ||
+          !translationRevisions?.[lang] ||
+          Date.parse(saved.text[lang]?.sourceUpdatedAt ?? '') >=
+            Date.parse(translationRevisions[lang].sourceUpdatedAt)),
+    )
   );
 }
 
@@ -162,7 +174,10 @@ export function startSaveRecovery(): () => void {
                   const name =
                     refused === undefined
                       ? ''
-                      : `${tooltipName(refused, data, receipt.submitted[refused])}: `;
+                      : refusalPrefix(
+                          tooltipName(refused, data, receipt.submitted[refused]),
+                          result.error,
+                        );
                   useSaveNotice
                     .getState()
                     .show(
@@ -248,11 +263,10 @@ export function startSaveRecovery(): () => void {
     }
     const stored = new Map(savedGlobals(bundle).map((entry) => [entry.id, entry]));
     for (const receipt of records)
-      for (const [id, { next }] of Object.entries(receipt.submitted)) {
+      for (const [id, sent] of Object.entries(receipt.submitted)) {
         const entry = isGlobalKey(id) ? stored.get(id) : undefined;
-        if (!entry || !remaining[id] || !sameDraftContent(remaining[id], receipt.submitted[id]))
-          continue;
-        if (!sameGlobal(globalDocument(entry), next)) continue;
+        if (!entry || !remaining[id] || !sameDraftContent(remaining[id], sent)) continue;
+        if (!sameGlobal(globalDocument(entry), sent)) continue;
         if (remaining === drafts) remaining = { ...drafts };
         delete remaining[id];
       }

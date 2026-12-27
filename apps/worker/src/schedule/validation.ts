@@ -27,6 +27,7 @@ import { HttpError } from '../http.js';
 import {
   checkEdit,
   checkEnglishRevision,
+  checkLanguageLines,
   checkTranslationStamps,
   keepsTranslationRevision,
   type Access,
@@ -224,6 +225,12 @@ export function validateBatchSave({
           };
       }
       checkTranslationStamps(seenText, proposed, newest);
+      checkLanguageLines(
+        seenText,
+        english
+          ? withField(proposed, { ...proposed, text: { ...proposed.text, en: english } }, 'text.en')
+          : proposed,
+      );
       const replaced = rebased ? replacedNumberFields(proposed, stored.proposed) : [];
       if (replaced.length) {
         conflicts.push({
@@ -287,6 +294,7 @@ export function validateBatchSave({
       }
       checkEnglishRevision(access, current, proposed, false, Date.parse(now));
       checkTranslationStamps(current, proposed);
+      checkLanguageLines(current, proposed);
       refuseUnlowerable(proposed, pin, 'saved', current);
       const member = batchMemberSchema.parse({
         hash: change.hash,

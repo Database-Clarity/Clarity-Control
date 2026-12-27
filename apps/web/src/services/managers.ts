@@ -45,7 +45,14 @@ const planSchema = z.object({
   upload: z.string(),
   lang: z.enum(languages),
   reverted: z.array(z.number()),
-  skipped: z.array(z.object({ hash: z.number(), reason: z.enum(['changed-later', 'deleted']) })),
+  skipped: z.array(
+    z.object({
+      hash: z.number(),
+      reason: z.enum(['changed-later', 'deleted', 'english']),
+      /** What English has or has not, for `english`. */
+      detail: z.string().optional(),
+    }),
+  ),
 });
 export type RollbackPlan = z.infer<typeof planSchema>;
 

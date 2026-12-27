@@ -475,8 +475,14 @@
     text-overflow: ellipsis;
   }
 
-  .category {
+  .category,
+  .why {
     color: var(--text2);
+  }
+
+  .why {
+    margin-inline-start: 0.5rem;
+    font-size: 0.75rem;
   }
 
   .state {

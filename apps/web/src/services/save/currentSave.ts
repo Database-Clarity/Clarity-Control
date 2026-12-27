@@ -346,7 +346,8 @@ export async function saveCurrent({
         );
       }
       for (const change of chunk) {
-        if (!change.translationRevisions) continue;
+        // The server refuses a global's confirmation it cannot use, instead of skipping it.
+        if (!change.translationRevisions || change.global) continue;
         const tooltip = result.tooltips.find(({ hash }) => hash === change.hash)!;
         for (const [lang, proof] of Object.entries(change.translationRevisions))
           if (
@@ -396,6 +397,11 @@ export async function saveCurrent({
     if (error instanceof SaveRefusal) {
       const message = error.message.replace(/\.+$/, '');
       mark(message);
+      // The English may have changed under the mark: load it, so that the page shows it.
+      if (
+        review.changes.some((change) => change.translationRevisions && change.global === error.key)
+      )
+        void useDataStore.getState().load({ background: true });
       return { kind: 'failed', accepted, error: message, refused: error.key };
     }
     return fail(errorMessage(error));

@@ -31,6 +31,7 @@ export function rememberOpenedFirst(signature: string, key: string) {
 
 export function stateText(row: QueueRow): string {
   if (row.reason === 'numbers') return 'Numbers';
+  if (row.reason === 'lines' && !row.ageMs) return 'Outdated';
   return row.state === 'missing' ? 'Missing' : `Outdated · ${behindLabel(row.ageMs ?? 0)}`;
 }
 
@@ -59,9 +60,11 @@ const queueRowState = (row: QueueRow): RowState => ({
       ? row.exportedInEnglish
         ? 'Numbers removed from English; this translation exports in English.'
         : 'Numbers removed from English; tokens keep their frozen old values until removed.'
-      : row.exportedInEnglish
-        ? 'More than 90 days behind English, so the exported text is English'
-        : undefined,
+      : row.lines && row.exportedInEnglish
+        ? 'Apps show this tooltip in English now'
+        : row.exportedInEnglish
+          ? 'More than 90 days behind English, so the exported text is English'
+          : undefined,
 });
 
 /**
@@ -77,7 +80,11 @@ export function QueueList<Row extends ListRow = QueueRow>({
   signature,
   secondary = (row) => (row as unknown as QueueRow).category,
   rowState = (row) => queueRowState(row as unknown as QueueRow),
-  title = (row) => `${row.name} · ${row.hash}`,
+  title = (row) => {
+    const { global, category, lines } = row as unknown as Partial<QueueRow>;
+    return `${row.name} · ${global ? category : row.hash}${lines ? `\n${lines}` : ''}`;
+  },
+  reason = (row) => (row as unknown as Partial<QueueRow>).lines,
   extra,
   onVisible,
 }: {
@@ -92,6 +99,8 @@ export function QueueList<Row extends ListRow = QueueRow>({
   rowState?(row: Row): RowState;
   /** The row's tooltip text (default: name and hash). */
   title?(row: Row): string;
+  /** Why the row is work, beside its name (default: what differs from English). */
+  reason?(row: Row): string | undefined;
   extra?(row: Row): ReactNode;
   onVisible?(rows: readonly Row[]): void;
   /** Leave from that queue: the position and row to come back to. */
@@ -279,6 +288,7 @@ export function QueueList<Row extends ListRow = QueueRow>({
             const isSelected = index === kept;
             const shown = rowState(row);
             const detail = extra?.(row);
+            const why = reason(row);
             return (
               <li
                 key={row.key}
@@ -311,7 +321,10 @@ export function QueueList<Row extends ListRow = QueueRow>({
                       onOpen?.(row, scrolled.current);
                   }}
                 >
-                  <span className={styles.name}>{row.name}</span>
+                  <span className={styles.name}>
+                    {row.name}
+                    {why && <span className={styles.why}>{why}</span>}
+                  </span>
                   {secondary && (
                     <span className={styles.category} title={secondary(row)}>
                       {secondary(row)}

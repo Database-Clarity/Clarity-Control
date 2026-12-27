@@ -6,11 +6,12 @@ import {
   type Lang,
   type Tooltip,
 } from '@clarity/core';
-import { asIfSavedNow, translationStateOf } from '../../services/translationAge';
+import { asIfSavedNow } from '../../services/translationAge';
 import { stampRevisions } from '../../services/save/enrichers/metadata';
 import { expectedSubmission } from '../../services/save/recovery';
 import type { EditorData } from '../../stores/data';
-import { translatableEntry } from './queue';
+import { parityStateOf, type ParityState } from './parity';
+import { translatableEntry, translatableGlobals } from './queue';
 import type { TranslationRevisions } from '../../../../../packages/core/src/translationRevision';
 
 /** A draft's two sides. */
@@ -20,9 +21,11 @@ interface Edit {
   translationRevisions?: TranslationRevisions;
 }
 
-export type Update = ReturnType<typeof translationStateOf> & {
+export type Update = ParityState & {
   /** The English the state was judged against (the draft's, when it edits both). */
   english: string;
+  /** The translation that was judged, with \n line ends as in the editor. */
+  translation: string;
 };
 
 /**
@@ -74,8 +77,66 @@ export function needsUpdate(
   if (lang === 'en' || !isTranslatable(saved, data.aliases)) return null;
   const pending = pendingTooltip(saved, draft, lang);
   // `saved` can be the Upcoming tooltip of a batch, which replaces Current when it goes live.
-  const state = translationStateOf(asIfSavedNow(data.bundle.tooltips[saved.hash], pending), lang);
-  return state.state === 'outdated' && translatableEntry(saved, data)
-    ? { ...state, english: pending.text.en!.text }
+  const state = parityStateOf(asIfSavedNow(data.bundle.tooltips[saved.hash], pending), lang, data);
+  return translatableEntry(saved, data) ? updateOf(state, pending, lang) : null;
+}
+
+const updateOf = (state: ParityState, judged: Tooltip, lang: Lang): Update | null =>
+  state.state === 'outdated'
+    ? {
+        ...state,
+        english: judged.text.en!.text,
+        translation: (judged.text[lang]?.text ?? '').replace(/\r\n?/g, '\n'),
+      }
     : null;
+
+/** A mark as still correct counts only for the English it was made against. */
+export const confirmedGlobal = (
+  draft: Edit | undefined,
+  lang: Lang,
+  english: { updatedAt: string } | undefined,
+) => {
+  const revision = lang === 'en' ? undefined : draft?.translationRevisions?.[lang];
+  return revision &&
+    english &&
+    Date.parse(revision.sourceUpdatedAt) === Date.parse(english.updatedAt)
+    ? revision
+    : undefined;
+};
+
+/** `needsUpdate` for a global: its draft is judged with the dates that the save will give it. */
+export function globalNeedsUpdate(
+  id: string,
+  draft: Edit | undefined,
+  lang: Lang,
+  data: EditorData,
+): Update | null {
+  const saved = translatableGlobals(data).get(id);
+  const english = saved?.text.en;
+  if (lang === 'en' || !english) return null;
+  let judged = saved;
+  const typed = draft?.next.text[lang];
+  if (draft && typed && typed.text !== draft.base.text[lang]?.text) {
+    if (hasConflictMarkers(typed.text)) return null;
+    const written = draft.next.text.en;
+    // English written in the same draft: the translation belongs to it.
+    const both = written && written.text !== draft.base.text.en?.text;
+    const source = (both ? written : (draft.base.text.en ?? english)).updatedAt;
+    judged = {
+      ...saved,
+      text: {
+        ...saved.text,
+        en: both ? written : english,
+        [lang]: { ...typed, sourceUpdatedAt: source },
+      },
+    };
+  } else if (confirmedGlobal(draft, lang, english) && saved.text[lang])
+    judged = {
+      ...saved,
+      text: {
+        ...saved.text,
+        [lang]: { ...saved.text[lang], sourceUpdatedAt: english.updatedAt },
+      },
+    };
+  return updateOf(parityStateOf(judged, lang, data), judged, lang);
 }

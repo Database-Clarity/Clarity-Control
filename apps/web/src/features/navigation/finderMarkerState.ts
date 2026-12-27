@@ -1,5 +1,5 @@
 import { resolveCompendiumLink, type CompendiumData, type Lang } from '@clarity/core';
-import { translationStateOf } from '../../services/translationAge';
+import { parityStateOf } from '../translations/parity';
 import type { EditorData } from '../../stores/data';
 import { sourceNeedsUpdate } from '../compendium/tracking';
 import { classifyItem, inactiveCategory, isSetSelector } from '../compendium/itemClassification';
@@ -29,7 +29,7 @@ export function savedFinderMarkers(
       !(item.categoryId === 'weapon-frame' && !item.inGameDescription.trim()));
   let flags = needsText && !tooltip?.text.en?.text.trim() ? Missing : 0;
   if (lang !== 'en') {
-    if (tooltip?.text.en?.text.trim() && translationStateOf(tooltip, lang).state === 'outdated')
+    if (tooltip?.text.en?.text.trim() && parityStateOf(tooltip, lang, data).state === 'outdated')
       flags |= Outdated;
   } else if (source && tooltip?.compendium) {
     if (sourceNeedsUpdate(resolveCompendiumLink(tooltip.compendium, source))) flags |= Outdated;

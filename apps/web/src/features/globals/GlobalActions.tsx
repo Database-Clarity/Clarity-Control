@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { globalNameIssue, type GlobalKind, type Lang } from '@clarity/core';
-import { languageLabel } from '../../languageLabels';
+import { globalNameIssue, type GlobalKind } from '@clarity/core';
 import { translationAgeOn } from '../../services/translationAge';
 import { Popover } from '../../ui/Popover';
 import styles from './GlobalEntryWorkspace.module.scss';
@@ -9,13 +8,13 @@ const titles = {
   create: 'Create global',
   rename: 'Rename',
   remove: 'Remove',
-  'remove-language': 'Remove language',
+  'remove-language': 'Remove English',
 };
 export type GlobalAction = keyof typeof titles;
 
 export const emptyGlobal = { name: '', kind: 'variables' as GlobalKind, body: '' };
 
-/** Create, rename, and remove: each one changes a draft, saved with everything else. */
+/** Create, rename, and remove, in English only: each one changes a draft, saved with everything else. */
 export function GlobalActions({
   className,
   open,
@@ -25,7 +24,6 @@ export function GlobalActions({
   unsaved,
   name: current = '',
   kind: currentKind,
-  lang,
   nameTaken,
   created,
   onCreatedChange,
@@ -43,7 +41,6 @@ export function GlobalActions({
   unsaved: boolean;
   name?: string;
   kind?: GlobalKind;
-  lang: Lang;
   /** `renaming` leaves the open global out: it may keep its name. */
   nameTaken(kind: GlobalKind, name: string, renaming: boolean): boolean;
   /** What is typed for a new global: it stays when the menu closes; Cancel and Create clear it. */
@@ -70,19 +67,15 @@ export function GlobalActions({
   const name = action === 'create' ? created.name : renamed;
   const label = action ? titles[action] : 'Global actions';
   // With the translation age rule each language answers for itself (services/save/globalChanges.ts).
-  const users = (lang: Lang) => (translationAgeOn() ? `${languageLabel(lang)} ` : '');
+  const users = translationAgeOn() ? 'English ' : '';
   const explanation: Record<GlobalAction, string> = {
-    create: `Create a definition in ${languageLabel(lang)}. Tooltips can use it at once, and it is saved with them.`,
+    create:
+      'Create a definition in English. Tooltips can use it at once, and it is saved with them.',
     rename: 'Rename this global. Saving also changes the name in every text that uses it.',
     remove: unsaved
       ? 'Remove this unsaved global?'
-      : `Remove this global in every language? It cannot be saved while any ${users('en')}text still uses it.`,
-    'remove-language':
-      lang === 'en'
-        ? `Remove the ${languageLabel(lang)} definition? It cannot be saved while any ${users(lang)}text still uses this global.`
-        : translationAgeOn()
-          ? `Remove the ${languageLabel(lang)} definition? It cannot be saved while any ${users(lang)}text still uses this global.`
-          : `Remove the ${languageLabel(lang)} definition? Once that is published, tooltips that use it show English in ${languageLabel(lang)}.`,
+      : `Remove this global in every language? It cannot be saved while any ${users}text still uses it.`,
+    'remove-language': `Remove the English definition? It cannot be saved while any ${users}text still uses this global.`,
   };
   const submit = () => {
     if (!naming) return action === 'remove' ? onRemove() : onRemoveLanguage();

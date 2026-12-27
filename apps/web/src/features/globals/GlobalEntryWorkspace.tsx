@@ -17,6 +17,7 @@ import {
   type Lang,
   type Tooltip,
 } from '@clarity/core';
+import { EditorView } from '@codemirror/view';
 import { useShallow } from 'zustand/react/shallow';
 import { languageLabel } from '../../languageLabels';
 import { ClarityEditor } from '../editor/ClarityEditor';
@@ -33,6 +34,13 @@ import { useShellColumn } from '../navigation/ShellColumnContext';
 import { EditorPaneHeader } from '../tooltip/EditorPaneHeader';
 import { VariantWorkspace, useShowEditor } from '../tooltip/VariantWorkspace';
 import { editorAccess } from '../tooltip/access';
+import { LineGapsControl } from '../tooltip/LineGaps';
+import { TranslationBannerView } from '../tooltip/TranslationBanner';
+import bannerStyles from '../tooltip/TranslationBanner.module.scss';
+import { confirmedGlobal, globalNeedsUpdate } from '../translations/pendingState';
+import { WorkThroughControl, leaveTarget } from '../queue/QueueControl';
+import { queueLabel, queueSources } from '../queue/sources';
+import { useWorkThrough } from '../queue/useQueue';
 import page from '../tooltip/TooltipPage.module.scss';
 import { apiUrl } from '../../services/api';
 import type { GlobalActor, GlobalEntry } from '../../services/globals';
@@ -43,7 +51,7 @@ import styles from './GlobalEntryWorkspace.module.scss';
 import { emptyGlobal, GlobalActions } from './GlobalActions';
 import { GlobalHistory, type GlobalHistoryReader } from './GlobalHistory';
 import { useAuthStore } from '../../stores/auth';
-import { usePausedForOtherTab } from '../../stores/conflicts';
+import { useConflictStore, usePausedForOtherTab } from '../../stores/conflicts';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { importGlobals } from '../../services/tooltipImports';
@@ -238,7 +246,48 @@ function Workspace({
   if (!access.reason && paused)
     access.reason = 'Paused: another tab changed your drafts. Answer the notice above.';
   if (!access.reason && global?.archive) access.reason = 'Read-only: this global is being removed.';
+  if (
+    !access.reason &&
+    lang !== 'en' &&
+    global &&
+    !global.text.en &&
+    global.text[lang] === undefined
+  )
+    access.reason = 'Read-only: write the English text first.';
   const editable = access.reason === null;
+  const session = useConflictStore((state) => state.sessions[openId]);
+  const outdated = useMemo(
+    () => globalNeedsUpdate(openId, draft, lang, data),
+    [openId, draft, lang, data],
+  );
+  const savedEnglish = saved?.text.en;
+  const confirmed = confirmedGlobal(draft, lang, savedEnglish);
+  const { sourceCommit } = data.bundle;
+  const canConfirm =
+    lang !== 'en' &&
+    !confirmed &&
+    editable &&
+    !session &&
+    !!outdated &&
+    !outdated.gaps &&
+    /^[0-9a-f]{40}$/.test(sourceCommit ?? '') &&
+    !!savedEnglish &&
+    savedEnglish.text === outdated.english &&
+    saved?.text[lang]?.text === global?.text[lang]?.text &&
+    draft?.base.text[lang]?.text === draft?.next.text[lang]?.text;
+  function confirm(marked: boolean) {
+    if (lang === 'en' || !base || !savedEnglish) return;
+    useDraftStore
+      .getState()
+      .setTranslationRevision(
+        base,
+        lang,
+        marked ? { commit: sourceCommit!, sourceUpdatedAt: savedEnglish.updatedAt } : undefined,
+        openId,
+      );
+  }
+  const editorSection = useRef<HTMLElement>(null);
+  const work = useWorkThrough(location.state);
   /** Changes the view; `entry` moves to another stable-ID path ('' is the first entry). */
   function update(values: Record<string, string>, replace = false) {
     const { entry: id, ...rest } = values;
@@ -249,7 +298,8 @@ function Workspace({
           for (const [name, value] of Object.entries(rest)) next.set(name, value);
           return next;
         },
-        { replace },
+        // Another tab of the pane is still the same step of a queue; another language is not.
+        { replace, ...(!('lang' in rest) && { state: location.state }) },
       );
       return;
     }
@@ -286,7 +336,8 @@ function Workspace({
   );
 
   const maintainer = actor?.role === 'maintainer';
-  const actions = actor && !global?.archive && (
+  // Another language only translates the text of what English has.
+  const actions = actor && lang === 'en' && !global?.archive && (
     <GlobalActions
       className={page.ghost}
       open={actionsOpen}
@@ -299,13 +350,11 @@ function Workspace({
         // An unsaved global is this person's own: it can take any name, or go away again.
         rename: !!global && (!saved || actor.role === 'editor' || maintainer),
         remove: !!global && (!saved || maintainer),
-        // Whoever edits a translation can withdraw it: tooltips then show English as a whole.
-        'remove-language': !!global?.text[lang] && (lang === 'en' ? maintainer : editable),
+        'remove-language': !!global?.text.en && maintainer,
       }}
       unsaved={!saved}
       name={global?.custom?.name}
       kind={global && globalAggregateKind(global.hash)}
-      lang={lang}
       nameTaken={(kind, name, renaming) =>
         listedGlobals(data.bundle, useDraftStore.getState().drafts).some(
           (other) =>
@@ -322,7 +371,7 @@ function Workspace({
             update: (document) => ({
               ...document,
               custom: { name, categoryId: globalDocumentCategory },
-              text: { [lang]: { text, updatedAt, updatedBy: author } },
+              text: { en: { text, updatedAt, updatedBy: author } },
             }),
           },
         ]);
@@ -338,7 +387,7 @@ function Workspace({
       onRemoveLanguage={() =>
         change((document) => {
           const text = { ...document.text };
-          delete text[lang];
+          delete text.en;
           return { ...document, text };
         })
       }
@@ -382,6 +431,18 @@ function Workspace({
       onBack={() => {}}
       markup={markupRow}
       worklistControl={actions || undefined}
+      queue={work && <WorkThroughControl work={work} />}
+      queueBack={
+        work?.mode === 'active'
+          ? {
+              ...leaveTarget(work.queue),
+              text: queueSources[work.queue.source].backText ?? 'Leave queue',
+              label:
+                (work.queue.origin.restore as { summary?: string }).summary ??
+                queueLabel(work.queue),
+            }
+          : undefined
+      }
     />
   );
   const notices = (
@@ -400,7 +461,11 @@ function Workspace({
         </div>
       )}
       {global.text[lang] === undefined && (
-        <p className={styles.notice}>No definition in this language. Saving adds it.</p>
+        <p className={styles.notice}>
+          {lang === 'en'
+            ? 'No definition in this language. Saving adds it.'
+            : 'Not translated yet. Until it is, tooltips that use it are published in English.'}
+        </p>
       )}
       {kind === 'variables' && global.text[lang]?.text === '' && (
         <p className={styles.notice}>Explicit empty variable value.</p>
@@ -408,7 +473,35 @@ function Workspace({
     </>
   );
   const editor = (
-    <section aria-label={`${name} editor (${languageLabel(lang)})`} className={page.editorSection}>
+    <section
+      ref={editorSection}
+      aria-label={`${name} editor (${languageLabel(lang)})`}
+      className={page.editorSection}
+    >
+      {lang !== 'en' && saved?.text[lang] && (
+        <div className={bannerStyles.row} data-translation-row>
+          <div className={bannerStyles.status}>
+            <TranslationBannerView
+              update={outdated ?? undefined}
+              gaps={
+                outdated?.gaps && (
+                  <LineGapsControl
+                    gaps={outdated.gaps}
+                    text={outdated.translation}
+                    data={data}
+                    view={() => {
+                      const root = editorSection.current?.querySelector<HTMLElement>('.cm-editor');
+                      return root ? EditorView.findFromDOM(root) : null;
+                    }}
+                  />
+                )
+              }
+              onConfirm={canConfirm ? () => confirm(true) : undefined}
+              onUndo={confirmed && editable ? () => confirm(false) : undefined}
+            />
+          </div>
+        </div>
+      )}
       {notices}
       <div className={page.editorSlot}>
         <ClarityEditor

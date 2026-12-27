@@ -12,6 +12,16 @@ text, set-selector items, and items classified Inactive & Placeholder. Rows are 
 English gap first, the same order as before), then missing in finder order (category order, then name), so
 a translator works through one category at a time. Categories use the finder's labels.
 
+Shared lines follow English, and only English: a global or an exported line is created, renamed, and
+removed in English, and the Worker refuses anything else (`packages/core/src/languageLines.ts`,
+`globals/plan.ts`). What is left for a translation is work in this queue (`parity.ts`). A tooltip that
+still uses a global or line English removed or renamed, or misses one that English added, is outdated
+with the reason `lines` and names it ("English no longer uses #Burn"). Where the removal is published
+and the age rule runs, it adds the days left. A rename is named as one only when the published
+English had the same words under the old name. An import that English itself still has is
+not listed here: it is broken in English first. Globals that a language misses or has fallen behind with have rows of
+their own, first in the list, and open on the global's page.
+
 Outdated rows also show the English words added plus removed since the translation's source
 revision (a replacement counts twice). Only visible rows load history, after a short scroll
 debounce, with two worker jobs at most; leaving view cancels them. History parsing and the exact
@@ -57,7 +67,15 @@ In translate mode one line above the editor says when the open translation needs
 (`TranslationBanner`, `pendingState.ts`): behind English, with the changed words once counted, or
 published in English. It judges the draft as it would be saved (the save's own stamping, then the
 rule above), so it goes while typing and comes back on Discard or undo. The line keeps its height
-without a banner and holds "Start from English" while the translation is empty.
+without a banner and holds "Start from English" while the translation is empty. For shared lines it
+says the same as the queue, and "Show" leads to the place in the text (a list when there are several).
+It never edits the text: only the translator knows what the sentence needs. When the last use is
+gone, the next publish ends the pending removal by itself.
+
+A global's page has the same banner with the same "Still correct" and Undo. The mark is the draft's
+`translationRevisions`, as for a tooltip, and goes with the save. The Worker takes it only from
+someone who may edit that language, and only for the English that is saved: if English changed after
+the page was opened, the save is refused, the data is loaded again, and the banner asks again.
 
 On a non-English tooltip, outdated translations show English changes in the Source panel. A
 single toggle switches to current English and remembers the choice locally. Translators do not

@@ -24,7 +24,7 @@ import { useSaveNotice } from './notice';
 import { openDraftSaveReview } from './openReview';
 import { permissionError } from './pipeline';
 import { startSaveRecovery } from './recovery';
-import { autoMessage, saveGroups, tooltipName } from './saveGroups';
+import { autoMessage, refusalPrefix, saveGroups, tooltipName } from './saveGroups';
 import { useSaveState } from './state';
 import { validateChanges } from './validation';
 
@@ -194,7 +194,7 @@ describe('validation sees the whole save', () => {
       .toContain('still used by "Perk" (123)');
   });
 
-  it('counts only the language that loses the text, with the translation age rule', () => {
+  it('counts only English uses with the translation age rule, and never lets one translation go', () => {
     const only = (text: string, de: string) => ({
       ...tooltip(123, text),
       text: { en: cell(text), de: { ...cell(de), sourceUpdatedAt: cell('').updatedAt } },
@@ -205,24 +205,15 @@ describe('validation sees the whole save', () => {
     const messages = (change: Change) => errors([change]).map(({ message }) => message);
 
     data.bundle.tooltips[123] = only('Plain.', 'Mit #Damage.');
-    // The older rule: any language holds the removal back, and none the removal of its own text.
+    const kept = ['Damage: only English can remove a global. Keep a text for de.'];
+    // The older rule: any language holds the removal back.
     expect(messages(removed)).toHaveLength(1);
-    expect(messages(german)).toEqual([]);
+    expect(messages(german)).toEqual(kept);
     setTranslationAge(true);
     expect(messages(removed)).toEqual([]);
-    expect(messages(german)).toEqual([
-      'Damage is still used in German by "Perk" (123). Change them in this save, or keep the global.',
-    ]);
+    expect(messages(german)).toEqual(kept);
     data.bundle.tooltips[123] = only('Deals #Damage more.', 'Text.');
     expect(messages(removed)).toHaveLength(1);
-    expect(messages(german)).toEqual([]);
-    // A translation that is too old is out in English, so it uses nothing.
-    const old = only('Plain.', 'Mit #Damage.');
-    old.text.en.updatedAt = '2026-01-02T00:00:00.000Z';
-    old.text.de.sourceUpdatedAt = '2026-01-01T00:00:00.000Z';
-    data.bundle.tooltips[123] = old;
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-01-01T00:00:00Z') });
-    expect(messages(german)).toEqual([]);
   });
 
   it('says that English removed an import, with the translation age rule', () => {
@@ -390,6 +381,8 @@ it('lists globals in the Save popover as one group with the same kind of rows', 
   ]);
   const nameOf = (key: number | string) =>
     tooltipName(key, data, changes.find((change) => change.global === key));
+  expect(refusalPrefix('Damage', 'Damage (de): English changed.')).toBe('');
+  expect(refusalPrefix('Damage', 'Damaged: not now.')).toBe('Damage: ');
   expect(autoMessage(groups, nameOf)).toBe('Updated 3 globals');
   expect(autoMessage(saveGroups(changes.slice(1, 2)), nameOf)).toBe('Updated global Focus');
 });
@@ -496,6 +489,44 @@ describe('one Save', () => {
       refused: damage.id,
     });
     expect(useDraftStore.getState().drafts).toEqual(drafts);
+  });
+
+  it('sends a translation marked as still correct with its global', async () => {
+    const translationRevisions = { fr: { commit: fixtureHead(1), sourceUpdatedAt: stamp } };
+    const drafts = { [damage.id]: { base: document, next: document, translationRevisions } };
+    draft(drafts);
+    const load = vi.fn();
+    const original = useDataStore.getState().load;
+    useDataStore.setState({ load });
+    try {
+      openDraftSaveReview();
+      const [change] = useSaveState.getState().review!.changes;
+      expect(saveGroups([change!])[0]!.rows).toMatchObject([
+        { lang: 'fr', word: 'Marked as still correct' },
+      ]);
+      expect(permissionError([change!], user('translator', ['fr']))).toBeNull();
+      expect(permissionError([change!], user('translator', ['de']))).toContain('cannot edit French');
+      expect(permissionError([change!], user('editor'))).toContain('cannot edit French');
+
+      // English changed meanwhile: refused, the draft stays, and the new English is loaded.
+      serve(() =>
+        Response.json(
+          { error: 'Damage (fr): English changed.', details: { global: damage.id } },
+          { status: 422 },
+        ),
+      );
+      expect(await save()).toMatchObject({ kind: 'failed', refused: damage.id });
+      expect(calls[0]!.body).toMatchObject({ globals: [{ id: damage.id, translationRevisions }] });
+      expect(useDraftStore.getState().drafts).toEqual(drafts);
+      expect(load).toHaveBeenCalledExactlyOnceWith({ background: true });
+
+      useSaveState.getState().close();
+      serve(() => ({ commit, tooltips: [], globals: [damage], savedAt: Date.now() }));
+      expect(await save()).toMatchObject({ kind: 'saved' });
+      expect(useDraftStore.getState().drafts).toEqual({});
+    } finally {
+      useDataStore.setState({ load: original });
+    }
   });
 
   /** The staged route: parts, then the queue, then this outcome. */
@@ -876,6 +907,34 @@ describe('a large save whose page closed', () => {
       expect(useSaveNotice.getState().notice).toContain('1 global changed on the server meanwhile'),
     );
     expect(useConflictStore.getState().sessions[damage.id]!.rows).toEqual({ custom: null });
+  });
+
+  it('keeps a mark as still correct until the saved translation has it', async () => {
+    const mark = {
+      base: document,
+      next: document,
+      translationRevisions: { fr: { commit, sourceUpdatedAt: stamp } },
+    };
+    const receipt = {
+      id: 'one',
+      at: Date.now(),
+      confirmed: false,
+      tooltips: [],
+      submitted: { [damage.id]: mark },
+    } as SaveReceipt;
+    vi.stubGlobal('indexedDB', {});
+    read.mockResolvedValue([receipt]);
+    useDraftStore.setState({ drafts: { [damage.id]: mark } });
+    stop = startSaveRecovery();
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    await new Promise((done) => setTimeout(done));
+    expect(useDraftStore.getState().drafts[damage.id]).toEqual(mark);
+    const landed = structuredClone(damage);
+    landed.definitions.fr!.sourceUpdatedAt = stamp;
+    useDataStore.setState({
+      data: { ...data, bundle: { ...data.bundle, globals: { entries: [landed, title] } as never } },
+    });
+    await vi.waitFor(() => expect(useDraftStore.getState().drafts).toEqual({}));
   });
 
   it('clears the draft once the save landed', async () => {

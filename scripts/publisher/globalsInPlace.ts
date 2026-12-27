@@ -596,12 +596,32 @@ function sourceIdentity(entry: GlobalRecord | undefined) {
   };
 }
 
+/**
+ * The languages marked as still correct since the last publish: the same text, checked against a
+ * newer English. What is out has to learn that, or it would turn English at the old date.
+ */
+function confirmedLanguages(published: GlobalRecord | undefined, saved: GlobalRecord): Lang[] {
+  if (!published || published.tombstone || saved.tombstone) return [];
+  return languages.filter((lang) => {
+    const before = published.definitions[lang];
+    const after = saved.definitions[lang];
+    return (
+      lang !== 'en' &&
+      !!before?.sourceUpdatedAt &&
+      !!after?.sourceUpdatedAt &&
+      before.body === after.body &&
+      Date.parse(before.sourceUpdatedAt) < Date.parse(after.sourceUpdatedAt)
+    );
+  });
+}
+
 function pendingEntries(published: GlobalStore, saved: GlobalStore) {
   const renames = renamesOf(published, saved.entries);
   const normalized = rewriteEntries(published.entries, renames);
   return saved.entries.filter((entry) => {
     const old = published.entries.find(({ id }) => id === entry.id);
     if (old && old.name !== entry.name && !old.tombstone && !entry.tombstone) return true;
+    if (confirmedLanguages(normalized.find(({ id }) => id === entry.id), entry).length) return true;
     return (
       stableStringify(sourceIdentity(normalized.find(({ id }) => id === entry.id))) !==
       stableStringify(sourceIdentity(entry))
@@ -1870,6 +1890,7 @@ export function bundleInPlaceReview(
     } catch (error) {
       refusal = refusalMessage(error);
     }
+    const confirmed = confirmedLanguages(previous, entry);
     const cell = (value: GlobalRecord | undefined, lang: Lang) =>
       value?.tombstone ? null : (value?.definitions[lang]?.body ?? null);
     return {
@@ -1901,6 +1922,7 @@ export function bundleInPlaceReview(
             (scope ? before !== null : usable(previous, lang));
           const afterAvailable = !entry.tombstone && usable(entry, lang);
           return before !== after ||
+            confirmed.includes(lang) ||
             beforeAvailable !== afterAvailable ||
             (previous?.name !== entry.name && (before !== null || after !== null))
             ? [

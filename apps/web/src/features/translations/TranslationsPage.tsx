@@ -37,6 +37,7 @@ import {
   categoryOptions,
   countRows,
   filterRows,
+  globalsCategory,
   parseStateFilter,
   translationIndex,
   type Coverage,
@@ -383,7 +384,7 @@ function ProgressSide({
         <div className={styles.progressHead}>
           <strong>Languages</strong>
           <span className={styles.progressNote}>
-            {count.format(index.translatable.length)} tooltips each
+            {count.format(index.translatable.length)} texts each
           </span>
           <p>Pick a language to see its categories.</p>
         </div>
@@ -417,7 +418,12 @@ function ProgressSide({
     );
   const total = index.coverage(language);
   const groups = new Map<string, { id: string; label: string }[]>();
-  for (const entry of index.categories) {
+  // Globals come first in the list, but here they stay in the finder's last group, Other.
+  const railed = [
+    ...index.categories.filter(({ id }) => id !== globalsCategory.id),
+    ...index.categories.filter(({ id }) => id === globalsCategory.id),
+  ];
+  for (const entry of railed) {
     const group = categoryDisplay(entry.id).group;
     groups.set(group, [...(groups.get(group) ?? []), entry]);
   }
@@ -924,7 +930,7 @@ export function TranslationsPage() {
               onVisible={onVisible}
               secondary={category ? null : undefined}
               extra={(row) =>
-                row.state === 'outdated' ? (
+                row.state === 'outdated' && !row.global ? (
                   <ChangeCount
                     value={sizes.get(row.key)}
                     identity={row.key}

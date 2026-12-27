@@ -12,7 +12,10 @@ export function translationItem(row: QueueRow, data: EditorData): QueueItem {
     hash: row.hash,
     lang: row.language,
     name: row.name,
-    detail: { path: entryPath(row, canonicalHash(row.hash, data)) } satisfies TranslationDetail,
+    detail: {
+      path: entryPath(row, canonicalHash(row.hash, data)),
+      ...(row.global && { global: row.global }),
+    } satisfies TranslationDetail,
   };
 }
 

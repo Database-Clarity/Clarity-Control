@@ -396,6 +396,27 @@ describe('upload rollback', () => {
     );
   });
 
+  it('leaves out a text whose exported lines English no longer has, and says why', async () => {
+    const line = 'Alt\nexport Info (\nZeile\n)';
+    const old = { de: entry(line, '2026-10-02T00:00:00Z', 'dan', '2026-10-01T00:00:00Z') };
+    fixture.moveData({ 'tooltips/123.json': perk(123, old), 'tooltips/125.json': perk(125, {}) });
+    const neu = entry('Neu', '2026-10-06T00:00:00Z', 'gail', '2026-10-05T00:00:00Z');
+    fixture.moveData(
+      { 'tooltips/123.json': perk(123, { de: neu }), 'tooltips/125.json': perk(125, { de: neu }) },
+      'Translate\n\nClarity-Changed: 123=de;125=de',
+    );
+    const body = await (await apply(5, 'de', fixture.dataHead)).json();
+    expect(body.reverted).toEqual([125]);
+    expect(body.skipped).toEqual([
+      {
+        hash: 123,
+        reason: 'english',
+        detail: expect.stringContaining('Tooltip 123 (de): English has no exported line Info'),
+      },
+    ]);
+    expect(head(123).text.de!.text).toBe('Neu');
+  });
+
   it('keeps every state in history', async () => {
     await apply(5);
     const version = await (await as(5, `/history/123?commit=${upload}`)).json();

@@ -118,7 +118,6 @@ describe('planning one global', () => {
     ['edit English', edited(record(), body('new')), record(), ['trial', 'editor', 'maintainer']],
     ['edit German', edited(record(), body('neu', 'de')), record(), ['translator', 'maintainer']],
     ['edit French', edited(record(), body('neuf', 'fr')), record(), ['maintainer']],
-    ['remove German', edited(record(), without('de')), record(), ['translator', 'maintainer']],
     ['rename', edited(record(), named('Other')), record(), ['editor', 'maintainer']],
     ['remove English', edited(record(), without('en')), record(), ['maintainer']],
     ['remove', edited(record(), removed), record(), ['maintainer']],
@@ -133,6 +132,90 @@ describe('planning one global', () => {
       if ((roles as readonly string[]).includes(role)) expect(run).not.toThrow();
       else expect(run).toThrow('Permission denied');
     }
+  });
+
+  it('comes and goes in English only', () => {
+    expect(() => landed(edited(record(), without('de')))).toThrow(
+      'Damage: only English can remove a global. Keep a text for de',
+    );
+    const german = created('New');
+    german.next.text = { de: german.next.text.en! };
+    expect(() => landed(german, null)).toThrow(
+      'New: a global is created in English. Write the English text first',
+    );
+    // German text left without English can still be edited, but no other language joins it.
+    const left = record();
+    delete left.definitions.en;
+    expect(landed(edited(left, body('neu', 'de')), left).langs).toEqual(['de']);
+    expect(() => landed(edited(left, body('neuf', 'fr')), left)).toThrow('Write the English text');
+    expect(landed(edited(record(), body('neuf', 'fr'))).langs).toEqual(['fr']);
+  });
+
+  describe('a translation marked as still correct', () => {
+    const newer = '2026-10-20T00:00:00Z';
+    const outdated = () => {
+      const stored = record();
+      stored.definitions.en = { body: 'newer', revision: 'r9', updatedAt: newer, updatedBy: 'bob' };
+      return stored;
+    };
+    const mark = (stored = outdated(), source = newer): GlobalChange => ({
+      ...edited(stored, () => {}),
+      translationRevisions: { de: { commit: 'a'.repeat(40), sourceUpdatedAt: source } },
+    });
+    const german: Access = { role: 'translator', login: 'dora', languages: ['de'] };
+
+    it('keeps its text and belongs to the saved English', () => {
+      const stored = outdated();
+      const result = landed(mark(), stored, german);
+      expect(result).toMatchObject({ langs: ['de'], changed: true, structural: false });
+      expect(result.entry.definitions).toEqual({
+        en: stored.definitions.en,
+        de: {
+          body: 'alt',
+          revision: 'r2',
+          updatedAt: at,
+          updatedBy: 'dora',
+          sourceRevision: 'r9',
+          sourceUpdatedAt: newer,
+        },
+      });
+      // Sent again after a lost reply.
+      expect(landed(mark(), result.entry, german)).toMatchObject({ changed: false });
+    });
+
+    it('is refused without the language, and for English that is not the saved one', () => {
+      for (const access of [
+        { role: 'translator', login: 'me', languages: ['fr'] },
+        { role: 'editor', login: 'me' },
+        { role: 'trial', login: 'me' },
+      ] as Access[])
+        expect(() => landed(mark(), outdated(), access)).toThrow('languages you can edit');
+      const changed = outdated();
+      changed.definitions.en!.updatedAt = '2026-10-25T00:00:00Z';
+      for (const [change, stored] of [
+        [mark(), changed],
+        [mark(outdated(), stamp), outdated()],
+        [mark(outdated(), '2027-01-01T00:00:00Z'), outdated()],
+      ] as const)
+        expect(() => landed(change, stored, german)).toThrow('English changed after you opened it');
+    });
+
+    it('is refused when the translation is another one, or for a restore', () => {
+      const stored = outdated();
+      stored.definitions.de!.body = 'anders';
+      expect(() => landed(mark(), stored, german)).toThrow('the translation changed after');
+      const both = mark();
+      body('neu', 'de')(both.next);
+      expect(() => landed(both, outdated(), german)).toThrow('the translation changed after');
+      const missing = mark();
+      missing.translationRevisions = { fr: missing.translationRevisions!.de };
+      expect(() => landed(missing, outdated())).toThrow('the translation changed after');
+      const restore = mark();
+      restore.translationRevisions!.de!.restore = true;
+      expect(() => landed(restore, outdated(), german)).toThrow('invalid translation revision');
+      const fresh = { ...mark(), base: null };
+      expect(() => landed(fresh, null)).not.toThrow();
+    });
   });
 
   it('conflicts on the same language, a removed global, and an ID already taken', () => {

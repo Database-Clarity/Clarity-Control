@@ -12,7 +12,8 @@ import {
 } from './savedSources';
 import { loadWorklist } from './worklists';
 import { type CompendiumData, type Lang, type Tooltip } from '@clarity/core';
-import { translationStateOf } from '../../services/translationAge';
+import { parityStateOf } from '../translations/parity';
+import { translatableGlobals } from '../translations/queue';
 import type { User } from '../../services/api';
 import type { Drafts } from '../../services/draftStorage';
 import type { EditorData } from '../../stores/data';
@@ -241,6 +242,8 @@ export interface TranslationsRestore {
 /** Where a row opens (an override opens on its base's page), kept with the item. */
 export interface TranslationDetail {
   path: string;
+  /** The row is this global, not a tooltip. */
+  global?: string;
   batchId?: string;
 }
 
@@ -254,8 +257,11 @@ const translations: QueueSource = {
     return (item) => {
       let answer = answers.get(item.key);
       if (answer === undefined) {
-        const tooltip = data.bundle.tooltips[item.hash];
-        answer = !tooltip || translationStateOf(tooltip, item.lang!).state === 'current';
+        const global = (item.detail as TranslationDetail | undefined)?.global;
+        const tooltip = global
+          ? translatableGlobals(data).get(global)
+          : data.bundle.tooltips[item.hash];
+        answer = !tooltip || parityStateOf(tooltip, item.lang!, data).state === 'current';
         answers.set(item.key, answer);
       }
       return answer;

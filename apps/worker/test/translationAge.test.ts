@@ -213,6 +213,48 @@ describe('when English changed', () => {
   });
 });
 
+describe('exported lines', () => {
+  const line = (name: string, words = 'Line') => `Text.\nexport ${name} (\n${words}\n)`;
+
+  it.each([false, true])('come and go in English only (age rule %s)', async (on) => {
+    const base = doc(line('Info'), line('Info', 'Zeile'));
+    f.moveData({ [globalsInPlacePath]: fence(on), 'tooltips/123.json': base });
+    const head = f.dataHead;
+    for (const [body, message] of [
+      ['Nur Text.', 'English still has the exported line Info. Keep "export Info"'],
+      [line('Auskunft', 'Zeile'), 'English has no exported line Auskunft'],
+      [`${line('Info', 'Zeile')}\nexport Mehr (\nx\n)`, 'English has no exported line Mehr'],
+    ] as const)
+      expect(await save(base, edited(base, 'de', body))).toMatchObject({
+        status: 422,
+        body: { error: expect.stringContaining(`Tooltip 123 (de): ${message}`), details: { hash: 123 } },
+      });
+    expect(f.dataHead).toBe(head);
+    expect((await save(base, edited(base, 'de', line('Info', 'Andere Zeile')))).status).toBe(200);
+    // English gives the line a new name; the translation follows in a later save.
+    const german = stored();
+    expect((await save(german, edited(german, 'en', line('Detail')))).status).toBe(200);
+    const behind = stored();
+    expect(behind.text.de!.text).toBe(line('Info', 'Andere Zeile'));
+    // Left as it was, the old line does not stand in the way of another edit.
+    expect(
+      (await save(behind, edited(behind, 'de', line('Info', 'Dritte Zeile')))).status,
+    ).toBe(200);
+    const last = stored();
+    expect((await save(last, edited(last, 'de', line('Detail', 'Zeile')))).status).toBe(200);
+  });
+
+  it('are compared with the saved English, not with the one the translator had open', async () => {
+    const seen = doc(line('Info'), 'Text.');
+    const head = edited(seen, 'en', line('Detail'), iso(now - 1000));
+    f.moveData({ [globalsInPlacePath]: fence(false), 'tooltips/123.json': head });
+    expect((await save(seen, edited(seen, 'de', line('Info', 'Zeile')))).body.error).toContain(
+      'English has no exported line Info',
+    );
+    expect((await save(seen, edited(seen, 'de', line('Detail', 'Zeile')))).status).toBe(200);
+  });
+});
+
 describe('a new use of a removed line', () => {
   const start = (documents: Tooltip[], lines = [line, shared]) =>
     f.moveData({

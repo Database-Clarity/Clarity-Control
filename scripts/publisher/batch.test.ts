@@ -2248,5 +2248,15 @@ describe('translation age in a scheduled publish', () => {
       { kind: 'tooltip', hash: 123, name: 'Info', removedAt: iso(f.clock.now), kept: { de: 'Zeile' } },
     ]);
     expect(german(f, 124)).toBe('Leser\nimport Info from 123');
+
+    // The last use goes: the next publish of that tooltip ends the removal, with no other step.
+    f.change(D, {
+      'tooltips/124.json': { ...reader, text: { ...reader.text, de: { ...reader.text.de!, text: 'Leser' } } },
+    });
+    await f.push(PUSH2, [124]);
+    await f.pub.run();
+    assertPublished(f);
+    expect(f.read<{ lines: unknown[] }>('live/removed-lines.json')!.lines).toEqual([]);
+    expect(german(f, 124)).toBe('Leser');
   });
 });

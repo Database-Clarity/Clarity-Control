@@ -15,9 +15,10 @@ export function availableLanguages(user: User | null | undefined): Lang[] {
  * the override there (`variant`), instead of redirecting to the base's text.
  */
 export function entryPath(
-  entry: Pick<TranslationQueueEntry, 'language'> & { hash: number },
+  entry: Pick<TranslationQueueEntry, 'language'> & { hash: number; global?: string },
   canonical = entry.hash,
 ): string {
+  if (entry.global) return `/globals/${entry.global}?lang=${entry.language}`;
   const variant = canonical === entry.hash ? '' : `&variant=${entry.hash}`;
   return `/t/${canonical}?lang=${entry.language}${variant}`;
 }

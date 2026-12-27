@@ -897,6 +897,40 @@ describe('in-place shared text publication', () => {
     expect('editor' in localized && localized.editor.de).toEqual({ main: '80', secondary: '80' });
   });
 
+  it('publishes a shared translation that was only marked as still correct', async () => {
+    const f = await inPlaceFixture();
+    f.entry.definitions.de!.sourceUpdatedAt = '2026-05-20T00:00:00Z';
+    f.change({ [f.entryPath]: f.entry });
+    await f.request([], A, selection(pending(f).find(({ name }) => name === 'Beta')!));
+    await f.pub.run(false);
+    const waiting = () => pending(f).filter(({ id }) => id === f.entry.id);
+    expect(waiting()).toEqual([]);
+    const before = live(f);
+    f.entry.definitions.de!.sourceUpdatedAt = f.entry.definitions.en!.updatedAt;
+    f.change({ [f.entryPath]: f.entry });
+    const [row] = waiting();
+    expect(row).toMatchObject({
+      name: 'Beta',
+      change: 'changed',
+      languages: { de: { before: '80', after: '80' } },
+    });
+    expect(row.refusal).toBeUndefined();
+    const marked = A.replace(/1$/, '2');
+    await f.request([], marked, selection(row));
+    await f.pub.run(false);
+    expect(f.read(paths(marked).log).result).toMatchObject({
+      status: 'unchanged',
+      globals: [f.entry.id],
+    });
+    // No text changes; what is out now knows the English it was checked against.
+    expect(live(f).perks).toEqual(before.perks);
+    const { store } = f.read(`globals/live/${f.options.liveBranch}.json`);
+    expect(
+      store.entries.find(({ id }: { id: string }) => id === f.entry.id).definitions.de,
+    ).toMatchObject({ body: '80', sourceUpdatedAt: '2026-06-01T00:00:00Z' });
+    expect(waiting()).toEqual([]);
+  });
+
   it('removes a cleared tooltip that a shared text in the same part would refill', async () => {
     const f = await inPlaceFixture();
     const published = f.read('live/tooltips/141.json') as Tooltip;
@@ -1919,7 +1953,7 @@ describe('in-place shared text publication', () => {
     expect(live(f).perks[141]).toBeUndefined();
   });
 
-  it('lets authorized translators withdraw and restore only their own translations', async () => {
+  it('publishes a translation withdrawn before only English could, and its return', async () => {
     const f = await inPlaceFixture();
     const original = f.published.entries.find(({ id }) => id === f.entry.id)!;
     const translator: Access = { role: 'translator', login: 'translator', languages: ['de'] };
@@ -1940,7 +1974,15 @@ describe('in-place shared text publication', () => {
         'Permission denied',
       );
     f.change({ [f.entryPath]: original });
-    expect(await saveGlobal(f, original.id, remove('de'), translator)).toBe('direct');
+    await expect(saveGlobal(f, original.id, remove('de'), translator)).rejects.toThrow(
+      'only English can remove a global',
+    );
+    const withdrawn = () => {
+      const entry = structuredClone(f.read(f.entryPath)) as typeof original;
+      delete entry.definitions.de;
+      f.change({ [f.entryPath]: entry });
+    };
+    withdrawn();
     expect(live(f)).toEqual(before);
     expect(pending(f).find(({ id }) => id === original.id)?.languages.de?.after).toBeNull();
     const translation = body(original.definitions.de!.body, 'de');
@@ -1948,7 +1990,7 @@ describe('in-place shared text publication', () => {
     expect(await saveGlobal(f, original.id, translation, translator)).toBe('direct');
     expect(pending(f).find(({ id }) => id === original.id)).toBeUndefined();
 
-    expect(await saveGlobal(f, original.id, remove('de'), translator)).toBe('direct');
+    withdrawn();
     await f.request([], A, selection(pending(f).find(({ id }) => id === original.id)!));
     await f.pub.run();
     expect(live(f).perks[141]).toMatchObject({
@@ -2390,16 +2432,11 @@ describe('a staged save with the translation age rule', () => {
     );
   });
 
-  it('refuses a removed translation while that language still uses it', async () => {
-    const f = await setup();
+  it.each([true, false])('refuses to remove only a translation (rule %s)', async (on) => {
+    const f = await setup(on);
     await expect(saveGlobal(f, f.entry.id, german)).rejects.toThrow(
-      'Tooltip 141 still uses Beta in de.',
+      'Beta: only English can remove a global. Keep a text for de',
     );
-    f.change({ 'tooltips/141.json': tooltip(141, 'Plain #Beta') });
-    expect(await saveGlobal(f, f.entry.id, german)).toBe('staged');
-    // The older rule: tooltips that use it show English.
-    const older = await setup(false);
-    expect(await saveGlobal(older, older.entry.id, german)).toBe('direct');
   });
 
   it('refuses a new use of a removed line in a shared text', async () => {

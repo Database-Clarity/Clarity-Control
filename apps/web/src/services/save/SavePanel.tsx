@@ -63,7 +63,7 @@ import {
 } from './openReview';
 import { changedSources, linksCompendium, sourceKey, type ChangedSource } from './compendiumSource';
 import { SaveSummary, type RowState } from './SaveSummary';
-import { autoMessage, blocksOrClears, saveGroups, tooltipName } from './saveGroups';
+import { autoMessage, blocksOrClears, refusalPrefix, saveGroups, tooltipName } from './saveGroups';
 import type { Destination } from '../../features/review/batches/saveDestination';
 import {
   archiveConfirmedProposals,
@@ -760,11 +760,14 @@ function SaveSession({
         const name =
           result.refused === undefined
             ? ''
-            : `${tooltipName(
-                result.refused,
-                data,
-                changes.find((change) => changeKey(change) === result.refused),
-              )}: `;
+            : refusalPrefix(
+                tooltipName(
+                  result.refused,
+                  data,
+                  changes.find((change) => changeKey(change) === result.refused),
+                ),
+                result.error,
+              );
         // "The server had a problem. Nothing was confirmed as saved. Try again in a minute."
         const [problem, wait] = `${result.error}.`.split(` ${tryAgain}`);
         const next = wait === undefined ? 'Retry when ready.' : tryAgain;

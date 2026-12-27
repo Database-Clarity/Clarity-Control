@@ -10,9 +10,11 @@ import {
   globalAggregateHash,
   globalAggregateKind,
   legacyEnhancedArrowGlobalId,
+  type GlobalDefinition,
   type GlobalRecord,
 } from '../../../../packages/core/src/globals/model.js';
 import { globalTextIssue } from '../../../../packages/core/src/globals/inPlace.js';
+import { globalKeepsTranslation, globalNeedsEnglish } from '../../../../packages/core/src/languageLines.js';
 import { newLineUses } from '../../../../packages/core/src/lineReaders.js';
 import { isMarkupOnly } from '../../../../packages/core/src/markup/braces.js';
 import type { RemovedLine } from '../../../../packages/core/src/removedLines.js';
@@ -55,7 +57,7 @@ function refuse(issue: string | undefined) {
 }
 
 /** What the person did to the global they had open, against their role. */
-function authorize(access: Access, { base, next }: GlobalChange) {
+function authorize(access: Access, { base, next, translationRevisions }: GlobalChange) {
   const allowed = (roles: Access['role'][]) => {
     if (!roles.includes(access.role)) throw new HttpError(403, 'Permission denied');
   };
@@ -65,6 +67,56 @@ function authorize(access: Access, { base, next }: GlobalChange) {
   for (const lang of languages)
     if (textOf(base, lang) !== textOf(next, lang) && !canEditLanguage(access, lang))
       throw new HttpError(403, 'Permission denied');
+  for (const lang of confirmedLanguages(translationRevisions))
+    if (!canEditLanguage(access, lang))
+      throw new HttpError(403, 'You may confirm only languages you can edit');
+}
+
+const confirmedLanguages = (revisions: GlobalChange['translationRevisions']) =>
+  languages.filter((lang) => lang !== 'en' && revisions?.[lang]);
+
+/**
+ * "Still correct": the translation keeps its text and counts as checked against the English its
+ * reader had open, which has to be the saved one. Nothing here is taken from the request but that
+ * claim. Undefined: a later save already covers this English (or this one landed before).
+ */
+function confirmTranslation(
+  { base, translationRevisions }: GlobalChange,
+  stored: GlobalRecord,
+  merged: Tooltip,
+  lang: Exclude<Lang, 'en'>,
+  stamp: { revision: string; updatedAt: string; updatedBy: string },
+): GlobalDefinition | undefined {
+  const proof = translationRevisions![lang]!;
+  const { [lang]: definition, en: english } = stored.definitions;
+  const marked = `${stored.name} (${lang})`;
+  if (proof.restore || !base)
+    throw new HttpError(422, `${marked}: invalid translation revision`);
+  if (!english || Date.parse(proof.sourceUpdatedAt) !== Date.parse(english.updatedAt))
+    throw new HttpError(
+      422,
+      `${marked}: English changed after you opened it. Compare the translation with the new English, then mark it again`,
+    );
+  if (
+    !definition ||
+    definition.body !== textOf(base, lang) ||
+    definition.body !== textOf(merged, lang)
+  )
+    throw new HttpError(
+      422,
+      `${marked}: the translation changed after you opened it. Check it again before you mark it as still correct`,
+    );
+  if (
+    !definition.sourceUpdatedAt ||
+    Date.parse(definition.sourceUpdatedAt) >= Date.parse(english.updatedAt)
+  )
+    return undefined;
+  return {
+    ...definition,
+    ...stamp,
+    sourceRevision: english.revision,
+    sourceUpdatedAt: english.updatedAt,
+  };
 }
 
 /**
@@ -121,6 +173,14 @@ export function planGlobalChange(
   const result = base && head ? merge3(base, head, next) : { ok: true as const, merged: next };
   if (!result.ok) return conflict(result.conflicts.map(({ field }) => field));
   const { merged } = result;
+  // A global comes, goes, and gets its name in English only; another language translates its text.
+  for (const lang of languages) {
+    if (lang === 'en') continue;
+    const had = textOf(head, lang) !== undefined;
+    const has = textOf(merged, lang) !== undefined;
+    if (had && !has) refuse(globalKeepsTranslation(name, lang));
+    if (!had && has && textOf(merged, 'en') === undefined) refuse(globalNeedsEnglish(name));
+  }
   const entry: GlobalRecord = stored
     ? structuredClone(stored)
     : { version: 1, id, kind, name, revision, definitions: {}, nameHistory: [] };
@@ -180,6 +240,18 @@ export function planGlobalChange(
       // Real migration ancestry is kept; a new definition never gets any.
       ...(provenance && { provenance }),
     };
+  }
+  for (const lang of confirmedLanguages(change.translationRevisions)) {
+    const confirmed =
+      stored &&
+      confirmTranslation(change, stored, merged, lang as Exclude<Lang, 'en'>, {
+        revision,
+        updatedAt: at,
+        updatedBy: login,
+      });
+    if (!confirmed) continue;
+    entry.definitions[lang] = confirmed;
+    langs.push(lang);
   }
   const changed = !stored || renamed || langs.length > 0;
   if (changed) entry.revision = revision;

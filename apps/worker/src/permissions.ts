@@ -2,6 +2,8 @@ import {
   hasTooltipText,
   historicalCategoryKey,
   gluedNumberIssues,
+  languageLineIssues,
+  languageLineMessage,
   isMarkupOnly,
   languages,
   moveTranslationSources,
@@ -165,6 +167,30 @@ export function checkEdit(
     if (issue)
       throw new HttpError(422, 'Tooltip ' + next.hash + ' (' + language + '): ' + issue.message);
   }
+}
+
+/** Refuses what a save does to exported lines outside English (core languageLines.ts). */
+export function checkLanguageLines(
+  before: Tooltip | null,
+  after: Tooltip,
+  /** Another stored text this one may have come from: what it already had is no new change. */
+  other: Tooltip | null = before,
+): void {
+  const known = other === before ? undefined : languageLineIssues(other?.text, after.text);
+  const issue = languageLineIssues(before?.text, after.text).find(
+    (found) =>
+      !known ||
+      known.some(
+        ({ lang, name, change }) =>
+          lang === found.lang && name === found.name && change === found.change,
+      ),
+  );
+  if (issue)
+    throw new HttpError(
+      422,
+      `Tooltip ${after.hash} (${issue.lang}): ${languageLineMessage(issue)}`,
+      { hash: after.hash },
+    );
 }
 
 /**

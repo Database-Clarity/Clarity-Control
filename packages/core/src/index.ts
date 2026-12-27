@@ -29,6 +29,7 @@ export * from './globals/inPlace.js';
 export * from './globals/translationAge.js';
 export * from './removedLines.js';
 export * from './lineReaders.js';
+export * from './languageLines.js';
 export * from './globals/inPlaceReview.js';
 export * from './globalsRelease/index.js';
 export * from './status/index.js';

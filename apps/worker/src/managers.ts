@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import {
+  globalsInPlacePath,
   langSchema,
   permissionsSchema,
+  removedLinesPath,
   stableStringify,
   tooltipSchema,
   type Lang,
@@ -13,8 +15,15 @@ import { aiAccessPath, teamGrants } from '@clarity/core/aiAccess';
 import { grantFile } from './ai.js';
 import { RefRace, type GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
-import { keepsTranslationRevision, managedLanguages, type Access } from './permissions.js';
+import { loadAliases } from './catalog.js';
+import {
+  checkLanguageLines,
+  keepsTranslationRevision,
+  managedLanguages,
+  type Access,
+} from './permissions.js';
 import { saveChanges, type SaveInput } from './save.js';
+import { ageRule, refuseNewUses, savedTooltip } from './translationAge.js';
 import type { Identity } from './types.js';
 
 /**
@@ -149,7 +158,8 @@ const gitCommitSchema = z.object({
   parents: z.array(z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/) })),
 });
 const compareSchema = z.object({ status: z.string() });
-export type SkipReason = 'changed-later' | 'deleted';
+/** `english`: the old text has lines that English does not have (any more), or lacks one it has. */
+export type SkipReason = 'changed-later' | 'deleted' | 'english';
 
 /**
  * The tooltips a /save commit changed in `lang`, from its Clarity-Changed trailer. Only the final
@@ -268,7 +278,7 @@ export async function rollbackUpload(
   };
   const now = new Date().toISOString();
   const changes: SaveInput['changes'] = [];
-  const skipped: { hash: number; reason: SkipReason }[] = [];
+  const skipped: { hash: number; reason: SkipReason; detail?: string }[] = [];
   for (const [index, hash] of hashes.entries()) {
     const before = parse(files[index * 3]!, hash);
     const after = parse(files[index * 3 + 1]!, hash);
@@ -303,6 +313,26 @@ export async function rollbackUpload(
         });
       } else if (entry(next) !== entry(current)) changes.push({ hash, base: current, next });
     }
+  }
+  // Lines come and go in English only, so a text from before such a change cannot come back whole.
+  if (changes.length) {
+    const [fence, removed] = await github.files([globalsInPlacePath, removedLinesPath], head);
+    const rule = ageRule(
+      fence?.value,
+      removed?.value,
+      github.env.LIVE_BRANCH,
+      savedTooltip(github, head),
+    );
+    const aliases = rule?.lines.length ? await loadAliases(github.env, github) : {};
+    for (const change of changes.splice(0))
+      try {
+        checkLanguageLines(change.base, change.next);
+        await refuseNewUses(rule, change.base, change.next, aliases);
+        changes.push(change);
+      } catch (error) {
+        if (!(error instanceof HttpError) || error.status !== 422) throw error;
+        skipped.push({ hash: change.hash, reason: 'english', detail: error.message });
+      }
   }
   const plan = { upload: input.commit, lang, reverted: changes.map(({ hash }) => hash), skipped };
   if (!apply) return json(plan);
