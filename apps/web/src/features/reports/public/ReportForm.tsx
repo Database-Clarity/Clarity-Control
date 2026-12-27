@@ -761,7 +761,9 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         : first
           ? document.getElementById(`${formId}-${first}`)
           : null;
-      target?.focus();
+      // The phone's send bar lies over the page: scroll-margin keeps the field and its error clear.
+      target?.scrollIntoView?.({ block: 'nearest' });
+      target?.focus({ preventScroll: true });
     });
   };
 
@@ -1083,8 +1085,8 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         ? 'Tap a line, then a word to narrow it. Up to 5 notes.'
         : 'Click a line, or drag over the exact words. Up to 5 notes. With a keyboard, Tab to a line and press Enter; Shift+←/→ narrows it.',
       coarse()
-        ? 'Tap the words, or select them exactly. Up to 5 notes.'
-        : 'Click the words, or drag over them exactly. Up to 5 notes. With a keyboard, Tab to the text and press Enter.',
+        ? 'Tap a line, then a word to narrow it. Up to 5 notes.'
+        : 'Click a line, or drag over the exact words. Up to 5 notes. With a keyboard, Tab to the text and press Enter.',
     ],
     [],
   );

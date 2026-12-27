@@ -134,7 +134,7 @@ describe('receipt page', () => {
       initialEntries: [{ pathname: '/report/r/r-abcdefgh', state: { ...state, ...sent } }],
     });
     await act(async () => root.render(<RouterProvider router={router} />));
-    expect(host.querySelector('h1 + p')?.textContent).toBe(line);
+    expect(host.querySelector('h1 + p')?.textContent).toBe(`${line} · r-abcdefgh`);
     expect(document.activeElement).toBe(host.querySelector('h1'));
   });
 

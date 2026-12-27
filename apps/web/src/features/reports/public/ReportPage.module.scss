@@ -171,8 +171,7 @@ $column: 44rem;
   }
 }
 
-// Doubled so the danger look wins over generic `.dialog button` rules.
-.danger.danger {
+.danger {
   @include controls.button;
   color: var(--danger);
   border-color: var(--alert-edge);
@@ -200,6 +199,10 @@ $column: 44rem;
 .textButton {
   align-self: flex-start;
   padding: 0 0.375rem;
+
+  .shotActions > & {
+    align-self: center;
+  }
 }
 
 // A text button that starts a column lines its text up with the labels and fields above it.
@@ -224,6 +227,16 @@ $column: 44rem;
   @include controls.field;
   width: 100%;
   min-width: 0;
+}
+
+// Room for the error under the field and, on a phone, the send bar (focusError).
+.input,
+.textarea,
+.select {
+  scroll-margin-block: 3rem 2.5rem;
+  @include theme.mobile {
+    scroll-margin-bottom: calc(var(--tap) + 4rem + env(safe-area-inset-bottom));
+  }
 }
 
 .textarea {
@@ -296,8 +309,9 @@ $column: 44rem;
   border-radius: 0.1875rem;
   overflow: clip;
 
+  // The light preview draws its own edge; the card already has one.
   > .tooltip {
-    outline: 0;
+    outline: 0 !important;
   }
 }
 
@@ -442,7 +456,7 @@ img.icon {
   > .tooltip {
     border: 1px solid var(--line);
     border-radius: 0.1875rem;
-    outline: 0;
+    outline: 0 !important;
   }
 }
 
@@ -515,7 +529,8 @@ img.icon {
 .badge {
   position: absolute;
   bottom: 0.85em;
-  left: -0.1em;
+  // Over the space before the marked words, so it covers neither them nor a bullet.
+  left: -0.65em;
   display: inline-flex;
   gap: 0.2em;
   font:
@@ -865,10 +880,21 @@ img.icon {
     padding: 0;
   }
 
+  // Above the form it ends where the tooltip card under it ends (see report-columns).
+  :not(.headerFinder) > & [data-feedback][data-variant='bar'] {
+    @media (min-width: 901px) {
+      width: calc(100% - 28rem);
+    }
+
+    > :last-child {
+      max-width: none;
+    }
+  }
+
   // Both controls share the phone's row; a group (a weapon, an activity) puts the field below.
   [data-feedback][data-variant='sheet'] {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-columns: minmax(7.5rem, 2fr) minmax(0, 3fr);
 
     > :nth-child(3) {
       grid-column: 1 / -1;
@@ -920,6 +946,21 @@ img.icon {
   > * {
     max-width: $column;
   }
+}
+
+.confirm {
+  display: grid;
+  gap: 0.75rem;
+
+  p {
+    margin: 0;
+  }
+}
+
+.confirmActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .signIn {

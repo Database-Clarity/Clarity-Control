@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { languageLabel } from '../../../languageLabels';
 import { myReports, type MyReport } from '../../../services/reportAccount';
-import { ReportApiError } from '../../../services/reports';
 import { useAuthStore } from '../../../stores/auth';
 import { When } from '../../../ui/When';
 import { IdentityStatus } from '../../auth/AuthStatus';
@@ -27,6 +26,7 @@ export function MyReports() {
   const [names, setNames] = useState<Record<string, string>>({});
   const [changed, setChanged] = useState<Set<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!user) return;
@@ -40,12 +40,10 @@ export function MyReports() {
       },
       (error: unknown) =>
         !controller.signal.aborted &&
-        setProblem(
-          error instanceof ReportApiError ? error.message : 'Your feedback could not load.',
-        ),
+        setProblem(error instanceof TypeError ? 'Check your connection.' : plainError(error)),
     );
     return () => controller.abort();
-  }, [user]);
+  }, [user, attempt]);
 
   useEffect(() => {
     if (!rows?.length) return;
@@ -102,7 +100,16 @@ export function MyReports() {
           </a>
         )}
       </div>
-      {problem && <InlineAlert>{plainError(problem)}</InlineAlert>}
+      {problem && (
+        <InlineAlert
+          onRetry={() => {
+            setProblem(null);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          Your feedback could not load. {problem}
+        </InlineAlert>
+      )}
       <SkeletonBoundary
         pending={!rows}
         error={!!problem}

@@ -110,7 +110,10 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
       if (!live) return;
       loadFinder().then(
         (value) => live && setCatalog(value),
-        (error: unknown) => live && setFailed(plainError(error)),
+        (error: unknown) =>
+          // A request that never reached the server has only the browser's own wording.
+          live &&
+          setFailed(error instanceof TypeError ? 'Check your connection.' : plainError(error)),
       );
     });
     return () => {

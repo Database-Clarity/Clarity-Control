@@ -11,7 +11,7 @@ import {
 } from '../../../services/reportAccount';
 import { ReportApiError } from '../../../services/reports';
 import { useAuthStore } from '../../../stores/auth';
-import { Dialog } from '../../../ui/Dialog';
+import { Popover } from '../../../ui/Popover';
 import { rememberSecret, storedSecret } from './draft';
 import type { ReceiptState } from './ReportForm';
 import { reportCatalog } from './catalogCache';
@@ -157,6 +157,8 @@ export function ReportReceipt() {
           : current,
       );
       setConfirming(false);
+      // Its button goes with the report.
+      heading.current?.focus();
     } catch (error) {
       setProblem(
         error instanceof ReportApiError ? error.message : 'Feedback could not be withdrawn.',
@@ -178,6 +180,8 @@ export function ReportReceipt() {
     lang && languageLabel(lang),
     notes > 0 && `${notes} ${notes === 1 ? 'note' : 'notes'}`,
     overall && 'Overall note',
+    // The title names it everywhere else.
+    sent && status !== 'withdrawn' && id,
   ].filter(Boolean);
   const closedNote = detail?.closed_note ?? receipt?.closed_note;
   const verdict = closedNote && closedText(closedNote);
@@ -328,9 +332,40 @@ export function ReportReceipt() {
             </Link>
           ))}
         {own && status && withdrawable(status) && (
-          <button type="button" className={styles.dangerText} onClick={() => setConfirming(true)}>
-            Withdraw…
-          </button>
+          <Popover
+            label={`Withdraw feedback ${id}`}
+            trigger="Withdraw…"
+            className={styles.dangerText}
+            align="start"
+            width={320}
+            contain
+            open={confirming}
+            onOpenChange={setConfirming}
+          >
+            {(close) => (
+              <div className={styles.confirm}>
+                <p>Its text, links, and screenshots are deleted now. This cannot be undone.</p>
+                <div className={styles.confirmActions}>
+                  <button
+                    type="button"
+                    data-autofocus
+                    className={styles.button}
+                    onClick={() => close()}
+                  >
+                    Keep it
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.danger}
+                    onClick={() => void withdraw()}
+                    disabled={withdrawing}
+                  >
+                    {withdrawing ? 'Withdrawing…' : 'Withdraw feedback'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </Popover>
         )}
       </div>
       <p className={styles.muted} hidden={!user && status === 'withdrawn'}>
@@ -351,31 +386,6 @@ export function ReportReceipt() {
         <a className={styles.button} href={feedbackUrl()}>
           Send more feedback
         </a>
-      )}
-      {confirming && (
-        <Dialog
-          title={`Withdraw feedback ${id}?`}
-          compact
-          busy={withdrawing}
-          onClose={() => setConfirming(false)}
-          footer={
-            <>
-              <button
-                type="button"
-                className={styles.danger}
-                onClick={() => void withdraw()}
-                disabled={withdrawing}
-              >
-                {withdrawing ? 'Withdrawing…' : 'Withdraw feedback'}
-              </button>
-              <button type="button" className={styles.button} onClick={() => setConfirming(false)}>
-                Keep it
-              </button>
-            </>
-          }
-        >
-          <p>Its text, links, and screenshots are deleted now. This cannot be undone.</p>
-        </Dialog>
       )}
     </div>
   );
