@@ -5,7 +5,12 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
-import { findElementTags } from '@clarity/core';
+import {
+  elementTagNames,
+  findElementTags,
+  lowerConsumerMarkup,
+  publishedMarkup,
+} from '@clarity/core';
 import {
   buildAllLegacy,
   buildLegacy,
@@ -120,6 +125,47 @@ describe('legacy files from tagged input', () => {
     );
     for (const file of a.files)
       if (file.ok) expect(decoder.decode(file.bytes)).not.toMatch(unlowered);
+  });
+});
+
+describe('a published row that keeps its tags', () => {
+  // One case per element: a tag, a typed symbol before a tag, a repeated tag, and tags inside a
+  // note, an export block, the enhanced part, and a table.
+  const rowText = (e: string) =>
+    `Gain <${e} Word One /> or <${e}/><${e} Two />, <${e} Two /><${e} Two />.
+<pve/>Applies <${e} Three />: <title note [Info] /> 10%<arrow/>20%
+title Info (
+See <${e} Four />.
+)
+export Part (
+<${e} Five />
+)
+enhanced (
+<enhanced/> Longer <${e} Six />.
+)
+< table wide >
+| <${e} Seven /> | 10%
+<$>`;
+  const base = fixtureInput().input;
+  const donor = Object.values(base.perks).find((perk) => 'editor' in perk && perk.hash > 49)!;
+  const withRow = (text: string) =>
+    ({
+      ...base,
+      perks: {
+        ...base.perks,
+        [donor.hash]: { ...donor, editor: { en: { main: text, secondary: text } } },
+      },
+    }) as LegacyInput;
+
+  test.each(elementTagNames)('%s: every legacy file is that of the lowered text', (element) => {
+    const kept = publishedMarkup(rowText(element));
+    expect(findElementTags(kept)).toHaveLength(9);
+    for (const preset of legacyPresets) {
+      const bytes = buildLegacy(withRow(kept), preset);
+      expect(sha256(bytes)).toBe(
+        sha256(buildLegacy(withRow(lowerConsumerMarkup(rowText(element))), preset)),
+      );
+    }
   });
 });
 

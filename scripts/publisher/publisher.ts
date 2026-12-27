@@ -39,6 +39,7 @@ import {
   engineSupportsEnhancedOriginVariant,
   missingEnhancedOriginEngineCapability,
   usesEnhancedOriginVariant,
+  usesElementTags,
   isNativeBaseEnhancedTestTarget,
   testNativeBaseEnhancedCapability,
   type PublishImpact,
@@ -175,6 +176,7 @@ import {
   proveRewrittenEnhancedPairOutputs,
   projectedAssociations,
   requireDormantAssociationsEngine,
+  requireElementTagsEngine,
   requireEnhancedEngine,
   sameAssociations,
   setProjectedAssociations,
@@ -365,7 +367,7 @@ export class ConsumerOutputRejected extends Error {
 }
 /** Only conversion of the merged proposal can attribute an output fault to that proposal. */
 export class ProposalOutputRejected extends ConsumerOutputRejected {}
-class MissingEnhancedOriginEngine extends ConsumerOutputRejected {}
+class MissingEngine extends ConsumerOutputRejected {}
 class ImpactCheckpointFailure extends Error {}
 /** When this run's comparison started, and the consumers compared since its last checkpoint. */
 interface UnsavedImpact {
@@ -1897,6 +1899,12 @@ export class Publisher {
     )
       requireEnhancedEngine(this.git, tree);
     if (usesEnhancedOriginVariant(perks)) this.requireEnhancedOriginEngine(tree);
+    if (usesElementTags(perks))
+      try {
+        requireElementTagsEngine(this.git, tree);
+      } catch (error) {
+        throw new MissingEngine(error instanceof Error ? error.message : String(error));
+      }
     if (
       bytes.includes('{{') &&
       Object.values(perks as LegacyInput['perks']).some(
@@ -2018,7 +2026,7 @@ export class Publisher {
         tree[exportEnginePinPath],
       )
     )
-      throw new MissingEnhancedOriginEngine(missingEnhancedOriginEngineCapability);
+      throw new MissingEngine(missingEnhancedOriginEngineCapability);
   }
 
   private verifyEnhancedOriginCandidate(receipt: Receipt, candidate: string) {
@@ -3670,7 +3678,7 @@ export class Publisher {
                 if (
                   error instanceof RefRace ||
                   error instanceof SourceAdvanced ||
-                  error instanceof MissingEnhancedOriginEngine ||
+                  error instanceof MissingEngine ||
                   error instanceof ImpactCheckpointFailure
                 )
                   throw error;
@@ -3897,9 +3905,9 @@ export class Publisher {
         proposalRejected: true,
       };
     }
-    // Fail closed: exportLegacy lowers element-tagged text to today's `<solar/>Scorch`, and
-    // `#{d}` and `<enhanced/>` to `#d` and `#e`. An export that still holds a tagged span, a
-    // preview marker, `#{`, or `<enhanced/>` would make apps drop text or print the markup.
+    // Fail closed: exportLegacy keeps an element tag only when the export engine lowers it to
+    // today's `<solar/>Scorch`, and lowers `#{d}`. An export that holds a tag the engine cannot
+    // lower, a preview marker, or `#{` would make apps drop text or print the markup.
     const unlowered = unloweredEntry(exported);
     if (unlowered !== undefined)
       return {

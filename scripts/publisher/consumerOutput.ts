@@ -5,12 +5,15 @@ import {
   type Association,
   type AssociationInput,
   engineSupportsDormantAssociations,
+  engineSupportsElementTags,
   engineSupportsEnhancedSymbol,
   exportEngineCapabilitiesPath,
   exportEnginePath,
   exportEnginePinPath,
   findElementTags,
   languages,
+  lowerConsumerMarkup,
+  missingElementTagsEngineCapability,
   missingEnhancedEngineCapability,
   sharedEnhancedEnglish,
   type EnhancedPublishPair,
@@ -315,7 +318,19 @@ export function requireDormantAssociationsEngine(repo: Pick<Repository, 'blob'>,
     throw new Error(missingDormantAssociationsEngineCapability);
 }
 
-/** Reject authored tokens the legacy consumer cannot render. */
+export function requireElementTagsEngine(repo: Pick<Repository, 'blob'>, tree: Tree): void {
+  const record = tree[exportEngineCapabilitiesPath];
+  if (
+    !engineSupportsElementTags(
+      record ? repo.blob(record) : undefined,
+      tree[exportEnginePath],
+      tree[exportEnginePinPath],
+    )
+  )
+    throw new Error(missingElementTagsEngineCapability);
+}
+
+/** Reject authored tokens the export engine cannot lower for the legacy files. */
 export function unloweredEntry(entries: Record<string, unknown>): string | undefined {
   const strings = (value: unknown): string[] =>
     typeof value === 'string'
@@ -324,7 +339,9 @@ export function unloweredEntry(entries: Record<string, unknown>): string | undef
         ? Object.values(value).flatMap(strings)
         : [];
   const unlowered = (text: string) =>
-    /[\uE000\uE001]/.test(text) || findElementTags(text).length > 0 || text.includes('#{');
+    /[\uE000\uE001]/.test(text) ||
+    findElementTags(lowerConsumerMarkup(text)).length > 0 ||
+    text.includes('#{');
   for (const [hash, entry] of Object.entries(entries))
     if (strings(entry).some(unlowered)) return hash;
   return undefined;

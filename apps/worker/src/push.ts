@@ -294,6 +294,7 @@ export async function pushLive(
         loaded.facts,
         loaded.aliases,
         selectedInactiveMoves(loaded.moves, canonicalHashes, loaded.aliases),
+        { lowerElementTags: true },
       );
     } catch (error) {
       if (Object.keys(loaded.moves).length) throw new HttpError(422, String(error));

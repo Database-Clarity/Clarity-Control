@@ -53,6 +53,7 @@ import {
   type Tooltip,
 } from '../../packages/core/src/index.js';
 import { provesInPlace, type LegacyInput } from '../../packages/export/src/index.js';
+import { lowerInput } from '../../packages/export/src/elementTags.js';
 import { variableReferences } from '../../packages/core/src/markup/braces.js';
 import { removeMarkupComments } from '../../packages/core/src/markup/comments.js';
 import { markupImports } from '../../packages/core/src/markup/prepare.js';
@@ -1014,7 +1015,9 @@ function selectedRelease(
                 testNativeBaseEnhanced,
               },
             )[doc.hash];
-            if (!isLegacyAliasStub(filled) && filled.editor[lang]?.main === cell.main) continue;
+            const main = isLegacyAliasStub(filled) ? undefined : filled.editor[lang]?.main;
+            if (main !== undefined && lowerConsumerMarkup(main) === lowerConsumerMarkup(cell.main))
+              continue;
           } catch {
             // A source that cannot be reproduced cannot establish where the LIVE title came from.
           }
@@ -1196,7 +1199,12 @@ export function refillPublishedDocuments(
     if (unlowered !== undefined)
       throw new Error(`The export of tooltip ${unlowered} still holds unlowered markup.`);
     const hashes = affected.map(({ hash }) => hash);
-    const [drift] = provesInPlace(live, expectedBefore, affectedRows(live, expectedBefore, hashes));
+    // A row published before element tags were kept holds their lowered form: the same text.
+    const [drift] = provesInPlace(
+      lowerInput(live),
+      lowerInput(expectedBefore),
+      affectedRows(live, expectedBefore, hashes),
+    );
     if (drift) throw new Error(drift.message);
     assertInPlaceDocuments(affected, publishedOptions);
     const raw = exportGlobalsProof(
