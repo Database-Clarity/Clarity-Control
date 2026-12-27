@@ -33014,7 +33014,16 @@ function span(input2, context2) {
   const names = unique(input2.classNames);
   if (!format.elementTags && names.includes("elementText")) return [{ text }];
   const tint = names.includes("elementText") ? names.find((name2) => elementTagNames.includes(name2)) : void 0;
-  if (tint) names.splice(names.indexOf(tint), 1);
+  if (tint) {
+    const [, before, words, after] = /^(\s*)([^]*?)(\s*)$/.exec(text);
+    if (before || after)
+      return [
+        { text: before },
+        ...words ? span({ ...input2, text: words }, context2) : [],
+        { text: after }
+      ];
+    names.splice(names.indexOf(tint), 1);
+  }
   for (const arrow of ["enhancedArrow", "arrow"])
     if (names.includes(arrow)) names.unshift(...names.splice(names.indexOf(arrow), 1));
   if (names.includes("link") && input2.link !== void 0) {
@@ -33547,7 +33556,7 @@ var categoryValuePrefix = `value ${categoryPath}=`;
 // packages/export/src/provesInPlace.ts
 function readerInputs(input2) {
   const legacy = expandAliases(lowerInput(input2, "legacy").perks);
-  const v2 = expandAliases(lowerInput(input2, void 0, true).perks);
+  const v2 = expandAliases(lowerInput(input2).perks);
   const globals2 = new Map(exportLanguages.map((language) => [language, globalsOf(v2, language)]));
   return { legacy, v2, globals: globals2 };
 }
@@ -34781,11 +34790,7 @@ function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions,
     if (unlowered !== void 0)
       throw new Error(`The export of tooltip ${unlowered} still holds unlowered markup.`);
     const hashes = affected.map(({ hash: hash2 }) => hash2);
-    const [drift] = provesInPlace(
-      lowerInput(live),
-      lowerInput(expectedBefore),
-      affectedRows(live, expectedBefore, hashes)
-    );
+    const [drift] = provesInPlace(live, expectedBefore, affectedRows(live, expectedBefore, hashes));
     if (drift) throw new Error(drift.message);
     assertInPlaceDocuments(affected, publishedOptions);
     const raw = exportGlobalsProof(
