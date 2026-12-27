@@ -506,6 +506,45 @@ describe('linked sources view', () => {
   });
 });
 
+describe('a file of the site that did not load', () => {
+  const failed = 'Cannot load Compendium: Importing a module script failed.';
+
+  it('is said in the queue and on the page, not left loading, and goes with the error', async () => {
+    useCompendiumStore.setState({ data: null, error: failed });
+    await mount('/compendium', true);
+    expect(host.textContent).toContain('The review queue could not be loaded.');
+    expect(host.textContent).toContain('This page could not be loaded.');
+    expect(host.textContent).not.toContain('Loading the review queue');
+    await act(async () => useCompendiumStore.setState({ error: null }));
+    expect(host.textContent).not.toContain('could not be loaded');
+  });
+
+  it('leaves no loading line when the file of the matching is the one that is missing', async () => {
+    const { copies } = useDataStore.getState();
+    useDataStore.setState({ copies: 'ready' });
+    vi.stubGlobal('Worker', class {});
+    vi.mocked(fetch).mockRejectedValue(new Error('Importing a module script failed.'));
+    try {
+      await mount('/compendium', true);
+      await act(async () => new Promise((done) => setTimeout(done, 600)));
+      expect(host.textContent).toContain('This page could not be loaded.');
+      expect(host.textContent).toContain('The review queue could not be loaded.');
+      expect(host.querySelector('article [role="status"]')).toBeNull();
+    } finally {
+      vi.stubGlobal('Worker', undefined);
+      useDataStore.setState({ copies });
+    }
+  });
+
+  it('never hides a queue that is there', async () => {
+    await mount('/compendium', true);
+    const rows = host.querySelectorAll('[id^="cq-row-"]').length;
+    expect(rows).toBeGreaterThan(0);
+    await act(async () => useCompendiumStore.setState({ error: failed }));
+    expect(host.querySelectorAll('[id^="cq-row-"]')).toHaveLength(rows);
+  });
+});
+
 describe('more actions menu', () => {
   const menu = () => bar().querySelector('details')!;
   const openMenu = async () =>

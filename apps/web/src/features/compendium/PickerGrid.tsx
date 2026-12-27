@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import type { CompendiumPosition, CompendiumSheet } from '@clarity/core';
+import { phoneQuery, useMedia } from '../../ui/useMedia';
 import { pickerGridHtml, pickerOccupancy } from './pickerGridMarkup';
 import { columnLabel } from './sourceLocation';
 import styles from './PickerGrid.module.scss';
@@ -22,7 +23,7 @@ import { useCompendiumSurface } from './sheetSurface';
 const taskBudgetMs = 6;
 /** Rows above a tall picked row that stay in view (2.5rem). */
 const peekRem = 2.5;
-/** The first paint: the target's band and at most this many bands above and below it. */
+/** The first paint: the target's band and this many bands above and below it. */
 const firstAbove = 2;
 const firstBelow = 3;
 /** The window: this many rows each side of the target (17 rows), as the old picker. */
@@ -102,11 +103,10 @@ type Window = {
 };
 
 /**
- * The picker's sheet: the whole tab, one scroller. It opens with the target row's band, fills
- * outward (below, then above) while hidden until the view is full, centres the target, then
- * reveals; bands beyond the view mount as an edge comes near. Each band is one immutable markup
- * insertion; selection, the name frame, order badges, and the cursor are attributes on the few
- * cells involved.
+ * The picker's sheet: the whole tab, one scroller. It opens with the target row's band and a few
+ * around it, centred; bands beyond the view mount as an edge comes near. Each band is one
+ * immutable markup insertion; selection, the name frame, order badges, and the cursor are
+ * attributes on the few cells involved.
  */
 export const PickerGrid = memo(function PickerGrid({
   tab,
@@ -151,7 +151,7 @@ export const PickerGrid = memo(function PickerGrid({
   const width = gutter + widths.reduce((sum, value) => sum + value, 0);
   const targetBand = bandOf(bands, target.row);
   // The opening commit mounts no band: it comes with the route into the Compendium tab, whose
-  // layout the stage's showModal forces in the same task. The fill mounts the target's band next.
+  // layout the stage's showModal forces in the same task. The fill below mounts the first ones.
   const [state, setState] = useState<Window>(() => ({
     request: target,
     tab,
@@ -183,7 +183,7 @@ export const PickerGrid = memo(function PickerGrid({
           lo: Math.max(state.lo, next.first),
           hi: Math.min(state.hi, next.last),
         }
-      : { request: target, tab, lo: targetBand, hi: targetBand, filled: false };
+      : { request: target, tab, lo: targetBand, hi: targetBand - 1, filled: false };
     setState(current);
   }
   const { lo, hi, filled } = current;
@@ -192,6 +192,7 @@ export const PickerGrid = memo(function PickerGrid({
   windowBands.current = { first: firstBand, last: lastBand };
   const [complete, setComplete] = useState(false);
   const extending = useRef<() => void>();
+  const phone = useMedia(phoneQuery);
 
   // Geometry, in scroller pixels: where an element sits in the scrolled content.
   const top = (element: Element) =>
@@ -287,77 +288,90 @@ export const PickerGrid = memo(function PickerGrid({
     setPadBelow(sumOf(to + 1, bands.length - 1));
   };
 
-  // Opening fill, hidden: the target's band and a few around it (about six rows, as the old
-  // picker's first paint), then reveal centred in one task. The rest of the view and half a view
-  // beyond it mount after that paint, in the edge effect below.
+  const centred = useRef(current.request);
+  /**
+   * Centres the request among the mounted bands from..to, with a spacer for the rows above it that
+   * still mount. Short rows below it: the view cannot scroll it to the middle before more mount, so
+   * nothing happens yet and the bands that takes are returned. At the window's end those are the
+   * ones above, so the row stands at once where it stays.
+   */
+  const place = (request: PickerTarget, from: number, to: number) => {
+    const { first, last } = windowBands.current;
+    const element = targetElement(request);
+    if (element && viewport.current!.clientHeight && !virtual.current) {
+      setPad(0);
+      const at = top(element) - top(body.current!);
+      const offset = above(element.getBoundingClientRect().height, view(), rootRem());
+      const height = body.current!.offsetHeight;
+      const missing = view() - offset - (height - at);
+      const bandsFor = (px: number) => Math.max(1, Math.ceil((px * (to - from + 1)) / height));
+      if (missing > 0 && to < last) return { hi: Math.min(last, to + bandsFor(missing)) };
+      if (height < view() && from > first)
+        return { lo: Math.max(first, from - bandsFor(view() - height)) };
+      if (from > first) setPad(Math.max(0, offset - at));
+    }
+    centred.current = request;
+    centre(request);
+    extending.current?.();
+    return undefined;
+  };
+  /** `place` outside a commit: mounts what it asks for. */
+  const settle = (request: PickerTarget) => {
+    for (;;) {
+      const next = place(request, position.current.lo, position.current.hi);
+      if (!next) return;
+      flushSync(() => setState((old) => ({ ...old, ...next })));
+    }
+  };
+
+  // Opening fill: the target's band and a few around it (about six rows, as the old picker's first
+  // paint) mount, centre, and show in one task. The rest of the view and half a view beyond it
+  // mount after that paint, in the edge effect below.
   useLayoutEffect(() => {
     if (filled) return;
     setComplete(false);
     setPad(0);
     setPadBelow(0);
     virtual.current = false;
-    let cancelled = false;
-    let mountedLo = lo,
-      mountedHi = hi;
     const request = current.request;
-    const channel = new MessageChannel();
-    const run = () => {
-      if (cancelled || !viewport.current || !body.current) return;
-      const start = performance.now();
-      const rem = rootRem();
-      for (;;) {
-        const element = targetElement(request);
-        const room = view();
-        const at = element ? top(element) - top(body.current) : 0;
-        const offset = element ? above(element.getBoundingClientRect().height, room, rem) : 0;
-        const below = body.current.offsetHeight - at;
-        const needBelow =
-          mountedHi < targetBand ||
-          (mountedHi < lastBand && below < room - offset && mountedHi - targetBand < firstBelow);
-        const needAbove =
-          mountedLo > firstBand && at < offset && targetBand - mountedLo < firstAbove;
-        if (!needBelow && !needAbove) {
-          flushSync(() =>
-            setState((old) => (old.request === request ? { ...old, filled: true } : old)),
-          );
-          if (whole) {
-            recordHeights(mountedLo);
-            setVirtualPads(mountedLo, mountedHi);
-          } else if (mountedLo > firstBand) setPad(Math.max(0, offset - at));
-          centred.current = request;
-          centre(request);
-          extending.current?.();
-          return;
-        }
-        if (needBelow) mountedHi++;
-        else mountedLo--;
-        flushSync(() =>
-          setState((old) =>
-            old.request === request ? { ...old, lo: mountedLo, hi: mountedHi } : old,
-          ),
-        );
-        if (performance.now() - start >= taskBudgetMs) break;
+    const fill = () => {
+      if (!viewport.current || !body.current) return;
+      const from = Math.max(firstBand, targetBand - firstAbove);
+      const to = Math.min(lastBand, targetBand + firstBelow);
+      flushSync(() =>
+        setState((old) =>
+          old.request === request ? { ...old, lo: from, hi: to, filled: true } : old,
+        ),
+      );
+      settle(request);
+      if (whole) {
+        // A jump's own commit may have mounted more than from..to.
+        recordHeights(position.current.lo);
+        setVirtualPads(position.current.lo, position.current.hi);
+        centre(request);
       }
-      channel.port2.postMessage(null);
     };
-    channel.port1.onmessage = run;
-    channel.port2.postMessage(null);
+    // While a desktop stage opens (its dialog is still closed here) the fill waits for the stage's
+    // first paint. A phone's few cells can still make that paint, and a jump inside the open stage
+    // has nothing to wait for.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => (timer = setTimeout(fill, 0));
+    const wait = !phone && !viewport.current!.closest('dialog')?.open;
+    const frame = wait ? requestAnimationFrame(start) : undefined;
+    if (!wait) start();
     return () => {
-      cancelled = true;
-      channel.port1.close();
-      channel.port2.close();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      clearTimeout(timer);
     };
-    // One fill per request; its own steps advance lo/hi.
+    // One fill per request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current.request, tab, filled]);
 
-  // A target already mounted: scroll to it in the commit that asked.
-  const centred = useRef(current.request);
   const shown = useRef<() => void>();
   shown.current = () => {
-    if (!hiddenCentre.current || !viewport.current?.clientHeight) return;
-    centre(centred.current);
-    extending.current?.();
+    if (!viewport.current?.clientHeight) return;
+    if (hiddenCentre.current) settle(centred.current);
+    else extending.current?.();
   };
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return;
@@ -367,17 +381,17 @@ export const PickerGrid = memo(function PickerGrid({
   }, []);
   useLayoutEffect(() => {
     if (!filled || centred.current === current.request) return;
-    centred.current = current.request;
-    // Rows above the new window were unmounted: no spacer stands in for unmounted rows any more.
-    if (lo <= firstBand || (!whole && virtual.current)) setPad(0);
+    // Rows outside the new window were unmounted: no spacer stands in for unmounted rows any more.
     if (!whole && virtual.current) {
+      setPad(0);
       setPadBelow(0);
       virtual.current = false;
     }
-    centre(current.request);
-    extending.current?.();
+    // A target already mounted: scroll to it in the commit that asked.
+    const next = place(current.request, lo, hi);
+    if (next) setState((old) => ({ ...old, ...next }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current.request, filled]);
+  }, [current.request, filled, lo, hi]);
 
   // After the reveal: keep half a view of rows mounted beyond each edge of what is shown, in
   // budgeted timer tasks, so scrolling never meets the end of what is mounted. Rows added
@@ -391,7 +405,8 @@ export const PickerGrid = memo(function PickerGrid({
     const step = () => {
       timer = undefined;
       const scroller = viewport.current;
-      if (cancelled || !scroller || !body.current) return;
+      // A closed stage has no sizes to go by, and writing its scrollTop would lose the saved one.
+      if (cancelled || !scroller?.clientHeight || !body.current) return;
       const start = performance.now();
       for (;;) {
         const { lo: from, hi: to } = position.current;
@@ -400,27 +415,26 @@ export const PickerGrid = memo(function PickerGrid({
         const bodyTop = top(body.current) + pad.current;
         const scrolled = scroller.scrollTop - bodyTop;
         const below = body.current.offsetHeight - pad.current - scrolled - room;
-        const nearBelow = to < windowBands.current.last && below < room / 2;
-        const nearAbove = from > windowBands.current.first && scrolled < room / 2;
-        // Whole tab: once the rows near the view are in, the rest of the tab follows in the
-        // same budgeted tasks (below first), so the scrollbar ends at the tab's real end.
-        const restBelow = whole && to < windowBands.current.last;
-        const restAbove = whole && from > windowBands.current.first;
-        const needBelow = nearBelow || (!nearAbove && restBelow);
-        const needAbove = nearAbove || (!needBelow && restAbove);
-        if (!nearBelow && !nearAbove) setComplete(true);
+        const needBelow = to < windowBands.current.last && below < room / 2;
+        const needAbove = from > windowBands.current.first && scrolled < room / 2;
+        setComplete(!needBelow && !needAbove);
         if (!needBelow && !needAbove) return;
-        if (nearBelow || nearAbove) setComplete(false);
-        if (needBelow)
-          flushSync(() => setState((old) => (old.filled ? { ...old, hi: to + 1 } : old)));
+        // As many bands at once as the missing height takes, by the mounted bands' average.
+        const average = (body.current.offsetHeight - pad.current) / (to - from + 1);
+        const missing = room / 2 - (needBelow ? below : scrolled);
+        const count = Math.max(1, Math.ceil(missing / (average || 1)));
+        const next = needBelow
+          ? { hi: Math.min(windowBands.current.last, to + count) }
+          : { lo: Math.max(windowBands.current.first, from - count) };
+        if (needBelow) flushSync(() => setState((old) => (old.filled ? { ...old, ...next } : old)));
         else {
           // Rows mounted above take the spacer's place first; only the rest moves the content,
           // and scrollTop follows it in the same task, so what is on screen stays still.
           const before = body.current.offsetHeight;
           const spacer = pad.current;
-          flushSync(() => setState((old) => (old.filled ? { ...old, lo: from - 1 } : old)));
+          flushSync(() => setState((old) => (old.filled ? { ...old, ...next } : old)));
           const added = body.current.offsetHeight - before;
-          const left = from - 1 > windowBands.current.first ? Math.max(0, spacer - added) : 0;
+          const left = next.lo! > windowBands.current.first ? Math.max(0, spacer - added) : 0;
           setPad(left);
           scroller.scrollTop += added - (spacer - left);
         }
@@ -433,7 +447,7 @@ export const PickerGrid = memo(function PickerGrid({
     const stepWhole = () => {
       timer = undefined;
       const scroller = viewport.current;
-      if (cancelled || !scroller || !body.current) return;
+      if (cancelled || !scroller?.clientHeight || !body.current) return;
       const start = performance.now();
       const last = bands.length - 1;
       for (;;) {
@@ -471,16 +485,20 @@ export const PickerGrid = memo(function PickerGrid({
               ? { lo: from + 1, hi: to }
               : { lo: from, hi: to - 1 };
         const contentBefore = body.current.offsetHeight - padBelow.current;
+        const padBefore = pad.current;
         const scrollBefore = scroller.scrollTop;
         flushSync(() => setState((old) => (old.filled ? { ...old, ...next } : old)));
         recordHeights(next.lo);
         setVirtualPads(next.lo, next.hi);
         // Only a change above the view moves what is on screen: follow it with scrollTop, from
         // the value before the change (at the tab's end a shrinking spacer clamps scrollTop
-        // already, and adding to the clamped value would move the view twice).
-        if (next.lo !== from)
-          scroller.scrollTop =
-            scrollBefore + body.current.offsetHeight - padBelow.current - contentBefore;
+        // already, and adding to the clamped value would move the view twice). Rows added below
+        // are such a change too: their heights correct the estimate for the spacer above.
+        const moved =
+          next.lo === from
+            ? pad.current - padBefore
+            : body.current.offsetHeight - padBelow.current - contentBefore;
+        if (moved) scroller.scrollTop = scrollBefore + moved;
         if (performance.now() - start >= taskBudgetMs) break;
       }
       timer = setTimeout(stepWhole, 0);
@@ -743,11 +761,7 @@ export const PickerGrid = memo(function PickerGrid({
       <div ref={letters} className={styles.letters} style={{ width: `${width}rem` }}>
         {lettersRow}
       </div>
-      <div
-        ref={body}
-        className={styles.body}
-        style={{ width: `${width}rem`, visibility: filled ? undefined : 'hidden' }}
-      >
+      <div ref={body} className={styles.body} style={{ width: `${width}rem` }}>
         {bands.slice(lo, hi + 1).map((band) => (
           <GridBand
             key={band.first}

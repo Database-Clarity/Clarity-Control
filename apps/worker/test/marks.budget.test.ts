@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { GitHub } from '../src/github.js';
 import { marksRoute, publicDecisions } from '../src/marks.js';
 import type { SettingsDatabase } from '../src/settings.js';
-import { config } from './fixture.js';
+import { config, stubSnapshot } from './fixture.js';
 import { settingsDb } from './settingsDb.js';
 
 afterEach(() => vi.restoreAllMocks());
@@ -58,8 +58,7 @@ it('records a local CPU proxy for reads of 1,200 and 10,000 marks, and for one w
         batch: (statements) => remote(() => binding.batch!(statements)),
       } satisfies SettingsDatabase,
     } as GitHub['env']);
-    vi.spyOn(github, 'head').mockResolvedValue('a'.repeat(40));
-    vi.spyOn(github, 'requiredFile').mockResolvedValue({ sha: 'b'.repeat(40), value: config });
+    stubSnapshot(github, config);
     const user = { id: 1, login: 'alice' };
     const call = (path: string, body?: unknown) =>
       marksRoute(

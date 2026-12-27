@@ -132,7 +132,17 @@ afterEach(async () => {
 
 describe('tooltip finder combobox', () => {
   it('opens and sizes from observer entries without forcing list geometry', async () => {
-    const callbacks = new Map<Element, ResizeObserverCallback>();
+    const callbacks = new Map<Element, Set<ResizeObserverCallback>>();
+    const report = (list: Element) => {
+      const entry = {
+        target: list,
+        contentRect: new DOMRectReadOnly(0, 0, 100, 28),
+        borderBoxSize: [],
+        contentBoxSize: [],
+        devicePixelContentBoxSize: [],
+      };
+      for (const callback of [...callbacks.get(list)!]) callback([entry], {} as ResizeObserver);
+    };
     let observed = false;
     let scrollPosition = 0;
     vi.stubGlobal(
@@ -140,9 +150,11 @@ describe('tooltip finder combobox', () => {
       class {
         constructor(private readonly callback: ResizeObserverCallback) {}
         observe(target: Element) {
-          callbacks.set(target, this.callback);
+          callbacks.set(target, (callbacks.get(target) ?? new Set()).add(this.callback));
         }
-        disconnect() {}
+        disconnect() {
+          for (const active of callbacks.values()) active.delete(this.callback);
+        }
       },
     );
     const height = vi
@@ -158,6 +170,13 @@ describe('tooltip finder combobox', () => {
         throw Error('Premature scroll geometry');
       return scrollPosition;
     });
+    // The popup's place is read before it is in the page.
+    const readPlace = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => {
+        if (!observed && host.querySelector('[role="listbox"]')) throw Error('Forced popup layout');
+        return new DOMRect(0, 0, 200, 36);
+      });
     const scrollWrite = vi
       .spyOn(Element.prototype, 'scrollTop', 'set')
       .mockImplementation((value) => {
@@ -167,42 +186,19 @@ describe('tooltip finder combobox', () => {
       await mount();
       await open();
       const list = host.querySelector<HTMLElement>('[role="listbox"]')!;
+      expect(readPlace).toHaveBeenCalled();
+      expect(list.parentElement!.style.width).toBe('480px');
       observed = true;
-      await act(async () => {
-        callbacks.get(list)!(
-          [
-            {
-              target: list,
-              contentRect: new DOMRectReadOnly(0, 0, 100, 28),
-              borderBoxSize: [],
-              contentBoxSize: [],
-              devicePixelContentBoxSize: [],
-            },
-          ],
-          {} as ResizeObserver,
-        );
-      });
+      await act(async () => report(list));
       await press('End');
-      await act(async () => {
-        callbacks.get(list)!(
-          [
-            {
-              target: list,
-              contentRect: new DOMRectReadOnly(0, 0, 100, 28),
-              borderBoxSize: [],
-              contentBoxSize: [],
-              devicePixelContentBoxSize: [],
-            },
-          ],
-          {} as ResizeObserver,
-        );
-      });
+      await act(async () => report(list));
       expect(list.scrollTop).toBe(56);
       expect(field().getAttribute('aria-activedescendant')).toBe(options().at(-1)!.id);
     } finally {
       height.mockRestore();
       scrollRead.mockRestore();
       scrollWrite.mockRestore();
+      readPlace.mockRestore();
       vi.unstubAllGlobals();
     }
   });
@@ -561,6 +557,91 @@ describe('tooltip finder combobox', () => {
       selected.mockRestore();
     }
   });
+  it('touches only the rows that come and go while scrolling, in both directions', async () => {
+    const many = {
+      ...data,
+      items: Object.fromEntries(
+        Array.from({ length: 800 }, (_, i) => [
+          1000 + i,
+          item(1000 + i, `Armor ${String(i).padStart(3, '0')}`, 'armor'),
+        ]),
+      ),
+    } as EditorData;
+    await mount('/t/1000', many);
+    await open();
+    const list = host.querySelector<HTMLElement>('[role="listbox"]')!;
+    const scrollTo = async (row: number) => {
+      list.scrollTop = row * 28;
+      await act(async () => void list.dispatchEvent(new Event('scroll')));
+    };
+    const moved = async (row: number) => {
+      const records: MutationRecord[] = [];
+      const seen = new MutationObserver((some) => void records.push(...some));
+      seen.observe(list, { childList: true, subtree: true });
+      await scrollTo(row);
+      const nodes = [...records, ...seen.takeRecords()]
+        .flatMap((record) => [...record.addedNodes, ...record.removedNodes])
+        .filter((node) => node instanceof HTMLElement && node.getAttribute('role') === 'option');
+      seen.disconnect();
+      const order = options().map((option) => Number(option.getAttribute('aria-posinset')));
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      return nodes.length;
+    };
+    await scrollTo(400);
+    // Each row that comes and each that goes.
+    expect(await moved(401)).toBe(2);
+    expect(await moved(405)).toBe(8);
+    expect(await moved(404)).toBe(2);
+    expect(await moved(400)).toBe(8);
+    expect(await moved(401)).toBe(2);
+    // Downward the elements that left come back at the end.
+    const before = new Set(options());
+    await scrollTo(405);
+    expect(options().every((option) => before.has(option))).toBe(true);
+    // A jump fills the elements it has, in place.
+    expect(await moved(700)).toBe(0);
+    expect(await moved(200)).toBe(0);
+  });
+  it('builds no row for the first letter, although the list goes back to its top', async () => {
+    // As in a browser, the list is measured after its rows are drawn.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        frame = 0;
+        constructor(private report: (entries: unknown[]) => void) {}
+        observe() {
+          this.frame = requestAnimationFrame(() =>
+            this.report([{ contentRect: { height: 416, width: 300 } }]),
+          );
+        }
+        disconnect() {
+          cancelAnimationFrame(this.frame);
+        }
+      },
+    );
+    try {
+      const many = {
+        ...data,
+        items: Object.fromEntries(
+          Array.from({ length: 800 }, (_, i) => [
+            1000 + i,
+            item(1000 + i, `Armor ${String(i).padStart(3, '0')}`, 'armor'),
+          ]),
+        ),
+      } as EditorData;
+      await mount('/t/1030', many);
+      await open();
+      await elapse(50);
+      const before = new Set(options());
+      expect(options()[0].getAttribute('aria-posinset')).not.toBe('1');
+      await type('a');
+      await elapse(50);
+      expect(options()[0].getAttribute('aria-posinset')).toBe('1');
+      expect(options().filter((option) => !before.has(option))).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('fills a large thumb destination and commits the landed row', async () => {
     const many = {
       ...data,
@@ -738,16 +819,13 @@ describe('tooltip finder combobox', () => {
     expect(route()).toBe('/t/11?lang=de');
   });
 
-  it('says why a search is empty and widens to every category on request', async () => {
+  it('shows the matches of every category when its own has none', async () => {
     await mount();
     await open();
     await type('rifle');
-    expect(options()).toHaveLength(0);
-    expect(host.textContent).toContain('No tooltips match “rifle” in Armor.');
-    const widen = [...host.querySelectorAll('button')].find(
-      (b) => b.textContent === 'Search all categories',
-    )!;
-    await act(async () => widen.click());
+    expect(host.querySelector('p')!.textContent).toBe('Nothing in Armor. From all categories:');
+    expect(host.textContent).not.toContain('Search all categories');
+    expect(picker(host, 'Category')!.dataset.value).toBe('armor');
     expect(options().map((o) => o.textContent)).toEqual([
       expect.stringContaining('Delta rifle'),
       expect.stringContaining('Epsilon rifle'),
@@ -760,12 +838,28 @@ describe('tooltip finder combobox', () => {
     expect(picker(host, 'Category')!.dataset.value).toBe('weapons');
   });
 
-  it('Enter on an empty result searches all categories instead of doing nothing', async () => {
+  it('goes back to its own category as soon as the words match there, or are gone', async () => {
+    await mount();
+    await open();
+    await type('rifle');
+    expect(options()).toHaveLength(2);
+    await type('helm');
+    expect(host.querySelector('p')).toBeNull();
+    expect(options().every((o) => o.textContent!.includes('helm'))).toBe(true);
+    await type('rifle');
+    await type('');
+    expect(host.querySelector('p')).toBeNull();
+    expect(options()).toHaveLength(3);
+    // Nothing anywhere: only then does it say so.
+    await type('zzz');
+    expect(options()).toHaveLength(0);
+    expect(host.querySelector('p')!.textContent).toBe('No tooltips match “zzz”. Clear');
+  });
+
+  it('Enter takes the marked row of a wider result', async () => {
     await mount();
     await open();
     await type('epsilon');
-    expect(options()).toHaveLength(0);
-    await press('Enter');
     expect(options()).toHaveLength(1);
     await press('Enter');
     expect(route()).toBe('/t/21?lang=de');

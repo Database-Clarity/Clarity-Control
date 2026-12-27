@@ -12,11 +12,11 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RemoteRepository } from './remote.js';
 import { tmpdir } from 'node:os';
-import { afterAll, afterEach, describe, expect, it as vitestIt, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it as vitestIt, onTestFinished, vi } from 'vitest';
 import {
   stableStringify,
   showcaseCategory,
@@ -27,6 +27,7 @@ import {
   baseEnhancedPublishMessage,
   enhancedPairPublishMessage,
   enhancedPublishPairs,
+  enhancedMarkupType,
   setBonusHoldMessage,
   publishIntentDigest,
   publishableHash,
@@ -63,11 +64,12 @@ import {
   type LegacyEntry,
 } from '../../packages/core/src/index.js';
 import { LocalRepository, RefRace, requesterCredits, type Tree } from './git.js';
-import { Publisher, paths, type Options } from './publisher.js';
+import { ConsumerOutputRejected, Publisher, paths, type Options } from './publisher.js';
 import { createRequest } from './request.js';
 import { changesPublished } from './selection.js';
 import { runPipeline } from './pipeline.js';
 import publisherConfig from '../../config/publisher.json';
+import * as converter from '../../packages/export/src/legacy.js';
 import { buildLegacy, legacyPresets, type LegacyInput } from '../../packages/export/src/legacy.js';
 import { bundleTranslations, translationRoots, translationRootsPath } from './translations.js';
 
@@ -76,6 +78,11 @@ import { bundleTranslations, translationRoots, translationRootsPath } from './tr
 vi.mock('../../config/publisher.json', () => ({ default: { enabled: false } }));
 // Configure before registering the Git subprocess tests (Windows runs exceed 20 seconds).
 vi.setConfig({ testTimeout: 300_000 });
+
+/** A test that watches another run through its own transport must not reuse an answer. */
+const lookAgain = (git: LocalRepository) => {
+  if (git instanceof RemoteRepository) git.forget();
+};
 
 export function registerPublisherContractTests(
   transport: 'simulator' | 'remote',
@@ -229,6 +236,282 @@ export function registerPublisherContractTests(
       expect(simulatedLog.includes(paths(A).log)).toBe(!badKey);
     },
   );
+
+  it.skipIf(transport !== 'remote').each(['save', 'failure', 'pins'] as const)(
+    'a publishing run copies the branches it reads, whole, and once (%s during the run)',
+    async (during) => {
+      const liveBranch = during === 'pins' ? 'converter' : 'converter-v2-test';
+      const f = await setup(liveBranch);
+      const upstream = new LocalRepository(f.upstream);
+      const liveRef = `refs/heads/${liveBranch}`;
+      const pinsRef = 'refs/heads/export-pins';
+      const runtime = '// pinned fixture publisher\n';
+      const digest = createHash('sha256').update(runtime).digest('hex');
+      const config = {
+        ...f.options,
+        repo: 'Database-Clarity/Live-Clarity-Database',
+        keyEndpoint: 'https://worker.invalid/publish/key',
+        publishWritesEnabled: true,
+        publisherDigest: digest,
+        verifierDigest: createHash('sha256').update('// verifier\n').digest('hex'),
+      };
+      f.options.repo = config.repo;
+      const land = (ref: string, files: Record<string, string>, message: string) => {
+        const head = upstream.head(ref);
+        const tree = head ? upstream.tree(head) : {};
+        for (const [path, text] of Object.entries(files)) tree[path] = upstream.writeBlob(text);
+        const next = upstream.commit(head, tree, message);
+        upstream.cas(ref, head, next);
+        return next;
+      };
+      if (during === 'pins') {
+        const engine = '// engine\n';
+        const pin = 'c'.repeat(40) + '\n';
+        land(
+          liveRef,
+          {
+            [exportEnginePinPath]: pin,
+            [exportEnginePath]: engine,
+            [exportEngineCapabilitiesPath]: encode({
+              version: 1,
+              enhancedSymbol: true,
+              engineOid: upstream.writeBlob(engine),
+              pinOid: upstream.writeBlob(pin),
+            }),
+          },
+          'Install fixture engine',
+        );
+      }
+      land(
+        D,
+        {
+          '.publisher/config.json': encode(config),
+          '.publisher/PIN': encode({
+            sourceSha: config.publisherSha,
+            sha256: digest,
+            capabilities: ['globalsRelease', 'globalsInPlaceV1'],
+          }),
+          '.publisher/publisher.mjs': runtime,
+          '.publisher/verify-publication.mjs': '// verifier\n',
+        },
+        'Install fixture publisher',
+      );
+      land('refs/heads/agents/unrelated', { file: 'not for the publisher' }, 'Unrelated branch');
+      land(pinsRef, { 'pins/latest.json': encode({}) }, 'Older pin');
+      lookAgain(f.git);
+      f.pub.bundle();
+      await f.request(A);
+      const root = mkdtempSync(join(tmpdir(), 'one-copy-'));
+      roots.push(root);
+      const checkout = join(root, 'checkout');
+      execFileSync(
+        'git',
+        ['clone', '--depth=1', '-b', 'editor-data', pathToFileURL(f.upstream).href, checkout],
+        { stdio: 'pipe' },
+      );
+      const output = join(root, 'github-output');
+      vi.stubEnv('GITHUB_TOKEN', 'fixture-token');
+      vi.stubEnv('GITHUB_OUTPUT', output);
+      vi.stubGlobal('fetch', async () =>
+        Response.json({
+          algorithm: 'Ed25519',
+          publicKey: f.options.publicKey,
+          fingerprint: f.options.keyFingerprint,
+        }),
+      );
+      let saved: string | undefined;
+      let failing = during === 'failure';
+      const copies = new Set<string>();
+      const remoteGit = RemoteRepository.prototype.remoteGit;
+      const spy = vi.spyOn(RemoteRepository.prototype, 'remoteGit').mockImplementation(function (
+        this: RemoteRepository,
+        args,
+      ) {
+        copies.add(basename(this.path));
+        const publish = args[0] === 'push' && args.includes('--atomic');
+        if (publish && failing) {
+          failing = false;
+          throw new Error('Rejected push');
+        }
+        // The bundle write after the publication: somebody saves in the same moment.
+        const bundled = args[0] === 'push' && args.at(-1)?.endsWith('editor-data-bundle');
+        const result = remoteGit.call(
+          this,
+          args.map((arg) =>
+            arg === `https://github.com/${config.repo}.git` ? pathToFileURL(f.upstream).href : arg,
+          ),
+        );
+        const landed = Object.hasOwn(upstream.tree(upstream.head(liveRef)!), paths(A).receipt);
+        if (bundled && landed && !saved) {
+          saved = land(D, { 'tooltips/456.json': encode({ ...f.tooltip, hash: 456 }) }, 'Save');
+          if (during === 'pins') {
+            const input = upstream.blob(
+              upstream.tree(upstream.head(liveRef)!)['liveDescriptions.json'],
+            );
+            land(
+              pinsRef,
+              {
+                'pins/latest.json': encode({
+                  inputSha256: createHash('sha256').update(input).digest('hex'),
+                  engine: 'c'.repeat(40),
+                  generatorSha: config.generatorSha,
+                }),
+              },
+              'The outputs were built during the run',
+            );
+          }
+        }
+        return result;
+      });
+      publisherConfig.enabled = true;
+      try {
+        const run = () => runPipeline(checkout, config, join(root, 'out'), true);
+        if (during === 'failure') {
+          await expect(run()).rejects.toThrow('Rejected push');
+          expect(upstream.tree(upstream.head(D)!)[paths(A).log]).toBeUndefined();
+          // After a failure the copy may lack what GitHub has: only then a second one is made.
+          expect([...copies]).toEqual(['initial.git', 'catch-up.git']);
+          copies.clear();
+        }
+        await run();
+        expect([...copies]).toEqual(['initial.git']);
+        lookAgain(f.git);
+        const log = f.pub.read(f.git.tree(f.git.head(D)!), paths(A).log);
+        expect(log).toMatchObject({
+          candidateCommit: upstream.head(liveRef),
+          result: { status: 'done' },
+        });
+        expect(saved).toBeDefined();
+        const bundle = upstream.tree(upstream.head('refs/heads/editor-data-bundle')!);
+        const { sourceCommit, tooltips } = JSON.parse(upstream.blob(bundle['bundle.json']));
+        expect(sourceCommit).toBe(upstream.head(D));
+        expect(tooltips).toHaveProperty('456');
+        if (during === 'pins')
+          expect(readFileSync(output, 'utf8')).toBe('production_push=false\npublication=\n');
+        const inCheckout = (...args: string[]) =>
+          execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8' }).trim();
+        expect(
+          inCheckout('for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin').split(
+            '\n',
+          ),
+        ).toEqual(
+          expect.arrayContaining(['editor-data', 'editor-data-bundle', 'export-pins', liveBranch]),
+        );
+        expect(inCheckout('for-each-ref', 'refs/remotes/origin/agents')).toBe('');
+        expect(inCheckout('rev-parse', '--is-shallow-repository')).toBe('false');
+        for (const branch of ['editor-data', liveBranch]) {
+          const seen = inCheckout('rev-parse', `refs/remotes/origin/${branch}`);
+          expect(inCheckout('rev-list', '--count', seen)).toBe(
+            upstream.git(['rev-list', '--count', seen]).trim(),
+          );
+        }
+      } finally {
+        publisherConfig.enabled = false;
+        spy.mockRestore();
+      }
+    },
+  );
+
+  describe('conversion of the old and the new live file', () => {
+    const row = (hash: number, main: string, extra: object = {}) => ({
+      hash,
+      editor: { en: { main, secondary: '' } },
+      ...extra,
+    });
+    async function withLive(rows: Record<string, object>) {
+      const f = await setup();
+      const old = f.pub.read<{ perks: object }>(
+        f.git.tree(f.git.head(L)!),
+        'liveDescriptions.json',
+      )!;
+      f.change(L, { 'liveDescriptions.json': { ...old, perks: { ...old.perks, ...rows } } });
+      const real = buildLegacy;
+      /** A fault the converter would find in one row's text. */
+      const convert = vi
+        .spyOn(converter, 'buildLegacy')
+        .mockImplementation((input, preset, options) => {
+          const left = new Set([...(options?.identical ?? [])].map(String));
+          for (const [hash, value] of Object.entries(input.perks))
+            if (!left.has(hash) && 'editor' in value && value.editor.en?.main.includes('FAULT'))
+              throw new Error(`fault in ${hash}`);
+          return real(input, preset, options);
+        });
+      onTestFinished(() => convert.mockRestore());
+      const result = (id: string) =>
+        f.pub.read<{ result: { status: string; error?: string } }>(
+          f.git.tree(f.git.head(D)!),
+          paths(id).log,
+        )!.result;
+      return { ...f, convert, result };
+    }
+
+    it('a fault in the new text of any row stops the publish', async () => {
+      const f = await withLive({ 123: row(123, 'Fine.') });
+      const live = f.git.head(L);
+      f.tooltip.text.en!.text = 'A new FAULT.';
+      f.change(D, { 'tooltips/123.json': f.tooltip });
+      await f.request(A);
+      await f.pub.run();
+      expect(f.result(A)).toMatchObject({
+        status: 'rejected',
+        error: expect.stringContaining('conversion failed: Error: fault in 123'),
+      });
+      expect(f.git.head(L)).toBe(live);
+    });
+
+    it("a fault in a row nobody publishes, old and new, still stops it, and is not the proposal's", async () => {
+      const f = await withLive({ 200: row(200, 'An old FAULT.') });
+      const live = f.git.head(L);
+      const merge = vi.spyOn(f.pub, 'merge');
+      await f.request(A);
+      await f.pub.run();
+      expect(f.result(A)).toMatchObject({
+        status: 'rejected',
+        error: expect.stringContaining('conversion failed: Error: fault in 200'),
+      });
+      const [first] = merge.mock.results;
+      expect(first.type).toBe('throw');
+      expect((first.value as Error).constructor).toBe(ConsumerOutputRejected);
+      expect(f.git.head(L)).toBe(live);
+    });
+
+    it('a fault only in the old text does not stop the text that repairs it', async () => {
+      const f = await withLive({ 123: row(123, 'An old FAULT.') });
+      await f.request(A);
+      await f.pub.run();
+      f.assertDone();
+    });
+
+    it('a row that was empty before stays allowed, also a pointer whose target has text', async () => {
+      // The pointer's own type hides the only line its target shows.
+      const f = await withLive({
+        300: row(300, ''),
+        301: row(301, 'export only (\nhidden\n)'),
+        400: row(400, 'enhanced (\nShown.\n)', { type: enhancedMarkupType }),
+        401: { hash: 401, aliasOf: 400, aliasKind: 'name', type: 'Weapon Trait' },
+      });
+      // A move asks for the eighth format, the only one that writes pointers.
+      f.change(D, {
+        'config/inactive.json': { 999: { by: 1, at: '2026-11-14T00:00:00Z' } },
+      });
+      await f.request(A);
+      await f.pub.run();
+      f.assertDone();
+      // Each conversion of the old file leaves out exactly the rows that cannot matter.
+      const partial = f.convert.mock.calls.filter(([, , options]) => options?.identical);
+      expect(partial.length).toBeGreaterThan(0);
+      for (const [input, preset, options] of partial) {
+        const parse = (bytes: Uint8Array) =>
+          JSON.parse(new TextDecoder().decode(bytes)) as Record<string, object>;
+        const whole = parse(buildLegacy(input, preset));
+        const part = parse(buildLegacy(input, preset, options));
+        const left = new Set([...options!.identical!].map(String));
+        for (const hash of Object.keys(input.perks))
+          if (!left.has(hash)) expect(part[hash]).toEqual(whole[hash]);
+      }
+      expect(partial.some(([, preset]) => preset === 'clarityV2')).toBe(true);
+    });
+  });
 
   it('rebuilds a raced publisher bundle on the winning report commit', async () => {
     const f = await setup();
@@ -4126,6 +4409,8 @@ export function registerPublisherContractTests(
       const parent = impactEngine(f, 4001);
       const conversions: string[] = [];
       vi.stubGlobal('impactFixtureConversions', conversions);
+      // Each consumer (two conversions) takes the ten seconds after which progress is stored.
+      f.options.now = () => pushTime + conversions.length * 5_000;
       await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
       const original = f.git.cas.bind(f.git);
       let checkpoints = 0;
@@ -4197,6 +4482,8 @@ export function registerPublisherContractTests(
       const parent = impactEngine(f, 81);
       const conversions: string[] = [];
       vi.stubGlobal('impactFixtureConversions', conversions);
+      // Each consumer (two conversions) takes the ten seconds after which progress is stored.
+      f.options.now = () => pushTime + conversions.length * 5_000;
       await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
       const original = f.git.cas.bind(f.git);
       const fail = vi.spyOn(f.git, 'cas').mockImplementation((ref, old, next) => {
@@ -4236,6 +4523,81 @@ export function registerPublisherContractTests(
       expect(inspection(f)).toMatchObject({ status: 'done', impact: { total: 81 } });
       expect(f.git.head(L)).toBe(parent);
     });
+    it('stores no progress for a comparison under ten seconds', async () => {
+      const f = await setup();
+      impactEngine(f, 81);
+      const conversions: string[] = [];
+      vi.stubGlobal('impactFixtureConversions', conversions);
+      // The last consumer ends one millisecond before the ten seconds.
+      f.options.now = () => pushTime + Math.floor((conversions.length * 9_999) / 16);
+      await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+      const requested = f.git.head(D)!;
+      await f.pub.operation(A);
+      expect(conversions).toHaveLength(2 * legacyPresets.length);
+      expect(inspection(f)).toMatchObject({ status: 'done', impact: { total: 81 } });
+      // Its record is the only commit.
+      const recorded = f.git.head(D)!;
+      expect(f.git.history(recorded).at(-2)).toBe(requested);
+    });
+    it('stores every consumer compared so far with the first progress after ten seconds', async () => {
+      const f = await setup();
+      impactEngine(f, 81);
+      const conversions: string[] = [];
+      vi.stubGlobal('impactFixtureConversions', conversions);
+      // Four seconds each: the third consumer is the first one after ten seconds.
+      f.options.now = () => pushTime + conversions.length * 2_000;
+      await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+      const original = f.git.cas.bind(f.git);
+      const compared: number[] = [];
+      const fail = vi.spyOn(f.git, 'cas').mockImplementation((ref, old, next) => {
+        const progress =
+          ref === D && next
+            ? f.pub.read<{ compared: number }>(f.git.tree(next), publishImpactProgressPath(A))
+            : undefined;
+        if (progress?.compared === 5 * 81) throw new Error('Interrupted comparison checkpoint');
+        if (progress) compared.push(progress.compared);
+        return original(ref, old, next);
+      });
+      await expect(f.pub.operation(A)).rejects.toThrow(
+        'Impact comparison checkpoint could not be saved',
+      );
+      fail.mockRestore();
+      expect(compared).toEqual([3 * 81, 4 * 81]);
+      const before = conversions.length;
+      await new Publisher(f.git, f.options).operation(A);
+      expect(conversions.slice(before)).toEqual(
+        legacyPresets.slice(4).flatMap((preset) => [preset, preset]),
+      );
+      expect(inspection(f)).toMatchObject({ status: 'done', impact: { total: 81 } });
+    });
+    it.each(['changed', 'answered'])(
+      'notices a request that was %s during a comparison without progress',
+      async (event) => {
+        const f = await setup();
+        impactEngine(f, 81);
+        const conversions: string[] = [];
+        vi.stubGlobal('impactFixtureConversions', conversions);
+        await f.request(A, [123], undefined, { ...whole, impact: 'inspect' });
+        const answer = { result: { status: 'cancelled' } };
+        let head = '';
+        conversions.push = (...presets) => {
+          if (!conversions.length)
+            head = f.change(
+              D,
+              event === 'changed'
+                ? { [paths(A).request]: { payload: 'other', sig: 'other' } }
+                : { [paths(A).log]: answer },
+            );
+          return Array.prototype.push.apply(conversions, presets);
+        };
+        const run = f.pub.operation(A);
+        if (event === 'changed')
+          await expect(run).rejects.toThrow('Impact comparison checkpoint could not be saved');
+        else await run;
+        expect(conversions).toHaveLength(2 * legacyPresets.length);
+        expect(f.git.head(D)).toBe(head);
+      },
+    );
     it('assembles a staged selection as a single inspected and approved publish', async () => {
       const f = await setup();
       const parent = impactEngine(f);
@@ -5136,6 +5498,7 @@ export function registerPublisherContractTests(
           if (inject && scenario === 'atomic-failure' && publish) throw new Error('Rejected push');
           if (inject && scenario === 'concurrent' && publish) {
             inject = false;
+            lookAgain(f.git);
             f.change(liveRef, { 'concurrent.json': { retained: true } });
           }
           const result = remoteGit.call(
@@ -5148,6 +5511,7 @@ export function registerPublisherContractTests(
           );
           if (inject && scenario === 'stale' && publish) {
             inject = false;
+            lookAgain(f.git);
             f.change(liveRef, { 'later.json': { retained: true } });
           }
           return result;
@@ -5167,10 +5531,12 @@ export function registerPublisherContractTests(
         if (scenario === 'atomic-failure') {
           await expect(task).rejects.toThrow();
           expect(existsSync(output)).toBe(false);
+          lookAgain(f.git);
           expect(f.pub.receipt(f.git.head(liveRef)!, A)).toBeUndefined();
           inject = false;
           await runPipeline(checkout, config, out, true);
         } else await task;
+        lookAgain(f.git);
         const lines = readFileSync(output, 'utf8');
         const production = liveBranch === 'converter' && !['rejected', 'stale'].includes(scenario);
         expect(lines).toContain(`production_push=${production}\n`);
@@ -5256,6 +5622,7 @@ export function registerPublisherContractTests(
             ),
           );
           // Byte-identical publication has a receipt but reuses the existing output pin.
+          lookAgain(f.git);
           await f.request(B);
         }
         writeFileSync(output, '');

@@ -46,7 +46,7 @@ export function Results({
             : pending
               ? 'Updating index…'
               : response.results.length
-                ? `${response.results.length}${response.capped ? '+' : ''} results`
+                ? `${response.widened ? 'Nothing in this category. From all categories: ' : ''}${response.results.length}${response.capped ? '+' : ''} results`
                 : 'No results'}
         </div>
         <div role="listbox" aria-label="Matching entries" id={`${id}-results`} ref={list}>

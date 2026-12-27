@@ -186,9 +186,9 @@ try {
         };
       });
       assert.equal(facts.lines, 1, `${label}: the buttons sit on one line`);
-      // Seven damage types (Prismatic joined in 223c7a25), three ammo, three champions, and
-      // three classes.
-      assert.equal(facts.icons.length, 16, `${label}: sixteen icons`);
+      // The arrow, seven damage types (Prismatic joined in 223c7a25), three ammo, three
+      // champions, and three classes.
+      assert.equal(facts.icons.length, 17, `${label}: seventeen icons`);
       assert.ok(
         facts.icons.every((icon) => icon.image && icon.box),
         `${label}: every icon draws the preview artwork ${JSON.stringify(facts.icons.filter((i) => !i.image))}`,

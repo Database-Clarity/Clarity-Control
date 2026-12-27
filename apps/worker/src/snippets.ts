@@ -20,9 +20,10 @@ import {
   encryptSnippet,
   decryptSnippet,
 } from './snippetCrypto.js';
+import { currentPermissions } from './access.js';
 import { RefRace, type GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
-import { permissions, requireAccess } from './permissions.js';
+import { requireAccess } from './permissions.js';
 import type { Identity } from './types.js';
 
 const revisionSchema = z.string().regex(/^[0-9a-f]{32}$/);
@@ -65,7 +66,7 @@ export async function personalSnippetsRoute(
   user: Identity,
   id?: string,
 ) {
-  requireAccess(await permissions(github, await github.head()), user, [
+  requireAccess((await currentPermissions(github)).config, user, [
     'maintainer',
     'editor',
     'trial',
@@ -180,13 +181,16 @@ export async function teamSnippetsRoute(
     throw new HttpError(503, 'Snippet destination is not configured');
   let change: z.infer<typeof snippetChangeSchema> | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const head = await github.head();
+    const {
+      head,
+      config,
+      files: [file],
+    } = await currentPermissions(github, [snippetsPath]);
     requireAccess(
-      await permissions(github, head),
+      config,
       user,
       request.method === 'GET' ? ['maintainer', 'editor', 'trial', 'translator'] : ['maintainer'],
     );
-    const file = await github.file(snippetsPath, head, request.method !== 'GET');
     // Clients validate the stored document without reparsing its markup.
     if (request.method === 'GET') return json({ team: file?.value ?? emptyTeamSnippets() });
     const parsed = teamSnippetsSchema.safeParse(file?.value ?? emptyTeamSnippets());

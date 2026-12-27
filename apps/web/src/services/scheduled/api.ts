@@ -29,6 +29,7 @@ import {
 } from '@clarity/core/schedule';
 import { z } from 'zod';
 import { apiRequest, failure, serverProblem } from '../apiAuth';
+import { sessionToken } from '../session';
 import { preparationEnabled, scheduledEnabled } from './flag';
 import { newOpId } from '../publisher/ulid';
 import { parseMemberTexts, type MemberParse } from './api.parse';
@@ -381,17 +382,36 @@ async function refusal(response: Response): Promise<BatchRefusal> {
   return new BatchRefusal(response.status, error, members, details?.revision, current, missing);
 }
 
+/**
+ * The Worker's words when three tries in a row lost to faster saves. It says them only after the
+ * branch refused all three commits, so nothing was written and the same request can go again.
+ * "Reload and retry" is not among them: there the page must read again first.
+ */
+const lostRace = /^Data branch kept moving; retry( with the same requestId)?$/;
+
+/** Sends the request, up to twice more after a lost race, and only while the account stays. */
+async function send(path: string, body: string): Promise<Response> {
+  const session = sessionToken();
+  for (let tries = 1; ; tries++) {
+    const response = await apiRequest(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    if (response.ok) return response;
+    if (response.status === 401) return failure(response);
+    const error = await refusal(response);
+    if (!lostRace.test(error.message)) throw error;
+    if (tries === 3)
+      throw new BatchRefusal(error.status, 'Other saves came first each time. Try again.');
+    await new Promise<void>((resolve) => setTimeout(resolve, tries * 500));
+    if (sessionToken() !== session) throw new Error(accountChanged);
+  }
+}
+
 async function post<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T> {
   requireEnabled();
-  const response = await apiRequest(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    if (response.status === 401) return failure(response);
-    throw await refusal(response);
-  }
+  const response = await send(path, JSON.stringify(body));
   const result = schema.parse(await response.json());
   const batch = (result as { batch?: unknown }).batch;
   if (batch && typeof batch === 'object' && 'revision' in batch) adoptBatch(batch as Batch);

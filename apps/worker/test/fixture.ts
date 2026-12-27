@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import { withDataVersion, type Aliases, type Permissions, type Tooltip } from '@clarity/core';
 import worker from '../src/index.js';
 import { signToken } from '../src/crypto.js';
+import type { GitHub } from '../src/github.js';
 import type { Env } from '../src/types.js';
 
 export const sha = (number: number) => number.toString(16).padStart(40, '0');
@@ -111,10 +112,21 @@ export class Fixture {
   canonicalFacts: Record<string, unknown> = {};
   /** Extra generator categories after `perk`. */
   extraCategories: unknown[] = [];
-  history = [
+  history: {
+    sha: string;
+    commit: { author: { name: string; email?: string; date: string }; message: string };
+    author: { login: string };
+  }[] = [
     {
       sha: sha(1),
-      commit: { author: { name: 'alice', date: '2026-10-01T00:00:00Z' }, message: 'initial' },
+      commit: {
+        author: {
+          name: 'alice',
+          email: '1+alice@users.noreply.github.com',
+          date: '2026-10-01T00:00:00Z',
+        },
+        message: 'initial',
+      },
       author: { login: 'alice' },
     },
   ];
@@ -634,6 +646,23 @@ function expectGoogleUrl(url: URL) {
   if (url.searchParams.get('tqx') !== 'out:csv' || !url.searchParams.has('sheet')) {
     throw new Error('Expected gviz CSV sheet query');
   }
+}
+
+/** Stands in for the routes' one combined read: the permissions and data files at one head. */
+export function stubSnapshot(github: GitHub, permissions: Permissions): void {
+  const head = 'a'.repeat(40);
+  vi.spyOn(github, 'publishSnapshot').mockImplementation(async (paths) => ({
+    head,
+    tree: head,
+    trees: [],
+    files: await Promise.all(
+      paths.map(async (path) =>
+        path === 'config/permissions.json'
+          ? { sha: 'b'.repeat(40), value: permissions }
+          : github.file(path, head),
+      ),
+    ),
+  }));
 }
 
 export async function makePrivateKey(): Promise<string> {

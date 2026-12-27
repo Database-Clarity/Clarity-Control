@@ -202,7 +202,11 @@ export function ConflictRows({
           return (
             <PanelRow
               key={field}
-              label={<span title={text.summary}>{text.label}</span>}
+              label={
+                <span title={text.summary} data-entry-text>
+                  {text.label}
+                </span>
+              }
               // The explanation is the label's tooltip; a one-line summary only where it can fit.
               summary={
                 field === '$exists' || copies

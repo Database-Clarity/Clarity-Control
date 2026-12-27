@@ -7,6 +7,20 @@
   min-width: 0;
 }
 
+// The header names another entry before that entry's document is on the page. The old entry's own
+// text goes in that same frame; its boxes, and every control but the entry's own (its draft, its
+// marks), stay as they are. A clip keeps every place, and is the cheapest way: nothing inside is
+// restyled or painted. Name the element itself in this list: a rule that ends in any element
+// (`> *`, `:not()`) restyles the whole page and holds up the header.
+:global([data-other-entry]) {
+  :global([data-entry-text]),
+  .entryControl,
+  :global([data-editor-status] [data-severity]),
+  :global(.cm-scroller) {
+    clip-path: inset(100%);
+  }
+}
+
 .srOnly {
   position: absolute;
   width: 1px;
@@ -390,6 +404,22 @@ $override-steps: (lang 2rem) (lang-narrow 1.625rem) (markup 1.875rem) (back 2.75
   gap: 0.375rem;
   display: inline-flex;
 }
+// A 0x0 clip with one of each spare tool at its whole width, for the fit (never seen).
+.toolWidths {
+  position: absolute;
+  display: flex;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  > * {
+    flex: none;
+  }
+  > [data-copy='overrides'] {
+    display: inline-flex;
+    gap: 0.375rem;
+  }
+}
 // More, last on the line: outlined like the line's other buttons.
 .paneRight[data-tool-fit='spill'] > button:last-child {
   background: transparent;
@@ -474,7 +504,7 @@ $queue-needed: 56.9rem;
     }
   }
 }
-.paneRight + .paneToggles {
+.paneRight ~ .paneToggles {
   margin-left: 0;
 }
 

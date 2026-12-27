@@ -2,6 +2,7 @@ import {
   carryNumberTranslations,
   globalDocument,
   languages,
+  merge3,
   reconcileNumberMap,
   refreshNumberFallbacks,
   stableStringify,
@@ -21,8 +22,10 @@ import {
   type SaveReceipt,
 } from '../draftStorage';
 import { savedGlobals } from '../globalDrafts';
+import { isPendingLink } from '../pendingCopy';
 import { renameDrafts, savedRenames } from './drafts';
 import { conflictNotice, useSaveNotice } from './notice';
+import { useLateSaves } from './lateSaves';
 import { tooltipName } from './saveGroups';
 import { readCurrentSaveOutcome, readStagedConflicts, readStagedSaved } from './stagedCurrentSave';
 import { useSaveState } from './state';
@@ -62,6 +65,16 @@ export function expectedSubmission(
     : next;
 }
 
+/**
+ * `merge3` for a view that needs only the texts, also while the Compendium copies load: it refuses
+ * a link whose copy is not here yet, so then the links are left out. Never save its result.
+ */
+export function mergeTexts(base: Tooltip, head: Tooltip, next: Tooltip) {
+  const pending = [base, head, next].some(({ compendium }) => isPendingLink(compendium));
+  const side = (tooltip: Tooltip) => (pending ? { ...tooltip, compendium: undefined } : tooltip);
+  return merge3(side(base), side(head), side(next));
+}
+
 /** Whether the saved global already holds what was sent (stamps and revisions are the server's). */
 function sameGlobal(saved: Tooltip | undefined, sent: Tooltip): boolean {
   if (!saved || !saved.archive !== !sent.archive) return false;
@@ -83,6 +96,10 @@ export function startSaveRecovery(): () => void {
   let stopped = false;
   let generation = -1;
   let receipts: SaveReceipt[] | null = null;
+  /** The account's receipts, read once per `generation` and after `readAgain`. */
+  let reading: { generation: number; receipts: Promise<SaveReceipt[]> } | undefined;
+  /** Receipts that are in the saved overlay. */
+  const replayed = new Set<string>();
   let recheck: ReturnType<typeof setTimeout> | undefined;
   /** An outcome arrived while a save review was open. */
   let missed = false;
@@ -94,7 +111,28 @@ export function startSaveRecovery(): () => void {
     clearTimeout(recheck);
     missed = false;
     generation = -1;
+    reading = undefined;
     recover();
+  }
+
+  /**
+   * Puts confirmed saves over the data. This needs neither the drafts nor the Compendium copies: a
+   * receipt holds whole tooltips. Data that is still loading gets them from the overlay (data.ts).
+   */
+  function replay(records: readonly SaveReceipt[]) {
+    const confirmed = records.filter((receipt) => receipt.confirmed).sort((a, b) => a.at - b.at);
+    // An open review saves the data it was made from.
+    if (useSaveState.getState().locked || confirmed.every(({ id }) => replayed.has(id))) return;
+    for (const receipt of confirmed) {
+      replayed.add(receipt.id);
+      replaySaved(receipt.tooltips, receipt.at, receipt.savedAt, receipt.commit);
+      for (const entry of receipt.globals ?? [])
+        replaySavedGlobal(entry, receipt.commit, receipt.at);
+    }
+    const { data } = useDataStore.getState();
+    if (!data) return;
+    const bundle = applySavedOverlay(data.bundle, Date.now(), data.tooltipSnapshot);
+    if (bundle !== data.bundle) useDataStore.setState({ data: { ...data, bundle } });
   }
 
   /** The drafts exactly as this save sent them: only those may be answered for. */
@@ -113,16 +151,29 @@ export function startSaveRecovery(): () => void {
       error,
       drafts,
     } = useDraftStore.getState();
+    if (stopped || !owner) return;
+    if (reading?.generation !== current) {
+      const mine = (reading = { generation: current, receipts: readSaveReceipts(owner) });
+      mine.receipts
+        .then((records) => {
+          const { generation: latest } = useDraftStore.getState();
+          if (!stopped && reading === mine && latest === current) replay(records);
+        })
+        .catch(() => {
+          // Without receipts the page shows the data as it was fetched.
+        });
+    }
     const { data, copies } = useDataStore.getState();
-    if (stopped || !hydrated || !owner || !data || useSaveState.getState().locked) return;
-    // Receipts are compared with whole saved tooltips.
+    if (!hydrated || !data || useSaveState.getState().locked) return;
+    // Drafts are compared with whole saved tooltips.
     if (copies !== 'ready') return;
     if (generation !== current) {
       generation = current;
       receipts = null;
-      void readSaveReceipts(owner)
+      void reading.receipts
         .then(async (records) => {
           const stillCurrent = () => !stopped && useDraftStore.getState().generation === current;
+          const late = useLateSaves.getState;
           for (const receipt of [...records]) {
             if (!stillCurrent()) return;
             if (!receipt.stageId || receipt.confirmed) continue;
@@ -149,12 +200,15 @@ export function startSaveRecovery(): () => void {
                   return;
                 }
                 await writeSaveReceipt(owner, receipt.id);
+                let told = false;
                 if (result.status === 'conflicts') {
                   const open = conflicts.filter((row) => unchanged(receipt, changeKey(row)));
-                  if (open.length)
+                  if (open.length) {
                     useSaveNotice
                       .getState()
                       .show(conflictNotice(useConflictStore.getState().begin(open)));
+                    told = true;
+                  }
                 } else if (Object.keys(receipt.submitted).length) {
                   const refused =
                     result.details &&
@@ -168,7 +222,10 @@ export function startSaveRecovery(): () => void {
                     .show(
                       `Your last large save did not land. ${name}${result.error.replace(/\.+$/, '')}. The drafts were kept: review and save again.`,
                     );
+                  told = true;
                 }
+                if (told) late().seen([receipt.stageId]);
+                else late().pass(receipt.stageId);
                 records.splice(records.indexOf(receipt), 1);
                 continue;
               }
@@ -184,12 +241,15 @@ export function startSaveRecovery(): () => void {
                 commit: result.commit,
                 ...saved,
                 savedAt: result.savedAt,
+                at: result.savedAt,
               };
               await writeSaveReceipt(owner, receipt.id, confirmed);
               records[records.indexOf(receipt)] = confirmed;
               renaming.add(receipt.id);
             } catch {
               // The next bundle can confirm the original attempt when status or raw is unavailable.
+              // One that never reached the publisher has only its note.
+              late().pass(receipt.stageId);
             }
           }
           if (stopped || useDraftStore.getState().generation !== current) return;
@@ -206,14 +266,8 @@ export function startSaveRecovery(): () => void {
     // Work on this snapshot once. Updating the overlay or drafts can notify the subscriptions.
     const records = receipts;
     receipts = null;
-    for (const receipt of records)
-      if (receipt.confirmed) {
-        replaySaved(receipt.tooltips, receipt.at, receipt.savedAt, receipt.commit);
-        for (const entry of receipt.globals ?? [])
-          replaySavedGlobal(entry, receipt.commit, receipt.at);
-      }
-    const bundle = applySavedOverlay(data.bundle, Date.now(), data.tooltipSnapshot);
-    if (bundle !== data.bundle) useDataStore.setState({ data: { ...data, bundle } });
+    replay(records);
+    const { bundle } = useDataStore.getState().data!;
     if (external || error) {
       receipts = records;
       return;

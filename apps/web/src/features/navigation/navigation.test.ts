@@ -570,19 +570,21 @@ describe('stepping history', () => {
       if (replace) entries[entries.length - 1] = path;
       else entries.push(path);
     });
-    return { entries, navigate, stepping: createStepping(navigate) };
+    const back = () => void entries.pop();
+    return { entries, navigate, stepping: createStepping(navigate, undefined, back) };
   }
-  it('replaces immediately, then adds exactly one entry after 1 second idle', () => {
+  it('adds exactly one entry for a gesture, at its first step', () => {
     vi.useFakeTimers();
     const { entries, stepping } = history();
     stepping.step('/t/10', '/t/20');
-    expect(entries).toEqual(['/t/20']);
+    expect(entries).toEqual(['/t/10', '/t/20']);
     vi.advanceTimersByTime(900);
     stepping.step('/t/20', '/t/30');
-    vi.advanceTimersByTime(999);
-    expect(entries).toEqual(['/t/30']);
-    vi.advanceTimersByTime(1);
     expect(entries).toEqual(['/t/10', '/t/30']);
+    vi.advanceTimersByTime(1000);
+    expect(entries).toEqual(['/t/10', '/t/30']);
+    stepping.step('/t/30', '/t/40');
+    expect(entries).toEqual(['/t/10', '/t/30', '/t/40']);
   });
   it('commits before an explicit selection so back returns to the stepped tooltip', () => {
     vi.useFakeTimers();
@@ -642,7 +644,6 @@ describe('stepping history', () => {
         stepping.step(target!.from, target!.to.path);
         location = target!.to;
       }
-      expect(entries).toEqual(['/t/30?lang=fr']);
       vi.advanceTimersByTime(1000);
       expect(entries).toEqual(['/t/10?lang=fr&line=3', '/t/30?lang=fr']);
     });

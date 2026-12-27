@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import { snippetContentSchema } from '../../../../../packages/core/src/customSnippets';
 import { focusOnOpen } from '../../ui/focus';
+import { plainError } from '../../services/httpError';
+import { InlineAlert } from '../../ui/InlineAlert';
 import styles from './Snippets.module.scss';
 
 // The character count reads the same in every browser locale ("1,234 of 2,000").
@@ -26,6 +28,77 @@ export const draftOf = (snippet: {
 });
 export const sameDraft = (a: SnippetDraft, b: SnippetDraft) =>
   a.label === b.label && a.keywords === b.keywords && a.template === b.template;
+
+const changedMessage =
+  'This snippet changed somewhere else. Your words are still in the form, and Save puts them in place of the current version:';
+export const deletedMessage =
+  'This snippet was deleted somewhere else. Your words are still in the form. Copy what you need before you close it.';
+
+export interface SnippetNotice {
+  text: string;
+  kind: 'done' | 'conflict' | 'error';
+  /** Refused from the open form: it shows there, by its buttons, instead of above the list. */
+  inForm?: boolean;
+}
+
+/** What Reload found out about the open form: `current` is the version saved somewhere else. */
+export interface ChangedSnippet {
+  text: string;
+  current?: SnippetDraft;
+}
+
+/**
+ * An open form after Reload: `opened` is what it was filled in from, `current` the version saved
+ * now. Typed words stay, so that only another press on Save replaces `current`; an untouched form
+ * shows `current`. `changed` is what an earlier Reload found: it stays while that is still true.
+ */
+export function afterReload(
+  opened: SnippetDraft,
+  draft: SnippetDraft,
+  current: SnippetDraft,
+  changed: ChangedSnippet | null,
+): { draft: SnippetDraft; changed: ChangedSnippet | null } {
+  if (sameDraft(draft, opened)) return { draft: current, changed: null };
+  return {
+    draft,
+    changed: sameDraft(current, draft)
+      ? null
+      : sameDraft(current, opened)
+        ? changed
+        : { text: changedMessage, current },
+  };
+}
+
+/** What came of the last request; a conflict offers Reload. */
+export function NoticeLine({ notice, onReload }: { notice: SnippetNotice; onReload(): void }) {
+  return notice.kind === 'done' ? (
+    <p className={styles.notice} role="status">
+      {notice.text}
+    </p>
+  ) : (
+    <InlineAlert retryLabel="Reload" onRetry={notice.kind === 'conflict' ? onReload : undefined}>
+      {plainError(notice.text)}
+    </InlineAlert>
+  );
+}
+
+/** Beside the words of the open form, where the person decides between the two. */
+export function ChangedNotice({ changed }: { changed: ChangedSnippet | null }) {
+  if (!changed) return null;
+  const { label, keywords, template } = changed.current ?? blankSnippet;
+  return (
+    <InlineAlert>
+      {changed.text}
+      <span className={styles.current}>
+        {[label, keywords, template].filter(Boolean).map((text, index) => (
+          <code key={index} className={styles.english}>
+            {text}
+          </code>
+        ))}
+      </span>
+    </InlineAlert>
+  );
+}
 
 /** An open form's edits in words, for the question before they are dropped; null: none. */
 export function unsavedSnippet(

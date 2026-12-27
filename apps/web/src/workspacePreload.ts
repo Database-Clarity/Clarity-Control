@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { onIdle } from './services/idle';
 
 export type WorkspaceLoader = () => Promise<unknown>;
 const loadedPages = new WeakMap<WorkspaceLoader, ComponentType>();
@@ -24,7 +25,6 @@ export function allowBackgroundCode(): boolean {
     }
   ).connection;
   return (
-    !!window.requestIdleCallback &&
     !connection?.saveData &&
     !/^(slow-2g|2g|3g)$/.test(connection?.effectiveType ?? '') &&
     // effectiveType already combines network estimates; don't classify a reported 4G
@@ -40,7 +40,7 @@ export function preloadWorkspaces(loaders: readonly WorkspaceLoader[]): () => vo
   if (!allowBackgroundCode()) return () => {};
 
   let cancelled = false;
-  let idle: number | undefined;
+  let idle: (() => void) | undefined;
   let quiet: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
   let index = 0;
@@ -76,7 +76,7 @@ export function preloadWorkspaces(loaders: readonly WorkspaceLoader[]): () => vo
       index >= loaders.length
     )
       return;
-    idle = window.requestIdleCallback((deadline) => {
+    idle = onIdle((deadline) => {
       idle = undefined;
       if (cancelled) return;
       if (!ready()) {
@@ -140,7 +140,7 @@ export function preloadWorkspaces(loaders: readonly WorkspaceLoader[]): () => vo
     });
   }
   const pause = () => {
-    if (idle !== undefined) window.cancelIdleCallback(idle);
+    idle?.();
     idle = undefined;
     if (quiet !== undefined) clearTimeout(quiet);
     quiet = setTimeout(() => {
@@ -156,7 +156,7 @@ export function preloadWorkspaces(loaders: readonly WorkspaceLoader[]): () => vo
   return () => {
     cancelled = true;
     cancelAnimationFrame(frame);
-    if (idle !== undefined) window.cancelIdleCallback(idle);
+    idle?.();
     if (quiet !== undefined) clearTimeout(quiet);
     observer.disconnect();
     for (const event of inputEvents) window.removeEventListener(event, pause, true);

@@ -471,6 +471,32 @@ it('reads what goes live: a fallback flip and a number change are text changes',
 });
 
 
+it('a check that throws leaves the row without a word, and is not left running', async () => {
+  const saved = tooltip('New');
+  const row = entry(saved);
+  const published = { status: 'ready' as const, tooltip: tooltip('Old') };
+  const data = {
+    bundle: { tooltips: { 7: saved } },
+    get items(): never {
+      throw new Error('unreadable');
+    },
+    aliases: {},
+    get categories(): never {
+      throw new Error('unreadable');
+    },
+  } as unknown as EditorData;
+  Object.defineProperty(data.bundle, 'globalsPending', {
+    get() {
+      throw new Error('unreadable');
+    },
+  });
+  useKinds.setState({ byHash: {} });
+  classifyRows([{ entry: row, published }], data);
+  await expect.poll(() => Object.values(useKinds.getState().byHash)).toHaveLength(1);
+  expect(kindOf(row, published, useKinds.getState().byHash)).toBeUndefined();
+});
+
+
 it('keeps the answer for the latest imports when they change during a running check', async () => {
   // Code review 1 finding 1: hash 7 shows hash 8's text; hash 8 changes while 7 is checked.
   const published = { status: 'ready' as const, tooltip: tooltip('Old') };
@@ -494,6 +520,37 @@ it('keeps the answer for the latest imports when they change during a running ch
   expect(kindOf(row, published, useKinds.getState().byHash)?.kind).toBe('Text changed');
 });
 
+
+it('checks many rows in few updates and gives each its own word', async () => {
+  const rows = Array.from({ length: 300 }, (_, index) => {
+    const hash = 1000 + index;
+    const saved = { ...tooltip('Same'), hash };
+    const before = index % 2 ? saved.text.en!.text : 'Old';
+    return {
+      entry: { ...entry(saved), tooltip: saved },
+      published: { status: 'ready' as const, tooltip: { ...tooltip(before), hash } },
+    };
+  });
+  const data = {
+    bundle: { tooltips: Object.fromEntries(rows.map(({ entry: row }) => [row.tooltip.hash, row.tooltip])) },
+    items: {},
+    aliases: {},
+    categories: [],
+  } as unknown as EditorData;
+  useKinds.setState({ byHash: {} });
+  let updates = 0;
+  const stop = useKinds.subscribe(() => updates++);
+  classifyRows(rows, data);
+  // Asked again while they run (the page draws again): no second check.
+  classifyRows(rows, data);
+  await expect.poll(() => Object.keys(useKinds.getState().byHash).length).toBe(300);
+  stop();
+  expect(updates).toBeLessThan(40);
+  const words = rows.map(
+    ({ entry: row, published }) => kindOf(row, published, useKinds.getState().byHash)?.kind,
+  );
+  expect(words).toEqual(rows.map((_, index) => (index % 2 ? 'No visible change' : 'Text changed')));
+});
 
 it('refreshes Review output when an alias alone changes its fallback source', async () => {
   const before = tooltip('Same');
@@ -2370,7 +2427,7 @@ it('backs off receipt reads, and stops while signed out until the account signs 
   await vi.advanceTimersByTimeAsync(10 * 60_000);
   // Status-poll pacing (4 s, then 10 s, 30 s, and 60 s), not a read every 4 s (150).
   expect(reads()).toBeGreaterThan(10);
-  expect(reads()).toBeLessThanOrEqual(40);
+  expect(reads()).toBeLessThanOrEqual(51);
 
   h.api.post.mockRejectedValue(new PublishHttpError(401, 'expired'));
   await vi.advanceTimersByTimeAsync(60_000);
@@ -2427,7 +2484,7 @@ it('stores a rejection seen by status polling as an unread receipt: no Retry, no
   await driver.kickWaiting(op().opId);
   expect(h.api.kick).not.toHaveBeenCalled();
   // Reads back off like any receipt (first POST is the original send).
-  expect(h.api.post.mock.calls.length - 1).toBeLessThanOrEqual(40);
+  expect(h.api.post.mock.calls.length - 1).toBeLessThanOrEqual(51);
 
   // A 401 pauses the reads; a definite 403 after signing in finishes the part with what is known.
   h.api.post.mockRejectedValue(new PublishHttpError(401, 'expired'));
@@ -2755,14 +2812,49 @@ it('polls cheaply: bounded requests over ten minutes, none while the tab is hidd
   await driver.start('1');
   await driver.create(inputs);
   await settle();
-  await vi.advanceTimersByTimeAsync(10 * 60_000);
-  // 4 s polls for 30 s, 10 s until 3 min, then 30 s: well under 40 requests for ten minutes.
-  expect(h.api.status.mock.calls.length).toBeGreaterThan(8);
-  expect(h.api.status.mock.calls.length).toBeLessThan(40);
+  // 4 s polls for 2 min, 10 s until 3 min, then 30 s.
+  const count = () => h.api.status.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(2 * 60_000);
+  expect(count()).toBe(29);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(count()).toBe(35);
+  await vi.advanceTimersByTimeAsync(7 * 60_000);
+  expect(count()).toBe(49);
   const before = h.api.status.mock.calls.length;
   h.visible = false;
   await vi.advanceTimersByTimeAsync(30 * 60_000);
   expect(h.api.status.mock.calls.length).toBe(before);
+});
+
+
+it('shows a publish that lands after a minute within 4 seconds, and never asks twice at once', async () => {
+  const h = harness();
+  const driver = h.make();
+  await driver.start('1');
+  await driver.create(inputs);
+  await settle();
+  const landed = Date.now() + 61_000;
+  let open = 0;
+  let most = 0;
+  // Each answer takes longer than the gap between two requests.
+  h.api.status.mockImplementation(async () => {
+    most = Math.max(most, ++open);
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    open--;
+    return 'pending';
+  });
+  // Another tab's change, or coming back to this one, asks for a refresh at any moment.
+  for (let second = 0; second < 40; second++) {
+    void driver.refresh();
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
+  expect(h.api.status.mock.calls.length).toBeGreaterThan(3);
+  expect(most).toBe(1);
+  h.api.status.mockImplementation(async () => (Date.now() >= landed ? 'done' : 'pending'));
+  await vi.advanceTimersByTimeAsync(landed - Date.now());
+  expect(op().status).toBe('pending');
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(op().status).toBe('done');
 });
 
 

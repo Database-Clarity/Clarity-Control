@@ -16,13 +16,12 @@ import { createPortal } from 'react-dom';
 import {
   globalsUnavailableMessage,
   resolveCompendiumLink,
-  stableStringify,
   type CompendiumData,
 } from '@clarity/core';
 import { apiUrl, signInAgainMessage, UnauthorizedError, type User } from '../api';
 import { tryAgain } from '../apiAuth';
 import { changeKey, draftKey, isGlobalKey, type DraftKey } from '../draftKeys';
-import { loadCompendium } from '../compendium';
+import { fetchCompendiumAhead, loadCompendiumForSave } from '../compendium';
 import { exactDate } from '../format/date';
 import { errorMessage } from '../http';
 import { sameUser, useAuthStore } from '../../stores/auth';
@@ -39,6 +38,7 @@ import { linkLocation, matchLocation } from '../../features/compendium/sourceLoc
 import { useCompendiumStore } from '../../features/compendium/store';
 import { ShellOverlay } from '../../features/navigation/ShellOverlay';
 import { focusOnOpen } from '../../ui/focus';
+import { LoadBoundary } from '../../ui/LoadBoundary';
 import styles from './SavePanel.module.scss';
 import { startGlobalDraftCarryOver } from './carryGlobalDrafts';
 import { outdatedReview, saveCurrent, saveRemainder, withDependents } from './currentSave';
@@ -46,6 +46,7 @@ import { conflictNotice, countRows, useSaveNotice } from './notice';
 import { startSaveRecovery } from './recovery';
 import { permissionError, prepareChanges } from './pipeline';
 import { requestSaveValidation } from './validationWorker';
+import { sameContent } from '../sameContent';
 import { liveFallback, noImpactAvailable } from './fallback';
 import type { SaveIssue } from './globalChanges';
 import {
@@ -221,7 +222,7 @@ const VIEW_MEMORY_MS = 10_000;
 const currentDestination: Destination = { kind: 'current' };
 interface KeptSave {
   owner: string;
-  key: string;
+  key: ReviewKey;
   typed: string;
   destination: Destination;
   view?: { at: number; open: ReadonlySet<string>; scroll: number };
@@ -233,18 +234,15 @@ function isStagedCompendiumReview(
   const draft = review.submitted[hash];
   // Bind the staged snapshot to the link this save actually presents.
   if (!draft || !stagedCompendiumReview(draft)) return false;
-  return (
-    draft.next.compendium === next.compendium ||
-    stableStringify(draft.next.compendium ?? null) === stableStringify(next.compendium ?? null)
-  );
+  return sameContent(draft.next.compendium, next.compendium);
 }
 
-const reviewKey = (review: SaveReview) =>
-  stableStringify(
-    [...review.changes]
-      .sort((a, b) => a.hash - b.hash || (a.global ?? '').localeCompare(b.global ?? ''))
-      .map((change) => [change, isStagedCompendiumReview(review, change)]),
-  );
+/** What a review presents, in one order: two with the same content are the same save. */
+type ReviewKey = readonly (readonly [change: SaveReview['changes'][number], staged: boolean])[];
+const reviewKey = (review: SaveReview): ReviewKey =>
+  [...review.changes]
+    .sort((a, b) => a.hash - b.hash || (a.global ?? '').localeCompare(b.global ?? ''))
+    .map((change) => [change, isStagedCompendiumReview(review, change)]);
 
 function signedInDraftOwner() {
   const { owner } = useDraftStore.getState();
@@ -283,7 +281,7 @@ function SaveSession({
   const owner = signedInDraftOwner();
   const generation = useDraftStore.getState().generation;
   const openConflicts = useOpenConflicts();
-  const key = useMemo(() => reviewKey(review), [review]);
+  const presented = useMemo(() => reviewKey(review), [review]);
   const groups = useMemo(
     () =>
       saveGroups(
@@ -312,12 +310,14 @@ function SaveSession({
   // A hand-typed message; empty means the automatic one (clearing the field brings it back).
   const restore = () => {
     const entry =
-      owner && kept.current?.owner === owner && kept.current.key === key ? kept.current : null;
+      owner && kept.current?.owner === owner && sameContent(kept.current.key, presented)
+        ? kept.current
+        : null;
     const view = entry?.view && Date.now() - entry.view.at < VIEW_MEMORY_MS ? entry.view : null;
     const rows = groups.flatMap((group) => group.rows.map((row) => row.key));
     // Three changes or fewer read open; more start as a one-screen overview.
     return {
-      key,
+      key: presented,
       typed: entry?.typed ?? '',
       destination: entry?.destination ?? currentDestination,
       open: view?.open ?? new Set(rows.length <= 3 ? rows : []),
@@ -325,9 +325,10 @@ function SaveSession({
     };
   };
   const [settings, setSettings] = useState(restore);
-  const active = settings.key === key ? settings : restore();
+  const unchanged = useMemo(() => sameContent(settings.key, presented), [settings.key, presented]);
+  const active = unchanged ? settings : restore();
   if (active !== settings) setSettings(active);
-  const { typed, destination, open, initialScroll } = active;
+  const { key, typed, destination, open, initialScroll } = active;
   const commitMessage =
     typed.trim() ||
     auto ||
@@ -346,7 +347,7 @@ function SaveSession({
   const field = useRef<HTMLInputElement>(null);
   const scroll = useRef(initialScroll);
   useLayoutEffect(() => {
-    if (kept.current?.key !== key) kept.current = null;
+    if (!sameContent(kept.current?.key, key)) kept.current = null;
     scroll.current = initialScroll;
   }, [kept, key, initialScroll]);
   // The popover opens beside the control that opened it (and focus goes back there). Opened from
@@ -388,6 +389,8 @@ function SaveSession({
     if (focusOnOpen(field.current)) field.current?.select();
   }, [visitingTooltip, key]);
   const pending = useSaveState((state) => state.inFlight);
+  const linked = useMemo(() => linksCompendium(changes), [changes]);
+  useEffect(() => (linked ? fetchCompendiumAhead() : undefined), [linked]);
   const rememberRef = useRef(remember);
   rememberRef.current = remember;
   const visitTooltip = useCallback(
@@ -437,7 +440,6 @@ function SaveSession({
   );
   const chooseDestination = (value: Destination) => {
     setSettings((current) => ({ ...current, destination: value }));
-    setDestinationBlocked(null);
   };
   // Esc, ✕, or a press outside: closes, keeping the drafts. A save in flight keeps it open.
   const dismiss = () => {
@@ -447,6 +449,8 @@ function SaveSession({
   };
   // A scheduled-batch refusal the Destination row can foresee.
   const [destinationBlocked, setDestinationBlocked] = useState<string | null>(null);
+  // Apart from the above, which the row clears as it goes.
+  const [destinationFailed, setDestinationFailed] = useState(false);
   // Maintainers and editors only (root 2026-11-14: translators get no Destination row until the
   // later destination task; trials get no batch access, Q3). The Worker stays the guard.
   const batchSaver = user?.role === 'maintainer' || user?.role === 'editor';
@@ -486,11 +490,13 @@ function SaveSession({
     issues: SaveIssue[];
     error: string | null;
   } | null>(null);
+  // The save under way was checked before it was sent, and the data it brings back is new. Asking
+  // again then only holds up "Saved"; a save that fails asks when it ends.
   const validation =
-    validated?.data === data && validated?.key === validationKey ? validated : null;
+    validated?.key === validationKey && (pending || validated.data === data) ? validated : null;
   useEffect(() => {
     let current = true;
-    if (data) {
+    if (data && !pending) {
       void requestSaveValidation(changes, data, fallback, clearing).then(
         (issues) => {
           if (current) setValidated({ data, key: validationKey, issues, error: null });
@@ -504,7 +510,7 @@ function SaveSession({
     return () => {
       current = false;
     };
-  }, [changes, clearing, data, fallback, validationKey]);
+  }, [changes, clearing, data, fallback, pending, validationKey]);
   const denied = hasRecoveryOnlyDraft(changes, review.submitted, data)
     ? recoveryOnlySaveMessage
     : permissionError(changes, user);
@@ -529,7 +535,7 @@ function SaveSession({
     validation?.issues.some((issue) => issue.severity === 'error') ||
     (!changes.length && !batchTarget) ||
     (batchTarget?.kind === 'new' && !batchTarget.name.trim()) ||
-    (batchTarget && destinationBlocked),
+    (batchTarget && (destinationBlocked || destinationFailed)),
   );
   const disabled = pending || blocked || !data || reloadRequired || needsAcknowledgement;
   async function submit() {
@@ -586,11 +592,12 @@ function SaveSession({
       const outdated = outdatedReview(review, changes);
       if (outdated) throw new Error(`${outdated}.`);
       // Saving English text on a linked tooltip records the Compendium cell as reviewed. Fetch
-      // the current source now; if it differs from what the editor was shown, show the new diff
-      // and wait for an explicit tick. What was fetched and ticked is exactly what gets recorded.
+      // the current source, at most a minute old; if it differs from what the editor was shown,
+      // show the new diff and wait for an explicit tick. What was fetched and ticked is exactly
+      // what gets recorded.
       let source: CompendiumData | undefined;
-      if (linksCompendium(changes)) {
-        source = await loadCompendium(true);
+      if (linked) {
+        source = await loadCompendiumForSave();
         if (accountChanged(generation)) return;
         const found = changedSources(changes, useCompendiumStore.getState().data, source);
         checkedSources = found;
@@ -826,17 +833,19 @@ function SaveSession({
   const errors = validation?.issues.filter(blocksOrClears) ?? [];
   const blocking = errors.filter((issue) => issue.severity === 'error').length;
   const label = pending
-    ? progress.phase === 'waiting'
-      ? `Waiting until ${exactDate(progress.retryAt, { ...dates, timeDisplay: 'datetime' })}`
-      : progress.phase === 'landing'
-        ? 'Edits are landing (usually about a minute)'
-        : progress.phase === 'staging'
-          ? progress.done === progress.total
-            ? 'Staged edits are still landing'
-            : `Staging ${progress.done} of ${progress.total}…`
-          : progress.phase === 'saving' && progress.total > 1
-            ? `Saving ${progress.done} of ${progress.total}…`
-            : 'Saving…'
+    ? progress.safe
+      ? 'Saving, safe to close'
+      : progress.phase === 'waiting'
+        ? `Waiting until ${exactDate(progress.retryAt, { ...dates, timeDisplay: 'datetime' })}`
+        : progress.phase === 'landing'
+          ? 'Edits are landing (usually about a minute)'
+          : progress.phase === 'staging'
+            ? progress.done === progress.total
+              ? 'Staged edits are still landing'
+              : `Staging ${progress.done} of ${progress.total}…`
+            : progress.phase === 'saving' && progress.total > 1
+              ? `Saving ${progress.done} of ${progress.total}…`
+              : 'Saving…'
     : !validation && data
       ? 'Validating…'
       : progress.phase === 'failed' && !reloadRequired
@@ -877,17 +886,20 @@ function SaveSession({
               </p>
             )}
             {DestinationRow && batchAvailable && (
-              <Suspense fallback={null}>
-                <div className={styles.destination}>
-                  <DestinationRow
-                    value={destination}
-                    changes={changes}
-                    disabled={pending}
-                    onChange={chooseDestination}
-                    onBlocked={setDestinationBlocked}
-                  />
-                </div>
-              </Suspense>
+              // A batch chosen before stays chosen: then Save is off, and never goes to Current.
+              <LoadBoundary what="the choice of a batch" onFail={() => setDestinationFailed(true)}>
+                <Suspense fallback={null}>
+                  <div className={styles.destination}>
+                    <DestinationRow
+                      value={destination}
+                      changes={changes}
+                      disabled={pending}
+                      onChange={chooseDestination}
+                      onBlocked={setDestinationBlocked}
+                    />
+                  </div>
+                </Suspense>
+              </LoadBoundary>
             )}
             <button
               type="button"
@@ -1075,6 +1087,9 @@ function SaveSession({
                 </span>
               )}
             </div>
+            <span className="sr-only" role="status">
+              {pending && progress.safe ? 'Saving, safe to close' : ''}
+            </span>
             <button
               type="button"
               className={styles.primary}

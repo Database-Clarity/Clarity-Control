@@ -47,6 +47,10 @@ export function DestinationRow({
     [entries],
   );
   const chosen = value.kind === 'batch' ? open.find((entry) => entry.id === value.id) : undefined;
+  // The chosen batch can stop taking saves (it is being prepared, or was cancelled). The save still
+  // goes to it or is refused in its name, so the list must not show another batch in its place.
+  const closed =
+    value.kind === 'batch' && !chosen ? entries?.find((entry) => entry.id === value.id) : undefined;
   // Drafts already staged for that batch (batch:<id>:<hash>) go in the same save.
   const staged = useBatchDraftStore((state) =>
     value.kind === 'batch' ? draftsOfBatch(state.drafts, value.id).size : 0,
@@ -117,7 +121,7 @@ export function DestinationRow({
           value={value.id}
           onChange={(event) => onChange({ kind: 'batch', id: event.target.value })}
         >
-          {open.map((entry) => (
+          {(closed ? [closed, ...open] : open).map((entry) => (
             <option key={entry.id} value={entry.id}>
               {entry.name} · {statusLabel[entry.status]}
               {entry.notBefore ? ` · ${zonedNotBefore(entry.notBefore)}` : ''}

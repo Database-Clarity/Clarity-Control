@@ -19,9 +19,9 @@ it('keeps error content out of request and push-marker console logs', async () =
     new z.ZodError([{ code: 'custom', path: [sentinel], message: sentinel }]),
   ];
   for (const error of errors) {
-    const head = vi.spyOn(GitHub.prototype, 'head').mockRejectedValueOnce(error);
+    const read = vi.spyOn(GitHub.prototype, 'publishSnapshot').mockRejectedValueOnce(error);
     expect((await fixture.request('/me')).status).toBe(502);
-    head.mockRestore();
+    read.mockRestore();
     expect(log.mock.calls.at(-1)).toEqual([
       'Worker request failed',
       error.constructor.name,

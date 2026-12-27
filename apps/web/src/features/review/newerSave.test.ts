@@ -147,6 +147,34 @@ it("keeps this tab's save of the associations while the history does not list it
   expect(shown(10)).toBe(mine);
 });
 
+it('follows a newer save of anything else once this tab knows when it saved', async () => {
+  const mine = make(10, 'Mine', 2);
+  mine.text.de = { text: 'Alt', updatedAt: at(2), updatedBy: 'b' };
+  const changed = (change: (tooltip: Tooltip) => void) => {
+    const next = structuredClone(mine);
+    change(next);
+    return next;
+  };
+  for (const theirs of [
+    changed((next) => (next.text.de!.text = 'Neu')),
+    changed((next) => (next.associated = [{ hash: 20, kind: 'related' }])),
+    changed((next) => (next.custom = { categoryId: 'c', name: 'Renamed' })),
+    null,
+  ]) {
+    // A save at minute 6 that wrote nothing, so its commit is another tooltip's.
+    const shownNow = structuredClone(mine);
+    rememberSaved([shownNow], [], Date.parse(at(6)), Date.parse(at(6)), 'f'.repeat(40));
+    put(shownNow);
+    // A version from before it may only mean that the history does not list this save yet.
+    server({ 10: { commit: commit('c', 5), tooltip: theirs } });
+    expect(await newestSave(10, 'Ten', signal())).toBeNull();
+    expect(shown(10)).toBe(shownNow);
+    server({ 10: { commit: commit('d', 7), tooltip: theirs } });
+    await showChanged([{ hash: 10, name: 'Ten' }]);
+    expect(shown(10)).toEqual(theirs ?? undefined);
+  }
+});
+
 it.each([
   ['the history', getHistory],
   ['the text', getVersion],

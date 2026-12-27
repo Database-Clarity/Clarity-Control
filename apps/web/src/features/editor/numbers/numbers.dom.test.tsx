@@ -15,6 +15,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { chipState, markChipShown } from '../markupRow/chips';
 import { useSettingsStore } from '../../../stores/settings';
 import { numberSource } from './model';
+import { useSteppingActivity } from '../../navigation/steppingActivity';
 
 describe("editor", () => {
 let host: HTMLDivElement;
@@ -166,6 +167,10 @@ it('shows atomic values, the count, and equal-value context through the real Tab
   key(view, 'Tab');
   expect(changes.at(-1)).toBe('#{=2}');
   expect(document.querySelector('[data-number-readout]')?.textContent).toContain('seconds');
+  // It floats outside the page: gone from the first frame that names another entry.
+  act(() => useSteppingActivity.setState({ active: true }));
+  expect(document.querySelector('[data-number-readout]')).toBeNull();
+  act(() => useSteppingActivity.setState({ active: false }));
   expect(host.querySelector('.clarity-number-token')?.textContent).toBe('5');
 });
 

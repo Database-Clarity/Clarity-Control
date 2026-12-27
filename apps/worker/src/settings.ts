@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { settingsBodyLimit, stableStringify, syncedSettingsSchema } from '@clarity/core';
+import { currentPermissions } from './access.js';
 import { base64url, unbase64 } from './crypto.js';
 import type { GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
-import { permissions, requireAccess } from './permissions.js';
+import { requireAccess } from './permissions.js';
 import type { Identity } from './types.js';
 
 /** Private D1 rows retain opaque HMAC ids and per-entry AES-GCM authentication.
@@ -152,7 +153,7 @@ export async function userSettings(
   const id = await settingsFileId(secret, user.id);
   const key = await settingsKey(secret);
   // Authorization still uses fresh permissions; settings storage never calls GitHub.
-  requireAccess(await permissions(github, await github.head()), user, [
+  requireAccess((await currentPermissions(github)).config, user, [
     'maintainer',
     'editor',
     'trial',

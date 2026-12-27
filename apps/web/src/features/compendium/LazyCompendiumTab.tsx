@@ -1,6 +1,6 @@
 import { SkeletonSuspense, type LoadingShape } from '../../ui/Skeleton';
-import { Component, lazy, useState, type ComponentType, type ReactNode } from 'react';
-import { InlineAlert } from '../../ui/InlineAlert';
+import { lazy, useState, type ComponentType } from 'react';
+import { LoadBoundary } from '../../ui/LoadBoundary';
 
 type Loader = () => Promise<{ default: ComponentType }>;
 const loadPage: Loader = () =>
@@ -25,22 +25,6 @@ export function preloadCompendiumTab() {
   );
 }
 
-class LoadBoundary extends Component<{ children: ReactNode; retry(): void }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    return this.state.failed ? (
-      <InlineAlert onRetry={this.props.retry}>
-        Couldn't load the Compendium tab. Check your connection and retry.
-      </InlineAlert>
-    ) : (
-      this.props.children
-    );
-  }
-}
-
 export function LazyCompendiumTab({
   load = loadPage,
   shape = 'page',
@@ -48,17 +32,10 @@ export function LazyCompendiumTab({
   load?: Loader;
   shape?: LoadingShape;
 }) {
-  const [attempt, setAttempt] = useState(0);
-  const [Page, setPage] = useState(() => lazy(tracked(load)));
+  const [Page] = useState(() => lazy(tracked(load)));
   const Ready = resolved.get(load);
   return (
-    <LoadBoundary
-      key={attempt}
-      retry={() => {
-        setPage(() => lazy(tracked(load)));
-        setAttempt((value) => value + 1);
-      }}
-    >
+    <LoadBoundary>
       <SkeletonSuspense label="Loading the Compendium tab…" shape={shape}>
         {Ready ? <Ready /> : <Page />}
       </SkeletonSuspense>

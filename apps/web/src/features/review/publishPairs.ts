@@ -1,7 +1,7 @@
 import { enhancedPublishPairs, switchingEnhancedPair } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import type { PendingTooltip } from './model';
-import { publishedFor } from './published';
+import { publishedFor, publishedRows } from './published';
 
 /** Only Review's full publication changes English. Scoped translation rows stay independent. */
 export function reviewPairCandidates(entries: readonly PendingTooltip[], data: EditorData | null) {
@@ -28,6 +28,15 @@ export function reviewPairCandidates(entries: readonly PendingTooltip[], data: E
         ]
       : [];
   });
+}
+
+/** Every published text the list needs: its rows', and the other half of a switching pair. */
+export function neededTexts(
+  entries: readonly PendingTooltip[],
+  candidates: ReturnType<typeof reviewPairCandidates>,
+) {
+  const rows = publishedRows(entries);
+  return [...rows, ...candidates.filter(({ hash }) => !rows.some((row) => row.hash === hash))];
 }
 
 export function reviewEnhancedPairs(

@@ -7,8 +7,9 @@ import {
   navigationGroups,
   type FinderCatalog,
 } from './src/features/navigation/catalog';
-import { exoticArmourRowIcon, groupIcon } from './src/features/navigation/groupIcons';
+import { exoticArmourRowIcon } from './src/features/navigation/groupIcons';
 import { presentGeneratorCatalog } from './src/services/generatorCatalog';
+import { generatorSource } from './src/services/generatorSource';
 import { categorySchema, itemsSchema } from './src/services/generatorSchema';
 import { reportCatalogSchema, reportCatalogUrl } from './src/services/reportCatalog';
 import { pickerEntries } from './src/features/reports/public/feedbackFinderCatalog';
@@ -41,6 +42,11 @@ export async function projectFeedbackFinder(): Promise<FinderProjection> {
     z.array(categorySchema).parse(rawCategories),
     itemsSchema.parse(rawItems),
   );
+  // The publisher can still be on a revision from before `ownerIcons`. This can go once it is not.
+  if (!Object.values(items).some(({ ownerIcons }) => ownerIcons)) {
+    const newest = itemsSchema.parse(await json(`${generatorSource}/items.json`));
+    for (const item of Object.values(items)) item.ownerIcons = newest[item.hash]?.ownerIcons;
+  }
   const tooltips: FinderCatalog['bundle']['tooltips'] = {};
   const reportHashes = new Map<number, number[]>();
   const data: FinderCatalog = {
@@ -88,9 +94,7 @@ export async function projectFeedbackFinder(): Promise<FinderProjection> {
               context: grouping.grouping === 'weapon' ? exoticWeaponKind(entry) : undefined,
             }));
           });
-          return rows.length
-            ? [{ id: group.id, label: group.label, icon: groupIcon(grouping, group.id), rows }]
-            : [];
+          return rows.length ? [{ id: group.id, label: group.label, icon: group.icon, rows }] : [];
         });
         if (groups.length)
           sections.push({

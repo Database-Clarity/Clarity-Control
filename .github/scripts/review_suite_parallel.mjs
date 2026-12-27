@@ -30,10 +30,12 @@ function runCommand(label, command, args, cwd) {
   return new Promise((resolve) => {
     const start = Date.now();
     const isWin = process.platform === 'win32';
-    const binDir = resolvePath('node_modules/.bin');
+    // As npm does: the programs of the workspace come before those of the repository root. The web
+    // app is built and deployed with its own Vite, an older one than the root's (for Vitest).
+    const binDirs = [resolvePath(cwd ?? '.', 'node_modules/.bin'), resolvePath('node_modules/.bin')];
     const env = {
       ...process.env,
-      PATH: `${binDir}${delimiter}${process.env.PATH ?? ''}`,
+      PATH: [...binDirs, process.env.PATH ?? ''].join(delimiter),
     };
     const child = isWin
       ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...args], {
@@ -126,6 +128,13 @@ function tasksForMode(mode) {
           args: ['run', 'build', '--workspace', pkg.name],
         });
       }
+      // The Feedback site is deployed too.
+      if (pkg.scripts['build:feedback'])
+        tasks.push({
+          label: `build:feedback:${pkg.name}`,
+          command: npm,
+          args: ['run', 'build:feedback', '--workspace', pkg.name],
+        });
     }
     if (rootPkg.scripts?.['build:publisher']) {
       tasks.push({

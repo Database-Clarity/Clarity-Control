@@ -24,13 +24,22 @@ function read(): ReadonlySet<string> {
 
 export const useKeptDrafts = create<{ kept: ReadonlySet<string> }>(() => ({ kept: read() }));
 
-function mark(hash: string, isKept: boolean) {
-  const key = keptKey(useDraftStore.getState().owner, hash);
-  // Read again: another tab may have decided this one, or others, since.
+/** Says of each tooltip whether its correction is kept, with one write for all of them. */
+function mark(decided: readonly (readonly [hash: string, isKept: boolean])[]) {
+  if (!decided.length) return;
+  const { owner } = useDraftStore.getState();
+  // Read again: another tab may have decided these, or others, since.
   const kept = new Set(read());
-  if (kept.has(key) === isKept && useKeptDrafts.getState().kept.has(key) === isKept) return;
-  if (isKept) kept.add(key);
-  else kept.delete(key);
+  const known = useKeptDrafts.getState().kept;
+  let changed = false;
+  for (const [hash, isKept] of decided) {
+    const key = keptKey(owner, hash);
+    if (kept.has(key) === isKept && known.has(key) === isKept) continue;
+    changed = true;
+    if (isKept) kept.add(key);
+    else kept.delete(key);
+  }
+  if (!changed) return;
   try {
     localStorage.setItem(storageKey, JSON.stringify([...kept]));
   } catch {
@@ -47,21 +56,26 @@ if (typeof window !== 'undefined')
 
 useAiHunks.subscribe(({ sessions }, previous) => {
   if (sessions === previous.sessions) return;
-  for (const [hash, list] of Object.entries(sessions)) {
-    if (list === previous.sessions[Number(hash)]) continue;
-    const correction = list.filter((session) => session.stored).at(-1);
-    if (!correction) continue;
-    const changes = Object.values(correction.changes);
-    mark(
-      hash,
-      changes.every(({ decision }) => decision) &&
-        changes.some(({ decision }) => decision === 'kept'),
-    );
-  }
+  mark(
+    Object.entries(sessions).flatMap(([hash, list]): [string, boolean][] => {
+      if (list === previous.sessions[Number(hash)]) return [];
+      const correction = list.filter((session) => session.stored).at(-1);
+      if (!correction) return [];
+      const changes = Object.values(correction.changes);
+      const isKept =
+        changes.every(({ decision }) => decision) &&
+        changes.some(({ decision }) => decision === 'kept');
+      return [[hash, isKept]];
+    }),
+  );
 });
 
 useDraftStore.subscribe(({ drafts, owner, hydrated }, previous) => {
   // An account switch takes every draft off the screen; none of them was saved or discarded.
   if (drafts === previous.drafts || owner !== previous.owner || !hydrated) return;
-  for (const hash of Object.keys(previous.drafts)) if (!drafts[Number(hash)]) mark(hash, false);
+  mark(
+    Object.keys(previous.drafts)
+      .filter((hash) => !drafts[Number(hash)])
+      .map((hash) => [hash, false]),
+  );
 });

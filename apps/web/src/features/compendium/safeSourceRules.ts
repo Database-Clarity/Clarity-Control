@@ -99,8 +99,8 @@ export function inferredSiphonDecision(
       };
 }
 
-// Exotic Class Item perks are shared by all three class items (owner 2026-11-12: their
-// own category). The perk name is the identity: one exact row in the Exotic Class tab.
+// Exotic Class Item perks have their own category (owner 2026-11-12). 30 of the 36 belong to one
+// class item, 6 to all three. The perk name is the identity: one exact row in the Exotic Class tab.
 // Root ruling 2026-11-12: the sheet's optional "the" in "Spirit of the X" also links, only
 // when that stem is unique in the tab and no other class item perk shares it.
 const spiritStem = (name: string) =>

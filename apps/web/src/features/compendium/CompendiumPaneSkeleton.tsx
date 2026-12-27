@@ -128,7 +128,7 @@ export function CompendiumPaneSkeleton({
     <p key="meta" className={styles.meta}>
       {link && (
         <>
-          <span>
+          <span data-entry-text>
             {draft && !base.compendium ? 'Draft snapshot' : 'Snapshot'}{' '}
             <When value={link.snapshotAt} />
           </span>{' '}

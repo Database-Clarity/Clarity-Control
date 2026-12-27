@@ -6,6 +6,11 @@ export function canEditTooltipFields(user: User | null | undefined): boolean {
   return user?.role === 'maintainer' || user?.role === 'editor' || user?.role === 'trial';
 }
 
+/** Signed in without an editing role, as export partners are: drafts and worklists are not theirs. */
+export function signedInWithoutRole(user: User | null | undefined): boolean {
+  return !!user && !user.role;
+}
+
 export function canEditLanguage(
   user: Pick<User, 'role' | 'languages'> | null | undefined,
   lang: Lang,

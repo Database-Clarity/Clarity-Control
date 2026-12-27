@@ -17,6 +17,8 @@ interface Entry {
 }
 const records: Record<string, Entry> = hints.entries;
 const places: Place[] = hints.places;
+/** Many entries share a place, and it depends on the sheet alone: resolved once per loaded sheet. */
+const resolved = new WeakMap<CompendiumData, Map<number, CompendiumSuggestion>>();
 // Navigation only. Resolve coordinates anew; normal picker validates human selections.
 export function researchSuggestions(
   hash: number,
@@ -27,7 +29,11 @@ export function researchSuggestions(
   const entry = records[hash];
   if (!entry || entry.name !== name || entry.category !== category)
     return categorySuggestions(data, category, name);
+  let known = resolved.get(data);
+  if (!known) resolved.set(data, (known = new Map()));
   return entry.places.map((index) => {
+    const cached = known.get(index);
+    if (cached) return cached;
     const place = places[index];
     const tab = data.tabs.find((tab) => tab.gid === place.gid);
     const anchors = tab?.grid?.filter((c) => c.cell.plain.trim() === place.rowKey?.trim()) ?? [];
@@ -47,7 +53,7 @@ export function researchSuggestions(
       : tab?.rows.some((row) => row.section === place.section)
         ? place.section
         : undefined;
-    return {
+    const suggestion: CompendiumSuggestion = {
       gid: place.gid,
       section,
       ...(anchor ? { anchor: { row: anchor.row, col: anchor.col } } : {}),
@@ -56,5 +62,7 @@ export function researchSuggestions(
       fingerprint: place.fingerprint,
       stale,
     };
+    known.set(index, suggestion);
+    return suggestion;
   });
 }

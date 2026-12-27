@@ -12,8 +12,18 @@ export function useProposals(editor: EditorData, source: CompendiumData) {
     proposals: Map<number, ReviewProposal>;
     error?: string;
   }>();
+  const cached = peekMatchingSession(editor, source)?.currentProposals;
+  // The session gets its proposals between renders, and React must hear of it: it drops a render
+  // in which no state changed but keeps its effect dependencies, and the effect below finds an
+  // answer there that its own render has not seen.
+  const [heard, setHeard] = useState(cached);
+  if (heard !== cached) setHeard(cached);
   useEffect(() => {
-    if (peekMatchingSession(editor, source)?.currentProposals) return;
+    const ready = peekMatchingSession(editor, source)?.currentProposals;
+    if (ready) {
+      setHeard(ready);
+      return;
+    }
     let cancelled = false;
     void matchingSession(editor, source)
       .proposals.then((proposals) => {
@@ -33,7 +43,6 @@ export function useProposals(editor: EditorData, source: CompendiumData) {
     };
   }, [editor, source]);
   const current = result?.editor === editor && result?.source === source ? result : undefined;
-  const cached = peekMatchingSession(editor, source)?.currentProposals;
   return {
     proposals: current?.proposals ?? cached ?? emptyProposals,
     loading: !current && !cached,

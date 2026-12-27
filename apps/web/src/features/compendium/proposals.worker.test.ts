@@ -408,3 +408,39 @@ it('replays stored source, proposals, and display replies after a reload, withou
   expect(warm.display).toEqual(cold.display);
   expect(warm.guided).toEqual(cold.guided);
 });
+
+it('keeps its source when WebKit runs the worker file a second time', async () => {
+  vi.resetModules();
+  const fixture = guidedFixture();
+  vi.stubGlobal('indexedDB', undefined);
+  vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
+  const pending = new Map<number, (reply: WorkerReply) => void>();
+  const worker = {
+    onmessage: null as null | ((event: { data: unknown }) => void),
+    postMessage: (reply: WorkerReply) => pending.get(reply.id)?.(reply),
+  };
+  vi.stubGlobal('self', worker);
+  await import('./proposals.worker');
+  const request = (id: number, data: object) =>
+    new Promise((resolve, reject) => {
+      const receive = receiveWorkerResult();
+      pending.set(id, (reply) => {
+        if (reply.error) return reject(new Error(reply.error));
+        const result = receive(reply);
+        if (result.done) resolve(result.value);
+      });
+      worker.onmessage!({ data: { id, ...data } });
+    });
+  const send = (token: number, input: object) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(input));
+    worker.onmessage!({ data: { initialChunk: { token, bytes: bytes.buffer } } });
+    return request(token, { initialize: { token } });
+  };
+  const { editor, source } = fixture;
+  await send(1, { editor, source });
+
+  // A chunk that imports the worker file for its shared code.
+  vi.resetModules();
+  await import('./proposals.worker');
+  await expect(send(2, { editor })).resolves.toBeInstanceOf(Map);
+});

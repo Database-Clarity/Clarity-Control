@@ -29,6 +29,7 @@ export function SavedCompendiumPane({ base, name }: { base: Tooltip; name?: stri
     <RightPane
       className={styles.pane}
       label={`Compendium for ${name ?? base.hash}`}
+      entryText
       header={
         <RightPaneHeader title="Compendium">
           {link && (

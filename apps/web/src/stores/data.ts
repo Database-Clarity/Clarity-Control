@@ -12,6 +12,8 @@ import {
 } from '@clarity/core';
 import { loadGenerator, loadSandboxConflicts } from '../services/generator';
 import { loadBundle, type Bundle } from '../services/bundle';
+import { manifestFactsLoaded } from '../features/compendium/manifestFacts';
+import { loadSymbols, showSymbols } from '../features/preview/loadSymbols';
 import { completeBundle, fetchCopies, fillCopies } from '../services/compendiumCopies';
 import { checkDataVersion } from '../services/dataVersion';
 import { errorMessage } from '../services/http';
@@ -28,7 +30,7 @@ export type Catalog = Awaited<ReturnType<typeof loadGenerator>>;
 export interface EditorData extends Catalog {
   bundle: Bundle;
   /** The fetched snapshot, before pending local saves are overlaid on its tooltips. */
-  tooltipSnapshot?: Pick<Bundle, 'sourceCommit' | 'tooltips' | 'globals'>;
+  tooltipSnapshot?: Pick<Bundle, 'sourceCommit' | 'tooltips' | 'globals' | 'aliasGroups'>;
   /** The fetched usage inputs before local saves and alias changes. */
   bundledUsageInputs?: { bundle: Bundle; aliases: Aliases; items: Catalog['items'] };
   /**
@@ -157,7 +159,13 @@ export const useDataStore = create<DataState>((set, get) => ({
       const navigation = import('../features/navigation/catalog').catch(() => undefined);
       // Entry marks come from the Worker once the sign-in is known; the data never waits for them.
       void useMarksStore.getState().load();
-      const [catalog, bundle] = await Promise.all([loadGenerator(), loadBundle(undefined, fresh)]);
+      loadSymbols('beside data');
+      const [catalog, bundle] = await Promise.all([
+        loadGenerator(),
+        loadBundle(undefined, fresh),
+        manifestFactsLoaded(),
+      ]);
+      loadSymbols('after data');
       checkDataVersion(bundle.dataVersion);
       // The first data shows without its Compendium copies. Later data waits for them, so views
       // that have them never lose them again.
@@ -203,6 +211,7 @@ export const useDataStore = create<DataState>((set, get) => ({
       if (savedOverlayVersion() !== overlay) data = assemble();
       const complete = fillCopies(Object.values(bundle.tooltips));
       const copies = complete ? 'ready' : get().copies === 'failed' ? 'failed' : 'loading';
+      showSymbols();
       set({ status: 'ready', data, refreshing: false, copies });
       if (!complete) void loadCopies();
     } catch (error) {

@@ -154,8 +154,13 @@ export function createWorkerBridge(worker: Worker) {
     });
     schedule(job.urgent);
   };
-  worker.onerror = () => {
-    failure = new Error('Compendium worker failed. Reload published data to retry.');
+  worker.onerror = (event) => {
+    // Only an error of the running worker has a message. Without one its file did not load.
+    failure = new Error(
+      event.message
+        ? 'Compendium worker failed. Reload published data to retry.'
+        : 'Importing a module script failed.',
+    );
     rejectAll(failure);
   };
   const post = (payload: object, transfer: Transferable[] = []) => {
@@ -186,6 +191,11 @@ export function createWorkerBridge(worker: Worker) {
           reject(error);
         }
       });
+    },
+    /** Someone waits for this owner's answers: no pause holds them from now on. */
+    hurry(owner: object) {
+      for (const job of jobs.values()) if (job.owner === owner) job.urgent = true;
+      if (active || arrivals.length) schedule(true);
     },
     cancel(owner: object) {
       for (const [id, job] of jobs)

@@ -82,7 +82,7 @@ function UpcomingControl({
     .join(' · ');
   return (
     <div className={styles.upcoming} data-upcoming={shown}>
-      <div className={styles.switch}>
+      <div className={styles.switch} data-entry-text>
         <Segmented
           label="Preview source"
           value={shown}
@@ -102,7 +102,7 @@ function UpcomingControl({
           ]}
         />
       </div>
-      <p className={styles.line} title={failed ? `${summary}\n${failed}` : summary}>
+      <p className={styles.line} title={failed ? `${summary}\n${failed}` : summary} data-entry-text>
         {failed ? (
           <>
             <span className={styles.failed}>Upcoming did not load</span>
@@ -189,6 +189,8 @@ function DestinationBadge({
       ref={badge}
       className={`${styles.badge} ${destination ? styles.destination : ''}`}
       data-mode={mode}
+      // A batch's own queue names the queue's batch, not the entry's.
+      data-entry-text={destination ? undefined : ''}
       title={`In the open batch "${batch.name}" (${statusLabel[batch.status].toLowerCase()}). Edits here save to ${destination ? batch.name : 'Current'}.`}
     >
       <svg className={styles.clock} viewBox="0 0 12 12" aria-hidden="true">

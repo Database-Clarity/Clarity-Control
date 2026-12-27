@@ -1,5 +1,12 @@
-import { languages, showcaseGlobals, showcaseTooltipHash, type Lang, type Tooltip } from '@clarity/core';
+import {
+  languages,
+  showcaseGlobals,
+  showcaseTooltipHash,
+  type Lang,
+  type Tooltip,
+} from '@clarity/core';
 import { create } from 'zustand';
+import { isPendingLink } from '../../services/pendingCopy';
 import type { EditorData } from '../../stores/data';
 import { diffGlobals } from '../history/RenderedWordDiff';
 import { publishedCell, publishedGlobals } from './globalsPending';
@@ -7,8 +14,9 @@ import { isLane, laneComparison, type LaneEntry } from './lanes';
 import { classifyRendered } from '../history/useRenderedDiff';
 import { publishedOf, rowKey, type RowKey } from './globalRows';
 import type { PendingTooltip } from './model';
-import { exportedText, usePublished, type Published } from './published';
+import { exportedText, loadingTexts, usePublished, type Published } from './published';
 import type { RowKinds } from './queueModel';
+import { together } from './together';
 
 const usesOthers = (tooltip: Tooltip) =>
   Object.values(tooltip.text).some((cell) => /^import |#|<title/m.test(cell?.text ?? ''));
@@ -71,9 +79,7 @@ export function rowWord(
   classification: Classification | undefined,
 ): RowWord | undefined {
   const associations = rowAssociations(entry, published);
-  return classification || associations
-    ? { kind: classification?.kind, associations }
-    : undefined;
+  return classification || associations ? { kind: classification?.kind, associations } : undefined;
 }
 
 export interface Classification {
@@ -257,8 +263,11 @@ interface Classified {
   saved: Tooltip;
   savedJson: string;
   published: Tooltip | null;
-  tooltips: EditorData['bundle']['tooltips'];
+  /** Everything a check reads: imports, globals, and their published definitions. */
+  bundle: EditorData['bundle'];
   aliases: EditorData['aliases'];
+  /** Without a word until the row's Compendium copy is there. */
+  awaitsCopy: boolean;
   value: Classification | undefined;
 }
 interface KindsState {
@@ -289,16 +298,79 @@ function sameSaved(done: Classified, saved: Tooltip) {
   return done.saved === saved || done.savedJson === JSON.stringify(saved);
 }
 
+interface Check {
+  entry: PendingTooltip;
+  data: EditorData;
+  saved: Tooltip;
+  before: Tooltip;
+  bundle: EditorData['bundle'];
+  aliases: EditorData['aliases'];
+  /** The Compendium copy was still loading: the link holds a stand-in, which looks like a change. */
+  copyPending: boolean;
+}
 /** The latest check asked for per row; an older check's answer never replaces a newer one. */
-const running = new Map<
-  RowKey,
-  {
-    saved: Tooltip;
-    before: Tooltip;
-    tooltips: EditorData['bundle']['tooltips'];
-    aliases: EditorData['aliases'];
+const running = new Map<RowKey, Check>();
+
+const checked = together<RowKey, { check: Check; value: Classification | undefined }>(
+  (arrived) => {
+    const words: Record<RowKey, Classified> = {};
+    for (const [key, { check, value }] of arrived) {
+      // A newer check for this row (new saved text, published text, or imports) owns the result.
+      if (running.get(key) !== check) continue;
+      running.delete(key);
+      const { saved, before, bundle, aliases } = check;
+      // Changed text is certain without the copy, every other word is not.
+      const awaitsCopy = check.copyPending && value?.kind !== 'Text changed';
+      words[key] = {
+        saved,
+        savedJson: JSON.stringify(saved),
+        published: before,
+        bundle,
+        aliases,
+        awaitsCopy,
+        value: awaitsCopy ? undefined : value,
+      };
+    }
+    if (Object.keys(words).length)
+      useKinds.setState((state) => ({ byHash: { ...state.byHash, ...words } }));
+  },
+  (waiting) => waiting === running.size && !loadingTexts(),
+);
+
+/** Checks not started yet. Each starts on the main thread, so many start in several short tasks. */
+const unstarted: [RowKey, Check][] = [];
+let starting = false;
+function startChecks() {
+  const until = performance.now() + 8;
+  for (let next = unstarted.shift(); next; next = unstarted.shift()) {
+    const [key, check] = next;
+    if (running.get(key) === check) void runCheck(key, check);
+    if (performance.now() >= until) break;
   }
->();
+  starting = unstarted.length > 0;
+  if (starting) setTimeout(startChecks, 0);
+}
+
+async function runCheck(key: RowKey, check: Check) {
+  const { entry, data, saved, before } = check;
+  let value: Classification | undefined;
+  try {
+    value = await (isLane(entry)
+      ? classifyLane(data, entry, before)
+      : classifyTooltip(data, before, saved));
+  } catch {
+    // A check that throws ends like one that failed: the row has no word.
+  }
+  // Both sides rendered with the saved imports: for a globals entry that uses others, equal
+  // output is not proven.
+  if (
+    (entry.part || entry.lane?.id !== undefined) &&
+    value?.kind === 'No visible change' &&
+    (usesOthers(before) || usesOthers(saved))
+  )
+    value = { kind: 'Definition changed' };
+  if (running.get(key) === check) checked.add(key, { check, value });
+}
 
 /**
  * Classify every row whose published text is in hand and that has no result for it yet. The
@@ -309,21 +381,20 @@ export function classifyRows(
   data: EditorData,
 ) {
   const byHash = useKinds.getState().byHash;
-  const {
-    aliases,
-    bundle: { tooltips },
-  } = data;
+  const { aliases, bundle } = data;
   for (const { entry, published } of rows) {
     if (localKind(entry) || published?.status !== 'ready' || !published.tooltip) continue;
     const saved = entry.tooltip,
       before = published.tooltip;
     const key = rowKey(entry);
+    const copyPending = !isLane(entry) && isPendingLink(saved.compendium);
     const done = byHash[key];
     if (
       done &&
+      (!done.awaitsCopy || copyPending) &&
       done.saved === saved &&
       done.published === before &&
-      done.tooltips === tooltips &&
+      done.bundle === bundle &&
       done.aliases === aliases
     ) {
       // A return to the checked snapshot supersedes a check still running for another snapshot.
@@ -335,40 +406,16 @@ export function classifyRows(
     if (
       pending?.saved === saved &&
       pending.before === before &&
-      pending.tooltips === tooltips &&
-      pending.aliases === aliases
+      pending.bundle === bundle &&
+      pending.aliases === aliases &&
+      pending.copyPending === copyPending
     )
       continue;
-    const request = { saved, before, tooltips, aliases };
-    running.set(key, request);
-    const check = isLane(entry)
-      ? classifyLane(data, entry, before)
-      : classifyTooltip(data, before, saved);
-    void check.then((value) => {
-      // A newer check for this row (new saved text, published text, or imports) owns the result.
-      if (running.get(key) !== request) return;
-      running.delete(key);
-      // Both sides rendered with the saved imports: for a globals entry that uses others, equal
-      // output is not proven.
-      const unproven =
-        (entry.part || entry.lane?.id !== undefined) &&
-        value?.kind === 'No visible change' &&
-        (usesOthers(before) || usesOthers(saved));
-      useKinds.setState((state) => ({
-        byHash: {
-          ...state.byHash,
-          [key]: {
-            saved,
-            savedJson: JSON.stringify(saved),
-            published: before,
-            tooltips,
-            aliases,
-            value: unproven ? { kind: 'Definition changed' as const } : value,
-          },
-        },
-      }));
-    });
+    const check = { entry, data, saved, before, bundle, aliases, copyPending };
+    running.set(key, check);
+    unstarted.push([key, check]);
   }
+  if (!starting) startChecks();
 }
 
 let rowMemo:

@@ -10,15 +10,18 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import { fingerprintDigests, prepareFingerprintWorker } from './fingerprints';
+import { settledFolds } from './folds';
 import { isFolded, type GlobalPart } from './globalRows';
 import type { Lane } from './lanes';
 import { derivedRemovals } from './cleared';
 import { globalEntries } from './globalsPending';
 import { heldSetBonus } from './setBonusHold';
 import { useReviewQueue } from './queueStore';
-import { useDataStore, type EditorData } from '../../stores/data';
+import { copiesReady, useDataStore, type EditorData } from '../../stores/data';
 import { useAuthStore } from '../../stores/auth';
 import { allowBackgroundCode } from '../../workspacePreload';
+import { knowsIdle, onIdle } from '../../services/idle';
+import { preloadSubviews } from './subview';
 import { useSidebarQueueStore, type SidebarPendingChange } from '../navigation/sidebarQueue';
 import { acknowledgedGlobals, acknowledgedMarkers, useReviewSession } from './session';
 import { canPushLive } from '../auth/permissions';
@@ -440,8 +443,8 @@ export function stepIndex(index: number, delta: number, length: number): number 
   return Math.max(0, Math.min(Math.max(0, length - 1), index + delta));
 }
 
-/** Prepare the same acknowledged snapshot as Review before the route opens. */
-export async function prepareReviewQueue(data: EditorData) {
+/** Prepare the same acknowledged snapshot as Review before the route opens; undefined when outdated. */
+export async function prepareReviewQueue(data: EditorData): Promise<PendingTooltip[] | undefined> {
   const markers = acknowledgedMarkers(data);
   const settled = acknowledgedGlobals(data);
   const { acknowledgments, globals } = useReviewSession.getState();
@@ -453,22 +456,27 @@ export async function prepareReviewQueue(data: EditorData) {
     useDataStore.getState().data === data &&
     current.acknowledgments === acknowledgments &&
     current.globals === globals
-  )
-    publishSidebar(entries);
+  ) {
+    publishSidebar(settledFolds(entries));
+    return entries;
+  }
 }
 
 // Prepare every saved snapshot equally, independent of the next workspace destination.
 if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
   let queued = false;
+  let ahead: AbortController | undefined;
   const canWarm = () => {
     const role = useAuthStore.getState().user?.role;
     return allowBackgroundCode() && (role === 'editor' || role === 'maintainer');
   };
   const warm = () => {
+    ahead?.abort();
     if (!canWarm()) return;
-    // Initialize code while the bundle/catalogue are still loading, without sending data.
+    // Initialize code while the bundle/catalogue are still loading, without sending data. In
+    // Safari it would slow that loading down: there it starts with the rows below.
     try {
-      prepareFingerprintWorker();
+      if (knowsIdle()) prepareFingerprintWorker();
     } catch {
       return;
     }
@@ -476,14 +484,28 @@ if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
     // Let the active workspace render when data arrives. Review prepares on demand if opened
     // before this idle callback, and both paths share the same pending result.
     queued = true;
-    window.requestIdleCallback(() => {
+    onIdle(() => {
       queued = false;
       const data = useDataStore.getState().data;
-      if (data && canWarm()) void prepareReviewQueue(data).catch(() => {});
+      // While a stylesheet loads, Safari gives the list no height: Review would open with a wrong row.
+      if (!knowsIdle() && canWarm()) preloadSubviews(useAuthStore.getState().user);
+      if (data && canWarm())
+        void prepareReviewQueue(data)
+          .then(async (entries) => {
+            // The rows are checked against the Compendium copies: their arrival starts this again.
+            if (!entries || !copiesReady(useDataStore.getState())) return;
+            // A session change can prepare the same data twice.
+            ahead?.abort();
+            const { signal } = (ahead = new AbortController());
+            const { pageRests, readAhead } = await import('./readAhead');
+            await pageRests(signal);
+            readAhead(entries, data, signal);
+          })
+          .catch(() => {});
     });
   };
   useDataStore.subscribe((state, previous) => {
-    if (state.data !== previous.data) warm();
+    if (state.data !== previous.data || state.copies !== previous.copies) warm();
   });
   useAuthStore.subscribe((state, previous) => {
     if (state.user?.role !== previous.user?.role) warm();

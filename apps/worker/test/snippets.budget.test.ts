@@ -10,7 +10,7 @@ import {
   encryptSnippet,
 } from '../src/snippetCrypto.js';
 import { snippetTemplateIssue } from '../../../packages/core/src/customSnippets.js';
-import { config } from './fixture.js';
+import { config, stubSnapshot } from './fixture.js';
 import type { SettingsDatabase, SettingsStatement } from '../src/settings.js';
 import type { Env } from '../src/types.js';
 
@@ -72,12 +72,7 @@ it('measures every snippets route with full-cap documents and local D1, excludin
     SESSION_SECRET: secret,
     SETTINGS_DB: binding,
   } as Env);
-  vi.spyOn(github, 'head').mockResolvedValue('a'.repeat(40));
-  vi.spyOn(github, 'requiredFile').mockResolvedValue({
-    sha: 'b'.repeat(40),
-    value: config,
-    size: 0,
-  });
+  stubSnapshot(github, config);
   vi.spyOn(github, 'file').mockImplementation(async () => ({
     sha: 'c'.repeat(40),
     value: JSON.parse(blobContent(team)),

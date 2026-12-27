@@ -5,18 +5,25 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { redo, undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Association, CompendiumData, Tooltip } from '@clarity/core';
+import {
+  defaultSyncedSettings,
+  type Association,
+  type CompendiumData,
+  type Tooltip,
+} from '@clarity/core';
 import { TooltipPage } from './TooltipPage';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useCompendiumStore } from '../compendium/store';
-import { resetSandboxPerkText } from '../manifest/manifestText';
+import { loadSandboxPerkText, resetSandboxPerkText } from '../manifest/manifestText';
+import { loadManifestStats } from '../manifest/manifestStats';
 import { setEditorDraftFetch, type EditorDraft } from '../../services/editorDrafts';
 import { hunksOf, keepHunks, undoHunks } from '../ai/hunks';
 import { useAiHunks } from '../ai/hunkStore';
 import { rejectedDrafts } from '../ai/rejectedDrafts';
 import type { User } from '../../services/api';
+import { exactDate } from '../../services/format/date';
 
 vi.mock('../../services/api', async (original) => ({
   ...(await original<typeof import('../../services/api')>()),
@@ -140,6 +147,11 @@ afterEach(() => {
 });
 
 async function mount(path: string) {
+  // The page starts both bundled-text loads (sandbox perks and manifest stats) on mount. Let them
+  // settle before rendering, so a slow lazy chunk cannot finish during a later test and replace
+  // the perk text a test set with resetSandboxPerkText.
+  await loadSandboxPerkText();
+  await loadManifestStats();
   const router = createMemoryRouter([{ path: '/t/:hash', element: <TooltipPage /> }], {
     initialEntries: [path],
   });
@@ -171,6 +183,10 @@ async function mount(path: string) {
 }
 
 async function clickAssociation(page: Awaited<ReturnType<typeof mount>>, label: string) {
+  const row = page.host.querySelector<HTMLButtonElement>(
+    'section[aria-label="Associations for 10"] button[aria-expanded="false"]',
+  );
+  if (row && !row.hasAttribute('data-add')) await act(async () => row.click());
   const buttons = [
     ...page.host.querySelectorAll<HTMLButtonElement>(
       'section[aria-label="Associations for 10"] button',
@@ -198,6 +214,43 @@ async function selectAssociation(page: Awaited<ReturnType<typeof mount>>, name: 
   await act(async () => option!.click());
 }
 
+it('keeps the focus on the button from one drafted tooltip to the next, and closes its draft', async () => {
+  setEditorDraftFetch(async (path) => {
+    if (path === 'index.json')
+      return new Response(JSON.stringify({ schemaVersion: 1, hashes: [10, 12] }));
+    return new Response(JSON.stringify(draft(path === 'drafts/10.json' ? 10 : 12)));
+  });
+  const page = await mount('/t/10');
+  await page.settle();
+  const button = page.trigger()!;
+  button.focus();
+  await page.open();
+  await act(async () => page.router.navigate('/t/12'));
+  await page.settle();
+  expect(page.trigger()).toBe(button);
+  expect(document.activeElement).toBe(button);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect((await page.open()).querySelector('[data-draft-preview]')?.textContent).toBe(
+    'Drafted text 12',
+  );
+  // Back on the first one the popover is not open again by itself.
+  await act(async () => page.router.navigate('/t/10'));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await page.unmount();
+});
+
+it('leaves an open draft closed once AI changes that came meanwhile are decided', async () => {
+  const page = await mount('/t/10');
+  await page.settle();
+  await page.open();
+  await act(async () => useAiHunks.setState({ counts: { 10: 1 } }));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => useAiHunks.setState({ counts: {} }));
+  expect(page.trigger()).toBeDefined();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await page.unmount();
+});
+
 it('offers the draft for an empty tooltip and loads it as an ordinary local edit', async () => {
   setData({ 10: { ...tooltip(10, ''), associated: [keyContext(11)] } });
   const page = await mount('/t/10');
@@ -211,13 +264,16 @@ it('offers the draft for an empty tooltip and loads it as an ordinary local edit
   expect(requests).toEqual(['index.json', 'drafts/10.json']);
   expect(page.slot()).toBeUndefined();
   expect(page.trigger()!.previousElementSibling).toBe(before);
+  // It goes with this entry's text while a step names the next one.
+  expect(page.trigger()!.matches('article [class*="entryControl"]')).toBe(true);
   const dialog = await page.open();
   expect(dialog.querySelector('[data-draft-preview]')?.textContent).toBe('Drafted text 10');
   expect(dialog.textContent).toContain('Weapon Perks');
   expect(dialog.querySelector('a[data-source-ref]')?.getAttribute('href')).toContain(
     'gid=7&range=C3',
   );
-  expect(dialog.textContent).not.toContain('Source changed');
+  expect(dialog.textContent).not.toContain('changed after');
+  expect(written(dialog)).toEqual(writtenAt);
   const load = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Load draft')!;
   await act(async () => load.click());
   // Nothing is saved: the text is this tooltip's unsaved draft, and the control is gone.
@@ -352,7 +408,7 @@ it('stages references with the text and keeps existing association edits through
   await act(async () => {
     expect(undo(editor)).toBe(true);
   });
-  await clickAssociation(page, 'Add associated tooltip');
+  await clickAssociation(page, 'Add to References');
   await selectAssociation(page, 'Undrafted perk');
   await act(async () => {
     expect(redo(editor)).toBe(true);
@@ -410,18 +466,23 @@ it.each(['replacement', 'alias removal', 'kind edit'] as const)(
         }),
       );
     }
-    await clickAssociation(page, 'Add associated tooltip');
+    await clickAssociation(page, 'Add to References');
     if (action === 'kind edit') {
-      const select = page.host.querySelector<HTMLSelectElement>(
-        '[aria-label="Undrafted perk association kind"]',
+      await clickAssociation(page, 'Move Undrafted perk');
+      const move = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+        (item) => item.textContent === 'Move to References',
       )!;
-      await act(async () => {
-        select.value = 'related';
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      });
+      await act(async () => move.click());
       expect(associated()).toEqual([keyContext(11), ...related(12, 14)]);
     } else {
-      await clickAssociation(page, 'Remove Undrafted perk');
+      // After the alias refresh both groups show this name: the one stored as 13 is a reference.
+      await act(async () =>
+        page.host
+          .querySelector<HTMLElement>(
+            `[data-association="${aliasRefresh ? 13 : 12}"] [aria-label="Remove Undrafted perk"]`,
+          )!
+          .click(),
+      );
       expect(associated()).toEqual(
         aliasRefresh
           ? [keyContext(11), keyContext(12), ...related(14)]
@@ -447,7 +508,7 @@ it('loads, undoes, and redoes an older draft with its saved references intact', 
   const dialog = await page.open();
   const load = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Load draft')!;
   await act(async () => load.click());
-  await clickAssociation(page, 'Add associated tooltip');
+  await clickAssociation(page, 'Add to References');
   const editor = EditorView.findFromDOM(page.host.querySelector('.cm-editor')!)!;
   for (const [step, english] of [
     [undo, ''],
@@ -489,11 +550,24 @@ it('decides the header from the known index before it paints, so stepping moves 
   await page.unmount();
 });
 
+const cellChanged = 'The Compendium cell changed after this draft was written.';
+/** What the page's one date in `root` reads, and the instant behind it. */
+const written = (root: ParentNode) => {
+  const time = root.querySelector('time')!;
+  return { line: time.parentElement!.textContent, at: time.getAttribute('datetime') };
+};
+const writtenAt = {
+  line: `Written ${exactDate(stamp, defaultSyncedSettings)}`,
+  at: stamp,
+};
+
 it('says when the Compendium source changed since the draft', async () => {
   useCompendiumStore.setState({ data: compendium('Sheet text, since reworded') });
   const page = await mount('/t/10');
   await page.settle();
-  expect((await page.open()).textContent).toContain('Source changed since this draft');
+  const dialog = await page.open();
+  expect(dialog.textContent).toContain(cellChanged);
+  expect(written(dialog)).toEqual(writtenAt);
   await page.unmount();
 });
 
@@ -522,15 +596,18 @@ it('names the in-game description as a manifest draft source, never the Compendi
   await page.settle();
   expect(page.trigger()!.title).toContain('in-game description');
   const dialog = await page.open();
-  expect(dialog.textContent).toContain('Written from the in-game description');
+  expect(dialog.textContent).toContain('From the in-game description');
+  expect(written(dialog)).toEqual(writtenAt);
   expect(dialog.textContent).not.toContain('A1');
   expect(dialog.querySelector('a[data-source-ref]')).toBeNull();
-  expect(dialog.textContent).not.toContain('Source changed');
+  expect(dialog.textContent).not.toContain('changed after');
   // Bungie rewords it; then its text is unavailable (the bundled perk text failed).
   await act(async () => resetSandboxPerkText({ 900: ['Perk', 'Grants two bonuses.'] }));
-  expect(dialog.textContent).toContain('Source changed since this draft');
+  expect(dialog.textContent).toContain(
+    'The in-game description changed after this draft was written.',
+  );
   await act(async () => resetSandboxPerkText({}));
-  expect(dialog.textContent).not.toContain('Source changed');
+  expect(dialog.textContent).not.toContain('changed after');
   expect(load).not.toHaveBeenCalled();
   await page.unmount();
 });
@@ -674,6 +751,10 @@ describe('a draft for a tooltip that has text', () => {
     await page.settle();
     const dialog = await page.open();
     expect(dialog.textContent).toContain('The sheet says 20 damage and 6 seconds.');
+    expect(written(dialog)).toEqual(writtenAt);
+    expect(dialog.textContent).not.toContain('changed after');
+    await act(async () => useCompendiumStore.setState({ data: compendium('Reworded') }));
+    expect(dialog.textContent).toContain(cellChanged);
     await press(dialog, 'Load draft');
     expect(editorOf(page).state.doc.toString()).toBe(english);
     expect(count()).toBeGreaterThan(0);
@@ -683,7 +764,12 @@ describe('a draft for a tooltip that has text', () => {
     expect(page.host.textContent).toMatch(/\d changes?/);
     expect(page.host.textContent).not.toContain('Draft with AI');
     await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
-    expect(document.body.textContent).toContain('The sheet says 20 damage and 6 seconds.');
+    const changes = document.querySelector('[role="dialog"]')!;
+    expect(changes.textContent).toContain('The sheet says 20 damage and 6 seconds.');
+    expect(written(changes)).toEqual({
+      ...writtenAt,
+      line: `Draft ${writtenAt.line.replace('W', 'w')}`,
+    });
     await press(document.body, 'Keep all changes');
     expect(count()).toBe(0);
     expect(local()?.text.en?.text).toBe(english);
@@ -868,6 +954,108 @@ describe('a draft for a tooltip that has text', () => {
     expect(requests).toEqual(['index.json', 'drafts/10.json']);
     expect(page.trigger()).toBeUndefined();
     expect(page.slot()).toBeDefined();
+    await page.unmount();
+  });
+
+  it('is there on the first picture once it is in memory, in the same place', async () => {
+    const page = await mount('/t/10');
+    await page.settle();
+    const asked = [...requests];
+    const place = page.trigger()!.previousElementSibling?.textContent;
+    const step = (path: string) => act(async () => void (await page.router.navigate(path)));
+    await step('/t/12');
+    await step('/t/10');
+    // No timer ran since the step: this is what the first commit drew.
+    expect(page.trigger()!.previousElementSibling?.textContent).toBe(place);
+    expect(page.slot()).toBeUndefined();
+    await page.settle();
+    expect(page.trigger()).toBeDefined();
+    expect(requests).toEqual(asked);
+    // Somebody else saved another text meanwhile: the room stays, the offer goes.
+    await step('/t/12');
+    await act(async () => setData({ 10: tooltip(10, `${saved} Edited.`), 12: tooltip(12, '') }));
+    await step('/t/10');
+    expect(page.trigger()).toBeUndefined();
+    expect(page.slot()).toBeDefined();
+    await page.unmount();
+  });
+
+  it('is gone at once after a sign-out or for an account that may not load it', async () => {
+    const page = await mount('/t/10');
+    await page.settle();
+    expect(page.trigger()).toBeDefined();
+    const step = (path: string) => act(async () => void (await page.router.navigate(path)));
+    for (const user of [
+      null,
+      { id: 3, login: 'l', role: 'translator', languages: ['en', 'de'] },
+      { id: 2, login: 't', role: 'trial' },
+    ]) {
+      await act(async () => useAuthStore.setState({ user: user as User | null }));
+      expect(page.trigger()).toBeUndefined();
+      await step('/t/12');
+      await step('/t/10');
+      expect(page.trigger()).toBeUndefined();
+    }
+    await page.unmount();
+  });
+
+  it('shows a draft that failed once and then arrived while another tooltip was open', async () => {
+    let fail = true;
+    let answer: (() => void) | undefined;
+    setEditorDraftFetch(async (path) => {
+      requests.push(path);
+      if (path === 'index.json')
+        return Response.json({
+          schemaVersion: 1,
+          hashes: [],
+          updates: [{ hash: 10, basedOnSha: 'b'.repeat(40), createdAt: stamp }],
+        });
+      if (fail) return new Response('', { status: 429 });
+      await new Promise<void>((resolve) => (answer = resolve));
+      return Response.json(update());
+    });
+    const page = await mount('/t/10');
+    await page.settle();
+    expect(page.trigger()).toBeUndefined();
+    const step = (path: string) => act(async () => void (await page.router.navigate(path)));
+    fail = false;
+    await step('/t/12');
+    await step('/t/10');
+    await act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+    expect(requests).toEqual(['index.json', 'drafts/10.json', 'drafts/10.json']);
+    await step('/t/12');
+    await act(async () => answer!());
+    await page.settle();
+    await step('/t/10');
+    await page.settle();
+    await page.settle();
+    expect(page.trigger()).toBeDefined();
+    await page.unmount();
+  });
+
+  it('closes its popover at a step, also when the next draft is in memory', async () => {
+    setData({ 10: tooltip(10, saved), 11: tooltip(11, saved), 12: tooltip(12, '') });
+    setEditorDraftFetch(async (path) =>
+      path === 'index.json'
+        ? Response.json({
+            schemaVersion: 1,
+            hashes: [],
+            updates: [10, 11].map((hash) => ({
+              hash,
+              basedOnSha: 'b'.repeat(40),
+              createdAt: stamp,
+            })),
+          })
+        : Response.json(update({ hash: Number(/\d+/.exec(path)![0]) })),
+    );
+    const page = await mount('/t/11');
+    await page.settle();
+    const step = (path: string) => act(async () => void (await page.router.navigate(path)));
+    await step('/t/10');
+    await page.settle();
+    await page.open();
+    await step('/t/11');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     await page.unmount();
   });
 

@@ -28,16 +28,12 @@ globalThis.fetch = async (input: RequestInfo | URL) => {
     );
   if (url.includes('/access_tokens'))
     return new Response(JSON.stringify({ token: 'local-test-token' }));
-  if (url.includes('/git/ref/heads/'))
-    return new Response(JSON.stringify({ object: { sha: head } }));
-  if (url.includes('/contents/config/permissions.json'))
-    return new Response(
-      JSON.stringify({
-        sha: head,
-        encoding: 'base64',
-        content: btoa(JSON.stringify({ users: { '1': permissions.users['1'] } })),
-      }),
-    );
+  if (url.endsWith('/graphql')) {
+    const text = JSON.stringify({ users: { '1': permissions.users['1'] } });
+    const o0 = { object: { oid: head, isTruncated: false, text } };
+    const target = { oid: head, tree: { oid: head }, o0 };
+    return Response.json({ data: { repository: { ref: { target } } } });
+  }
   throw new Error(`Unmocked local upstream ${url}`);
 };
 export default {

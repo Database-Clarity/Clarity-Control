@@ -1,11 +1,17 @@
 import publisherConfig from '../../../config/publisher.json';
-import { permissionsSchema, translationPublishContract, visibleWorklists } from '@clarity/core';
-import { ZodError } from 'zod';
+import { translationPublishContract, visibleWorklists } from '@clarity/core';
 import { agentGuidance } from './agentGuidance.js';
-import { aiGrantOf, aiRoute, readTeam, ARCHIVE_OWNER_GITHUB_ID, purgeAiProposals } from './ai.js';
+import {
+  aiGrantOf,
+  aiRoute,
+  currentTeam,
+  ARCHIVE_OWNER_GITHUB_ID,
+  purgeAiProposals,
+} from './ai.js';
 import { callback, identity, login, siteOrigins } from './auth.js';
 import { managePermissions, history } from './admin.js';
 import { compendiumRefresh, importCompendium } from './compendium.js';
+import { errorResponse } from './errorResponse.js';
 import { exportsRoute } from './exports.js';
 import { itemListRoute, refreshItemList } from './generatorRefresh.js';
 import { GitHub } from './github.js';
@@ -28,6 +34,7 @@ import { inactiveMovesRoute } from './inactiveMoves.js';
 import { marksRoute, publicDecisions } from './marks.js';
 import { aliasGroupsRoute } from './aliasGroups.js';
 import { save } from './save.js';
+import { noted, purgeSaveNotes, saveSeen } from './saveNotes.js';
 import { refuseOldDataVersion } from './dataVersion.js';
 import { stageCurrentSave } from './currentSaveStage.js';
 import { globalsRoute, isGlobalsPath } from './globalsRoute.js';
@@ -42,7 +49,7 @@ import { localizedSnippetsRoute } from './localizedSnippets.js';
 import { userSettings } from './settings.js';
 import type { Context, Env } from './types.js';
 
-async function route(request: Request, env: Env): Promise<Response> {
+async function route(request: Request, env: Env, context: Context): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   if (request.method === 'GET' && path === '/auth/login') return login(request, env);
@@ -85,19 +92,18 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (['GET', 'POST'].includes(request.method) && path === '/compendium/agent-guidance')
     return agentGuidance(request, github, user);
   if (request.method === 'GET' && path === '/me') {
-    const scoped =
-      publisherConfig.enabled && translationPublishEnabled(env) && wantsTranslationContract(url)
-        ? await github.publishSnapshot(['config/permissions.json', ...translationReadinessPaths])
-        : undefined;
-    const head = scoped ? scoped.head : await github.head();
     // Permissions and AI grants come from one read (AI spec section 3).
-    const team = scoped ? undefined : await readTeam(github, head);
-    const config = team ? team.config : permissionsSchema.parse(scoped?.files[0]?.value);
+    const team = await currentTeam(github);
+    const { config } = team;
     const projects = partnerProjects(config, user);
     const manages = managedLanguages(config.users[String(user.id)]);
     const role = roleOf(config, user);
     const ready =
-      scoped && role === 'translator' && translationRoots(scoped.files.slice(1), env.LIVE_BRANCH);
+      role === 'translator' &&
+      publisherConfig.enabled &&
+      translationPublishEnabled(env) &&
+      wantsTranslationContract(url) &&
+      translationRoots(await github.files(translationReadinessPaths, team.head), env.LIVE_BRANCH);
     return json({
       id: user.id,
       login: user.login,
@@ -106,7 +112,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       ...(github.env.COMPENDIUM_DECISION_WRITES === '1' ? { compendiumDecisions: true } : {}),
       languages: config.users[String(user.id)]?.languages ?? [],
       // AI drafting with the person's own key (AI spec section 3): read at this head.
-      ai: aiGrantOf(team ?? (await readTeam(github, head)), user),
+      ai: aiGrantOf(team, user),
       // The owner's AI drafts and notes go to the proposal archive (S6); nobody else's do.
       ...(user.id === ARCHIVE_OWNER_GITHUB_ID ? { aiArchive: true } : {}),
       ...(manages.length ? { manages } : {}),
@@ -134,12 +140,22 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (request.method === 'POST' && path === '/save') {
     if (url.search) {
       const phase = url.searchParams.get('phase');
-      if (phase === 'plan' || phase === 'land')
-        return (await import('./saveParts.js')).saveMultipart(request, github, user, phase);
+      if (phase === 'plan' || phase === 'land') {
+        const { saveMultipart } = await import('./saveParts.js');
+        // A plan writes nothing, so it is never safe to close.
+        if (phase === 'plan') return saveMultipart(request, github, user, phase);
+        return noted(request, github, user, context, (sent) =>
+          saveMultipart(sent, github, user, phase),
+        );
+      }
     }
-    return save(request, github, user);
+    return noted(request, github, user, context, (sent) => save(sent, github, user));
   }
-  if (path === '/save/stage') return stageCurrentSave(request, github, user);
+  if (path === '/save/stage') {
+    if (request.method !== 'POST') return stageCurrentSave(request, github, user);
+    return noted(request, github, user, context, (sent) => stageCurrentSave(sent, github, user));
+  }
+  if (request.method === 'POST' && path === '/save/seen') return saveSeen(request, env, user);
   if (request.method === 'POST' && path === '/push-live') return pushLive(request, github, user);
   const worklist = /^\/worklists\/([^/]+)$/.exec(path);
   const personalSnippet = /^\/snippets\/mine\/([^/]+)$/.exec(path);
@@ -196,7 +212,7 @@ const worker: {
         context.waitUntil(Promise.allSettled([tick]).then(() => retryOutputs(env)));
     } else {
       // The same hourly trigger drops proposal archive rows past 180 days (S6).
-      const purges = [purgeReports(env), purgeAiProposals(env)];
+      const purges = [purgeReports(env), purgeAiProposals(env), purgeSaveNotes(env)];
       for (const purge of purges) context.waitUntil(purge);
       // Then it looks for a new Bungie version. Last, so the CPU limit can only cut this off.
       // The Compendium import starts after it, and waits an hour when the item list just started
@@ -208,7 +224,7 @@ const worker: {
       );
     }
   },
-  async fetch(request, env) {
+  async fetch(request, env, context) {
     const origin = request.headers.get('Origin');
     const allowed = !origin || [...siteOrigins(env), 'http://localhost:5173'].includes(origin);
     let response: Response;
@@ -217,37 +233,16 @@ const worker: {
       if (request.method === 'OPTIONS') {
         response = new Response(null, { status: 204 });
       } else {
-        response = await route(request, env);
+        const answer = route(request, env, context);
+        // The page may close meanwhile. A write that has arrived still goes on (Cloudflare gives
+        // it 30 more seconds). Only a request to an AI provider stops with its page, so that
+        // nobody pays for one they cancelled.
+        if (request.method !== 'GET' && !new URL(request.url).pathname.startsWith('/ai/relay/'))
+          context.waitUntil(answer.catch(() => undefined));
+        response = await answer;
       }
     } catch (error) {
-      if (error instanceof HttpError) {
-        response = json(
-          {
-            error: error.message,
-            ...(error.details === undefined ? {} : { details: error.details }),
-          },
-          error.status,
-        );
-      } else {
-        console.error(
-          'Worker request failed',
-          error instanceof Error || error instanceof ZodError
-            ? error.constructor.name
-            : 'UnknownError',
-          ...(error instanceof ZodError
-            ? [
-                {
-                  issueCount: error.issues.length,
-                  issueCodes: error.issues.map((issue) => issue.code),
-                },
-              ]
-            : []),
-        );
-        response = json(
-          { error: error instanceof ZodError ? 'Invalid upstream data' : 'Internal server error' },
-          502,
-        );
-      }
+      response = errorResponse(error);
     }
     const headers = new Headers(response.headers);
     headers.append('Vary', 'Origin');
@@ -261,7 +256,9 @@ const worker: {
           ? 'Authorization, Content-Type, If-None-Match, X-Report-Request-Id'
           : 'Authorization, Content-Type',
       );
-      headers.set('Access-Control-Max-Age', '600');
+      // Two hours, the longest Chrome allows: until then, a request needs no preflight of its own.
+      // Only a save with a note always does, because its address is its own.
+      headers.set('Access-Control-Max-Age', '7200');
       // The editor dates conflict answers by server time (Date), not by the browser clock.
       // Routes may expose their own headers (ETag); keep them.
       const exposed = (headers.get('Access-Control-Expose-Headers') ?? '')

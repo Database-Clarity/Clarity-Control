@@ -134,6 +134,91 @@ describe('scheduled batches client: prepared requests', () => {
     expect((await api.readBatchStatus(batch.id)).request).toBeNull();
   });
 
+  it('sends a save that lost the race again as the same request, and says so after three', async () => {
+    (await import('../../stores/auth')).useAuthStore.setState({
+      user: { id: 1, login: 'm', role: 'maintainer', schedulePreparation: true },
+    });
+    const api = await load();
+    const { batch } = await api.createBatch('Queued');
+    const answered = fetch;
+    let lost = 2;
+    posts = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (lost-- <= 0) return answered(input, init);
+      posts.push({ path: '', body: JSON.parse(init!.body as string) as Record<string, unknown> });
+      return Response.json(
+        { error: 'Data branch kept moving; retry with the same requestId' },
+        { status: 409 },
+      );
+    });
+    const save = () =>
+      api.queueBatchSave(
+        batch.id,
+        batch.revision,
+        [{ hash: 11, base: tooltip(11, 'Old 11'), next: tooltip(11, 'New 11') }],
+        'Stage',
+      );
+    expect((await save()).message).toBe('Save queued');
+    expect(posts).toHaveLength(3);
+    expect(posts[1]!.body).toEqual(posts[0]!.body);
+    expect(posts[2]!.body).toEqual(posts[0]!.body);
+    lost = 9;
+    posts = [];
+    await expect(save()).rejects.toMatchObject({
+      name: 'BatchRefusal',
+      message: 'Other saves came first each time. Try again.',
+    });
+    expect(posts).toHaveLength(3);
+    // Somebody else signs in while it waits: nothing more is sent.
+    lost = 9;
+    posts = [];
+    const waiting = save();
+    await vi.waitFor(() => expect(posts).toHaveLength(1));
+    const other = `${btoa('{"exp":9999999999}')}.x`;
+    vi.stubGlobal('sessionStorage', { getItem: () => other, setItem() {}, removeItem() {} });
+    await expect(waiting).rejects.toThrow('The signed-in account changed during the save');
+    expect(posts).toHaveLength(1);
+  });
+
+  it('creates one batch after two lost races, and stops after three or for another account', async () => {
+    const api = await load();
+    const answered = fetch;
+    let lost = 2;
+    let error = 'Data branch kept moving; retry';
+    const lose = async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (lost-- <= 0) return answered(input, init);
+      posts.push({ path: '', body: JSON.parse(init!.body as string) as Record<string, unknown> });
+      return Response.json({ error }, { status: 409 });
+    };
+    posts = [];
+    vi.stubGlobal('fetch', lose);
+    expect((await api.createBatch('Once')).batch.name).toBe('Once');
+    expect(posts.map(({ body }) => body)).toEqual(Array(3).fill({ name: 'Once' }));
+    expect((await api.listBatches()).index.batches.map(({ name }) => name)).toEqual(['Once']);
+    lost = 9;
+    posts = [];
+    await expect(api.createBatch('Never')).rejects.toMatchObject({
+      name: 'BatchRefusal',
+      status: 409,
+      message: 'Other saves came first each time. Try again.',
+    });
+    expect(posts).toHaveLength(3);
+    // The page must read again first: never sent again by itself.
+    error = 'Data branch kept moving; reload and retry your save';
+    posts = [];
+    await expect(api.createBatch('Never')).rejects.toThrow(error);
+    expect(posts).toHaveLength(1);
+    // Somebody else signs in while it waits: nothing more is sent.
+    error = 'Data branch kept moving; retry';
+    posts = [];
+    const waiting = api.createBatch('Never');
+    await vi.waitFor(() => expect(posts).toHaveLength(1));
+    const other = `${btoa('{"exp":9999999999}')}.x`;
+    vi.stubGlobal('sessionStorage', { getItem: () => other, setItem() {}, removeItem() {} });
+    await expect(waiting).rejects.toThrow('The signed-in account changed during the save');
+    expect(posts).toHaveLength(1);
+  });
+
   it('uploads a scheduled edit set through one staging identity and queues atomic apply last', async () => {
     const api = await load();
     const draft = await draftWithMember(api);

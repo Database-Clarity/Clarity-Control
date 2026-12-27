@@ -2,19 +2,49 @@ import { create } from 'zustand';
 import { flushSync } from 'react-dom';
 
 /** Lower-priority sheet/history work waits while editor and preview step live. */
-export const useSteppingActivity = create<{
+interface SteppingActivity {
   active: boolean;
   deferWorkspace: boolean;
+  /**
+   * True from the first document a gesture shows until the gesture ends. The panels around the
+   * text pause with that document: before it, they still belong to the entry they show.
+   */
+  documentStepping: boolean;
   target?: string;
-}>(() => ({
+}
+export const useSteppingActivity = create<SteppingActivity>(() => ({
   active: false,
   deferWorkspace: false,
+  documentStepping: false,
 }));
+function setActivity(next: Partial<Pick<SteppingActivity, 'active' | 'deferWorkspace'>>) {
+  useSteppingActivity.setState((state) => {
+    const { active, deferWorkspace } = { ...state, ...next };
+    return { ...next, documentStepping: active && (state.documentStepping || !deferWorkspace) };
+  });
+}
+/** The entry in a published stepping target (`/t/<hash>?…`). */
+export function steppingTargetHash(target: string | undefined) {
+  const hash = target && /^\/t\/(\d+)/.exec(target)?.[1];
+  return hash ? Number(hash) : undefined;
+}
 let previousFrameWork = 0;
 let workspaceWork = 0;
+/** What the last document cost, kept between gestures: the best guess for the next one. */
+let documentWork = 0;
+/** What the last frame with the name alone cost. */
+let headerWork = 0;
+/**
+ * The name and the document fit into one frame, by what each cost last. Unknown costs do not.
+ * 24, not a frame's 16: one late frame is seen less than an editor that is empty now and then.
+ */
+const fitsOneFrame = () => documentWork > 0 && headerWork + documentWork <= 24;
+/** The last header overran a frame, or the last document took two: this machine is slow. */
+const slowFrames = () => previousFrameWork > 16 || documentWork > 32;
 let lastInputAt = -Infinity;
 let fastInput = false;
 let burst = false;
+let firstStep = false;
 let firstFrame = false;
 let holdFirstDocument = false;
 let activityFrame: number | undefined;
@@ -118,8 +148,8 @@ function catchUp() {
     return;
   }
   const started = performance.now();
-  flushSync(() => useSteppingActivity.setState({ deferWorkspace: false }));
-  previousFrameWork = performance.now() - started;
+  flushSync(() => setActivity({ deferWorkspace: false }));
+  previousFrameWork = documentWork = performance.now() - started;
 }
 
 /** A fresh packet cancels this handoff, so only the newest route can paint. */
@@ -146,6 +176,8 @@ function extendQuiet(room: number) {
 const holds = new Map<symbol, () => void>();
 export function pulseStepping(land?: () => void, resume?: () => void) {
   const continuing = burst;
+  const now = performance.now();
+  firstStep = !continuing && now - lastInputAt > 250;
   if (!continuing) {
     firstFrame = true;
     workspaceWork = previousFrameWork = 0;
@@ -158,7 +190,6 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
   if (resume) resumeLatest = resume;
   burst = true;
   holdFirstDocument = false;
-  const now = performance.now();
   fastInput = continuing && now - lastInputAt < 12;
   lastInputAt = now;
   cancelCatchUp();
@@ -170,7 +201,7 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
       if (activityFrame !== frame) return;
       activityFrame = undefined;
       if (!burst) return;
-      if (!useSteppingActivity.getState().active) useSteppingActivity.setState({ active: true });
+      if (!useSteppingActivity.getState().active) setActivity({ active: true });
       if (useSteppingActivity.getState().deferWorkspace) catchUp();
     });
     activityFrame = frame;
@@ -178,6 +209,21 @@ export function pulseStepping(land?: () => void, resume?: () => void) {
   clearTimeout(quiet);
   quiet = undefined;
   if (!holds.size) armQuiet(now + 40);
+}
+
+/**
+ * Whether the gesture may well end on this entry: one step after a rest, and its document shows.
+ * The Compendium pane then follows the preview without waiting for the quiet that ends the gesture.
+ * A second step takes that back with its first frame. Steady turning waits for the quiet each time.
+ * So does a machine whose document took longer than a frame: the pane would hold up the next step.
+ */
+export function mayRestOn(state: SteppingActivity, hash: number) {
+  return (
+    firstStep &&
+    !slowFrames() &&
+    !state.deferWorkspace &&
+    (state.target === undefined || state.target.split(/[/?]/)[2] === String(hash))
+  );
 }
 
 export function settleStepping() {
@@ -192,33 +238,71 @@ export function settleStepping() {
   const land = landLatest;
   landLatest = undefined;
   resumeLatest = undefined;
-  useSteppingActivity.setState({ active: false, deferWorkspace: false });
+  setActivity({ active: false, deferWorkspace: false });
   land?.();
   clearSteppingTarget();
+}
+
+const pendingSteps = new Set<() => void>();
+/** A finder's own way to end its pending step. Returns the way to take it back. */
+export function onEndStep(end: () => void) {
+  pendingSteps.add(end);
+  return () => void pendingSteps.delete(end);
+}
+/**
+ * Ends a pending step. Call it right before a navigation from code: the step's own timer would
+ * otherwise bring its entry back a moment later. Links need no call, the finder sees their click.
+ */
+export function endStep() {
+  for (const end of pendingSteps) end();
+}
+
+/**
+ * One deliberate jump to another entry, as a choice in the finder. The header names it in this
+ * update, with its text where both fit into one frame. The rest follows as soon as that has painted.
+ * `navigate` must land the route at once (`flushSync`), or the text would wait for a transition.
+ */
+export function jumpTo(target: string, navigate: () => void) {
+  endStep();
+  flushSync(() => {
+    setActivity({ active: true, deferWorkspace: !fitsOneFrame() });
+    publishSteppingTarget(target, () => undefined);
+    navigate();
+  });
+  pulseStepping();
+  cancelActivityFrame();
+  activityFrame = requestAnimationFrame(() => {
+    activityFrame = undefined;
+    // A timer started in a frame runs after that frame's paint. A key still held from stepping
+    // keeps the gesture open, so there the text comes as in a step.
+    if (holds.size) catchUp();
+    else armQuiet(0);
+  });
 }
 
 /** Keep input ahead of optional document work, using actual previous-frame cost. */
 export function beginSteppingFrame() {
   cancelActivityFrame();
   const started = performance.now();
+  // A gesture's first frame is the name's alone, so that a flick's second packet does not wait
+  // behind a document it would skip. Where both fit into the frame there is nothing to wait for.
   const deferWorkspace =
-    firstFrame ||
+    (firstFrame && !fitsOneFrame()) ||
     inputPending() ||
-    ((previousFrameWork > 16 || workspaceWork > 16 || fastInput) &&
-      started - lastInputAt < admissionGap());
-  useSteppingActivity.setState({
-    active: true,
-    deferWorkspace,
-  });
+    ((slowFrames() || workspaceWork > 16 || fastInput) && started - lastInputAt < admissionGap());
+  setActivity({ active: true, deferWorkspace });
   const first = firstFrame;
   return () => {
     firstFrame = false;
     previousFrameWork = performance.now() - started;
+    if (useSteppingActivity.getState().deferWorkspace) headerWork = previousFrameWork;
+    else documentWork = Math.max(0, previousFrameWork - headerWork);
     // A gesture's next packet reaches the page only after the frame that follows this one.
-    // When this first frame already overran a frame, keep that next frame free of document
-    // work, and the gesture open, so a fast gesture's second packet is not queued behind a
-    // document it would skip. A single notch gets its document one frame later.
-    if (first && previousFrameWork > 16 && useSteppingActivity.getState().deferWorkspace) {
+    // When this first frame already overran a frame, or the last document took two, keep that
+    // next frame free of document work, and the gesture open, so a fast gesture's second packet
+    // is not queued behind a document it would skip. A single notch gets its document one frame
+    // later.
+    if (first && slowFrames() && useSteppingActivity.getState().deferWorkspace) {
       holdFirstDocument = true;
       extendQuiet(24);
     }
@@ -274,8 +358,9 @@ export function disposeSteppingActivity() {
   cancelCatchUp();
   landLatest = undefined;
   resumeLatest = undefined;
-  previousFrameWork = workspaceWork = 0;
+  previousFrameWork = workspaceWork = documentWork = headerWork = 0;
   lastInputAt = -Infinity;
-  fastInput = firstFrame = false;
-  useSteppingActivity.setState({ active: false, deferWorkspace: false, target: undefined });
+  fastInput = firstStep = firstFrame = false;
+  setActivity({ active: false, deferWorkspace: false });
+  useSteppingActivity.setState({ target: undefined });
 }

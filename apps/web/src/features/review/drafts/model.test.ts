@@ -1,0 +1,86 @@
+import { expect, it } from 'vitest';
+import { draftSize } from './size';
+import { draftState, matchesDraft, waitingDrafts } from './model';
+import { byHash, dataFor, realDrafts, savedTooltip } from './testData.testSupport';
+
+const rows = (data = dataFor(), rejected = {}) => waitingDrafts(data, byHash(), rejected);
+
+it('puts real drafts in the group their two texts and their note say', () => {
+  const groups: Record<string, number[]> = {};
+  for (const { group, hash } of rows()) (groups[group] ??= []).push(hash);
+  for (const list of Object.values(groups)) list.sort((a, b) => a - b);
+  expect(groups).toEqual({
+    // A value, a value in a tag, and a value that becomes a base/enhanced pair.
+    numbers: [566815328, 1882549863, 2674202880, 4208512211],
+    small: [90392189, 136852797, 1763668984, 2804762401],
+    large: [456628589, 818211479, 941997506],
+    // The first one changes a number only, but its note asks the owner.
+    call: [48578555, 861489047],
+    new: [realDrafts.at(-1)!.hash],
+  });
+  expect([...new Set(rows().map(({ group }) => group))]).toEqual([
+    'numbers',
+    'small',
+    'large',
+    'call',
+    'new',
+  ]);
+});
+it('keeps the order of the finder inside a group', () => {
+  const numbers = rows().filter(({ group }) => group === 'numbers');
+  const categories = numbers.map(({ category }) => category.id);
+  expect(new Set(categories).size).toBe(2);
+  expect(categories).toEqual(
+    [...categories].sort((a, b) => categories.indexOf(a) - categories.indexOf(b)),
+  );
+});
+it('calls a changed unit, sign, word, link, or import an edit', () => {
+  expect(draftSize('Lasts 5 seconds.', 'Lasts 6.5 seconds.')).toBe('numbers');
+  expect(draftSize('Lasts 5 seconds.', 'Lasts 5% seconds.')).toBe('small');
+  expect(draftSize('Lasts 5 seconds.', 'Lasts 5 minutes.')).toBe('small');
+  expect(draftSize('Lasts ? seconds.', 'Lasts 5 seconds.')).toBe('small');
+  expect(draftSize('import main from 12', 'import main from 13')).toBe('small');
+  expect(draftSize('a b c d e f g', 'h i j k l m n')).toBe('large');
+});
+it('lists a draft only for the saved text it was written for, and not once it is rejected', () => {
+  const data = dataFor();
+  const [changed, rejected, , kept] = realDrafts;
+  data.bundle.tooltips[changed!.hash] = savedTooltip(changed!.hash, 'Reworded since');
+  const first = realDrafts.at(-1)!;
+  data.bundle.tooltips[first.hash] = savedTooltip(first.hash, 'Written since');
+  const left = rows(data, {
+    [rejected!.hash]: rejected!.createdAt,
+    // An older draft of this tooltip was rejected, not this one.
+    [kept!.hash]: '2026-01-01T00:00:00.000Z',
+  }).map(({ hash }) => hash);
+  expect(left).toHaveLength(realDrafts.length - 3);
+  expect(left).toContain(kept!.hash);
+  for (const { hash } of [changed!, rejected!, first]) expect(left).not.toContain(hash);
+});
+it('finds by name, note, and hash, in one group and one category', () => {
+  const all = rows();
+  const found = (query: string, group = '', category = '') =>
+    all.filter((row) => matchesDraft(row, { query, group, category })).map(({ hash }) => hash);
+  expect(found('flinch')).toEqual([]);
+  expect(found('sprint time is 1.2')).toEqual([2674202880]);
+  expect(found('90392189')).toEqual([90392189]);
+  expect(found('90392189', 'numbers')).toEqual([]);
+  expect(found('', 'call')).toHaveLength(2);
+  expect(found('', 'numbers', 'perks').length + found('', 'numbers', 'other').length).toBe(4);
+});
+it('tells an accepted draft from an edit of the person', () => {
+  const data = dataFor();
+  const row = rows(data)[0]!;
+  const base = data.bundle.tooltips[row.hash]!;
+  const local = (english: string, more = {}) => ({
+    base,
+    next: { ...base, ...more, text: { en: { ...base.text.en!, text: english } } },
+    changedAt: '',
+  });
+  expect(draftState(row, undefined, data)).toBe('waiting');
+  expect(draftState(row, local(row.draft.english), data)).toBe('accepted');
+  expect(draftState(row, local(`${row.draft.english} More`), data)).toBe('own');
+  // The same text with another change beside it is more than the draft.
+  const linked = { associated: [{ hash: 5, kind: 'related' }] };
+  expect(draftState(row, local(row.draft.english, linked) as never, data)).toBe('own');
+});

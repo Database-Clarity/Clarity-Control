@@ -127,6 +127,51 @@ it('makes two small reads and no GitHub call while the version is unchanged', as
   ]);
 });
 
+it('starts the generator once a week for an unchanged version, and the page stays current', async () => {
+  built = 'new';
+  const started: string[] = [];
+  for (let n = 0; n < 14 * 24; n++) {
+    vi.setSystemTime(T0 + n * hour);
+    const [before, asked] = [dispatches.length, requests.length];
+    await tick();
+    if (dispatches.length === before) {
+      expect(requests.length - asked).toBe(2);
+      continue;
+    }
+    started.push(new Date().toISOString());
+    expect(await state()).toMatchObject({ state: 'current' });
+    runs[0] = { ...runs[0]!, status: 'completed', conclusion: 'failure' };
+    expect(await state()).toMatchObject({ state: 'current' });
+    expect(await state('POST')).toMatchObject({ state: 'current' });
+  }
+  expect(started).toEqual(['2026-12-23T04:00:05.000Z', '2026-12-30T04:00:05.000Z']);
+});
+
+it('leaves the weekly run out while another is active, or Bungie does not answer', async () => {
+  built = 'new';
+  const wednesday = Date.parse('2026-12-23T04:00:05Z');
+  vi.setSystemTime(wednesday);
+  runs = [run(wednesday - 60_000, null, 'push')];
+  await tick();
+  runs = [];
+  refusals = [503, 503, 503];
+  await tick();
+  expect(dispatches).toEqual([]);
+});
+
+it('does not take a failed weekly run for a try at a new version', async () => {
+  const weekly = Date.parse('2026-12-23T04:00:09Z');
+  runs = [run(weekly)];
+  vi.setSystemTime(weekly + 10 * 60_000);
+  expect(await state()).toEqual({ state: 'waiting', checkedAt: new Date().toISOString() });
+  // Nor does it hide the oldest of four real ones.
+  runs = [run(weekly), ...[2, 5, 8, 9].map((hours) => run(weekly - hours * hour))];
+  vi.setSystemTime(weekly + 5 * hour);
+  await tick();
+  expect(dispatches).toEqual([]);
+  expect(await state()).toMatchObject({ state: 'failed', retryAt: '2026-12-23T20:00:00.000Z' });
+});
+
 it('starts the generator for a new version with an Actions-only token', async () => {
   // A push to the generator is not one of our tries.
   runs = [run(T0 - hour, 'failure', 'push')];

@@ -11,10 +11,11 @@ import {
   rejectedDraftsId,
   rejectedDraftsSchema,
 } from '../../../packages/core/src/worklists.js';
+import { currentPermissions } from './access.js';
 import { base64url } from './crypto.js';
 import type { GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
-import { permissions, requireAccess } from './permissions.js';
+import { requireAccess } from './permissions.js';
 import type { Identity } from './types.js';
 
 export const worklistsDomain = 'clarity-user-worklists-v1';
@@ -196,7 +197,7 @@ export async function userWorklists(
   user: Identity,
   listId?: string,
 ): Promise<Response> {
-  requireAccess(await permissions(github, await github.head()), user, [
+  requireAccess((await currentPermissions(github)).config, user, [
     'maintainer',
     'editor',
     'trial',

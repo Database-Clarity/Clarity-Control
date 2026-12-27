@@ -4,6 +4,9 @@
 import type { Tooltip } from '@clarity/core';
 import { useDataStore } from '../src/stores/data';
 import './shell.tsx';
+import { manifestFactsLoaded } from '../src/features/compendium/manifestFacts';
+
+await manifestFactsLoaded(); // This page brings its own data, so nothing else waits for them.
 
 const stamp = '2026-10-27T00:00:00Z';
 const own = (hash: number, text: string): Tooltip => ({

@@ -2,13 +2,12 @@ import {
   hasConflictMarkers,
   isTranslatable,
   languages,
-  merge3,
   translationStateOf,
   type Lang,
   type Tooltip,
 } from '@clarity/core';
 import { stampRevisions } from '../../services/save/enrichers/metadata';
-import { expectedSubmission } from '../../services/save/recovery';
+import { expectedSubmission, mergeTexts } from '../../services/save/recovery';
 import type { EditorData } from '../../stores/data';
 import { translatableEntry } from './queue';
 import type { TranslationRevisions } from '../../../../../packages/core/src/translationRevision';
@@ -57,7 +56,7 @@ export function pendingTooltip(
     ? languages.filter((other) => other !== 'en' && draft.translationRevisions?.[other])
     : [];
   if (draft.base === saved) return expectedSubmission(saved, stamped, revised);
-  const merged = merge3(draft.base, saved, stamped);
+  const merged = mergeTexts(draft.base, saved, stamped);
   return merged.ok ? expectedSubmission(saved, merged.merged, revised) : saved;
 }
 

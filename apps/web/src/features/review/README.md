@@ -14,17 +14,28 @@ by word, and "Include all N" ticks the publishable rows a filter shows.
 Each pending global is one ordinary row (`globalsPending.ts`) with its own tick, published by id and digest. A negative number
 stands in for its tooltip hash within the tab. A new global that a chosen text uses publishes along.
 
+Some changes can only publish together. Publish then names everything that is still needed at once,
+also what those changes need in turn, with one button that includes exactly those and opens the
+groups they are in. A needed change that cannot be included is named with its reason instead.
+Search and filters stay; if they hide included rows after that press, the same line says so.
+
 Row words (`kinds.ts`): New, Removed, Restored, On hold, and Leftover are known locally. Text
 changed, No visible change, and Links changed come from the published text (`published.ts`): it is
 loaded once in the background for every published change (a few `GET /history/:hash?live=1` at a
 time; never-published rows send none), kept in memory and on the device in IndexedDB keyed by hash
 and pushed marker, and classified in the rendered-diff worker (Base and Enhanced). A row whose
-published text failed or is still loading has no word, never a guess. Row switches need no request;
-only the open change asks who saved it (its line is reserved).
+published text failed or is still loading has no word, never a guess. For editors and maintainers
+both steps also run ahead of the first visit (`readAhead.ts`): once the page has not changed for two
+seconds, a few rows per idle turn, paused by any input, and ended by newer data. The page asks for
+whatever is missing. Row switches need no request; only the open change asks who saved it (its line
+is reserved).
 
 The detail leads with one sentence, then only the evidence the kind needs (the changed rendered
 lines in one column with removed words struck in place, Base and Enhanced side by side only when
-they differ; the plain text for new, removed, and restored tooltips). Raw markup (R, remembered per
+they differ; the plain text for new, removed, and restored tooltips). Below changed or new English,
+`CompendiumCause` shows the linked Compendium cell: the published and the saved copy compared, the saved
+copy alone when no older one is stored, or one closed line when both are the same. It reads only stored
+copies, and translators do not see it. Raw markup (R, remembered per
 device) shows the changed source lines. The bar: Include (Enter or Space; Remove when included)
 moves to the next change after the Compendium's auto-advance pause (Esc stays), Skip (S), Undo (U),
 and "Restore live text as draft" (a confirm; nothing is saved or published). Up/Down, the list's

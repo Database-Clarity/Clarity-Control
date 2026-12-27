@@ -11,7 +11,7 @@ import {
   type TranslationRevisions,
 } from '../../../../packages/core/src/translationRevision';
 import { z } from 'zod';
-import type { DraftKey } from './draftKeys';
+import { changeKey, type DraftKey } from './draftKeys';
 import { assertNoGlobalAggregates } from './globalsFlag';
 
 export interface Change {
@@ -65,6 +65,7 @@ export type SaveResult =
 // Sign-in, sessions, `/me`, and authorized requests live in a zod/mini module the public report
 // page loads instead of this one, without the editor's save and settings schemas.
 import { apiRequest, failure } from './apiAuth';
+import { postSave } from './save/notedSave';
 import { settingsSchema, type SyncedSettings } from './settingsSchema';
 export {
   apiUrl,
@@ -142,14 +143,11 @@ export async function save(
   changes: Change[],
   message: string,
   noTranslationImpact = false,
+  /** The page may close (true), or no longer (false: the save was refused). */
+  onSafe: (safe: boolean) => void = () => {},
 ): Promise<SaveResult> {
   const body = JSON.stringify(saveBody(changes, message, noTranslationImpact));
-  const response = await apiRequest('/save', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body,
-  });
-  return readSaveResult(response);
+  return readSaveResult(await postSave('/save', body, changes.map(changeKey), onSafe));
 }
 
 export async function readSaveResult(response: Response): Promise<SaveResult> {

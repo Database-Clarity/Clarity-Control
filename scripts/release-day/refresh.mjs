@@ -13,18 +13,14 @@ const generator = 'Database-Clarity/Description-data-generator';
 // Each file and the map of entries it holds. The match cache has no such map.
 const files = {
   [`${features}/compendium/manifest-facts.json`]: 'items',
-  [`${features}/navigation/exotic-weapon-icons.json`]: 'icons',
-  [`${features}/navigation/exotic-armor-icons.json`]: 'icons',
   [`${features}/manifest/investment-stats.json`]: 'items',
   [`${features}/manifest/sandbox-perks.json`]: 'perks',
   [`${features}/compendium/precomputed.v1.json`]: null,
   [`${features}/compendium/precomputed.v1.json.gz`]: null,
 };
-// In this order: the icon files and the match cache read the new manifest facts.
+// In this order: the match cache reads the new manifest facts.
 const scripts = [
   'scripts/compendium-guidance/manifest-facts.mjs',
-  'scripts/compendium-guidance/exotic-weapon-icons.mjs',
-  'scripts/compendium-guidance/exotic-armor-icons.mjs',
   'scripts/manifest/investment-stats.mjs',
   'scripts/manifest/sandbox-perks.mjs',
   'scripts/compendium-guidance/precompute.mjs',
@@ -127,10 +123,6 @@ async function main() {
   const after = await allOrNothing(before, rootUrl, () => {
     for (const script of scripts)
       if (node('--import', pin, script) !== 0) throw new Error(`${script} failed`);
-    // The icon files are kept in the repository's own format.
-    const icons = Object.keys(files).filter((file) => files[file] === 'icons');
-    if (node('node_modules/prettier/bin/prettier.cjs', '--write', ...icons) !== 0)
-      throw new Error('Formatting the icon files failed');
     const written = read();
     for (const [file, map] of Object.entries(files))
       if (map && JSON.parse(written[file].toString('utf8')).source.manifestVersion !== version)

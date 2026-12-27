@@ -27,6 +27,7 @@ import {
   FinderVirtualRows,
 } from '../navigation/FinderView';
 import { finderActiveIndex, finderWindow, retainedFinderRows } from '../navigation/finderWindow';
+import { useCategoryIcons } from '../navigation/useCategoryIcons';
 import finder from '../navigation/TooltipFinder.module.scss';
 import { fold, searchEntries } from '../reports/public/feedbackFinderCatalog';
 import type { PreviewClient } from './previewClient';
@@ -121,6 +122,7 @@ export function FileTooltipSearch({
   onPick(pick: Pick): void;
 }) {
   const data = useDataStore((state) => state.data);
+  useCategoryIcons(data);
   const phone = useMedia(phoneQuery);
   const touch = useMedia(touchQuery);
   const field = useRef<HTMLInputElement>(null);
@@ -397,6 +399,7 @@ export function TooltipSearch({
   client: PreviewClient | null;
 }) {
   const data = useDataStore((state) => state.data);
+  useCategoryIcons(data);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);

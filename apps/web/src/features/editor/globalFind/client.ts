@@ -2,13 +2,15 @@ import { libraryDrafts } from '../../../services/globalDrafts';
 import type { Lang, Tooltip } from '@clarity/core';
 import { useDataStore, type EditorData } from '../../../stores/data';
 import { useDraftStore } from '../../../stores/drafts';
+import type { Drafts } from '../../../services/draftStorage';
 import type { FindEntry, FindOptions, FindResult } from './index';
 import { classifiedCategory } from '../../navigation/catalog';
 import { categoryDisplay } from '../../../services/categoryLabels';
 
 export function entryFor(tooltip: Tooltip, data: EditorData, lang: Lang): FindEntry | undefined {
   const item =
-    data.items[tooltip.hash] ?? tooltip.associated.map(({ hash }) => data.items[hash]).find(Boolean);
+    data.items[tooltip.hash] ??
+    tooltip.associated.map(({ hash }) => data.items[hash]).find(Boolean);
   const classified = classifiedCategory(item, data);
   const categoryId =
     tooltip.custom?.categoryId ?? classified?.id ?? tooltip.archive?.lastSeen.categoryId ?? '';
@@ -32,6 +34,8 @@ export function entryFor(tooltip: Tooltip, data: EditorData, lang: Lang): FindEn
 export interface FindResponse {
   results: FindResult[];
   capped: boolean;
+  /** The category had no match: these come from all categories. */
+  widened?: boolean;
 }
 
 /** Store notifications only reset a timer; snapshots, diffing, and cloning run in idle slices. */
@@ -42,6 +46,8 @@ export class FindClient {
   private generation = 0;
   private serial = 0;
   private entries = new Map<number, FindEntry>();
+  /** What the entries were read from; none while a pass is under way, so one cut short starts over. */
+  private source: { data: EditorData; drafts: Drafts } | undefined;
   private pending: { options: FindOptions; receive: (response: FindResponse) => void } | undefined;
   private receivers = new Map<number, (response: FindResponse) => void>();
   private dirty = true;
@@ -104,41 +110,47 @@ export class FindClient {
         return;
       }
       const drafts = libraryDrafts(data.bundle.tooltips, useDraftStore.getState().drafts);
-      const keys = new Set([...Object.keys(data.bundle.tooltips), ...Object.keys(drafts)]);
+      const last = this.source;
+      this.source = undefined;
+      const drafted = [...Object.keys(last?.drafts ?? {}), ...Object.keys(drafts)];
+      // With the same data only a changed draft can change an entry; anything else reads them all.
+      const keys = new Set(
+        last?.data === data
+          ? drafted.filter((key) => last.drafts[key]?.next !== drafts[key]?.next)
+          : [...this.entries.keys()].map(String).concat(Object.keys(data.bundle.tooltips), drafted),
+      );
       const iterator = keys.values();
-      const seen = new Set<number>();
       const mine = this.generation;
       const slice = () => {
         if (mine !== this.generation) return;
         const batch: FindEntry[] = [];
+        const removed: number[] = [];
         const until = performance.now() + 3;
         let next = iterator.next();
         while (!next.done) {
           const tooltip = drafts[next.value]?.next ?? data.bundle.tooltips[next.value];
           const entry = tooltip && entryFor(tooltip, data, this.lang);
-          if (entry) {
-            seen.add(entry.hash);
-            const old = this.entries.get(entry.hash);
-            if (
-              !old ||
-              old.text !== entry.text ||
-              old.name !== entry.name ||
-              old.categoryId !== entry.categoryId ||
-              old.lang !== entry.lang
-            ) {
-              batch.push(entry);
-              this.entries.set(entry.hash, entry);
-            }
+          const hash = Number(next.value);
+          const old = this.entries.get(hash);
+          if (!entry) {
+            if (this.entries.delete(hash)) removed.push(hash);
+          } else if (
+            !old ||
+            old.text !== entry.text ||
+            old.name !== entry.name ||
+            old.categoryId !== entry.categoryId ||
+            old.lang !== entry.lang
+          ) {
+            batch.push(entry);
+            this.entries.set(hash, entry);
           }
           if (performance.now() >= until) break;
           next = iterator.next();
         }
-        this.worker!.postMessage({ type: 'update', entries: batch, removed: [] });
+        this.worker!.postMessage({ type: 'update', entries: batch, removed });
         if (!next.done) this.idle(slice);
         else {
-          const removed = [...this.entries.keys()].filter((hash) => !seen.has(hash));
-          for (const hash of removed) this.entries.delete(hash);
-          this.worker!.postMessage({ type: 'update', entries: [], removed });
+          this.source = { data, drafts };
           this.dirty = false;
           this.send();
         }
