@@ -90,8 +90,8 @@ Blacksmith is the default runner; workflow_dispatch with ubuntu-latest is the ma
 when a job never starts. Both share editor-data-pipeline concurrency with cancellation disabled.
 No installation, activation, or external data write is authorized by generating this template.
 
-Template source PIN: `02206f110462beeb3edfd2dff0827a3ea60d0e75`.
-Expected publisher.mjs SHA-256: `ff284eb3148ec56c2fdea4d6be97d6e95cedd2da3af208f86ebed9353ce4b3a3`.
+Template source PIN: `8ccfb62576416014d25e8b912169a5b31ebb58c5`.
+Expected publisher.mjs SHA-256: `82aad73b0d09a64521e121c8d2851b04d872389c374591156ca3f2cd5565e8e3`.
 
 ### In-place shared text dry run
 
@@ -189,8 +189,9 @@ Its bundle pushes also write the Feedback item lists (report-items.json, report-
    Confirm data/live/candidate refs have no simulated commits; requests remain pending by design.
    Request/kick/save starts catch-up; no unattended cron in P1. Resume saves.
 
-Rollback installation by draining publisher and output jobs, then reverting the one
-installation commit on editor-data via a normal forward push. The revert restores the prior
+Rollback installation by draining publisher and output jobs, then reverting the later
+"Take item list" commits, newest first, and the one installation commit on editor-data via a
+normal forward push. The revert restores the prior
 workflow files, runtime, PIN, and public config together. Retain requests, receipts, logs, and dry-run
 artifacts.
 Rollback future switch release: first stop/drain any future write-capable publisher, confirm no
@@ -361,8 +362,9 @@ invocation 1, 20 warm on invocation > 1; incomplete cases retry once. Delete the
 `node scripts/publisher/dist/parity.mjs <scratch-data-repo> <exact-live-commit> <receipt-path> <public-config.json> <converter-adapters.mjs> <output-directory>`
 
 Fetch source/parent objects read-only into a scratch clone first. The script reads the receipt's
-frozen tooltip blobs/time/requester, verifies digests and generator pin, runs exportLegacy +
-stampUploads + merge, and requires byte-identical liveDescriptions. Following parity-1103.md,
+frozen tooltip blobs/time/requester (use `.publisher/config.json` from the receipt's
+`sourceCommit`, because the installed item list may have moved on since), verifies digests and
+generator pin, runs exportLegacy + stampUploads + merge, and requires byte-identical liveDescriptions. Following parity-1103.md,
 provide TWO pinned converter adapters (deployed and held); adapter exports `adapters` array of
 `{sha,convert(input)->{filename:serializedString}}` and `production` map of seven original consumer
 files. Controls on the unmodified parent input must reproduce all seven files byte-for-byte.

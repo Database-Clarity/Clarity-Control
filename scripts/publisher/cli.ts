@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { maxBuffer } from './childProcess.mjs';
 import { LocalRepository } from './git.js';
 import { Publisher, type Options } from './publisher.js';
+import { takeNewestList } from './itemList.js';
 import { runPipeline, verifyRuntime } from './pipeline.js';
 import { createTranslationWork, translationWorkChild } from './translationWork.js';
 import {
@@ -23,6 +24,11 @@ async function main() {
     return;
   }
   const runtime = fileURLToPath(import.meta.url);
+  if (flag === '--item-list' && source) {
+    verifyRuntime(dirname(runtime));
+    await takeNewestList(source, config === '--accept-changes');
+    return;
+  }
   const translationWork = createTranslationWork(runtime);
   if (['--pipeline-dry-run', '--pipeline-publish'].includes(flag) && source && config && output) {
     const pin = verifyRuntime(dirname(runtime));

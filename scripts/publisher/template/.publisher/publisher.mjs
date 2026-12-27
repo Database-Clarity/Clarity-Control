@@ -4550,7 +4550,7 @@ function isRef(value2) {
 function cloneIssues(issues) {
   return issues.map((iss) => iss.path ? { ...iss, path: iss.path.slice() } : { ...iss });
 }
-function isRecursive(inst, stack2, resolve4) {
+function isRecursive(inst, stack2, resolve5) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -4560,7 +4560,7 @@ function isRecursive(inst, stack2, resolve4) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack2, resolve4);
+      const answer = isRecursive(child, stack2, resolve5);
       if (answer > result)
         result = answer;
     }
@@ -4571,7 +4571,7 @@ function isRecursive(inst, stack2, resolve4) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack2, resolve4) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack2, resolve5) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -4635,7 +4635,7 @@ function isRecursive(inst, stack2, resolve4) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve4 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve5 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack2, false) : ASSUMED);
       break;
     }
@@ -19890,7 +19890,7 @@ function visit(schema, fnOrHandlers) {
     return h ? h(node2, rewritten) : node2;
   };
   const cache = /* @__PURE__ */ new Map();
-  function run(s) {
+  function run2(s) {
     const cached2 = cache.get(s);
     if (cached2 === RESOLVING) {
       return new $ZodLazy({
@@ -19916,21 +19916,21 @@ function visit(schema, fnOrHandlers) {
         let changed = false;
         const newShape = {};
         for (const k of keys) {
-          const mapped = run(oldShape[k]);
+          const mapped = run2(oldShape[k]);
           if (mapped !== oldShape[k])
             changed = true;
           newShape[k] = mapped;
         }
         let newCatchall = def.catchall;
         if (def.catchall) {
-          newCatchall = run(def.catchall);
+          newCatchall = run2(def.catchall);
           if (newCatchall !== def.catchall)
             changed = true;
         }
         return changed ? clone(s, { ...def, shape: newShape, catchall: newCatchall }) : s;
       }
       case "array": {
-        const mapped = run(def.element);
+        const mapped = run2(def.element);
         return mapped === def.element ? s : clone(s, { ...def, element: mapped });
       }
       case "tuple": {
@@ -19938,14 +19938,14 @@ function visit(schema, fnOrHandlers) {
         let changed = false;
         const newItems = [];
         for (const item of oldItems) {
-          const mapped = run(item);
+          const mapped = run2(item);
           if (mapped !== item)
             changed = true;
           newItems.push(mapped);
         }
         let newRest = def.rest;
         if (def.rest) {
-          newRest = run(def.rest);
+          newRest = run2(def.rest);
           if (newRest !== def.rest)
             changed = true;
         }
@@ -19953,12 +19953,12 @@ function visit(schema, fnOrHandlers) {
       }
       case "record":
       case "map": {
-        const newKey = run(def.keyType);
-        const newVal = run(def.valueType);
+        const newKey = run2(def.keyType);
+        const newVal = run2(def.valueType);
         return newKey === def.keyType && newVal === def.valueType ? s : clone(s, { ...def, keyType: newKey, valueType: newVal });
       }
       case "set": {
-        const newVal = run(def.valueType);
+        const newVal = run2(def.valueType);
         return newVal === def.valueType ? s : clone(s, { ...def, valueType: newVal });
       }
       case "union": {
@@ -19966,7 +19966,7 @@ function visit(schema, fnOrHandlers) {
         let changed = false;
         const newOptions = [];
         for (const opt of oldOptions) {
-          const mapped = run(opt);
+          const mapped = run2(opt);
           if (mapped !== opt)
             changed = true;
           newOptions.push(mapped);
@@ -19974,8 +19974,8 @@ function visit(schema, fnOrHandlers) {
         return changed ? clone(s, { ...def, options: newOptions }) : s;
       }
       case "intersection": {
-        const newLeft = run(def.left);
-        const newRight = run(def.right);
+        const newLeft = run2(def.left);
+        const newRight = run2(def.right);
         return newLeft === def.left && newRight === def.right ? s : clone(s, { ...def, left: newLeft, right: newRight });
       }
       case "optional":
@@ -19987,23 +19987,23 @@ function visit(schema, fnOrHandlers) {
       case "nonoptional":
       case "promise":
       case "success": {
-        const newInner = run(def.innerType);
+        const newInner = run2(def.innerType);
         return newInner === def.innerType ? s : clone(s, { ...def, innerType: newInner });
       }
       case "pipe": {
-        const newIn = run(def.in);
-        const newOut = run(def.out);
+        const newIn = run2(def.in);
+        const newOut = run2(def.out);
         return newIn === def.in && newOut === def.out ? s : clone(s, { ...def, in: newIn, out: newOut });
       }
       case "function": {
-        const newInput = run(def.input);
-        const newOutput = run(def.output);
+        const newInput = run2(def.input);
+        const newOutput = run2(def.output);
         return newInput === def.input && newOutput === def.output ? s : clone(s, { ...def, input: newInput, output: newOutput });
       }
       case "lazy": {
         const original = def.getter;
         const { _cachedInner, ...rest } = def;
-        return clone(s, { ...rest, getter: () => run(original()) });
+        return clone(s, { ...rest, getter: () => run2(original()) });
       }
       // A leaf by choice: `parts` are regex fragments, not data positions.
       case "template_literal":
@@ -20034,7 +20034,7 @@ function visit(schema, fnOrHandlers) {
       }
     }
   }
-  return run(schema);
+  return run2(schema);
 }
 var RESOLVING;
 var init_visit = __esm({
@@ -20754,7 +20754,7 @@ var init_types = __esm({
       // identity (sameCell ignores it) and never stored in a link snapshot.
       background: external_exports.string().regex(/^#[0-9a-f]{6}$/).optional()
     }).strict().refine(
-      (cell) => cell.runs.map((run) => run.text).join("") === cell.plain,
+      (cell) => cell.runs.map((run2) => run2.text).join("") === cell.plain,
       "Compendium plain text must match its runs"
     );
     compendiumTabSchema = external_exports.object({ gid: external_exports.string().regex(/^-?\d+$/), name: external_exports.string() });
@@ -22623,7 +22623,7 @@ function freezeFormula(formula, english, numbers, translations) {
   }
   return fallback.length ? { value: frozen, fallback: fallback.sort(), variables: Object.fromEntries(values) } : frozen;
 }
-function frozenVariablesAgree(text, expected, resolve4) {
+function frozenVariablesAgree(text, expected, resolve5) {
   if (markupImports(text).length) return false;
   const definitions = numberVariables(text);
   const names = [
@@ -22634,7 +22634,7 @@ function frozenVariablesAgree(text, expected, resolve4) {
     if (names.some((other) => other !== name2 && (other.startsWith(name2) || name2.startsWith(other))))
       return false;
     const own2 = definitions.filter((entry) => entry.name === name2);
-    return own2.length === 1 && !own2[0].ambiguous && resolve4(own2[0].value) === value2;
+    return own2.length === 1 && !own2[0].ambiguous && resolve5(own2[0].value) === value2;
   });
 }
 var init_freeze = __esm({
@@ -24748,11 +24748,11 @@ var init_publishRequest = __esm({
 });
 
 // scripts/publisher/cli.ts
-import { execFileSync as execFileSync3 } from "node:child_process";
-import { createHash as createHash11 } from "node:crypto";
-import { mkdtempSync as mkdtempSync3, readFileSync as readFileSync2, writeFileSync as writeFileSync2, mkdirSync as mkdirSync2, rmSync as rmSync3, realpathSync as realpathSync2 } from "node:fs";
-import { tmpdir as tmpdir3 } from "node:os";
-import { dirname, join as join3, resolve as resolve3 } from "node:path";
+import { execFileSync as execFileSync4 } from "node:child_process";
+import { createHash as createHash12 } from "node:crypto";
+import { mkdtempSync as mkdtempSync4, readFileSync as readFileSync3, writeFileSync as writeFileSync3, mkdirSync as mkdirSync2, rmSync as rmSync4, realpathSync as realpathSync2 } from "node:fs";
+import { tmpdir as tmpdir4 } from "node:os";
+import { dirname, join as join4, resolve as resolve4 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // scripts/publisher/childProcess.mjs
@@ -25659,8 +25659,8 @@ function untinted(lines2) {
     for (const part of parts) {
       const span2 = part.classNames?.includes("elementText") ? { text: part.text } : part.title ? { ...part, title: untinted(part.title) } : part;
       const last = out.at(-1);
-      const plain = (value2) => value2.text !== void 0 && Object.entries(value2).every(([key, field]) => key === "text" || field === void 0);
-      if (last && plain(last) && plain(span2))
+      const plain2 = (value2) => value2.text !== void 0 && Object.entries(value2).every(([key, field]) => key === "text" || field === void 0);
+      if (last && plain2(last) && plain2(span2))
         out[out.length - 1] = { text: last.text + span2.text };
       else out.push(span2);
     }
@@ -26603,7 +26603,7 @@ var emptyEnglishMessage = "English text must not be empty.";
 var clearedEnglishMessage = "Saving this clears the tooltip. Publishing it removes it from the published files.";
 function observeImports(globals2, aliases) {
   const reads = /* @__PURE__ */ new Map();
-  const catalog = new Proxy(globals2.imports ?? {}, {
+  const catalog2 = new Proxy(globals2.imports ?? {}, {
     get(target, key, receiver) {
       const value2 = Reflect.get(target, key, receiver);
       if (typeof key === "string") {
@@ -26613,22 +26613,22 @@ function observeImports(globals2, aliases) {
       return value2;
     }
   });
-  return { catalog, reads };
+  return { catalog: catalog2, reads };
 }
 function markupImportReads(text, globals2, aliases) {
-  const { catalog, reads } = observeImports(globals2, aliases);
-  const observed = { ...globals2, imports: catalog };
+  const { catalog: catalog2, reads } = observeImports(globals2, aliases);
+  const observed = { ...globals2, imports: catalog2 };
   parseMarkup(text, observed);
   prepareMarkup(text, observed, []);
   return reads;
 }
 function validateTextWithReads(text, lang, globals2, requireEnglish, selfHash, aliases) {
   const variables = /* @__PURE__ */ new Set();
-  const { catalog, reads: imports } = observeImports(globals2, aliases);
+  const { catalog: catalog2, reads: imports } = observeImports(globals2, aliases);
   const issues = validateText(
     text,
     lang,
-    { ...globals2, imports: catalog, onVariable: (name2) => variables.add(name2) },
+    { ...globals2, imports: catalog2, onVariable: (name2) => variables.add(name2) },
     requireEnglish,
     selfHash
   );
@@ -26658,9 +26658,9 @@ function validateText(text, lang, globals2 = { variables: "", titles: "" }, requ
     if (diagnostic.message === baseEnhancedMessage && text.includes("{{")) {
       if (issues.some((issue2) => issue2.message === baseEnhancedMessage)) continue;
       const context2 = markupCommentContext(text);
-      const unfinished = unfinishedBaseEnhanced(context2.text);
-      if (unfinished.length) {
-        for (const issue2 of unfinished)
+      const unfinished2 = unfinishedBaseEnhanced(context2.text);
+      if (unfinished2.length) {
+        for (const issue2 of unfinished2)
           issues.push({
             severity: "error",
             message: baseEnhancedMessage,
@@ -27298,11 +27298,11 @@ function usesEnglishFallback(tooltip, language) {
 function isLegacyAliasStub(entry) {
   return "aliasOf" in entry;
 }
-function aliasStub(alias, aliases, catalog) {
+function aliasStub(alias, aliases, catalog2) {
   const entry = aliases[alias];
   if (!entry) return void 0;
-  const facts = catalog?.[alias];
-  if (catalog && (entry.kind === "frame" || entry.kind === "name") && !facts) {
+  const facts = catalog2?.[alias];
+  if (catalog2 && (entry.kind === "frame" || entry.kind === "name") && !facts) {
     throw new Error(`Missing manifest facts for ${entry.kind} alias ${alias}`);
   }
   return {
@@ -27313,14 +27313,14 @@ function aliasStub(alias, aliases, catalog) {
   };
 }
 var isRecord = (value2) => typeof value2 === "object" && value2 !== null;
-function withUnpublishedRemovals(aliases, removed, live, entries, catalog) {
+function withUnpublishedRemovals(aliases, removed, live, entries, catalog2) {
   const view = { ...aliases };
   for (const hash2 of Object.keys(removed ?? {})) {
     const row = live[hash2];
     if (!isRecord(row) || row.aliasKind !== "name") continue;
     if (Object.hasOwn(entries, hash2) || Object.hasOwn(aliases, hash2)) continue;
     const shown = Number(row.aliasOf);
-    if (catalog && !catalog[hash2] || resolveAlias(shown, view) === Number(hash2)) continue;
+    if (catalog2 && !catalog2[hash2] || resolveAlias(shown, view) === Number(hash2)) continue;
     view[hash2] = { to: shown, kind: "name" };
   }
   return view;
@@ -27374,9 +27374,9 @@ function shownText(row, merged) {
     hash2 = target.aliasOf;
   }
 }
-function lostStub(key, row, merged, { aliases, catalog }) {
+function lostStub(key, row, merged, { aliases, catalog: catalog2 }) {
   if (!isRecord(row) || row.aliasOf === void 0) return false;
-  return shownText(row, merged) !== void 0 && (row.aliasKind !== "sandbox" && !catalog[key] || !catalog[String(row.aliasOf)] || !!aliases[key] && !catalog[aliases[key].to]);
+  return shownText(row, merged) !== void 0 && (row.aliasKind !== "sandbox" && !catalog2[key] || !catalog2[String(row.aliasOf)] || !!aliases[key] && !catalog2[aliases[key].to]);
 }
 function mergeLivePerks(live, entries, picks, groups, removed, grouped) {
   const merged = { ...live, ...entries };
@@ -27427,7 +27427,7 @@ function mergeLivePerks(live, entries, picks, groups, removed, grouped) {
   }
   return merged;
 }
-function exportLegacy(tooltips, now, catalog, aliases = {}, options) {
+function exportLegacy(tooltips, now, catalog2, aliases = {}, options) {
   if (!Number.isFinite(now) || now < 0 || !Number.isInteger(now)) {
     throw new TypeError("now must be nonnegative integer epoch milliseconds");
   }
@@ -27508,8 +27508,8 @@ function exportLegacy(tooltips, now, catalog, aliases = {}, options) {
       };
     }
     if (libraryText && !editor.en) editor.en = { main: libraryText, secondary: "" };
-    const facts = catalog?.[tooltip.hash] ?? (tooltip.custom ? { name: tooltip.custom.name, type: historicalCategoryKey(tooltip.custom.categoryId) } : void 0);
-    if (catalog && !facts) throw new Error(`Missing manifest facts for tooltip ${tooltip.hash}`);
+    const facts = catalog2?.[tooltip.hash] ?? (tooltip.custom ? { name: tooltip.custom.name, type: historicalCategoryKey(tooltip.custom.categoryId) } : void 0);
+    if (catalog2 && !facts) throw new Error(`Missing manifest facts for tooltip ${tooltip.hash}`);
     const associated = projectAssociations(
       tooltip.associated.filter(({ hash: hash2 }) => resolveAlias(hash2, aliases) !== tooltip.hash),
       aliases
@@ -27566,7 +27566,7 @@ function exportLegacy(tooltips, now, catalog, aliases = {}, options) {
   for (const alias of Object.keys(aliases)) {
     const target = resolveAlias(Number(alias), aliases);
     if (!canonical[target]) continue;
-    entries[alias] = aliasStub(alias, aliases, catalog);
+    entries[alias] = aliasStub(alias, aliases, catalog2);
   }
   return entries;
 }
@@ -28337,9 +28337,9 @@ function activeAliases(aliases, moves) {
   snapshots.set(moves, active);
   return active;
 }
-function exportWithInactiveMoves(inputs, now, catalog, aliases = {}, moves = {}, options) {
+function exportWithInactiveMoves(inputs, now, catalog2, aliases = {}, moves = {}, options) {
   if (!Object.keys(moves).some((hash2) => isMovedInactive(Number(hash2), moves)))
-    return exportLegacy(inputs, now, catalog, aliases, options);
+    return exportLegacy(inputs, now, catalog2, aliases, options);
   const tooltips = inputs.map((input2) => tooltipSchema.parse(input2));
   for (const hash2 of [1, 2, 3])
     if (isMovedInactive(hash2, moves))
@@ -28347,7 +28347,7 @@ function exportWithInactiveMoves(inputs, now, catalog, aliases = {}, moves = {},
         `Global tooltip ${hash2} is a required output input; move it out of Inactive before publishing`
       );
   const kept = tooltips.filter((tooltip) => !isMovedInactive(tooltip.hash, moves));
-  const resolved = options?.globalsInPlace ? exportLegacy(kept, now, catalog, aliases, options) : void 0;
+  const resolved = options?.globalsInPlace ? exportLegacy(kept, now, catalog2, aliases, options) : void 0;
   for (const language of languages2) {
     const imports = Object.fromEntries(
       tooltips.map((tooltip) => {
@@ -28387,7 +28387,7 @@ function exportWithInactiveMoves(inputs, now, catalog, aliases = {}, moves = {},
           );
     }
   }
-  const entries = resolved ?? exportLegacy(kept, now, catalog, aliases);
+  const entries = resolved ?? exportLegacy(kept, now, catalog2, aliases);
   for (const hash2 of Object.keys(moves))
     if (isMovedInactive(Number(hash2), moves)) delete entries[hash2];
   return entries;
@@ -30592,8 +30592,8 @@ function effectiveAliases(generated, input2, items) {
       continue;
     }
     const renamed = name(base) !== group.basis.name.trim().toLowerCase();
-    const same2 = (hash2) => sameSandboxPerks(items[hash2], base);
-    if (renamed && !group.members.every((hash2) => generated[hash2] || same2(hash2)))
+    const same3 = (hash2) => sameSandboxPerks(items[hash2], base);
+    if (renamed && !group.members.every((hash2) => generated[hash2] || same3(hash2)))
       issues.push({ canonical, reason: changed2 });
     const eligibleMembers = [];
     for (const hash2 of group.members) {
@@ -30602,9 +30602,9 @@ function effectiveAliases(generated, input2, items) {
         issues.push({ canonical, member: hash2, reason: "Generated alias takes precedence" });
         continue;
       }
-      if (renamed && !same2(hash2)) continue;
+      if (renamed && !same3(hash2)) continue;
       const item = items[hash2];
-      if (!item || !inScope(item) && !exoticFrame || exoticFrame && (category(item) !== "weapon-frame-exotic" || frameOwner === void 0 || !owns(item, frameOwner)) || exotic(item) !== exotic(base) || enhanced(item) !== enhanced(base) || group.kind === "S" && (category(item) !== category(base) || !subclass(base) && (item.plugCategoryHash === void 0 || base.plugCategoryHash === void 0 || item.plugCategoryHash !== base.plugCategoryHash)) || !sameGroupText(item, base) && !same2(hash2)) {
+      if (!item || !inScope(item) && !exoticFrame || exoticFrame && (category(item) !== "weapon-frame-exotic" || frameOwner === void 0 || !owns(item, frameOwner)) || exotic(item) !== exotic(base) || enhanced(item) !== enhanced(base) || group.kind === "S" && (category(item) !== category(base) || !subclass(base) && (item.plugCategoryHash === void 0 || base.plugCategoryHash === void 0 || item.plugCategoryHash !== base.plugCategoryHash)) || !sameGroupText(item, base) && !same3(hash2)) {
         issues.push({
           canonical,
           member: hash2,
@@ -32364,12 +32364,12 @@ function matchesBase(base, variant, data) {
   let cache = matches2.get(data);
   if (!cache) matches2.set(data, cache = /* @__PURE__ */ new Map());
   const key = `${base}:${variant}`;
-  let same2 = cache.get(key);
-  if (same2 === void 0) {
-    same2 = languages2.every((lang) => variantMatchesBase(base, variant, lang, data));
-    cache.set(key, same2);
+  let same3 = cache.get(key);
+  if (same3 === void 0) {
+    same3 = languages2.every((lang) => variantMatchesBase(base, variant, lang, data));
+    cache.set(key, same3);
   }
-  return same2;
+  return same3;
 }
 function variantForm(base, variant, data) {
   return !isRemoved(variant, data) && matchesBase(base, variant, data) ? "derived" : "override";
@@ -32966,8 +32966,8 @@ function inlinePvpBrackets(parts, rule) {
     let last = first;
     const tag = part.styleRun;
     while (tag && parts[last + 1]?.styleRun === tag) last++;
-    const run = parts.slice(first, last + 1);
-    result.push(...rebracket(run, rule) ?? run);
+    const run2 = parts.slice(first, last + 1);
+    result.push(...rebracket(run2, rule) ?? run2);
     first = last;
   }
   return result;
@@ -32975,9 +32975,9 @@ function inlinePvpBrackets(parts, rule) {
 function styleRuns(parts, context2) {
   const result = [];
   for (let first = 0; first < parts.length; first++) {
-    const run = parts[first].styleRun;
+    const run2 = parts[first].styleRun;
     let last = first;
-    while (run && parts[last + 1]?.styleRun === run) last++;
+    while (run2 && parts[last + 1]?.styleRun === run2) last++;
     const group = parts.slice(first, last + 1);
     first = last;
     const tag = group[0].classNames?.[0];
@@ -33052,12 +33052,12 @@ function span(input2, context2) {
 function compact(spans2) {
   const output2 = [];
   for (const part of spans2) {
-    const plain = Object.keys(part).length === 1 && part.text !== void 0;
-    if (plain && part.text === "") continue;
+    const plain2 = Object.keys(part).length === 1 && part.text !== void 0;
+    if (plain2 && part.text === "") continue;
     const last = output2[output2.length - 1];
-    if (plain && last && Object.keys(last).length === 1 && last.text !== void 0) {
+    if (plain2 && last && Object.keys(last).length === 1 && last.text !== void 0) {
       last.text += part.text;
-    } else output2.push(plain ? { text: part.text } : part);
+    } else output2.push(plain2 ? { text: part.text } : part);
   }
   return output2;
 }
@@ -33238,7 +33238,7 @@ function compileStyle(input2, file2, options) {
     ])
   );
   const resolved = /* @__PURE__ */ new Map();
-  const resolve4 = (hash2, perk) => {
+  const resolve5 = (hash2, perk) => {
     let rows = resolved.get(hash2);
     if (rows) return rows;
     rows = {};
@@ -33286,7 +33286,7 @@ function compileStyle(input2, file2, options) {
     } else if (!categories.has(category2) && !(sandbox.has(category2) && isSandboxItem(item))) {
       continue;
     }
-    const rows = resolve4(hash2, perk);
+    const rows = resolve5(hash2, perk);
     if (perLanguage ? !languages3.every((language) => rows[language] ?? rows.en) : !languages3.some((language) => rows[language]))
       continue;
     selected.push(hash2);
@@ -35140,6 +35140,10 @@ var HttpError = class extends Error {
   status;
   details;
 };
+async function upstreamJson(response) {
+  if (!response.ok) throw new HttpError(502, `Upstream request failed (${response.status})`);
+  return response.json();
+}
 
 // apps/worker/src/permissions.ts
 var clearedSaveMessage = (hash2) => `Tooltip ${hash2} is not published, so its English text cannot be cleared`;
@@ -35433,12 +35437,12 @@ var currentSync = {
 };
 var hasGlobals = (tree) => Object.keys(tree).some((path) => path.startsWith("globals/"));
 function bundleGlobals(tree, read) {
-  const catalog = catalogSchema.parse(read(tree, "globals/catalog.json"));
+  const catalog2 = catalogSchema.parse(read(tree, "globals/catalog.json"));
   const entries = [];
   const cursors = /* @__PURE__ */ new Set();
   const ids = /* @__PURE__ */ new Set();
   for (let cursor = "p0"; cursor !== null; ) {
-    if (!/^p\d{1,5}$/.test(cursor) || cursors.has(cursor) || cursors.size > catalog.lastPage)
+    if (!/^p\d{1,5}$/.test(cursor) || cursors.has(cursor) || cursors.size > catalog2.lastPage)
       throw new Error("Invalid global catalog pages");
     cursors.add(cursor);
     const page = pageSchema.parse(read(tree, paths.page(cursor)));
@@ -35450,7 +35454,7 @@ function bundleGlobals(tree, read) {
     }
     cursor = page.nextCursor;
   }
-  if (cursors.size !== catalog.lastPage + 1) throw new Error("Invalid global catalog tail");
+  if (cursors.size !== catalog2.lastPage + 1) throw new Error("Invalid global catalog tail");
   return { entries, sync: publicGlobalSync(syncSchema.parse(read(tree, paths.sync))) };
 }
 function globalTreeEntries(tree, prefix, modes = {}) {
@@ -35694,12 +35698,12 @@ var GlobalsPublisher = class {
       const tree = { ...original };
       const sync = syncSchema.parse(this.read(tree, globalsReleasePaths.sync));
       try {
-        const unfinished = Object.keys(tree).find(
+        const unfinished2 = Object.keys(tree).find(
           (path) => /^globals\/(?:retries|intents)\//.test(path)
         );
-        if (unfinished)
+        if (unfinished2)
           throw new Error(
-            `A change of a global from before this publisher is unfinished (${unfinished}). Let the earlier publisher finish it, then install this one again.`
+            `A change of a global from before this publisher is unfinished (${unfinished2}). Let the earlier publisher finish it, then install this one again.`
           );
         this.assertPendingChanges(tree, sync);
         this.project(tree, this.store(tree));
@@ -36304,6 +36308,53 @@ var categoriesSchema = external_exports.array(
     legacyType: external_exports.string().optional()
   })
 );
+function source(env, revision2 = env.GENERATOR_BRANCH) {
+  return `https://raw.githubusercontent.com/${encodeURIComponent(env.GENERATOR_OWNER)}/${encodeURIComponent(env.GENERATOR_REPO)}/${encodeURIComponent(revision2)}/templates/v2`;
+}
+var parsedAliases = /* @__PURE__ */ new WeakMap();
+async function loadAliases(env, budget, revision2) {
+  budget?.spend();
+  const response = await fetch(`${source(env, revision2)}/aliases.json`);
+  if (!response.ok) throw new HttpError(502, `Upstream request failed (${response.status})`);
+  const text = await response.text();
+  const cached2 = parsedAliases.get(env);
+  if (cached2?.text === text) return cached2.aliases;
+  const aliases = aliasesSchema.parse(JSON.parse(text));
+  parsedAliases.set(env, { text, aliases });
+  return aliases;
+}
+async function catalog(env, budget, revision2) {
+  budget?.spend(2);
+  const root = source(env, revision2);
+  const [items, categories, aliases] = await Promise.all([
+    fetch(`${root}/items.json`).then(upstreamJson).then((value2) => revision2 ? aliasItemsSchema.parse(value2) : itemsSchema.parse(value2)),
+    fetch(`${root}/categories.json`).then(upstreamJson).then((value2) => categoriesSchema.parse(value2)),
+    loadAliases(env, budget, revision2)
+  ]);
+  const categoriesById = new Map(categories.map((category2) => [category2.id, category2]));
+  const facts = {};
+  for (const [hash2, item] of Object.entries(items)) {
+    if (Number(hash2) !== item.hash) throw new HttpError(502, "Generator item hash mismatch");
+    const category2 = categoriesById.get(item.categoryId);
+    if (!category2) throw new HttpError(502, `Generator category is missing: ${item.categoryId}`);
+    facts[hash2] = withEnhancedOriginFact(
+      {
+        name: item.name,
+        type: category2.legacyType ?? historicalCategoryKey(category2.id),
+        ...item.itemHash === void 0 ? {} : { itemHash: item.itemHash },
+        ...item.itemName === void 0 ? {} : { itemName: item.itemName }
+      },
+      item.categoryId
+    );
+  }
+  return {
+    facts,
+    aliases,
+    // The legacy path needs only export facts. Do not validate or reconstruct group facts
+    // unless a pinned grouping consumer explicitly requested them above.
+    items: revision2 ? items : {}
+  };
+}
 
 // apps/worker/src/github.ts
 init_zod();
@@ -37757,7 +37808,7 @@ function tooltipReads(tooltips, aliases, readers, read, changes, readAssociation
         }
       }
     );
-    const catalog = new Proxy(imports, {
+    const catalog2 = new Proxy(imports, {
       get: (target, key) => {
         if (typeof key !== "string") return void 0;
         return target[resolveAlias(key === "global" ? 1 : Number(key), aliases)];
@@ -37769,7 +37820,7 @@ function tooltipReads(tooltips, aliases, readers, read, changes, readAssociation
       const validate2 = () => validateTextWithReads(
         text,
         lang,
-        { imports: catalog, variables: catalog[2] ?? "", titles: catalog[3] ?? "" },
+        { imports: catalog2, variables: catalog2[2] ?? "", titles: catalog2[3] ?? "" },
         false,
         tooltip.hash,
         aliases
@@ -38753,7 +38804,7 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
     if (performance.now() >= deadline) throw translationCheckRefusal(payload.rows);
   };
   const ctx = context(pub, tree, live);
-  const catalog = structuredClone(ctx.published);
+  const catalog2 = structuredClone(ctx.published);
   const input2 = { ...ctx.input, perks: { ...ctx.input.perks } };
   const entries = /* @__PURE__ */ new Map();
   const rows = [];
@@ -38804,9 +38855,9 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
         }
         if (global) {
           changedGlobalLanes.add(`${global.kind}/${lang}`);
-          const index = catalog.store.entries.findIndex(({ id: id2 }) => id2 === global.id);
-          catalog.store.entries[index] = composeGlobalTranslation(
-            catalog.store.entries[index],
+          const index = catalog2.store.entries.findIndex(({ id: id2 }) => id2 === global.id);
+          catalog2.store.entries[index] = composeGlobalTranslation(
+            catalog2.store.entries[index],
             lang,
             global.definitions[lang]
           );
@@ -38858,7 +38909,7 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
       const selected2 = lane3.map(({ id }) => id);
       try {
         ctx.checkCombined(
-          catalog.store,
+          catalog2.store,
           lang,
           selected2.flatMap((id) => id.kind === "tooltip" ? [entries.get(id.hash).tooltip] : []),
           input2
@@ -38895,16 +38946,16 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
     data.set("live/pushed.json", json5(pushed));
   }
   if (changedGlobalLanes.size) {
-    const reconciled = reconcileGlobalStore(catalog.store.aggregates, catalog.store.entries);
-    for (const [index, aggregate] of catalog.store.aggregates.entries())
+    const reconciled = reconcileGlobalStore(catalog2.store.aggregates, catalog2.store.entries);
+    for (const [index, aggregate] of catalog2.store.aggregates.entries())
       for (const lang of languages2)
         if (changedGlobalLanes.has(`${globalAggregateKind(aggregate.document.hash)}/${lang}`)) {
           const updated = reconciled.aggregates[index].languages[lang];
           if (updated) aggregate.languages[lang] = updated;
           else delete aggregate.languages[lang];
         }
-    globalPublishedSchema.parse(catalog);
-    data.set(globalsReleasePaths.published(pub.options.liveBranch), json5(catalog));
+    globalPublishedSchema.parse(catalog2);
+    data.set(globalsReleasePaths.published(pub.options.liveBranch), json5(catalog2));
   }
   const exported = Object.fromEntries(
     Object.entries(input2.perks).filter(
@@ -40364,15 +40415,15 @@ var Publisher = class _Publisher {
       const request = file2(reviewed, path);
       const intent = batchPublishPayloadSchema.safeParse(parsed(request?.payload)).data;
       if (intent?.opId !== id) return false;
-      const same2 = (value2) => value2 !== void 0 && stableStringify(value2) === stableStringify(request);
+      const same3 = (value2) => value2 !== void 0 && stableStringify(value2) === stableStringify(request);
       const { log } = paths2(id);
       if (reviewed[log]) return false;
       if (tree[log]) {
         const record3 = file2(tree, log);
-        return record3?.result?.status === "cancelled" && !record3.candidateCommit && !record3.liveCommit && same2(record3.request);
+        return record3?.result?.status === "cancelled" && !record3.candidateCommit && !record3.liveCommit && same3(record3.request);
       }
       const kept = batchSchema.safeParse(file2(tree, schedulePaths.batch(intent.batchId))).data;
-      return kept?.opId === id && ["preparing", "needs_attention"].includes(kept.status) && same2(file2(tree, scheduleIntentPaths.publication(intent.batchId)));
+      return kept?.opId === id && ["preparing", "needs_attention"].includes(kept.status) && same3(file2(tree, scheduleIntentPaths.publication(intent.batchId)));
     };
     let rebuild = false;
     const acceptChange = (path) => {
@@ -40836,10 +40887,10 @@ var Publisher = class _Publisher {
       throw new RefRace("Cannot recover a translation RECORD over a changed publication.");
     if (head === receipt.sourceCommit) return;
     const frozen = this.git.tree(receipt.sourceCommit);
-    const catalog = globalsReleasePaths.published(this.options.liveBranch);
+    const catalog2 = globalsReleasePaths.published(this.options.liveBranch);
     const publication2 = (snapshot) => Object.fromEntries(
       Object.entries(snapshot).filter(
-        ([path]) => path === catalog || path.startsWith("live/") && path !== translationRootsPath
+        ([path]) => path === catalog2 || path.startsWith("live/") && path !== translationRootsPath
       )
     );
     if (!this.git.ancestor(receipt.sourceCommit, head) || tree[globalsInPlacePath] !== frozen[globalsInPlacePath] || stableStringify(publication2(frozen)) !== stableStringify(publication2(tree)))
@@ -42465,7 +42516,7 @@ var Publisher = class _Publisher {
         })()
       } : {}
     };
-    const catalog = bundle.globals;
+    const catalog2 = bundle.globals;
     const aliasFacts = this.options.aliasFacts;
     const nextTree = {
       ...oldTree,
@@ -42497,7 +42548,7 @@ var Publisher = class _Publisher {
         console.warn("Could not compose alias groups for derived bundle files:", error62);
       }
     }
-    if (catalog && pinned && composed) {
+    if (catalog2 && pinned && composed) {
       try {
         const { groups, aliases } = composed;
         const { items, aliases: importAliases } = globalUsageStampInputs(
@@ -42515,7 +42566,7 @@ var Publisher = class _Publisher {
             },
             usages: usageCensus(
               { bundle, aliases, items: aliasFacts.items },
-              catalog.entries,
+              catalog2.entries,
               Object.entries(t).filter(([path]) => path.startsWith("tooltips/"))
             )
           })
@@ -42644,12 +42695,282 @@ var Publisher = class _Publisher {
   }
 };
 
-// scripts/publisher/pipeline.ts
+// scripts/publisher/itemList.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { createHash as createHash9, createPublicKey as createPublicKey4 } from "node:crypto";
-import { mkdtempSync as mkdtempSync2, mkdirSync, readFileSync, rmSync as rmSync2, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync as mkdtempSync2, readFileSync, rmSync as rmSync2, writeFileSync } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import { join as join2, resolve as resolve2 } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+// scripts/publisher/installedConfig.ts
+import { createHash as createHash9 } from "node:crypto";
+var plainObject = (value2) => typeof value2 === "object" && value2 !== null && !Array.isArray(value2);
+function completeFacts({ generatorSha, facts, aliasFacts }) {
+  return Object.keys(facts ?? {}).length > 0 && plainObject(aliasFacts) && aliasFacts.generatorSha === generatorSha && plainObject(aliasFacts.items) && Object.keys(aliasFacts.items).length > 0 && Object.values(aliasFacts.items).every(
+    (item) => plainObject(item) && typeof item.icon === "string"
+  ) && Array.isArray(aliasFacts.categories) && aliasFacts.categories.length > 0 && aliasFacts.categories.every(
+    (category2) => plainObject(category2) && typeof category2.id === "string" && category2.id !== "" && (category2.legacyType === void 0 || typeof category2.legacyType === "string")
+  );
+}
+function installedFiles(config2) {
+  const bytes = Buffer.from(JSON.stringify(config2, null, 2) + "\n", "utf8");
+  const configOid = createHash9("sha1").update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex");
+  const installed = { version: 1, configOid, generatorSha: config2.generatorSha };
+  return {
+    ".publisher/config.json": bytes,
+    ".publisher/installed.json": Buffer.from(JSON.stringify(installed, null, 2) + "\n")
+  };
+}
+
+// scripts/publisher/itemList.ts
+var generator = "https://github.com/Database-Clarity/Description-data-generator.git";
+var attempts = 3;
+var ItemListKept = class extends Error {
+};
+var ItemListUnknown = class extends Error {
+};
+async function listAt(read, sha) {
+  const part = (name2) => {
+    const bytes = read(sha, `${name2}.json`);
+    let value2;
+    try {
+      value2 = JSON.parse(bytes);
+    } catch {
+    }
+    if (typeof value2 !== "object" || value2 === null)
+      throw new ItemListKept(`${name2}.json of item list ${sha} cannot be read`);
+    return value2;
+  };
+  const list = {
+    aliases: part("aliases"),
+    sandboxConflicts: part("sandboxConflicts"),
+    aliasFacts: { generatorSha: sha, items: part("items"), categories: part("categories") }
+  };
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url2) => new Response(read(sha, String(url2).split("/").at(-1)));
+  try {
+    const { facts } = await catalog(
+      { GENERATOR_OWNER: "x", GENERATOR_REPO: "x", GENERATOR_BRANCH: sha },
+      void 0,
+      sha
+    );
+    return { facts, ...list };
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+var plain = (list) => ({
+  aliases: list.aliases,
+  sandboxConflicts: list.sandboxConflicts,
+  categories: list.aliasFacts.categories,
+  facts: Object.entries(list.facts).map(([hash2, fact]) => [
+    hash2,
+    { ...fact, isEnhancedOrigin: void 0 }
+  ]),
+  items: Object.entries(list.aliasFacts.items).map(([hash2, item]) => [
+    hash2,
+    { ...item, categoryId: historicalCategoryKey(item.categoryId) }
+  ])
+});
+var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+async function nextList(config2, sha, read, log, accept = false) {
+  const old = config2.generatorSha;
+  const before = await listAt(read, old);
+  const mine = plain(before);
+  const installed = plain(config2);
+  for (const key of Object.keys(mine))
+    if (!same2(mine[key], installed[key]))
+      throw new ItemListKept(`"${key}" of the installed list ${old} does not come out the same`);
+  const next = old === sha ? before : await listAt(read, sha);
+  const changed = (a = {}, b = {}) => {
+    const [from2, to2] = [a, b];
+    return [.../* @__PURE__ */ new Set([...Object.keys(a), ...Object.keys(b)])].filter(
+      (key) => !same2(from2[key], to2[key])
+    ).length;
+  };
+  const [from, to] = [before.aliasFacts.items, next.aliasFacts.items];
+  const gone = Object.keys(from).filter((hash2) => !to[hash2]).length;
+  log(
+    `item list ${old.slice(0, 9)} -> ${sha.slice(0, 9)}: ${Object.keys(to).length} perks, ${Object.keys(to).filter((hash2) => !from[hash2]).length} new, ${gone} gone, ${changed(before.facts, next.facts)} with another name or type, ${changed(before.aliases, next.aliases)} other pointers, ${changed(before.sandboxConflicts, next.sandboxConflicts)} other conflicts`
+  );
+  const both = Object.keys(from).filter((hash2) => to[hash2]);
+  const pointers = Object.keys(before.aliases ?? {});
+  const limits2 = [
+    ["lacks too many perks", gone, Object.keys(from).length, 0.05],
+    [
+      "lacks too many pointers",
+      pointers.filter((hash2) => !next.aliases?.[hash2]).length,
+      pointers.length,
+      0.2
+    ],
+    [
+      "renames too many perks",
+      both.filter((hash2) => from[hash2].name !== to[hash2].name).length,
+      both.length,
+      0.05
+    ]
+  ];
+  const over = limits2.filter(([, count, of, limit]) => count > of * limit);
+  if (over.length && !accept)
+    throw new ItemListKept(
+      `the new item list ${over.map(([text, count, of]) => `${text} (${count} of ${of})`).join(", and ")}`
+    );
+  return next;
+}
+var run = (args, input2, env = {}) => execFileSync2("git", args, {
+  input: input2,
+  maxBuffer,
+  timeout: 6e4,
+  stdio: ["pipe", "pipe", "pipe"],
+  env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env }
+}).toString().trim();
+function unfinished(git, head, live, candidates) {
+  const names = (commit2, ...where) => git("ls-tree", "-r", "--name-only", commit2, "--", ...where).split("\n").filter(Boolean);
+  const files = names(head, "publish", "schedule/batches");
+  const logs = new Set(files.filter((path) => path.startsWith("publish/log/")));
+  const open2 = [
+    // Prepared, but not recorded: its receipt names the installed list.
+    ...candidates.map((ref) => paths2(ref.split("/").at(-1)).log),
+    ...names(live, ".publish/receipts").map(
+      (path) => path.replace(".publish/receipts/", "publish/log/")
+    )
+  ].find((log) => !logs.has(log));
+  if (open2) return `publish ${open2.slice(-31, -5)} is not finished`;
+  const impact = files.find((path) => /^publish\/impact-(progress|work)\//.test(path));
+  if (impact) return "the comparison before a publish is not finished";
+  const read = (path) => JSON.parse(git("show", `${head}:${path}`));
+  for (const path of files) {
+    if (/^schedule\/batches\/[^/]+\/batch\.json$/.test(path) && read(path).status === "publishing")
+      return `scheduled batch ${path.split("/")[2]} is not finished`;
+    if (/^publish\/requests\/[^/]+\.json$/.test(path) && JSON.parse(read(path).payload)?.impact?.scope)
+      return `publish ${path.slice(-31, -5)} was confirmed with the installed list`;
+  }
+}
+async function take(cwd, config2, temp, accept) {
+  const git = (...args) => run(["-C", cwd, ...args]);
+  const list = join2(temp, "list.git");
+  run([
+    "clone",
+    "--bare",
+    "--filter=blob:none",
+    "--single-branch",
+    "--no-tags",
+    "--branch=v2",
+    generator,
+    list
+  ]);
+  const newest = run(["--git-dir", list, "rev-parse", "refs/heads/v2"]);
+  try {
+    run(["--git-dir", list, "merge-base", "--is-ancestor", config2.generatorSha, newest]);
+  } catch (error62) {
+    if (error62.status !== 1) throw error62;
+    throw new ItemListKept(`the newest list ${newest} does not follow the installed one`);
+  }
+  let summary = "";
+  const next = await nextList(
+    config2,
+    newest,
+    (sha, file2) => run(["--git-dir", list, "show", `${sha}:templates/v2/${file2}`]),
+    (line) => summary = line,
+    accept
+  );
+  const updated = { ...config2, generatorSha: newest, ...next };
+  if (!completeFacts(updated)) throw new ItemListKept("the new item list is incomplete");
+  const files = Object.entries(installedFiles(updated));
+  const entries = files.flatMap(([path, bytes]) => [
+    "--cacheinfo",
+    `100644,${run(["-C", cwd, "hash-object", "-w", "--stdin"], bytes)},${path}`
+  ]);
+  const installed = git("rev-parse", "HEAD:.publisher");
+  const depth = git("rev-parse", "--is-shallow-repository") === "true" ? ["--depth=1"] : [];
+  const { dataBranch: dataBranch2, liveBranch: liveBranch2 } = config2;
+  const remote = (branch) => `refs/remotes/origin/${branch}`;
+  let ours;
+  for (let attempt = 0; ; attempt++) {
+    const branches = [dataBranch2, liveBranch2].map((name2) => `+refs/heads/${name2}:${remote(name2)}`);
+    for (let failures = 0; ; )
+      try {
+        git("fetch", "--no-tags", ...depth, "origin", ...branches);
+        break;
+      } catch (error62) {
+        if (!ours) throw error62;
+        if (++failures === attempts)
+          throw new ItemListUnknown("It is not known whether the item list was updated");
+        await sleep(failures * 5e3);
+      }
+    const head = git("rev-parse", remote(dataBranch2));
+    const publisher = git("rev-parse", `${head}:.publisher`);
+    if (publisher === ours) break;
+    if (publisher !== installed)
+      throw new ItemListKept("the publisher was installed again during this run");
+    if (attempt === attempts) throw new ItemListKept("GitHub did not accept the new list");
+    const candidates = git("ls-remote", "--refs", "origin", "refs/heads/publish-candidate/*");
+    const open2 = unfinished(git, head, remote(liveBranch2), candidates.split("\n").filter(Boolean));
+    if (open2) throw new ItemListKept(open2);
+    const stored = (path) => git("ls-tree", head, "--", path) ? JSON.parse(git("show", `${head}:${path}`)) : void 0;
+    Publisher.aliasesAt(updated, stored(aliasGroupsPath), stored(sandboxPointersPath));
+    const index = { GIT_INDEX_FILE: join2(temp, "index") };
+    run(["-C", cwd, "read-tree", head], void 0, index);
+    run(["-C", cwd, "update-index", "--add", ...entries], void 0, index);
+    const tree = run(["-C", cwd, "write-tree"], void 0, index);
+    ours = git("rev-parse", `${tree}:.publisher`);
+    const { author, committer } = appCredits;
+    const message2 = `Take item list ${newest.slice(0, 9)}
+
+${summary}`;
+    const commit2 = run(["-C", cwd, "commit-tree", tree, "-p", head, "-m", message2], void 0, {
+      GIT_AUTHOR_NAME: author.name,
+      GIT_AUTHOR_EMAIL: author.email,
+      GIT_COMMITTER_NAME: committer.name,
+      GIT_COMMITTER_EMAIL: committer.email
+    });
+    try {
+      git("push", "origin", `${commit2}:refs/heads/${dataBranch2}`);
+      break;
+    } catch {
+    }
+  }
+  for (const [path, bytes] of files) writeFileSync(join2(cwd, path), bytes);
+  return summary;
+}
+async function takeNewestList(checkout, accept = false) {
+  const cwd = resolve2(checkout);
+  const temp = mkdtempSync2(join2(tmpdir2(), "publisher-item-list-"));
+  const say = (line) => {
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}
+
+`);
+  };
+  try {
+    const config2 = JSON.parse(
+      readFileSync(join2(cwd, ".publisher/config.json"), "utf8")
+    );
+    if (!publisher_default.enabled || config2.publishWritesEnabled !== true) return;
+    const newest = run(["ls-remote", generator, "refs/heads/v2"]).split("	")[0];
+    if (newest === config2.generatorSha) {
+      console.log(`The item list ${newest.slice(0, 9)} is the newest.`);
+      return;
+    }
+    const summary = await take(cwd, config2, temp, accept);
+    console.log(summary);
+    say(`Took the newest ${summary}.`);
+  } catch (error62) {
+    const reason = String(error62 instanceof ItemListKept ? error62.message : error62).replace(/\s+/g, " ").slice(0, 400);
+    const line = error62 instanceof ItemListUnknown ? `${error62.message}. If a publish is refused in this run, publish again, and retry a scheduled batch that needs attention.` : `The item list was not updated, so new perks still wait: ${reason}`;
+    console.log(`::warning::${line}`);
+    say(line);
+  } finally {
+    rmSync2(temp, { recursive: true, force: true });
+  }
+}
+
+// scripts/publisher/pipeline.ts
+import { execFileSync as execFileSync3 } from "node:child_process";
+import { createHash as createHash10, createPublicKey as createPublicKey4 } from "node:crypto";
+import { mkdtempSync as mkdtempSync3, mkdirSync, readFileSync as readFileSync2, rmSync as rmSync3, writeFileSync as writeFileSync2 } from "node:fs";
+import { tmpdir as tmpdir3 } from "node:os";
+import { join as join3, resolve as resolve3 } from "node:path";
 
 // scripts/publisher/remote.ts
 var TransportUnresolved = class extends Error {
@@ -42811,7 +43132,7 @@ var RemoteRepository = class extends LocalRepository {
 
 // scripts/publisher/pipeline.ts
 var bundleRef = "refs/heads/editor-data-bundle";
-var gitAt = (cwd, args) => execFileSync2("git", ["-C", cwd, ...args], {
+var gitAt = (cwd, args) => execFileSync3("git", ["-C", cwd, ...args], {
   encoding: "utf8",
   stdio: ["pipe", "pipe", "pipe"],
   timeout: 12e4,
@@ -42844,7 +43165,7 @@ function publicationIdentity(repo2, branch = "converter") {
   const log = JSON.parse(repo2.blob(recordTree[paths2(receipt.opId).log]));
   if (log.candidateCommit !== commit2 || !["done", "unchanged"].includes(log.result?.status))
     throw new Error("Publication RECORD differs from receipt");
-  const hash2 = (bytes) => createHash9("sha256").update(bytes).digest("hex");
+  const hash2 = (bytes) => createHash10("sha256").update(bytes).digest("hex");
   const input2 = repo2.blob(tree["liveDescriptions.json"]);
   if (input2.includes(enhancedArrowMarkup)) requireEnhancedEngine(repo2, tree);
   const enginePin = tree[exportEnginePinPath] ? repo2.blob(tree[exportEnginePinPath]).trim() : null;
@@ -42879,9 +43200,9 @@ function simulationArtifact(repo2, out, bases) {
   const revisions = ["--branches", "--not", ...bases];
   const count = Number(gitAt(repo2.path, ["rev-list", "--count", ...revisions]).trim());
   if (count)
-    gitAt(repo2.path, ["bundle", "create", join2(out, "would-be-commits.bundle"), ...revisions]);
-  writeFileSync(
-    join2(out, "would-be-commits.json"),
+    gitAt(repo2.path, ["bundle", "create", join3(out, "would-be-commits.bundle"), ...revisions]);
+  writeFileSync2(
+    join3(out, "would-be-commits.json"),
     JSON.stringify(
       { commits: count, bundle: count ? "would-be-commits.bundle" : null, prerequisites: bases },
       null,
@@ -42895,9 +43216,9 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
   const enabled = remoteMode && publisher_default.enabled && config2.publishWritesEnabled === true;
   if (remoteMode && !enabled) throw new Error("Remote publishing disabled by config");
   if (enabled && !process.env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN required");
-  const cwd = resolve2(checkout), out = resolve2(output2);
+  const cwd = resolve3(checkout), out = resolve3(output2);
   mkdirSync(out, { recursive: true });
-  const temp = mkdtempSync2(join2(tmpdir2(), "publisher-pipeline-"));
+  const temp = mkdtempSync3(join3(tmpdir3(), "publisher-pipeline-"));
   let failure3;
   let active = false;
   let first;
@@ -42916,7 +43237,7 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
     ]);
     if (shallow && gitAt(cwd, ["rev-parse", "--is-shallow-repository"]).trim() !== "false")
       throw new Error("Publisher snapshot requires complete Git history");
-    const repo2 = join2(temp, label + ".git");
+    const repo2 = join3(temp, label + ".git");
     gitAt(cwd, ["clone", "--bare", "--no-hardlinks", "--", cwd, repo2]);
     const command = (args) => gitAt(repo2, args);
     command(["remote", "remove", "origin"]);
@@ -43001,7 +43322,7 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
       });
       if (!response.ok) throw new Error("Worker key unavailable");
       const key = await response.json();
-      const fingerprint = createHash9("sha256").update(createPublicKey4(key.publicKey).export({ type: "spki", format: "der" })).digest("hex");
+      const fingerprint = createHash10("sha256").update(createPublicKey4(key.publicKey).export({ type: "spki", format: "der" })).digest("hex");
       if (key.algorithm !== "Ed25519" || fingerprint !== config2.keyFingerprint || key.fingerprint !== fingerprint)
         throw new Error("Worker key fingerprint mismatch");
       options.publicKey = key.publicKey;
@@ -43054,8 +43375,8 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
     } catch (e) {
       failure3 ??= e;
     }
-    writeFileSync(
-      join2(out, "result.json"),
+    writeFileSync2(
+      join3(out, "result.json"),
       JSON.stringify(
         {
           dryRun: !enabled,
@@ -43069,8 +43390,8 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
         2
       ) + "\n"
     );
-    writeFileSync(
-      join2(out, "summary.md"),
+    writeFileSync2(
+      join3(out, "summary.md"),
       `Publish writes are ${enabled ? "enabled" : "disabled"}. Bundles use real editor-data heads.
 
 Catch-up watchdog: this run refreshes the bundle before simulation and again afterwards, even on drain failure.
@@ -43080,12 +43401,12 @@ Pending requests stay durable. The client may kick once after 3 minutes; maintai
 \`\`\`json
 ` + JSON.stringify(reports, null, 2) + "\n```\n"
     );
-    rmSync2(temp, { recursive: true, force: true });
+    rmSync3(temp, { recursive: true, force: true });
   }
   if (failure3) throw failure3;
   const productionPush = handoff2 !== void 0;
   if (process.env.GITHUB_OUTPUT)
-    writeFileSync(
+    writeFileSync2(
       process.env.GITHUB_OUTPUT,
       `production_push=${productionPush}
 publication=${productionPush ? JSON.stringify(handoff2) : ""}
@@ -43094,8 +43415,8 @@ publication=${productionPush ? JSON.stringify(handoff2) : ""}
     );
 }
 function verifyRuntime(root) {
-  const pin = JSON.parse(readFileSync(join2(root, "PIN"), "utf8"));
-  if (!/^[0-9a-f]{64}$/.test(pin.verifierSha256) || createHash9("sha256").update(readFileSync(join2(root, "verify-publication.mjs"))).digest("hex") !== pin.verifierSha256 || !/^[0-9a-f]{40}$/.test(pin.sourceSha) || createHash9("sha256").update(readFileSync(join2(root, "publisher.mjs"))).digest("hex") !== pin.sha256)
+  const pin = JSON.parse(readFileSync2(join3(root, "PIN"), "utf8"));
+  if (!/^[0-9a-f]{64}$/.test(pin.verifierSha256) || createHash10("sha256").update(readFileSync2(join3(root, "verify-publication.mjs"))).digest("hex") !== pin.verifierSha256 || !/^[0-9a-f]{40}$/.test(pin.sourceSha) || createHash10("sha256").update(readFileSync2(join3(root, "publisher.mjs"))).digest("hex") !== pin.sha256)
     throw new Error("Publisher PIN mismatch");
   return pin;
 }
@@ -43118,7 +43439,7 @@ var TranslationReadOnlyRepository = class extends LocalRepository {
   }
 };
 async function translationWorkChild(path) {
-  const job = await new Promise((resolve4) => process.once("message", resolve4));
+  const job = await new Promise((resolve5) => process.once("message", resolve5));
   const { source: source2, live, options } = job;
   if (!/^[a-f0-9]{40}$/.test(source2) || !/^[a-f0-9]{40}$/.test(live))
     throw new Error("Translation check requires pinned commits");
@@ -43137,17 +43458,17 @@ async function translationWorkChild(path) {
       result = { kind: "refused", rows: error62.rows };
     }
   }
-  await new Promise((resolve4, reject2) => {
-    process.send(result, (error62) => error62 ? reject2(error62) : resolve4());
+  await new Promise((resolve5, reject2) => {
+    process.send(result, (error62) => error62 ? reject2(error62) : resolve5());
   });
   process.disconnect();
 }
 function createTranslationWork(runtime, previewTimeout = 12e4, planTimeout = translationPlanTimeout) {
-  const run = (git, options, job, timeout) => {
+  const run2 = (git, options, job, timeout) => {
     if (!(git instanceof LocalRepository))
       throw new Error("Missing translation check object store");
     const snapshotOptions = { ...options, now: void 0 };
-    return new Promise((resolve4) => {
+    return new Promise((resolve5) => {
       const child = fork(runtime, ["--translation-work", git.path], {
         execArgv: ["--max-old-space-size=768"],
         serialization: "advanced",
@@ -43163,7 +43484,7 @@ function createTranslationWork(runtime, previewTimeout = 12e4, planTimeout = tra
       let timedOut = false;
       const finish = (result) => {
         clearTimeout(timer);
-        resolve4(result);
+        resolve5(result);
       };
       const timer = setTimeout(() => {
         timedOut = true;
@@ -43182,11 +43503,11 @@ function createTranslationWork(runtime, previewTimeout = 12e4, planTimeout = tra
   };
   return {
     async preview(git, options, source2, live) {
-      const result = await run(git, options, { kind: "preview", source: source2, live }, previewTimeout);
+      const result = await run2(git, options, { kind: "preview", source: source2, live }, previewTimeout);
       if (result && result !== "timeout" && result.kind === "preview") return result.value;
     },
     async plan(git, options, source2, live, payload, timeout = planTimeout) {
-      const result = await run(
+      const result = await run2(
         git,
         options,
         { kind: "plan", source: source2, live, payload },
@@ -43206,7 +43527,7 @@ init_schedule();
 
 // scripts/publisher/productionGlobalsBaseline.ts
 init_zod();
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 
 // scripts/globals/census.ts
 init_contentHash();
@@ -43350,7 +43671,7 @@ function productionGlobalsBaseline(pub, original, heads) {
     if (stableStringify(pub.read(original, path) ?? null) !== stableStringify(document))
       tree[path] = pub.git.writeBlob(json7(document));
     if (hasTooltipText(document))
-      markers[hash2] = createHash10("sha256").update(publishableHashInput(document, aliases)).digest("hex");
+      markers[hash2] = createHash11("sha256").update(publishableHashInput(document, aliases)).digest("hex");
   }
   tree["live/pushed.json"] = pub.git.writeBlob(json7(markers));
   return tree;
@@ -43358,8 +43679,8 @@ function productionGlobalsBaseline(pub, original, heads) {
 
 // scripts/publisher/globalsMigration.ts
 function proveMigrationFiles(before, after, inputs) {
-  const { catalog, inventoryItems, sandboxPerks } = inputs;
-  if (!Object.keys(inventoryItems).length || !Object.keys(catalog.items).length || !catalog.categories.length)
+  const { catalog: catalog2, inventoryItems, sandboxPerks } = inputs;
+  if (!Object.keys(inventoryItems).length || !Object.keys(catalog2.items).length || !catalog2.categories.length)
     throw new Error("Migration requires the pinned manifest and format-v2 catalog.");
   const identical = bungieIdentical(before, inventoryItems, sandboxPerks);
   if (JSON.stringify(identical) !== JSON.stringify(bungieIdentical(after, inventoryItems, sandboxPerks)))
@@ -43378,14 +43699,14 @@ function proveMigrationFiles(before, after, inputs) {
   for (const style of ["structured", "markdown"])
     for (const lang of exportLanguages) {
       const file2 = newStyleFile("migration", style, {
-        categories: catalog.categories.map(({ id }) => id),
+        categories: catalog2.categories.map(({ id }) => id),
         sandboxPerks: [],
         languages: [lang],
         keys: ["name"],
         languageFiles: "combined",
         bungieIdentical: false
       });
-      const options = { catalog, identical };
+      const options = { catalog: catalog2, identical };
       compare(
         `${style}/${lang}`,
         compile2(before, file2, options).bytes,
@@ -43658,10 +43979,15 @@ async function main() {
     return;
   }
   const runtime = fileURLToPath(import.meta.url);
+  if (flag === "--item-list" && source2) {
+    verifyRuntime(dirname(runtime));
+    await takeNewestList(source2, config2 === "--accept-changes");
+    return;
+  }
   const translationWork = createTranslationWork(runtime);
   if (["--pipeline-dry-run", "--pipeline-publish"].includes(flag) && source2 && config2 && output2) {
     const pin = verifyRuntime(dirname(runtime));
-    const bytes = readFileSync2(config2);
+    const bytes = readFileSync3(config2);
     const options = JSON.parse(bytes.toString("utf8"));
     if (options.publisherSha !== pin.sourceSha || !/^[0-9a-f]{40}$/.test(options.generatorSha))
       throw new Error("Config requires the publisher source PIN and full generator commit");
@@ -43671,7 +43997,7 @@ async function main() {
         ...options,
         publisherDigest: pin.sha256,
         verifierDigest: pin.verifierSha256,
-        publisherConfigDigest: flag === "--pipeline-publish" ? createHash11("sha256").update(bytes).digest("hex") : void 0
+        publisherConfigDigest: flag === "--pipeline-publish" ? createHash12("sha256").update(bytes).digest("hex") : void 0
       },
       output2,
       flag === "--pipeline-publish",
@@ -43683,20 +44009,20 @@ async function main() {
     throw new Error(
       "Usage: publisher.mjs --dry-run <local repository> <config.json> <artifact directory>, or --globals-migration-dry-run with an additional migration-inputs.json"
     );
-  const local = realpathSync2(resolve3(source2)), out = resolve3(output2);
-  const temp = mkdtempSync3(join3(tmpdir3(), "publisher-dry-run-"));
+  const local = realpathSync2(resolve4(source2)), out = resolve4(output2);
+  const temp = mkdtempSync4(join4(tmpdir4(), "publisher-dry-run-"));
   try {
-    const repo2 = join3(temp, "simulator.git");
-    execFileSync3("git", ["clone", "--mirror", "--no-hardlinks", "--", local, repo2], {
+    const repo2 = join4(temp, "simulator.git");
+    execFileSync4("git", ["clone", "--mirror", "--no-hardlinks", "--", local, repo2], {
       stdio: "pipe",
       maxBuffer
     });
-    execFileSync3("git", ["--git-dir", repo2, "remote", "remove", "origin"], { maxBuffer });
-    execFileSync3("git", ["--git-dir", repo2, "config", "publisher.simulator", "true"], {
+    execFileSync4("git", ["--git-dir", repo2, "remote", "remove", "origin"], { maxBuffer });
+    execFileSync4("git", ["--git-dir", repo2, "config", "publisher.simulator", "true"], {
       maxBuffer
     });
     const git = new LocalRepository(repo2);
-    const options = JSON.parse(readFileSync2(config2, "utf8"));
+    const options = JSON.parse(readFileSync3(config2, "utf8"));
     const pin = verifyRuntime(dirname(runtime));
     const publisher = new Publisher(
       git,
@@ -43715,7 +44041,7 @@ async function main() {
       if (flag === "--globals-migration-dry-run") {
         const originalData = publisher.head(options.dataBranch);
         const originalLive = publisher.head(options.liveBranch);
-        const inputs = JSON.parse(readFileSync2(migrationInput, "utf8"));
+        const inputs = JSON.parse(readFileSync3(migrationInput, "utf8"));
         migration = await dryRunGlobalsMigration(publisher, inputs);
         restoreGlobalsMigration(publisher, inputs.productionFence);
         restored = publisher.head(options.dataBranch) === originalData && publisher.head(options.liveBranch) === originalLive;
@@ -43727,13 +44053,13 @@ async function main() {
       failure3 = e;
     }
     mkdirSync2(out, { recursive: true });
-    execFileSync3(
+    execFileSync4(
       "git",
-      ["--git-dir", repo2, "bundle", "create", join3(out, "would-be-commits.bundle"), "--all"],
+      ["--git-dir", repo2, "bundle", "create", join4(out, "would-be-commits.bundle"), "--all"],
       { maxBuffer }
     );
-    writeFileSync2(
-      join3(out, "result.json"),
+    writeFileSync3(
+      join4(out, "result.json"),
       JSON.stringify(
         {
           dryRun: true,
@@ -43749,7 +44075,7 @@ async function main() {
     );
     if (failure3) throw failure3;
   } finally {
-    rmSync3(temp, { recursive: true, force: true });
+    rmSync4(temp, { recursive: true, force: true });
   }
 }
 main().catch((e) => {
