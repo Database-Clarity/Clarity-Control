@@ -937,6 +937,10 @@ img.icon {
 
 // ---- Receipt and My reports ------------------------------------------------------------------
 
+.reportId {
+  white-space: nowrap;
+}
+
 .receipt {
   display: flex;
   flex-direction: column;

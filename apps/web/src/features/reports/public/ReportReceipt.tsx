@@ -74,6 +74,7 @@ export function ReportReceipt() {
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
 
   // After sending, the button that had the focus is gone with the form: the receipt takes it.
   const heading = useRef<HTMLHeadingElement>(null);
@@ -135,7 +136,9 @@ export function ReportReceipt() {
   const status = detail?.status ?? receipt?.status;
   const own = Boolean(detail);
   const withdraw = async () => {
+    if (withdrawing) return;
     setWithdrawing(true);
+    setRefused(null);
     try {
       const result = await withdrawReport(id, secret);
       setReceipt({ status: result.status, closed_note: null });
@@ -160,10 +163,11 @@ export function ReportReceipt() {
       // Its button goes with the report.
       heading.current?.focus();
     } catch (error) {
-      setProblem(
+      // Said where the button is; the popover stays for another try.
+      setRefused(
         error instanceof ReportApiError ? error.message : 'Feedback could not be withdrawn.',
       );
-      setConfirming(false);
+      setConfirming(true);
     } finally {
       setWithdrawing(false);
     }
@@ -180,8 +184,6 @@ export function ReportReceipt() {
     lang && languageLabel(lang),
     notes > 0 && `${notes} ${notes === 1 ? 'note' : 'notes'}`,
     overall && 'Overall note',
-    // The title names it everywhere else.
-    sent && status !== 'withdrawn' && id,
   ].filter(Boolean);
   const closedNote = detail?.closed_note ?? receipt?.closed_note;
   const verdict = closedNote && closedText(closedNote);
@@ -194,7 +196,18 @@ export function ReportReceipt() {
         <h1 className={styles.pageTitle} ref={heading} tabIndex={-1}>
           {sent && status !== 'withdrawn' ? 'Feedback sent' : `Feedback ${id}`}
         </h1>
-        {meta.length > 0 && <p className={styles.lead}>{meta.join(' · ')}</p>}
+        {meta.length > 0 && (
+          <p className={styles.lead}>
+            {meta.join(' · ')}
+            {/* The title names it everywhere else. */}
+            {sent && status !== 'withdrawn' && (
+              <>
+                {' · '}
+                <span className={styles.reportId}>{id}</span>
+              </>
+            )}
+          </p>
+        )}
       </div>
       <SkeletonBoundary pending={!status} error={!!problem} identity={id} label="Loading feedback…">
         {status && (
@@ -340,11 +353,16 @@ export function ReportReceipt() {
             width={320}
             contain
             open={confirming}
-            onOpenChange={setConfirming}
+            onOpenChange={(open) => {
+              setConfirming(open);
+              setRefused(null);
+            }}
+            contentKey={refused}
           >
             {(close) => (
               <div className={styles.confirm}>
                 <p>Its text, links, and screenshots are deleted now. This cannot be undone.</p>
+                {refused && <InlineAlert>{plainError(refused)}</InlineAlert>}
                 <div className={styles.confirmActions}>
                   <button
                     type="button"
@@ -358,7 +376,7 @@ export function ReportReceipt() {
                     type="button"
                     className={styles.danger}
                     onClick={() => void withdraw()}
-                    disabled={withdrawing}
+                    aria-disabled={withdrawing || undefined}
                   >
                     {withdrawing ? 'Withdrawing…' : 'Withdraw feedback'}
                   </button>

@@ -1085,7 +1085,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         ? 'Tap a line, then a word to narrow it. Up to 5 notes.'
         : 'Click a line, or drag over the exact words. Up to 5 notes. With a keyboard, Tab to a line and press Enter; Shift+←/→ narrows it.',
       coarse()
-        ? 'Tap a line, then a word to narrow it. Up to 5 notes.'
+        ? 'Tap the words, or select them exactly. Up to 5 notes.'
         : 'Click a line, or drag over the exact words. Up to 5 notes. With a keyboard, Tab to the text and press Enter.',
     ],
     [],
