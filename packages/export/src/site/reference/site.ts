@@ -12,13 +12,21 @@ import { decodeV2, referenceDecoderSource } from '../../../decoder/decode-v2.mjs
 import assets from './assets.json';
 import { rendererSource } from './renderer.js';
 import { pageCss, themeTokens, tooltipCss } from './styles.js';
-import { features, featureTable, formatSchema } from './features.js';
+import {
+  displayPerks,
+  displayTooltips,
+  docExample,
+  linkExample,
+  listCount,
+  plainLine,
+  type Published,
+} from './examples.js';
+import { features, featureTable, formatSchema, weftCutterHash } from './features.js';
 import { behaviorSource, pageSource } from './behaviors.js';
 import { sha256 } from '../util.js';
 import type { ReferenceInventory } from './manifest.js';
 import {
   compactJson,
-  displayExamples,
   fileKeys,
   fileSample,
   languageNames,
@@ -202,26 +210,38 @@ export function kitZip(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
   return Buffer.concat([...local, directory, end]);
 }
 
-export const proposals = [
+/** linkHint: the hint while a shown tooltip has Builds on or References links. */
+export const proposals: {
+  id: string;
+  group: string;
+  title: string;
+  hint: string;
+  linkHint?: string;
+  mode: string;
+}[] = [
   {
     id: 'DI-P1',
     group: 'Desktop, interactive',
     title: 'Popover on hover',
-    hint: 'Hover, focus, or tap a perk, then a note. Open a reference from its tag, or all of them with Show all (E).',
+    hint: 'Hover, focus, or tap a perk, then a note.',
+    linkHint:
+      'Hover, focus, or tap a perk, then a note. Open a reference from its tag, or all of them with Show all (E).',
     mode: 'popover',
   },
   {
     id: 'DI-P3',
     group: 'Desktop, interactive',
     title: 'Expand in place',
-    hint: 'Open a note or a reference inside the tooltip, under its line.',
+    hint: 'Open a note inside the tooltip, under its line.',
+    linkHint: 'Open a note or a reference inside the tooltip, under its line.',
     mode: 'expand',
   },
   {
     id: 'DN-P1',
     group: 'Desktop, non-interactive',
     title: 'Hold a key',
-    hint: 'Open a perk, then hold E, or press and hold the perk, for footnotes and references.',
+    hint: 'Open a perk, then hold E, or press and hold the perk, for footnotes.',
+    linkHint: 'Open a perk, then hold E, or press and hold the perk, for footnotes and references.',
     mode: 'hold',
   },
   {
@@ -235,21 +255,25 @@ export const proposals = [
     id: 'TI-P1',
     group: 'Touch, interactive',
     title: 'Popover at the tap',
-    hint: 'Open a perk, then tap or click an underlined word for its note, or a reference to open it next to the tooltip.',
+    hint: 'Open a perk, then tap or click an underlined word for its note.',
+    linkHint:
+      'Open a perk, then tap or click an underlined word for its note, or a reference to open it next to the tooltip.',
     mode: 'anchored',
   },
   {
     id: 'TI-P2',
     group: 'Touch, interactive',
     title: 'Expand in place',
-    hint: 'Open a note or a reference inside the tooltip, under its line.',
+    hint: 'Open a note inside the tooltip, under its line.',
+    linkHint: 'Open a note or a reference inside the tooltip, under its line.',
     mode: 'expand',
   },
   {
     id: 'TN-P1',
     group: 'Touch, non-interactive',
     title: 'Tap the perk again',
-    hint: 'Open a perk, then tap or click it again for notes and references.',
+    hint: 'Open a perk, then tap or click it again for notes.',
+    linkHint: 'Open a perk, then tap or click it again for notes and references.',
     mode: 'tap',
   },
   {
@@ -263,7 +287,9 @@ export const proposals = [
     id: 'TN-P3',
     group: 'Touch, non-interactive',
     title: 'Long-press',
-    hint: 'Press and hold the perk for half a second, or press Enter, for notes and references.',
+    hint: 'Press and hold the perk for half a second, or press Enter, for notes.',
+    linkHint:
+      'Press and hold the perk for half a second, or press Enter, for notes and references.',
     mode: 'long',
   },
 ];
@@ -276,7 +302,7 @@ const navLabel: Record<string, string> = {
   agents: 'For agents',
 };
 
-function displayGroups() {
+function displayGroups(linked: boolean) {
   return [...new Set(proposals.map((proposal) => proposal.group))]
     .map(
       (group) =>
@@ -285,7 +311,7 @@ function displayGroups() {
           .map((p) => {
             const snapshot =
               p.mode === 'footnotes' ? '' : '<div class="snapshot" data-snapshot></div>';
-            return `<article id="${p.id}" aria-labelledby="${p.id}-title" data-case="${p.group.toLowerCase().replaceAll(', ', '-')}"><h4 id="${p.id}-title">${p.title}</h4><p class="muted concept-hint" id="${p.id}-hint">${p.hint}</p><div class="concept-body" data-js><div class="concept-live"><div class="perk-row" data-render></div></div>${snapshot}</div></article>`;
+            return `<article id="${p.id}" aria-labelledby="${p.id}-title" data-case="${p.group.toLowerCase().replaceAll(', ', '-')}"><h4 id="${p.id}-title">${p.title}</h4><p class="muted concept-hint" id="${p.id}-hint">${(linked && p.linkHint) || p.hint}</p><div class="concept-body" data-js><div class="concept-live"><div class="perk-row" data-render></div></div>${snapshot}</div></article>`;
           })
           .join('')}</div></div>`,
     )
@@ -407,43 +433,54 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
         }
       : undefined;
   };
-  const published = linesFile ? decodeV2(linesFile, { source: 'published-reference' }) : {};
-  const samplePerks = Object.fromEntries(
-    displayExamples.flatMap(({ hash, buildsOn, references }) =>
-      [hash, ...buildsOn, ...references].flatMap((id) =>
-        published[id]?.name && Object.hasOwn(published[id].descriptions, 'en')
-          ? [[id, published[id]]]
-          : [],
-      ),
-    ),
+  const published = (
+    linesFile ? decodeV2(linesFile, { source: 'published-reference' }) : {}
+  ) as Published;
+  const tooltips = displayTooltips(published);
+  const samplePerks = displayPerks(published, tooltips);
+  const linked = tooltips.some((hash) => listCount(published, hash));
+  const docExamples = Object.fromEntries(
+    features.map(({ id }) => [id, docExample(published, id)] as const),
   );
-  const availableExamples = displayExamples.filter(({ hash }) => Object.hasOwn(samplePerks, hash));
-  // Real published lines for each format-doc row, with the perk they come from.
-  const docExample = (id: string) => {
-    const picks = (partDocs[id]?.lines ?? []).map(([hash, from, to = from]) => {
-      const lines = (published[hash]?.descriptions as { en?: unknown } | undefined)?.en;
-      return Array.isArray(lines) && lines.length > to
-        ? {
-            name: String(published[hash]!.name ?? hash),
-            lines: lines.slice(from, to + 1) as unknown[],
-          }
-        : undefined;
-    });
-    return picks.length && picks.every(Boolean)
-      ? {
-          lines: picks.flatMap((pick) => pick!.lines),
-          from: [...new Set(picks.map((pick) => pick!.name))],
-        }
-      : undefined;
-  };
+  const linesExample = docExample(published, 'lines')?.lines ?? [
+    features.find(({ id }) => id === 'spacer')!.example,
+    features.find(({ id }) => id === 'line-style')!.example,
+  ];
+  // Without a published list, a row shows only the form of the key, with Weft Cutter's hash.
+  const linkRows = (
+    [
+      ['buildsOn', 'Builds on', 'Perks that add context to this tooltip.'],
+      ['references', 'References', 'Perks for further reading.'],
+    ] as const
+  ).map(([key, label, description]) => {
+    const real = linkExample(published, key);
+    return {
+      key,
+      label,
+      description: `${description} The list follows authored order. Look up each hash in the same file, one level deep.`,
+      hashes: real?.hashes ?? [weftCutterHash],
+      from: real?.from,
+    };
+  });
+  const linkTags = Object.fromEntries(
+    linkRows.map(({ key, hashes }) => [
+      key,
+      hashes.flatMap((hash) =>
+        published[hash]?.name ? [{ hash, name: published[hash].name }] : [],
+      ),
+    ]),
+  );
   const wrapDocs = `When a game symbol touches the next word, keep them on the same line. The regular arrow (→) always stays with the text on its left, even across a space. Keep the next word with it too if the whole group is ${arrowGlueLimit} characters or fewer, counting spaces and symbols. Longer groups can wrap after the arrow.`;
-  const wrapExample = docExample('symbol-arrow');
+  const wrapExample = docExamples['symbol-arrow'];
   const wrapSection = `<h3 id="line-wrap">Line wrapping</h3><p>${wrapDocs}</p>${wrapExample ? `<div data-js><div class="tip wrap-example" data-feature="part-symbol-arrow"></div><small class="part-source">From ${html(wrapExample.from.join(' and '))} in a narrow tooltip</small></div>` : ''}`;
   const arrowTipCss = 'position: relative; top: -0.08em;';
   const arrowTipDocs =
     'If your app shows the plain → as text on a web page, it sits a little below the middle of the text in most fonts. Wrap it in a span to raise it to the middle of the line with one line of CSS (the right amount depends on your font). In plain-text places such as Discord, the character cannot be moved.';
   const arrowTipSection = `<h3 id="arrow-alignment">Plain arrow alignment</h3><p>${arrowTipDocs}</p>${code(arrowTipCss)}`;
-  const sampleHashes = new Set(Object.keys(samplePerks));
+  const sampleHashes = new Set([
+    ...Object.keys(samplePerks),
+    ...Object.values(linkTags).flatMap((tags) => tags.map(({ hash }) => String(hash))),
+  ]);
   const publishedHashes = Object.keys(linesFile?.perks ?? {});
   const manifestHeaders = Object.fromEntries(
     publishedHashes.flatMap((hash) => {
@@ -460,8 +497,14 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
       return typeof name === 'string' && name.trim() ? [[hash, name]] : [];
     }),
   );
-  const linesShowcase = showcase(linesFile, published),
+  const linesShowcase = showcase(linesFile, published as ReturnType<typeof decodeV2>),
     textShowcase = showcase(textFile);
+  // The start tooltip in the text shape.
+  const textPerk = tooltips[0] === undefined ? undefined : textFile?.perks[tooltips[0]];
+  const textExample =
+    textFile && textPerk
+      ? (textFile.descriptions[textPerk.description]?.en as string | undefined)
+      : undefined;
   if (linesShowcase) put('reference/showcase/lines.json', linesShowcase);
   if (textShowcase) put('reference/showcase/text.json', textShowcase);
   // A failed first build still publishes the static docs and an explicit unavailable state.
@@ -494,7 +537,7 @@ const lines = file.descriptions[perk.description].en;`;
   const exportsPage = 'https://control.d2clarity.com/#/exports';
   const clarityFile = 'https://data.d2clarity.com/clarity/v2/descriptions.json';
   const partsIntro =
-    'Each row shows real published lines. The renderer ignores unknown keys, styles, and element values. An unknown symbol falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.';
+    'Each row shows a real published line when the data has one. The renderer ignores unknown keys, styles, and element values. An unknown symbol falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.';
   const textIntro =
     'A text description has one string per language. It contains no parts or note bodies. Your app cannot recover interactive behavior from it. A new file starts from one of these styles, and you can change every rule on the Exports page. Element words keep their text, but text files contain no element metadata.';
   const sectionBodies: [string, string, string][] = [
@@ -520,20 +563,23 @@ const lines = file.descriptions[perk.description].en;`;
     [
       'lines',
       'Lines shape',
-      `<p>A description contains an array of lines. Each line is either <code>{"spacer":true}</code> or <code>{"parts":[...]}</code>, with optional <code>style</code>. A spacer creates a gap. Text keeps its own whitespace and bullets.</p>${code(compactJson([{ parts: [{ text: 'Above the gap.' }] }, { spacer: true }, { style: ['bold'], parts: [{ text: 'A bold line.' }] }]))}`,
+      `<p>A description contains an array of lines. Each line is either <code>{"spacer":true}</code> or <code>{"parts":[...]}</code>, with optional <code>style</code>. A spacer creates a gap. Text keeps its own whitespace and bullets.</p>${code(compactJson(linesExample))}`,
     ],
     [
       'parts',
       'Parts',
       `<p>${partsIntro}</p><table class="parts-table"><thead><tr><th scope="col">Part</th><th scope="col">JSON</th><th scope="col">Rendered</th></tr></thead><tbody>${features
         .map((f) => {
-          const real = docExample(f.id);
+          const real = docExamples[f.id];
           const sample = real?.lines ?? f.example;
-          return `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDocs[f.id]?.description ?? partDescription(f.id, f.description))}</p></th><td>${code(real ? compactJson(real.lines) : compactPart(partSample(f.id, f.example)))}${f.id === 'symbol' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, sample)}</td><td><div class="tip" data-feature="part-${f.id}">${html(f.fallback)}</div>${real ? `<small class="part-source">From ${html(real.from.join(' and '))}</small>` : ''}</td></tr>`;
+          return `<tr id="part-${f.id}"><th scope="row">${partNames[f.id]} <small>${inline(f.id)}</small><p>${html(partDocs[f.id]?.description ?? partDescription(f.id, f.description))}</p></th><td>${code(real ? compactJson(real.lines) : compactPart(partSample(f.id, f.example)))}${f.id === 'symbol' ? `<small class="symbol-ids">${iconSymbols.map(inline).join(' ')}</small>` : ''}${example('part-' + f.id, sample)}</td><td><div class="tip" data-feature="part-${f.id}">${real ? real.lines.map((line) => html(plainLine(line))).join('<br>') : html(f.fallback)}</div>${real ? `<small class="part-source">From ${html(real.from.join(' and '))}</small>` : ''}</td></tr>`;
         })
-        .join(
-          '',
-        )}<tr id="perk-references"><th scope="row">Builds on and References <small><code>buildsOn</code>, <code>references</code></small><p>Each list follows authored order. Builds on adds context. References offers further reading. Look up both in the same file, one level deep.</p></th><td>${code(JSON.stringify({ buildsOn: displayExamples[0]!.buildsOn, references: displayExamples[0]!.references }))}</td><td><div class="tip" id="references-example"></div><small class="part-source">Illustrative links between published perks</small></td></tr></tbody></table>${wrapSection}${arrowTipSection}`,
+        .join('')}${linkRows
+        .map(
+          ({ key, label, description, hashes, from }) =>
+            `<tr id="perk-${key}"><th scope="row">${label} <small>${inline(key)}</small><p>${html(description)}</p></th><td>${code(JSON.stringify({ [key]: hashes }))}</td><td><div class="tip" data-link-row="${key}">${html(linkTags[key]!.map(({ name }) => name).join(', '))}</div>${from ? `<small class="part-source">From ${html(from)}</small>` : ''}</td></tr>`,
+        )
+        .join('')}</tbody></table>${wrapSection}${arrowTipSection}`,
     ],
     [
       'text',
@@ -542,7 +588,7 @@ const lines = file.descriptions[perk.description].en;`;
         ['Style', 'Shape', 'Symbols and bold', 'Notes and links'],
         textStyles.map((row) => row.map(html)),
         'starting-styles',
-      )}<details><summary>View every symbol rule for the starting styles</summary>${symbolRulesTable()}</details><p>The reference text file uses the Markdown starting style. <a href="v2/text/en.json">Download the complete text file</a>.</p>${code(textShowcase ? String(textShowcase.descriptions[0]?.en ?? '') : 'The first reference build is not available yet.', 'text-example')}`,
+      )}<details><summary>View every symbol rule for the starting styles</summary>${symbolRulesTable()}</details><p>The reference text file uses the Markdown starting style. <a href="v2/text/en.json">Download the complete text file</a>.</p>${code(textExample ?? 'The first reference build is not available yet.', 'text-example')}`,
     ],
     [
       'languages',
@@ -562,7 +608,7 @@ const lines = file.descriptions[perk.description].en;`;
     [
       'display',
       'Display options',
-      `<p>These examples use published tooltips; the links between them are illustrative. Builds on and References entries open only when asked for: one tag at a time, or all of them with Show all or E.</p>${displayGroups()}<h3>Use these behaviors in your app</h3><p>These are ideas to adapt, not a drop-in kit. Call a function after placing the rendered tooltip and pass its host element and details panel. The helpers place reference panels beside the tooltip or on its far edge, keep notes next to their words, and open the large readout when the text needs more space. Call the returned cleanup function before replacing the tooltip.</p><details><summary>Display example source</summary>${copyCode(behaviorSource, 'behavior-code', 'Copy behavior examples')}</details><p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
+      `<p>These examples use published tooltips.<span id="display-links"${linked ? '' : ' hidden'}> Builds on and References entries open only when asked for: one tag at a time, or all of them with Show all or E.</span></p>${displayGroups(linked)}<h3>Use these behaviors in your app</h3><p>These are ideas to adapt, not a drop-in kit. Call a function after placing the rendered tooltip and pass its host element and details panel. The helpers place reference panels beside the tooltip or on its far edge, keep notes next to their words, and open the large readout when the text needs more space. Call the returned cleanup function before replacing the tooltip.</p><details><summary>Display example source</summary>${copyCode(behaviorSource, 'behavior-code', 'Copy behavior examples')}</details><p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
     ],
     [
       'renderer',
@@ -590,7 +636,7 @@ const lines = file.descriptions[perk.description].en;`;
   const title = 'Clarity data reference';
   put(
     'reference/index.html',
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js><span class="theme-label">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${navLabel[id] ?? label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">Feature showcase JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="display-examples">${embedded({ examples: availableExamples, perks: samplePerks })}</script><script type="application/json" id="reference-labels">${embedded(referenceLabels)}</script><script type="application/json" id="reference-manifest">${embedded(manifestHeaders)}</script><script type="application/json" id="reference-manifest-types">${embedded(manifestTypeNames)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script><script type="module" src="${pageUrl}"></script></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Clarity format v2, live tooltip display examples, and partner assets."><title>${title}</title><link rel="icon" type="image/svg+xml" href="kit/brand/clarity-icon.svg"><link rel="alternate" type="text/markdown" href="reference.md"><link rel="stylesheet" href="clarity-tooltip.css"><link rel="stylesheet" href="page.css"></head><body><header><a href="https://d2clarity.com" aria-label="Clarity home"><picture><img class="clarity-art-dark" src="kit/brand/clarity-text-dark.svg" alt="Clarity"><img class="clarity-art-light" src="kit/brand/clarity-text-light.svg" alt="Clarity"></picture></a><h1>${title}</h1><label data-js><span class="theme-label">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header><div class="layout"><nav aria-label="Reference sections">${sectionBodies.map(([id, label]) => `<a href="#${id}">${navLabel[id] ?? label}</a>`).join('')}</nav><main><noscript><p>Enable JavaScript to try the renderer and display examples, or download the <a href="showcase/lines.json">Feature showcase JSON</a>.</p></noscript>${sectionBodies.map(([id, label, body]) => `<section id="${id}" aria-labelledby="heading-${id}"><h2 id="heading-${id}">${label}</h2>${body}</section>`).join('')}</main></div><script type="application/json" id="showcase-data">${embedded(liveShowcase)}</script><script type="application/json" id="display-examples">${embedded({ tooltips, perks: samplePerks, linkTags })}</script><script type="application/json" id="reference-labels">${embedded(referenceLabels)}</script><script type="application/json" id="reference-manifest">${embedded(manifestHeaders)}</script><script type="application/json" id="reference-manifest-types">${embedded(manifestTypeNames)}</script><script type="application/json" id="proposal-list">${embedded(proposals)}</script><script type="module" src="${pageUrl}"></script></body></html>`,
   );
   const markdownTable = (columns: string[], rows: string[][]) =>
     [columns, columns.map(() => '---'), ...rows]
@@ -611,19 +657,14 @@ const lines = file.descriptions[perk.description].en;`;
         [
           ...features.map((f) => [
             partNames[f.id],
-            '`' + JSON.stringify(docExample(f.id)?.lines ?? partSample(f.id, f.example)) + '`',
+            '`' + JSON.stringify(docExamples[f.id]?.lines ?? partSample(f.id, f.example)) + '`',
             partDocs[f.id]?.description ?? partDescription(f.id, f.description),
           ]),
-          [
-            'Builds on and References',
-            '`' +
-              JSON.stringify({
-                buildsOn: displayExamples[0]!.buildsOn,
-                references: displayExamples[0]!.references,
-              }) +
-              '`',
-            'Use buildsOn for context and references for further reading. Resolve targets one level deep in the same file, in authored order. This example is illustrative.',
-          ],
+          ...linkRows.map(({ key, label, description, hashes }) => [
+            label,
+            '`' + JSON.stringify({ [key]: hashes }) + '`',
+            description,
+          ]),
         ],
       ) +
       '\n\nGame symbols: ' +
@@ -706,7 +747,7 @@ const lines = file.descriptions[perk.description].en;`;
       'The lines shape contains parts and spacers. The text shape contains one string per language.',
       'Game symbols use the symbol key in a part. That key also carries arrow and enhancedArrow.',
       'Ignore unknown keys and styles. For unknown symbols, keep their text.',
-      'Use buildsOn for context and references for further reading. Resolve both one level deep in the same file, in authored order. The buildsOn and references example on the Reference page is illustrative.',
+      'Use buildsOn for context and references for further reading. Resolve both one level deep in the same file, in authored order.',
       'The edited key is optional. Unknown .at and .by fields are left out. In per-language files, English stand-ins carry edited.en when edited or editedBy is selected. The marker can be {} if both fields are unknown. With neither selected, there is no edited key or stand-in marker.',
       'Poll index.json for your file id and language. Fetch the file when sha256 changes.',
       'File status is current, stale, or frozen. Kept URLs include updatesUntil.',

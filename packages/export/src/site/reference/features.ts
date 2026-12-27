@@ -38,26 +38,57 @@ const feature = (id: string, description: string, example: unknown, fallback: st
   example,
   fallback,
 });
+// The small examples here and in features.json are words and values from published tooltips:
+// Opening Shot, Break the Bank, Lasting Impression, Healing Rift, Killing Tally, Weighted Edge, and
+// Reversal of Fortune.
+const styleExamples: Record<string, string> = {
+  bold: 'STILL NOT CONSIDERED "TAKEN COMBATANTS".',
+  exotic: 'Wolfpack Rounds',
+  pve: '40',
+  pvp: '[35]',
+};
+const elementExamples: Record<string, string> = {
+  kinetic: 'Kinetic',
+  arc: 'Jolt',
+  solar: 'Scorch',
+  void: 'Volatile',
+  stasis: 'Slow',
+  strand: 'Sever',
+  prismatic: 'Transcendence',
+};
+const refills = {
+  text: 'refills',
+  note: [
+    {
+      parts: [
+        {
+          text: "Loads bullets into your magazine but does not need a reload animation and doesn't trigger on-reload perks.",
+        },
+      ],
+    },
+  ],
+};
+const bosses = { text: 'Bosses', link: 'https://url.d2clarity.com/combatants' };
 export const features: Feature[] = [
   feature(
     'text',
     'Plain text, including bullets. No HTML is interpreted.',
-    { text: '• Bullets are text.' },
-    '• Bullets are text.',
+    { text: '• 20 Aim Assist and 25 Range' },
+    '• 20 Aim Assist and 25 Range',
   ),
   ...(['bold', 'exotic', 'pve', 'pvp'] as const).map((style) =>
     feature(
       'style-' + style,
       `${style} on a part or a whole line.`,
-      { text: style === 'pvp' ? '[15%]' : '30%', style: [style] },
-      style === 'pvp' ? '[15%]' : '30%',
+      { text: styleExamples[style], style: [style] },
+      styleExamples[style]!,
     ),
   ),
   feature(
     'line-style',
     'A style applies to the whole line.',
-    { style: ['bold'], parts: [{ text: 'A bold line.' }] },
-    'A bold line.',
+    { style: ['pve'], parts: [{ text: '• PVE: 10% | 20% | 30%' }] },
+    '• PVE: 10% | 20% | 30%',
   ),
   feature(
     'symbol',
@@ -76,14 +107,14 @@ export const features: Feature[] = [
   feature(
     'link',
     'A labelled web address. Reject unsafe URL schemes.',
-    { text: 'Clarity', link: 'https://d2clarity.com' },
-    'Clarity (https://d2clarity.com)',
+    bosses,
+    `${bosses.text} (${bosses.link})`,
   ),
   feature(
     'note',
     'Extra lines for a word. Nested notes are written inline.',
-    { text: 'refills', note: [{ parts: [{ text: 'Refills the magazine from reserves.' }] }] },
-    'refills (Refills the magazine from reserves.)',
+    refills,
+    `${refills.text} (${refills.note[0]!.parts[0]!.text})`,
   ),
   feature('spacer', 'A gap between lines.', { spacer: true }, '\n'),
 ];
@@ -114,7 +145,7 @@ export function featureTable(symbols: readonly string[] = symbolIds) {
           ? { text: 'Scorch', element: 'solar' }
           : symbolDescription[id] || id === 'arrow' || id === 'enhancedArrow'
             ? { symbol: id }
-            : { text: '30%', style: [id] },
+            : { text: styleExamples[id], style: [id] },
       fallback:
         id === 'elementText'
           ? 'Scorch'
@@ -124,7 +155,7 @@ export function featureTable(symbols: readonly string[] = symbolIds) {
               ? '🡅'
               : symbolDescription[id]
                 ? '[' + id + ']'
-                : '30%',
+                : styleExamples[id],
     })),
     keys: [
       ...[
@@ -182,41 +213,61 @@ export function featureTable(symbols: readonly string[] = symbolIds) {
                     : '#file',
           example:
             group === 'styles'
-              ? { text: '30%', style: [value] }
+              ? { text: styleExamples[value], style: [value] }
               : group === 'elements'
-                ? { text: 'Scorch', element: value }
+                ? { text: elementExamples[value], element: value }
                 : value,
-          fallback: group === 'styles' ? '30%' : group === 'elements' ? 'Scorch' : value,
+          fallback:
+            group === 'styles'
+              ? styleExamples[value]
+              : group === 'elements'
+                ? elementExamples[value]
+                : value,
         })),
       ]),
     ),
   };
 }
 
+// Weft Cutter, as published. The file has no link lists yet, so buildsOn and references only show
+// the form of a list, with this perk's hash.
+export const weftCutterHash = 4620383;
+const weftCutter = {
+  name: 'Weft Cutter',
+  parentHash: 1441805468,
+  parentItem: 'The Navigator',
+  category: 'exotic-weapon-trait',
+  edited: { en: { at: '2026-01-18T20:26:33.529Z', by: 'Hawkmoona' } },
+};
+const weftCutterParts = [
+  { text: '20 Direct Hits on a target within 1 second of each other applies ' },
+  { symbol: 'strand' },
+  { text: 'Sever for 10 seconds (15 seconds with ' },
+  { symbol: 'strand' },
+  { text: 'Thread of Continuity) and grants you ' },
+  { symbol: 'strand' },
+  { text: 'Woven Mail for 10 seconds.' },
+];
 const keyExamples: Record<string, unknown> = {
   format: configurableFormatVersion,
   shape: 'lines',
   languages: ['en'],
-  descriptions: [{ en: [{ parts: [{ text: 'Research.' }] }] }],
-  perks: { '1001': { name: 'Example perk', description: 0 } },
+  descriptions: [{ en: [{ parts: weftCutterParts }] }],
+  perks: { [weftCutterHash]: { ...weftCutter, description: 0 } },
   description: 0,
-  name: 'Example perk',
-  parentHash: 1001,
-  parentItem: 'Example item',
-  category: 'weapon-trait',
-  edited: { en: { at: '2026-11-18T00:00:00.000Z', by: 'Clarity' } },
-  buildsOn: [1002],
-  references: [1003],
-  'edited.<lang>.at': '2026-11-18T00:00:00.000Z',
-  'edited.<lang>.by': 'Clarity',
-  parts: [{ text: 'Research.' }],
+  ...weftCutter,
+  buildsOn: [weftCutterHash],
+  references: [weftCutterHash],
+  'edited.<lang>.at': weftCutter.edited.en.at,
+  'edited.<lang>.by': weftCutter.edited.en.by,
+  parts: weftCutterParts,
   spacer: true,
   style: ['bold'],
-  text: 'Research.',
-  symbol: 'solar',
+  text: weftCutterParts[0]!.text,
+  symbol: 'strand',
   element: 'solar',
-  link: 'https://d2clarity.com',
-  note: [{ parts: [{ text: 'A note.' }] }],
+  link: bosses.link,
+  note: refills.note,
   project: 'reference',
   id: 'lines',
   path: 'reference/v2/lines/en.json',

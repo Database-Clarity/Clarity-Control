@@ -221,6 +221,8 @@ export function renderDom(lines, options = {}) {
           body.classList.add('clarity-popover'); body.setAttribute('role', 'tooltip');
           result.setAttribute('aria-describedby', body.id);
           let controller, frame, openTimer, closeTimer, pinned = false;
+          // Where the mouse rests on the word, and where it was when the note opened.
+          let pointer, at;
           const hide = () => {
             clearTimeout(openTimer); clearTimeout(closeTimer); pinned = false;
             if (body.hidden) return;
@@ -231,14 +233,15 @@ export function renderDom(lines, options = {}) {
             if (closeNote === hide) closeNote = undefined;
           };
           const place = () => {
-            const tip = root.closest('[data-perk-anchored],.tip') || root;
-            if (!root.isConnected || !placeNote(body, result, tip)) hide();
+            if (!root.isConnected || !placeNote(body, result, at)) hide();
           };
           const show = () => {
             clearTimeout(openTimer); clearTimeout(closeTimer);
             if (!body.hidden) return;
             if (closeNote !== hide) closeNote?.();
             closeNote = hide;
+            const word = result.getBoundingClientRect();
+            at = pointer && { x: pointer.x - word.left, y: pointer.y - word.top };
             body.hidden = false;
             result.classList.add('clarity-note-open');
             controller = new AbortController();
@@ -259,12 +262,15 @@ export function renderDom(lines, options = {}) {
             place();
           };
           // Pointer: open after a 150 ms rest, close 250 ms after leaving the term and its note. A click pins it.
+          const track = event => { if (body.hidden) pointer = { x: event.clientX, y: event.clientY }; };
+          wrapper.onpointermove = event => { if (event.pointerType !== 'touch') track(event); };
           wrapper.onpointerenter = event => {
             if (event.pointerType === 'touch') return;
+            track(event);
             clearTimeout(closeTimer);
             if (body.hidden) openTimer = setTimeout(show, 150);
           };
-          wrapper.onpointerleave = () => { clearTimeout(openTimer); if (!pinned) closeTimer = setTimeout(hide, 250); };
+          wrapper.onpointerleave = () => { pointer = undefined; clearTimeout(openTimer); if (!pinned) closeTimer = setTimeout(hide, 250); };
           result.onfocus = show; result.onblur = hide;
           result.onclick = () => {
             if (body.hidden) { show(); pinned = true; } else if (!pinned) pinned = true; else hide();
