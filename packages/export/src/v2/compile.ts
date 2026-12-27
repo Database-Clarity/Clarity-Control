@@ -11,7 +11,6 @@ import {
 } from '@clarity/core/markup/showcase';
 import { parseMarkup, type MarkupGlobals, type MarkupLine } from '@clarity/core/markup/parse';
 import { markupTypeFor } from '@clarity/core';
-import { lowerConsumerMarkup } from '@clarity/core/markup/braces';
 import { associationHash, currentCategoryKey, isHistoryOnlyCategory } from '@clarity/core';
 import { validateV2 } from '../../decoder/decode-v2.mjs';
 import {
@@ -129,8 +128,9 @@ const encoder = new TextEncoder();
  * malformed base/enhanced pair; the message names the hash and language).
  */
 export function compile(input: LegacyInput, file: ExportFile, options: CompileOptions): Plan {
-  // Element-tagged text compiles exactly as its lowered form (`<solar/>Scorch`) written by hand.
-  input = lowerInput(input, undefined, !isLegacyFile(file) && file.format.elementTags);
+  // A legacy file compiles element-tagged text exactly as its lowered form (`<solar/>Scorch`)
+  // written by hand. A configurable file keeps the tag: transform.ts writes its word and element.
+  input = lowerInput(input, undefined, !isLegacyFile(file));
   if (isLegacyFile(file)) {
     const bytes = buildLegacy(input, file.preset, {
       identical: options.identical,
@@ -346,11 +346,10 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
   let showcase: Line[] | string | undefined;
   const sample = showcaseSource(input);
   if (data.includeShowcase) {
-    // Match the same element-tag opt-in as ordinary rows.
-    const { lines, diagnostics } = parseMarkup(
-      format.elementTags ? sample.text : lowerConsumerMarkup(sample.text),
-      { ...showcaseGlobals, styleRuns: true },
-    );
+    const { lines, diagnostics } = parseMarkup(sample.text, {
+      ...showcaseGlobals,
+      styleRuns: true,
+    });
     if (diagnostics.length || !lines.length) throw new Error('Invalid feature showcase markup');
     showcase = transform(lines, format, shape, notes);
   }

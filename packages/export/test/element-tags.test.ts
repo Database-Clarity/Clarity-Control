@@ -1,6 +1,7 @@
-// ELEMENT-TAGS-2 AC1, the export engine (legacy job and configured files): an input whose texts
-// hold element-tagged spans (`<solar Scorch />`) builds byte for byte what its lowered form
-// (`<solar/>Scorch`, today's format) builds, which the pinned hashes of the held converter fix.
+// ELEMENT-TAGS-2 AC1, the export engine: from an input whose texts hold element-tagged spans
+// (`<solar Scorch />`), a legacy file is byte for byte what the lowered form (`<solar/>Scorch`,
+// today's format) builds, which the pinned hashes of the held converter fix. A configured file
+// with element tags off is what the words without their tags build.
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
@@ -41,6 +42,28 @@ function raised(input: LegacyInput): { input: LegacyInput; count: number } {
     }),
   );
   return { input: { ...input, perks } as LegacyInput, count };
+}
+
+/** The input with every tag replaced by its bare words, as an app without tags would read it. */
+function bareWords(input: LegacyInput): LegacyInput {
+  const bare = (text: string) =>
+    findElementTags(text).reduceRight(
+      (out, tag) => out.slice(0, tag.from) + tag.text + out.slice(tag.to),
+      text,
+    );
+  const perks = Object.fromEntries(
+    Object.entries(input.perks).map(([hash, perk]) => {
+      if (!('editor' in perk)) return [hash, perk];
+      const editor = Object.fromEntries(
+        Object.entries(perk.editor as Texts).map(([language, text]) => [
+          language,
+          text && { ...text, main: bare(text.main), secondary: bare(text.secondary) },
+        ]),
+      );
+      return [hash, { ...perk, editor }];
+    }),
+  );
+  return { ...input, perks } as LegacyInput;
 }
 
 const unlowered = /<(?:kinetic|arc|solar|void|stasis|strand|prismatic) [^<>]*\/>/;
@@ -106,9 +129,9 @@ describe('configured files (custom-export compiler) from tagged input', () => {
       readFileSync(new URL('./fixtures/catalog-c3fed8c.json.gz', import.meta.url)),
     ).toString('utf8'),
   ) as Catalog;
-  const { input, identical } = sharedEditorData;
+  const { identical } = sharedEditorData;
   const tagged = sharedTaggedEditorData.input;
-  // Element tags off: authored tags lower exactly as in untagged input (new files default to on).
+  // Element tags off: a tagged word is the bare word (new files default to on).
   const file = (style: (typeof styles)[number]) => {
     const made = newStyleFile('all', style, {
       categories: realCatalog.categories.map((c) => c.id),
@@ -123,11 +146,11 @@ describe('configured files (custom-export compiler) from tagged input', () => {
   };
 
   test.each(styles)(
-    '%s: the same bytes as the lowered input',
+    '%s: the same bytes as the words without their tags',
     (style) => {
       const options = { catalog: realCatalog, identical };
       const bytes = compile(tagged, file(style), options).bytes;
-      expect(sha256(bytes)).toBe(sha256(compile(input, file(style), options).bytes));
+      expect(sha256(bytes)).toBe(sha256(compile(bareWords(tagged), file(style), options).bytes));
     },
     120_000,
   );

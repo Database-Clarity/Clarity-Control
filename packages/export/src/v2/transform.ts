@@ -132,6 +132,8 @@ function span(input: MarkupSpan, context: Context): OutSpan[] {
   const { format, shape } = context;
   const text = input.text ?? '';
   const names = unique(input.classNames);
+  // With element tags off, a tagged word is plain text.
+  if (!format.elementTags && names.includes('elementText')) return [{ text }];
   // The element on tagged text names its tint, not another standalone icon. Only the
   // elementText rule transforms this span; keeping it also keeps its element metadata.
   const tint = names.includes('elementText')
@@ -209,7 +211,10 @@ function compact(spans: OutSpan[]): OutSpan[] {
   return output;
 }
 
-/** The parser puts a tag's own icon before its tinted text, after any hand-written icon. */
+/**
+ * Tagged text names its element itself, so the symbol the parser draws before it goes. That symbol
+ * is the last one before the tinted text: a symbol the author typed before a tag stays.
+ */
 function withoutTagSymbols(parts: MarkupSpan[]): MarkupSpan[] {
   return parts.map((part, index) => {
     if (part.text !== undefined || part.classNames?.length !== 1) return part;
@@ -244,9 +249,7 @@ export function lines(input: readonly MarkupLine[], context: Context): OutLine[]
       if (context.format.spacer === 'keep') output.push({ classNames: ['spacer'] });
       continue;
     }
-    let parts = line.linesContent ?? [];
-    if (context.format.elementTags && context.format.elementSymbols === false)
-      parts = withoutTagSymbols(parts);
+    let parts = withoutTagSymbols(line.linesContent ?? []);
     const brackets = context.format.pvpBrackets;
     if (brackets) {
       const wholeLine = names.includes('pvp') ? rebracket(parts, brackets) : undefined;

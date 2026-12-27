@@ -441,23 +441,6 @@ describe('element tags default', () => {
     expect(JSON.stringify(toConfig(state))).toBe(JSON.stringify(config));
     expect(rowChanged(state.config.files[0] as StyleFile, 'elementTags')).toBe(true);
   });
-
-  it('element symbols are on without a key; only off is written, and reset removes it', () => {
-    const file = { ...newStyleFile('symbols', 'structured'), uid: uid(1) };
-    const config: ExportConfig = { ...empty, files: [file] };
-    const state = fromConfig(config, 'revision');
-    const key = fileKey(file);
-    expect(rowValue(file.format, 'elementSymbols')).toBe(true);
-    expect(rowChanged(file, 'elementSymbols')).toBe(false);
-    const off = setRow(state, key, 'elementSymbols', false);
-    const offFile = off.config.files[0] as StyleFile;
-    expect(offFile.format.elementSymbols).toBe(false);
-    expect(rowChanged(offFile, 'elementSymbols')).toBe(true);
-    expect(configSchema.safeParse(toConfig(off)).success).toBe(true);
-    const back = resetRow(off, key, 'elementSymbols');
-    expect(JSON.stringify(toConfig(back))).toBe(JSON.stringify(config));
-    expect(isDirty(back)).toBe(false);
-  });
 });
 });
 
@@ -490,7 +473,7 @@ test('format v2 lines map to the class names the tooltip renderer draws', () => 
     renderLine({
       style: ['bold'],
       parts: [
-        { icon: 'arc' },
+        { icon: 'solar' },
         { text: 'Jolt', element: 'arc' },
         { text: '30%', style: ['pve'] },
         { text: 'Docs', link: 'https://d2clarity.com' },
@@ -500,6 +483,8 @@ test('format v2 lines map to the class names the tooltip renderer draws', () => 
   ).toEqual({
     classNames: ['bold'],
     linesContent: [
+      { classNames: ['solar'] },
+      // The file only names the element: its symbol is drawn before the word.
       { classNames: ['arc'] },
       { text: 'Jolt', classNames: ['elementText', 'arc'] },
       { text: '30%', classNames: ['pve'] },
