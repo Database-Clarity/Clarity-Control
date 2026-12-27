@@ -42700,6 +42700,7 @@ import { execFileSync as execFileSync2 } from "node:child_process";
 import { appendFileSync, mkdtempSync as mkdtempSync2, readFileSync, rmSync as rmSync2, writeFileSync } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
 import { join as join2, resolve as resolve2 } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 // scripts/publisher/installedConfig.ts
 import { createHash as createHash9 } from "node:crypto";
@@ -42726,8 +42727,24 @@ var generator = "https://github.com/Database-Clarity/Description-data-generator.
 var attempts = 3;
 var ItemListKept = class extends Error {
 };
+var ItemListUnknown = class extends Error {
+};
 async function listAt(read, sha) {
-  const part = (name2) => JSON.parse(read(sha, `${name2}.json`));
+  const part = (name2) => {
+    let value2;
+    try {
+      value2 = JSON.parse(read(sha, `${name2}.json`));
+    } catch {
+    }
+    if (typeof value2 !== "object" || value2 === null)
+      throw new ItemListKept(`${name2}.json of item list ${sha} cannot be read`);
+    return value2;
+  };
+  const list = {
+    aliases: part("aliases"),
+    sandboxConflicts: part("sandboxConflicts"),
+    aliasFacts: { generatorSha: sha, items: part("items"), categories: part("categories") }
+  };
   const real = globalThis.fetch;
   globalThis.fetch = async (url2) => new Response(read(sha, String(url2).split("/").at(-1)));
   try {
@@ -42736,12 +42753,7 @@ async function listAt(read, sha) {
       void 0,
       sha
     );
-    return {
-      facts,
-      aliases: part("aliases"),
-      sandboxConflicts: part("sandboxConflicts"),
-      aliasFacts: { generatorSha: sha, items: part("items"), categories: part("categories") }
-    };
+    return { facts, ...list };
   } finally {
     globalThis.fetch = real;
   }
@@ -42831,7 +42843,8 @@ async function take(cwd, config2, temp) {
   const newest = run(["--git-dir", list, "rev-parse", "refs/heads/v2"]);
   try {
     run(["--git-dir", list, "merge-base", "--is-ancestor", config2.generatorSha, newest]);
-  } catch {
+  } catch (error62) {
+    if (error62.status !== 1) throw error62;
     throw new ItemListKept(`the newest list ${newest} does not follow the installed one`);
   }
   let summary = "";
@@ -42855,7 +42868,16 @@ async function take(cwd, config2, temp) {
   let ours;
   for (let attempt = 0; ; attempt++) {
     const branches = [dataBranch2, liveBranch2].map((name2) => `+refs/heads/${name2}:${remote(name2)}`);
-    git("fetch", "--no-tags", ...depth, "origin", ...branches);
+    for (let failures = 0; ; )
+      try {
+        git("fetch", "--no-tags", ...depth, "origin", ...branches);
+        break;
+      } catch (error62) {
+        if (!ours) throw error62;
+        if (++failures === attempts)
+          throw new ItemListUnknown("It is not known whether the item list was updated");
+        await sleep(failures * 5e3);
+      }
     const head = git("rev-parse", remote(dataBranch2));
     const publisher = git("rev-parse", `${head}:.publisher`);
     if (publisher === ours) break;
@@ -42904,7 +42926,7 @@ async function takeNewestList(checkout) {
     const config2 = JSON.parse(
       readFileSync(join2(cwd, ".publisher/config.json"), "utf8")
     );
-    if (config2.publishWritesEnabled !== true) return;
+    if (!publisher_default.enabled || config2.publishWritesEnabled !== true) return;
     const newest = run(["ls-remote", generator, "refs/heads/v2"]).split("	")[0];
     if (newest === config2.generatorSha) {
       console.log(`The item list ${newest.slice(0, 9)} is the newest.`);
@@ -42915,7 +42937,7 @@ async function takeNewestList(checkout) {
     say(`Took the newest ${summary}.`);
   } catch (error62) {
     const reason = String(error62 instanceof ItemListKept ? error62.message : error62).replace(/\s+/g, " ").slice(0, 400);
-    const line = `The item list was not updated, so new perks still wait: ${reason}`;
+    const line = error62 instanceof ItemListUnknown ? `${error62.message}. If a publish is refused in this run, publish again.` : `The item list was not updated, so new perks still wait: ${reason}`;
     console.log(`::warning::${line}`);
     say(line);
   } finally {
