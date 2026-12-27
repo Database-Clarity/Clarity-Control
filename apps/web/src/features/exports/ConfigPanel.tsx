@@ -1187,11 +1187,8 @@ const FormatRowView = memo(function FormatRowView({
     about = 'Not chosen yet: the file drops it, keeps the text, and adds a notice.';
   else if (markdown && row === 'elementText')
     about = 'Wrap element-tagged words in Markdown. The preset uses italics.';
-  else if (markdown && row === 'elementTags')
-    about =
-      mode === 'on'
-        ? 'Apply the Element text wrapper to tagged words.'
-        : 'Export tagged words as plain text.';
+  else if (shape === 'text' && row === 'elementTags' && mode === 'on')
+    about = 'Tagged words export as set in Element text.';
   else if ((ruleRows as readonly string[]).includes(row)) about = ruleAbout[row as RuleRow][mode];
   const choose = (value: string) => {
     if (row === 'elementTags') onValue(row, value === 'on');
