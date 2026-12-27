@@ -16,7 +16,7 @@ export interface LanguageLineIssue {
  */
 function named(texts: Texts | undefined, lang: Lang) {
   const text = texts?.[lang]?.text;
-  const plain = new Set(Object.keys(exportsOf(text)));
+  const plain = new Set(Object.keys(exportsOf(text?.replace(/\r/g, ''))));
   const stored = text?.includes('\r') ? new Set(Object.keys(extractBlocks(text, 'export'))) : plain;
   return {
     /** In either reading. */
@@ -51,18 +51,20 @@ export function languageLineIssues(before: Texts | undefined, after: Texts): Lan
 }
 
 /**
- * The same for a text put together from Current and a batch. The batch's own pair of English and
- * translation was checked when it was stored; one of them beside the other's English was not.
+ * The same for a text put together from Current and a batch. A batch that changes English had its
+ * translation checked beside that English when it was stored. One of them beside the other's English
+ * was not, and neither was a translation in a batch that leaves English alone: that one was checked
+ * against the English of Current then, which can have changed since.
  */
 export const combinedLineIssues = (
   current: Texts | undefined,
-  proposed: Texts,
+  batch: { base: { text: Texts } | null; proposed: { text: Texts } },
   after: Texts,
 ): LanguageLineIssue[] => {
-  const fromBatch = (lang: Lang) => after[lang]?.text === proposed[lang]?.text;
-  return languageLineIssues(current, after).filter(
-    ({ lang }) => !(fromBatch('en') && fromBatch(lang)),
-  );
+  const { base, proposed } = batch;
+  const fromBatch = (lang: Lang) => after[lang]?.text === proposed.text[lang]?.text;
+  const ownPair = fromBatch('en') && base?.text.en?.text !== proposed.text.en?.text;
+  return languageLineIssues(current, after).filter(({ lang }) => !(ownPair && fromBatch(lang)));
 };
 
 /** What is wrong and what to do about it, in the same words in the editor and from the server. */

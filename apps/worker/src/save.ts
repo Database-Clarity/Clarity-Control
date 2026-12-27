@@ -57,7 +57,7 @@ import { limits as globalLimits } from './globals/model.js';
 import { globalEntryPaths, planDirectGlobals } from './globals/save.js';
 import { globalsTrailer, type GlobalSaveConflict } from './globals/plan.js';
 import { clearedStates } from './inactiveMoves.js';
-import { ageRule, savedTooltip, withAgeRule, withStoredRecord, type AgeRule } from './translationAge.js';
+import { ageRule, savedTooltip, withAgeRule, withSources, withStoredRecord, type AgeRule } from './translationAge.js';
 
 export const currentSaveRoles: Access['role'][] = ['maintainer', 'editor', 'trial', 'translator'];
 
@@ -342,11 +342,17 @@ export async function saveChanges(
       }
       return proofFiles.get(key) ?? null;
     };
-    const age = ageRule(
-      snapshot.files[1]?.value,
-      snapshot.files[2]?.value,
-      github.env.LIVE_BRANCH,
-      savedTooltip(github, headCommit),
+    const age = await withSources(
+      github,
+      headCommit,
+      ageRule(
+        snapshot.files[1]?.value,
+        snapshot.files[2]?.value,
+        github.env.LIVE_BRANCH,
+        savedTooltip(github, headCommit),
+      ),
+      input.changes,
+      saveAliases,
     );
     const trailers = preparePart && {
       kept: [],

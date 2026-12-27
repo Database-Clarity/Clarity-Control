@@ -34,4 +34,13 @@ it('shows a stale batch text over the English of Current, whatever its exported 
   expect(
     resolveActivation({ base, current, proposed, choices: { custom: 'upcoming' } }),
   ).toMatchObject({ ok: false, missing: ['text.de'] });
+  // Neither may a German-only batch drop a line that English got back.
+  const back = { ...current, text: { en: base.text.en!, de: cell(`B\n${line}`, first) } };
+  const without = {
+    base: { ...base, text: back.text },
+    proposed: { ...proposed, text: { ...back.text, de: cell('B2', second) } },
+  };
+  expect(
+    resolveActivation({ ...without, current: back, choices: { custom: 'current' } }),
+  ).toMatchObject({ ok: false, missing: ['text.de'] });
 });

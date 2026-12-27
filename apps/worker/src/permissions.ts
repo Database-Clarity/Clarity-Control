@@ -174,11 +174,11 @@ export function checkEdit(
 export function checkLanguageLines(
   before: Tooltip | null,
   after: Tooltip,
-  /** The batch's stored text. Its own English and translation were checked together already. */
-  proposed?: Tooltip,
+  /** The stored batch member, if the save puts it together with Current. */
+  batch?: { base: Tooltip | null; proposed: Tooltip },
 ): void {
-  const [issue] = proposed
-    ? combinedLineIssues(before?.text, proposed.text, after.text)
+  const [issue] = batch
+    ? combinedLineIssues(before?.text, batch, after.text)
     : languageLineIssues(before?.text, after.text);
   if (issue)
     throw new HttpError(

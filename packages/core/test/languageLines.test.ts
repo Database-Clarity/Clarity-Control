@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { languageLineIssues } from '../src/languageLines.js';
+import { combinedLineIssues, languageLineIssues } from '../src/languageLines.js';
 
 const text = (...names: string[]) => ({
   text: ['Text.', ...names.map((name) => `export ${name} (\nLine\n)`)].join('\n'),
@@ -43,8 +43,20 @@ it('sees a line that a lone carriage return hides from one of its readers', () =
   expect(
     change(line, 'export Two (\nx\n)\nex\rport Info (\nZeile\n)', text('Info', 'Two')),
   ).toEqual(['dropped Info']);
+  // The only export of the text, broken by the return in its first word.
+  expect(change('Mehr.', 'T\nex\rport Evil (\nx\n)')).toEqual(['added Evil']);
   expect(change(line, 'export Info (\nZeile\n\r)')).toEqual(['dropped Info']);
   expect(change(line, 'Mehr.\r\nexport Info (\r\nZeile\r\n)\r\n')).toEqual([]);
+});
+
+it('trusts the pair of a batch only where the batch changes English', () => {
+  const both = { en: text('Info'), de: text('Info') };
+  const dropped = { en: text('Info'), de: text() };
+  const issues = (base: typeof both) =>
+    combinedLineIssues(both, { base: { text: base }, proposed: { text: dropped } }, dropped);
+  expect(issues({ en: text(), de: text('Info') })).toEqual([]);
+  // Its German followed an English of Current that has the line again.
+  expect(issues(both)).toEqual([{ lang: 'de', name: 'Info', change: 'dropped' }]);
 });
 
 it('knows a hidden export', () => {

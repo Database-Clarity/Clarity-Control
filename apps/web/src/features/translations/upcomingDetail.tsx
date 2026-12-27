@@ -12,7 +12,7 @@ import { zonedNotBefore } from '../../services/format/date';
 import { When } from '../../ui/When';
 import { ReadingTooltip } from '../preview/ReadingTooltip';
 import type { OpenBatch } from '../tooltip/UpcomingSwitch.store';
-import { upcomingStateText, upcomingStateTitle, type UpcomingRow } from './upcoming';
+import { staleText, upcomingStateText, upcomingStateTitle, type UpcomingRow } from './upcoming';
 import { UpcomingEnglish, UpcomingPane } from './upcomingEnglish';
 import styles from './upcoming.module.scss';
 
@@ -105,7 +105,12 @@ export function UpcomingDetail({
             </>
           ) : (
             <>
-              {row.state === 'stale' && english && translation?.sourceUpdatedAt && (
+              {row.gaps && (
+                <p className={styles.note} data-flag="">
+                  {staleText(row)}
+                </p>
+              )}
+              {row.state === 'stale' && !row.gaps && english && translation?.sourceUpdatedAt && (
                 <p className={styles.note} data-flag="">
                   The batch English changed after this translation (translated against English of{' '}
                   <When value={translation.sourceUpdatedAt} />; the batch English is from{' '}

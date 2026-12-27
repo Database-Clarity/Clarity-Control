@@ -4,9 +4,9 @@ import type { GlobalRecord, RemovedLine, Tooltip } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import { setTranslationAge } from '../../services/translationAge';
 import { gapText, gapsLabel, gapsText, lineGaps, parityStateOf, placesOf } from './parity';
-import { upcomingRowState } from './upcoming';
+import { upcomingRowState, upcomingStateTitle } from './upcoming';
 import { validateChanges } from '../../services/save/validation';
-import { confirmedGlobal, globalNeedsUpdate, needsUpdate } from './pendingState';
+import { confirmedGlobal, globalNeedsUpdate, needsUpdate, overtakenMark } from './pendingState';
 import { translationIndex } from './queue';
 
 const stamp = '2026-10-01T00:00:00.000Z';
@@ -296,16 +296,33 @@ describe('beside the save and Upcoming', () => {
     ]);
   });
 
+  it('leaves a conflict, and a save from Current to a batch, to the server', () => {
+    const had = doc(10, `A\n${line('Info')}`, `B\n${line('Info')}`);
+    expect(errors(had, german(newer(had, 'A'), 'B anders'), german(had, 'B neu'))).toEqual([]);
+    const change = [{ hash: 10, base: had, next: german(had, 'B neu') }];
+    const found = (toBatch: boolean) =>
+      validateChanges(change, data([had]), {}, false, toBatch).filter(({ message }) =>
+        message.includes('exported line'),
+      );
+    expect(found(false)).toHaveLength(1);
+    expect(found(true)).toEqual([]);
+  });
+
   it('calls a batch translation stale while a line of its English is missing', () => {
     const current = doc(10, 'A', 'B');
     const proposed = german(newer(current, `A2\n${line('New')}`), 'B2');
     proposed.text.de!.sourceUpdatedAt = proposed.text.en!.updatedAt;
     const member = { hash: 10, base: current, proposed } as BatchMember;
     const state = (future: Tooltip) =>
-      upcomingRowState({ ...member, proposed: future }, current, future, 'de', data([current]))
-        .state;
-    expect(state(proposed)).toBe('stale');
-    expect(state(german(proposed, `B2\n${line('New')}`))).toBe('ready');
+      upcomingRowState({ ...member, proposed: future }, current, future, 'de', data([current]));
+    expect(state(proposed)).toMatchObject({ state: 'stale', gaps: 'English added New' });
+    expect(upcomingStateTitle(state(proposed))).toBe(
+      'This translation differs from the batch English: English added New.',
+    );
+    expect(state(german(proposed, `B2\n${line('New')}`)).state).toBe('ready');
+    const older = newer(proposed, proposed.text.en!.text);
+    older.text.de = { ...older.text.de!, sourceUpdatedAt: '2026-01-01T00:00:00.000Z' };
+    expect(state(older)).toEqual({ state: 'stale', currentChanged: false });
   });
 
   it('counts a mark only for the translation and the English it was made for', () => {
@@ -320,5 +337,10 @@ describe('beside the save and Upcoming', () => {
     expect(confirmedGlobal(draft, 'de', base)).toBeDefined();
     expect(confirmedGlobal(draft, 'de', german(base, '6'))).toBeUndefined();
     expect(confirmedGlobal(draft, 'de', newer(base, '6'))).toBeUndefined();
+    // Only newer saved text overtakes it. A tab with older data must leave the mark alone.
+    expect(overtakenMark(draft, 'de', base)).toBe(false);
+    expect(overtakenMark(draft, 'de', german(base, '6'))).toBe(true);
+    expect(overtakenMark(draft, 'de', newer(base, '6'))).toBe(true);
+    expect(overtakenMark({ ...draft, base: german(base, '6') }, 'de', base)).toBe(false);
   });
 });

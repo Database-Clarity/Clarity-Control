@@ -474,9 +474,10 @@ function SaveSession({
     changedSource.length > 0 && acknowledged !== sourceKey(changedSource);
   // Clearing a published tooltip's English: editors and maintainers, direct saves only.
   const clearing = batchSaver && !batchTarget;
+  const toBatch = !!batchTarget;
   const validationKey = useMemo(
-    () => `${JSON.stringify(changes)}\n${JSON.stringify(fallback)}\n${clearing}`,
-    [changes, fallback, clearing],
+    () => `${JSON.stringify(changes)}\n${JSON.stringify(fallback)}\n${clearing}\n${toBatch}`,
+    [changes, fallback, clearing, toBatch],
   );
   const [validated, setValidated] = useState<{
     data: typeof data;
@@ -499,7 +500,7 @@ function SaveSession({
   useEffect(() => {
     let current = true;
     if (data) {
-      void requestSaveValidation(changes, data, fallback, clearing).then(
+      void requestSaveValidation(changes, data, fallback, clearing, toBatch).then(
         (issues) => {
           if (current) setValidated({ data, key: validationKey, issues, error: null });
         },
@@ -512,7 +513,7 @@ function SaveSession({
     return () => {
       current = false;
     };
-  }, [changes, clearing, data, fallback, validationKey]);
+  }, [changes, clearing, data, fallback, toBatch, validationKey]);
   const denied = hasRecoveryOnlyDraft(changes, review.submitted, data)
     ? recoveryOnlySaveMessage
     : permissionError(changes, user);
@@ -617,6 +618,7 @@ function SaveSession({
       const prepared = await prepareChanges(changes, user, data, source, {
         noTranslationImpact,
         clearing,
+        ...(toBatch && { toBatch }),
       });
       if (useDataStore.getState().data !== data || useSaveState.getState().review !== review)
         throw new Error('The save snapshot changed. Review the current validation before saving.');
@@ -666,7 +668,7 @@ function SaveSession({
           commitMessage,
           review.submitted,
           sameSession,
-          (staged) => prepareChanges(staged, user, data, source),
+          (staged) => prepareChanges(staged, user, data, source, { toBatch }),
           (members) => {
             for (const { hash } of members) if (reviewHashes.has(hash)) batchConfirmed.add(hash);
             // A queued batch confirms here when its save actually lands; only those rows post.

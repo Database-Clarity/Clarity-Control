@@ -211,7 +211,7 @@ export function resolveActivation(input: ResolutionInput): ResolutionResult {
   const { current, proposed } = input;
   // Each side's translation fits its own English. Beside the other's, it can have a line too many
   // or too few, and that is a question about the translation.
-  const issues = combinedLineIssues(current.text, proposed.text, result.tooltip.text);
+  const issues = combinedLineIssues(current.text, input, result.tooltip.text);
   if (!issues.length) return result;
   const { lang, name, change } = issues[0]!;
   return {

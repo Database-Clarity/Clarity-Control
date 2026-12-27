@@ -115,14 +115,14 @@ function explainRemoved(
 /**
  * What the edit does to exported lines (core languageLines.ts), against the English it began with.
  * A newer saved English can have settled an issue since: the Worker merges onto it, so that merge
- * decides here too. An issue only the merge has is left to the Worker, because the data here is
- * Current and a batch has an English of its own.
+ * decides here too. A conflict and an issue only the merge has are left to the Worker: its answer
+ * to a conflict opens the view that settles it, and the English may be a batch's by then.
  */
 function exportedLineIssues(base: Tooltip | null, next: Tooltip, saved: Tooltip | undefined) {
   const issues = languageLineIssues(base?.text, next.text);
   if (!issues.length || !base || !saved) return issues;
   const merged = merge3(base, saved, next);
-  if (!merged.ok) return issues;
+  if (!merged.ok) return [];
   const kept = new Set(
     languageLineIssues(saved.text, merged.merged.text).map((issue) => JSON.stringify(issue)),
   );
@@ -135,6 +135,8 @@ export function validateChanges(
   fallback: LiveFallback = {},
   /** Whether this save may clear the English text of a published tooltip. */
   clearing = false,
+  /** Whether this save goes to a batch from Current data: the batch has an English of its own. */
+  toBatch = false,
 ): SaveIssue[] {
   const globals = splitGlobals(changes, data, withoutMarkers);
   const markers = conflictMarkerIssues(changes.filter((change) => change.global));
@@ -189,16 +191,17 @@ export function validateChanges(
           ]
         : []),
       ...conflictMarkerIssues([{ hash: unmasked.hash, base, next: unmasked }]),
-      ...exportedLineIssues(base && withoutMarkers(base), raw, data.bundle.tooltips[next.hash]).map(
-        (issue) => ({
-          hash: next.hash,
-          lang: issue.lang,
-          severity: 'error' as const,
-          message: languageLineMessage(issue),
-          from: 0,
-          to: 0,
-        }),
-      ),
+      ...(toBatch
+        ? []
+        : exportedLineIssues(base && withoutMarkers(base), raw, data.bundle.tooltips[next.hash])
+      ).map((issue) => ({
+        hash: next.hash,
+        lang: issue.lang,
+        severity: 'error' as const,
+        message: languageLineMessage(issue),
+        from: 0,
+        to: 0,
+      })),
       ...languages.flatMap((lang) =>
         blockEndIssues(raw.text[lang]?.text ?? '').map((issue) => ({
           ...issue,

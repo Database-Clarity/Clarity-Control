@@ -95,6 +95,33 @@ export const usedSources = (
   ),
 ];
 
+/**
+ * The rule with the tooltips that `changes` need read at `head` in one go: a large save would run
+ * out of requests one by one.
+ */
+export async function withSources(
+  github: GitHub,
+  head: string,
+  rule: AgeRule | undefined,
+  changes: readonly { base: Tooltip | null; next: Tooltip }[],
+  aliases: Aliases,
+): Promise<AgeRule | undefined> {
+  if (!rule?.lines.length) return rule;
+  const needed = usedSources(rule, changes, aliases).filter((hash) => !changed(changes, hash));
+  if (needed.length < 2) return rule;
+  const files = await github.files(
+    needed.map((hash) => `tooltips/${hash}.json`),
+    head,
+  );
+  const read = new Map(
+    needed.map((hash, index) => {
+      const file = files[index];
+      return [hash, file ? tooltipSchema.parse(file.value) : null];
+    }),
+  );
+  return { ...rule, saved: (hash) => (read.has(hash) ? read.get(hash)! : rule.saved(hash)) };
+}
+
 type Changes = readonly { next: Tooltip }[];
 const changed = (changes: Changes, hash: number) =>
   changes.find(({ next }) => next.hash === hash)?.next;

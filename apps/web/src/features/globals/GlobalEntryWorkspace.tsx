@@ -37,7 +37,7 @@ import { editorAccess } from '../tooltip/access';
 import { LineGapsControl } from '../tooltip/LineGaps';
 import { TranslationBannerView } from '../tooltip/TranslationBanner';
 import bannerStyles from '../tooltip/TranslationBanner.module.scss';
-import { confirmedGlobal, globalNeedsUpdate } from '../translations/pendingState';
+import { confirmedGlobal, globalNeedsUpdate, overtakenMark } from '../translations/pendingState';
 import { WorkThroughControl, leaveTarget } from '../queue/QueueControl';
 import { queueLabel, queueSources } from '../queue/sources';
 import { useWorkThrough } from '../queue/useQueue';
@@ -288,16 +288,9 @@ function Workspace({
   }
   // Somebody saved this translation, or a newer English, after the mark: the server would refuse it.
   // It goes, and the banner asks again if the translation still needs a look.
-  const outrun =
-    editable &&
-    !confirmed &&
-    lang !== 'en' &&
-    !!savedEnglish &&
-    !!draft?.translationRevisions?.[lang] &&
-    Date.parse(draft.translationRevisions[lang].sourceUpdatedAt) <=
-      Date.parse(savedEnglish.updatedAt);
+  const outrun = editable && overtakenMark(draft, lang, saved);
   useEffect(() => {
-    if (outrun && draft)
+    if (outrun && draft && lang !== 'en')
       useDraftStore.getState().setTranslationRevision(draft.base, lang, undefined, openId);
   }, [outrun, lang, draft, openId]);
   const editorSection = useRef<HTMLElement>(null);

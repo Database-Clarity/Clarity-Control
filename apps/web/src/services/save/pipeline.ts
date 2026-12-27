@@ -91,7 +91,7 @@ export async function prepareChanges(
   user: Me,
   data: EditorData,
   compendium?: CompendiumData,
-  options: { noTranslationImpact?: boolean; clearing?: boolean } = {},
+  options: { noTranslationImpact?: boolean; clearing?: boolean; toBatch?: boolean } = {},
 ): Promise<Change[]> {
   const denied = permissionError(changes, user);
   if (denied) throw new Error(denied);
@@ -111,6 +111,7 @@ export async function prepareChanges(
     data,
     liveFallback(changes, now, noTranslationImpact, data.bundle.tooltips),
     options.clearing === true && (user.role === 'maintainer' || user.role === 'editor'),
+    options.toBatch,
   );
   if (issues.some((issue) => issue.severity === 'error')) {
     const dependents = [

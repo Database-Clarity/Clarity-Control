@@ -8,6 +8,7 @@ type Request = {
   changes: Change[];
   fallback?: LiveFallback;
   clearing?: boolean;
+  toBatch?: boolean;
   plan?: { message: string; noTranslationImpact: boolean };
 };
 
@@ -85,17 +86,19 @@ export function requestSaveValidation(
   data: EditorData,
   fallback: LiveFallback = {},
   clearing = false,
+  toBatch = false,
 ): Promise<SaveIssue[]> {
   let cache = results.get(data);
   if (!cache) results.set(data, (cache = new Map()));
   const live = Object.keys(fallback).length ? fallback : undefined;
-  const key = `${JSON.stringify(changes)}${live ? `\n${JSON.stringify(live)}` : ''}${clearing ? '\nclearing' : ''}`;
+  const key = `${JSON.stringify(changes)}${live ? `\n${JSON.stringify(live)}` : ''}${clearing ? '\nclearing' : ''}${toBatch ? '\nbatch' : ''}`;
   const cached = cache.get(key);
   if (cached) return cached;
   const promise = request(data, {
     changes,
     ...(live ? { fallback: live } : {}),
     ...(clearing ? { clearing } : {}),
+    ...(toBatch ? { toBatch } : {}),
   }).then(({ issues }) => {
     if (!issues) throw new Error('Save validation result missing.');
     return issues;

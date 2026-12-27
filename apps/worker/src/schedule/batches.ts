@@ -504,7 +504,7 @@ export async function rebaseBatch(
     // Activation commits the proposal's English stamps: same revision rule as a batch save.
     checkEnglishRevision(state.access, current, proposed, false);
     checkTranslationStamps(current, proposed);
-    checkLanguageLines(current, proposed, stored.proposed);
+    checkLanguageLines(current, proposed, stored);
     refuseUnlowerable(proposed, exporterPin(state), 'saved', current);
     const age = ageRule(
       state.extra[2]?.value,

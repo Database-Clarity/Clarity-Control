@@ -423,55 +423,68 @@ describe('upload rollback', () => {
     expect(head(123).text.de!.text).toBe('Neu');
   });
 
-  it('checks 60 removed lines of 60 tooltips within the request budget', async () => {
-    const hashes = Array.from({ length: 60 }, (_, index) => 1000 + index);
-    const at = '2026-10-05T00:00:00Z';
-    const texts = (body: (hash: number) => string) =>
-      Object.fromEntries(
-        hashes.map((hash) => [
-          `tooltips/${hash}.json`,
-          perk(hash, { de: entry(body(hash), at, 'gail', at) }),
-        ]),
+  it.each([false, true])(
+    'checks 60 removed lines of 60 tooltips within the request budget (English has them again: %s)',
+    async (again) => {
+      const hashes = Array.from({ length: 60 }, (_, index) => 1000 + index);
+      const at = '2026-10-05T00:00:00Z';
+      const texts = (body: (hash: number) => string) =>
+        Object.fromEntries(
+          hashes.map((hash) => [
+            `tooltips/${hash}.json`,
+            perk(hash, { de: entry(body(hash), at, 'gail', at) }),
+          ]),
+        );
+      const destination = fixture.env.LIVE_BRANCH;
+      fixture.moveData({
+        [globalsInPlacePath]: {
+          state: 'active',
+          destination,
+          legacyData: sha(1),
+          legacyLive: sha(2),
+          migratedLive: sha(2),
+          translationAge: true,
+        },
+        [removedLinesPath]: {
+          version: 1,
+          destination,
+          lines: hashes.map((hash) => ({
+            kind: 'tooltip',
+            hash: hash + 4000,
+            name: 'Info',
+            removedAt: at,
+            kept: { de: 'x' },
+          })),
+        },
+        ...Object.fromEntries(
+          hashes.map((hash) => [
+            `tooltips/${hash + 4000}.json`,
+            perk(hash + 4000, again ? { en: entry('A\nexport Info (\nx\n)', at, 'gail') } : {}),
+          ]),
+        ),
+        ...texts((hash) => `Alt\nimport Info from ${hash + 4000}`),
+      });
+      fixture.moveData(
+        texts(() => 'Neu'),
+        `Translate\n\nClarity-Changed: ${hashes.map((hash) => `${hash}=de`).join(';')}`,
       );
-    const destination = fixture.env.LIVE_BRANCH;
-    fixture.moveData({
-      [globalsInPlacePath]: {
-        state: 'active',
-        destination,
-        legacyData: sha(1),
-        legacyLive: sha(2),
-        migratedLive: sha(2),
-        translationAge: true,
-      },
-      [removedLinesPath]: {
-        version: 1,
-        destination,
-        lines: hashes.map((hash) => ({
-          kind: 'tooltip',
-          hash: hash + 4000,
-          name: 'Info',
-          removedAt: at,
-          kept: { de: 'x' },
-        })),
-      },
-      ...Object.fromEntries(
-        hashes.map((hash) => [`tooltips/${hash + 4000}.json`, perk(hash + 4000, {})]),
-      ),
-      ...texts((hash) => `Alt\nimport Info from ${hash + 4000}`),
-    });
-    fixture.moveData(
-      texts(() => 'Neu'),
-      `Translate\n\nClarity-Changed: ${hashes.map((hash) => `${hash}=de`).join(';')}`,
-    );
-    fixture.subrequests = 0;
-    const response = await plan(5, 'de', fixture.dataHead);
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.reverted).toEqual([]);
-    expect(body.skipped).toHaveLength(60);
-    expect(body.skipped[0].detail).toContain('uses Info, which was removed in English');
-    expect(fixture.subrequests).toBeLessThan(15);
-  });
+      fixture.subrequests = 0;
+      const response = await plan(5, 'de', fixture.dataHead);
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      if (again) {
+        expect(body.reverted).toHaveLength(60);
+        fixture.subrequests = 0;
+        expect((await apply(5, 'de', body.upload)).status).toBe(200);
+        expect(fixture.subrequests).toBeLessThan(48);
+        return;
+      }
+      expect(body.reverted).toEqual([]);
+      expect(body.skipped).toHaveLength(60);
+      expect(body.skipped[0].detail).toContain('uses Info, which was removed in English');
+      expect(fixture.subrequests).toBeLessThan(15);
+    },
+  );
 
   it('keeps every state in history', async () => {
     await apply(5);

@@ -18,7 +18,7 @@ import type { Lang, Tooltip } from '@clarity/core';
 import type { BatchMember } from '@clarity/core/schedule';
 import type { EditorData } from '../../stores/data';
 import type { OpenBatch, UpcomingState } from '../tooltip/UpcomingSwitch.store';
-import { lineGaps } from './parity';
+import { gapsText, lineGaps } from './parity';
 import { translatableEntry } from './queue';
 
 export type UpcomingRowState = 'needs' | 'stale' | 'changed' | 'ready';
@@ -36,6 +36,8 @@ export interface UpcomingRow {
   state: UpcomingRowState;
   /** The current translation was edited after the batch's base (also flagged on stale rows). */
   currentChanged: boolean;
+  /** What differs from the batch English, when only that makes the row stale. */
+  gaps?: string;
   /** Category finder order, for sorting. */
   order: number;
   haystack: string;
@@ -62,7 +64,7 @@ export function upcomingRowState(
   future: Tooltip,
   language: Lang,
   data: EditorData,
-): { state: UpcomingRowState; currentChanged: boolean } {
+): Pick<UpcomingRow, 'state' | 'currentChanged' | 'gaps'> {
   const translation = future.text[language];
   if (!translation || !batchChanged(member, language))
     return { state: 'needs', currentChanged: false };
@@ -72,10 +74,11 @@ export function upcomingRowState(
   const english = future.text.en;
   const source = translation.sourceUpdatedAt;
   // The tab's own rule: a translation without a known source revision is not guessed outdated.
-  const stale =
-    (!!english && !!source && Date.parse(english.updatedAt) - Date.parse(source) > 0) ||
-    lineGaps(future, language, data).length > 0;
-  return { state: stale ? 'stale' : currentChanged ? 'changed' : 'ready', currentChanged };
+  if (english && source && Date.parse(english.updatedAt) - Date.parse(source) > 0)
+    return { state: 'stale', currentChanged };
+  const gaps = lineGaps(future, language, data);
+  if (gaps.length) return { state: 'stale', currentChanged, gaps: gapsText(gaps, false) };
+  return { state: currentChanged ? 'changed' : 'ready', currentChanged };
 }
 
 const stateOrder: Record<UpcomingRowState, number> = { needs: 0, stale: 1, changed: 2, ready: 3 };
@@ -101,7 +104,7 @@ export function upcomingRows(
       if (textOf(future, 'en') === textOf(current, 'en')) continue;
       const entry = translatableEntry(future, data);
       if (!entry) continue;
-      const { state, currentChanged } = upcomingRowState(member, current, future, language, data);
+      const state = upcomingRowState(member, current, future, language, data);
       rows.push({
         key: `${batch.id}:${hash}:${language}`,
         hash,
@@ -111,8 +114,7 @@ export function upcomingRows(
         category: entry.category,
         batchId: batch.id,
         batchName: batch.name,
-        state,
-        currentChanged,
+        ...state,
         order: entry.order,
         haystack: `${entry.haystack}\n${batch.name.toLowerCase()}`,
       });
@@ -208,14 +210,22 @@ export const upcomingStateText: Record<UpcomingRowState, string> = {
   ready: 'Ready',
 };
 
-export function upcomingStateTitle(row: Pick<UpcomingRow, 'state' | 'currentChanged'>): string {
+/** Why a row is stale. */
+export const staleText = ({ gaps }: Pick<UpcomingRow, 'gaps'>) =>
+  gaps
+    ? `This translation differs from the batch English: ${gaps}.`
+    : 'The batch English changed after this translation.';
+
+export function upcomingStateTitle(
+  row: Pick<UpcomingRow, 'state' | 'currentChanged' | 'gaps'>,
+): string {
   const changed =
     'The current translation was edited after your rework; the upcoming one replaces it when the batch publishes.';
   switch (row.state) {
     case 'needs':
       return 'The batch changes the English and has no translation for it yet.';
     case 'stale':
-      return `The batch English changed after this translation.${row.currentChanged ? ` ${changed}` : ''}`;
+      return `${staleText(row)}${row.currentChanged ? ` ${changed}` : ''}`;
     case 'changed':
       return changed;
     case 'ready':

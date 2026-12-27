@@ -106,6 +106,29 @@ export const confirmedGlobal = (
     : undefined;
 };
 
+/**
+ * Whether a newer English, or somebody's newer translation, has overtaken the mark: the server would
+ * refuse it. Older data does not count: another tab can hold it while the mark is still right.
+ */
+export function overtakenMark(
+  draft: Edit | undefined,
+  lang: Lang,
+  saved: Pick<Tooltip, 'text'> | undefined,
+): boolean {
+  const revision = lang === 'en' ? undefined : draft?.translationRevisions?.[lang];
+  const english = saved?.text.en;
+  if (!revision || !english) return false;
+  const behind = Date.parse(english.updatedAt) - Date.parse(revision.sourceUpdatedAt);
+  const now = saved.text[lang];
+  const marked = draft!.base.text[lang];
+  return (
+    behind > 0 ||
+    (behind === 0 &&
+      now?.text !== marked?.text &&
+      Date.parse(now?.updatedAt ?? '') > Date.parse(marked?.updatedAt ?? ''))
+  );
+}
+
 /** `needsUpdate` for a global: its draft is judged with the dates that the save will give it. */
 export function globalNeedsUpdate(
   id: string,

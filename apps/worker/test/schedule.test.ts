@@ -440,6 +440,20 @@ it('lets a translation in a batch only follow the exported lines of English', as
     next: without,
   });
   expect(both.status, JSON.stringify(both.body)).toBe(200);
+
+  // A batch that leaves English alone has no English of its own: its German is asked about again.
+  const german = withText(base, 'de', 'Ohne.');
+  f.moveData({ [memberPath()]: member(german, base) });
+  const next = structuredClone(german);
+  next.text.en!.updatedAt = '2026-11-14T12:00:00.000Z';
+  const again = await call(`/batches/${ID}/rebase`, {
+    revision: storedBatch().revision,
+    hash: 123,
+    base,
+    next,
+  });
+  expect(again.status).toBe(422);
+  expect(again.body.error).toContain('English still has the exported line Info.');
 });
 
 it('schedules a never-published item moved back out of Inactive', async () => {

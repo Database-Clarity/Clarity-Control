@@ -13,11 +13,12 @@ self.onmessage = (
     changes: Change[];
     fallback?: LiveFallback;
     clearing?: boolean;
+    toBatch?: boolean;
     data?: EditorData;
     plan?: { message: string; noTranslationImpact: boolean };
   }>,
 ) => {
-  const { id, revision, changes, fallback, clearing, data, plan } = event.data;
+  const { id, revision, changes, fallback, clearing, toBatch, data, plan } = event.data;
   try {
     if (data) {
       snapshot = { revision, data };
@@ -29,7 +30,7 @@ self.onmessage = (
     self.postMessage(
       plan
         ? { id, chunks: saveChunks(changes, snapshot.data, plan.message, plan.noTranslationImpact) }
-        : { id, issues: validateChanges(changes, snapshot.data, fallback, clearing) },
+        : { id, issues: validateChanges(changes, snapshot.data, fallback, clearing, toBatch) },
     );
   } catch (error) {
     self.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
