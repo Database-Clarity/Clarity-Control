@@ -28,6 +28,7 @@ import { finderCategoryId } from '../../navigation/finderCategories';
 import { finderRowsWidth, useFinderPopupWidth } from '../../navigation/useFinderPopupWidth';
 import finder from '../../navigation/TooltipFinder.module.scss';
 import { browserLang, recentItems } from './draft';
+import { ReportExample } from './ReportExample';
 import { useReportBase } from './feedbackRoutes';
 import {
   finderSections,
@@ -174,7 +175,7 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
     `Nothing in ${searched.filter(Boolean).join(' or ')}. From ${
       reach === 'group' ? section?.allLabel?.toLowerCase() : 'all categories'
     }:`;
-  const recent = recentItems().flatMap((hash) => catalog?.entries.get(hash) ?? []);
+  const [recent] = useState(recentItems);
   const target = (hash: number) => {
     const next = new URLSearchParams({ lang });
     if (section) next.set('category', section.id);
@@ -341,7 +342,7 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
     >
       <FinderField
         fieldRef={field}
-        placeholder="Find a tooltip"
+        placeholder={catalog || failed ? 'Find a tooltip' : 'Loading items…'}
         disabled={!catalog}
         value={query}
         aria-expanded={open}
@@ -414,39 +415,45 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
   );
 
   return (
-    <div className={`${styles.page} ${embedded ? styles.entryPicker : styles.picker}`}>
-      <FinderFrame variant={variant} feedback>
-        <FinderPickerView
-          label="Category"
-          className={finder.category}
-          sections={categories}
-          columns={categories.length >= 4}
-          value={section?.id ?? ''}
-          disabled={!catalog}
-          onChange={(category) => {
-            rewind();
-            setOpen(false);
-            update({ category, group: '', q: '' });
-          }}
-        />
-        {section?.groupLabel && (
+    <div className={`${styles.page} ${embedded ? styles.entryPicker : styles.start}`}>
+      {!embedded && (
+        <div>
+          <h1 className={styles.pageTitle}>Report a mistake in a tooltip</h1>
+          <p className={styles.lead}>Find the perk, mod, or other item first.</p>
+        </div>
+      )}
+      <div className={embedded ? undefined : styles.startFinder}>
+        <FinderFrame variant={variant} feedback>
           <FinderPickerView
-            label={section.groupLabel}
-            className={finder.group}
-            sections={groups}
-            value={group?.id ?? ''}
-            icons={section.groups?.some(({ icon }) => !!icon)}
-            onChange={(group) => {
+            label="Category"
+            className={finder.category}
+            sections={categories}
+            columns={categories.length >= 4}
+            value={section?.id ?? ''}
+            disabled={!catalog}
+            onChange={(category) => {
               rewind();
               setOpen(false);
-              update({ group, q: '' });
+              update({ category, group: '', q: '' });
             }}
           />
-        )}
-        {combo}
-      </FinderFrame>
-      {!embedded && (
-        <div className={styles.pickerMeta}>
+          {section?.groupLabel && (
+            <FinderPickerView
+              label={section.groupLabel}
+              className={finder.group}
+              sections={groups}
+              value={group?.id ?? ''}
+              icons={section.groups?.some(({ icon }) => !!icon)}
+              onChange={(group) => {
+                rewind();
+                setOpen(false);
+                update({ group, q: '' });
+              }}
+            />
+          )}
+          {combo}
+        </FinderFrame>
+        {!embedded && (
           <label className={styles.inline}>
             <span className={styles.label}>Language</span>
             <select
@@ -461,13 +468,8 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
               ))}
             </select>
           </label>
-          {!catalog && !failed && (
-            <span className={styles.muted} role="status">
-              Loading items…
-            </span>
-          )}
-        </div>
-      )}
+        )}
+      </div>
       {failed && (
         <InlineAlert
           onRetry={() => {
@@ -478,17 +480,32 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
           The item list could not load. {failed}
         </InlineAlert>
       )}
-      {!embedded && recent.length > 0 && (
-        <p className={styles.recent}>
-          Recent:{' '}
-          {recent.map((entry, index) => (
-            <span key={entry.hash}>
-              {index > 0 && ' · '}
-              <Link to={target(entry.hash)}>{entry.name}</Link>
-            </span>
-          ))}
-        </p>
-      )}
+      {!embedded &&
+        (recent.length > 0 ? (
+          <section>
+            <h2 className={styles.heading}>Opened recently</h2>
+            <ul className={styles.rows}>
+              {recent.map((hash) => {
+                const entry = catalog?.entries.get(hash);
+                // The rows keep their place until the names are here; a removed item leaves.
+                if (catalog && !entry) return null;
+                return (
+                  <li key={hash}>
+                    {entry ? (
+                      <Link className={styles.row} to={target(hash)}>
+                        {entry.name}
+                      </Link>
+                    ) : (
+                      <span className={styles.row} aria-hidden="true" />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : (
+          <ReportExample />
+        ))}
     </div>
   );
 }
