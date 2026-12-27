@@ -886,7 +886,7 @@ describe('a note opens at its word', () => {
 
   test('left of the pointer at the right edge, and above it at the bottom edge', () => {
     word = new DOMRect(1180, 760, 60, 18);
-    expect(box(hover(1200, 770).note)).toEqual([880, 696, 320, 748]);
+    expect(box(hover(1200, 770).note)).toEqual([884, 696, 320, 748]);
   });
 
   test('clear of a word that wraps over two lines', () => {

@@ -19,7 +19,9 @@ function placeNote(panel, term, at) {
   panel.style.maxHeight = 'none';
   const size = panel.offsetHeight;
   const x = word.left + (at?.x ?? 0);
-  const left = at && x + width > view - edge && x - width >= edge ? x - width : x;
+  // Flipped left, it reaches 4px past the pointer, so moving straight down or up lands on it.
+  const flipped = x - width + 4;
+  const left = at && x + width > view - edge && flipped >= edge ? flipped : x;
   const top = Math.max(edge, word.bottom + gap, at ? word.top + at.y + 20 : 0);
   const bottom = Math.min(height - edge, word.top - gap, at ? word.top + at.y - 8 : height);
   const below = Math.max(0, height - edge - top), above = Math.max(0, bottom - edge);
