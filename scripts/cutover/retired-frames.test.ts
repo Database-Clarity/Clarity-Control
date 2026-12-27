@@ -132,6 +132,11 @@ describe('retired frame removal', () => {
     expect(git.git(['show-ref'])).toBe(original);
   });
 
+  it('knows an enhanced frame by its old and its current category id', () => {
+    const { plan } = fixture({ items: { 501: item(501, 'enhanced-frame') } });
+    expect(plan().removed.map(({ hash }) => hash)).toEqual([500, 501]);
+  });
+
   it('plans one LIVE commit without the rows, and one RECORD without their marks', () => {
     const { git, plan } = fixture();
     const data = git.head(D)!;

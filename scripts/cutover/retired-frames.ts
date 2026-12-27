@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { batchSchema, scheduleRequestSchema } from '@clarity/core/schedule';
 import {
+  currentCategoryKey,
   currentSavePath,
   currentSaveStageRecord,
   enhancedArrowMarkup,
@@ -91,9 +92,11 @@ export function census(pub: Publisher, tree: Tree, live: string, input: LegacyIn
     const canonical = resolveAlias(hash, aliases);
     const item = items[hash];
     const keep = [
-      ...(!item || !/^weapon-frame(-enhanced)?$/.test(item.categoryId) || item.exotic
-        ? ['not a legendary weapon frame']
-        : []),
+      ...(item &&
+      !item.exotic &&
+      ['weapon-frame', 'enhanced-frame'].includes(currentCategoryKey(item.categoryId))
+        ? []
+        : ['not a legendary weapon frame']),
       ...([hash, canonical].some((id) => documents[id] && hasTooltipText(documents[id]))
         ? ['editor text']
         : []),
