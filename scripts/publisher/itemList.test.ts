@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import publisherConfig from '../../config/publisher.json';
 import { installedFiles } from './installedConfig.js';
 import { takeNewestList } from './itemList.js';
 import { LocalRepository, type Tree } from './git.js';
@@ -11,6 +12,8 @@ import { json } from './batch.js';
 import { paths } from './publisher.js';
 
 vi.setConfig({ testTimeout: 120_000 });
+// The pauses between two questions to GitHub.
+vi.mock('node:timers/promises', () => ({ setTimeout: async () => {} }));
 const generatorUrl = 'https://github.com/Database-Clarity/Description-data-generator.git';
 const live = 'converter-v2-test';
 const opId = '01K95H00000000000000000001';
@@ -86,11 +89,11 @@ const publishList = (value: ReturnType<typeof list>) =>
   );
 const head = () => data.head('refs/heads/editor-data')!;
 const stored = (path: string, at = head()) => data.git(['show', `${at}:${path}`]);
-const take = () => takeNewestList(checkout);
+const take = (accept?: boolean) => takeNewestList(checkout, accept);
 /** The list stays, nothing is pushed, and the run says why without failing. */
-async function kept(reason: string) {
+async function kept(reason: string, accept?: boolean) {
   const before = head();
-  await take();
+  await take(accept);
   expect(head()).toBe(before);
   expect(readFileSync(join(checkout, '.publisher/config.json'), 'utf8')).toBe(json(installed));
   expect(log.at(-1)).toContain('::warning::The item list was not updated');
@@ -170,6 +173,9 @@ it('does nothing for an unchanged list or a publisher that only simulates', asyn
     json({ ...installed, publishWritesEnabled: false }),
   );
   await take();
+  writeFileSync(join(checkout, '.publisher/config.json'), json(installed));
+  vi.spyOn(publisherConfig, 'enabled', 'get').mockReturnValue(false);
+  await take();
   expect(log).toHaveLength(1);
   expect(head()).toBe(before);
 });
@@ -205,6 +211,66 @@ it('keeps the list when more than 5% of the perks are gone, or a file is broken'
   const next = list(38);
   const sha = publishList(next);
   await take();
+  taken(sha, next);
+});
+
+/** `count` perks, of which `pointers` (from perk 11 on) are copies and `names` have a new name. */
+function changed(count: number, pointers: number, names: number) {
+  const value = list(
+    count,
+    Object.fromEntries(
+      Array.from({ length: pointers }, (_, index) => [index + 11, { to: 1, kind: 'name' }]),
+    ),
+  );
+  for (let hash = 1; hash <= names; hash++) {
+    (value.files.items[hash] as { name: string }).name = `New ${hash}`;
+    value.facts[hash]!.name = `New ${hash}`;
+  }
+  return value;
+}
+/** Installs a list with 40 perks and 10 pointers. */
+async function installPointers() {
+  const first = changed(40, 10, 0);
+  installed = config(publishList(first), first);
+  await take();
+  newRun();
+}
+it.each<[string, Parameters<typeof changed>, Parameters<typeof changed>, string]>([
+  [
+    'pointers are gone',
+    [40, 8, 0],
+    [40, 7, 0],
+    'the new item list lacks too many pointers (3 of 10)',
+  ],
+  [
+    'perks are renamed',
+    [40, 10, 2],
+    [40, 10, 3],
+    'the new item list renames too many perks (3 of 40)',
+  ],
+])('keeps the list when too many %s', async (_, below, above, reason) => {
+  await installPointers();
+  const base = head();
+  publishList(changed(...above));
+  await kept(reason);
+  const next = changed(...below);
+  const sha = publishList(next);
+  await take();
+  expect(data.commitParents(head())).toEqual([base]);
+  taken(sha, next);
+});
+
+it('takes a list above the limits only when a person accepts it, and only past the limits', async () => {
+  await installPointers();
+  const next = changed(37, 0, 37);
+  const sha = publishList(next);
+  await kept(
+    'lacks too many perks (3 of 40), and lacks too many pointers (10 of 10), and renames too many perks (37 of 37)',
+  );
+  commit(data, `publish-candidate/${opId}`, { [paths(opId).receipt]: '{}' });
+  await kept('is not finished', true);
+  commit(data, 'editor-data', recorded);
+  await take(true);
   taken(sha, next);
 });
 
@@ -330,6 +396,18 @@ it('uses the new list when the push arrives, but its answer is lost', async () =
   taken(sha, next);
   expect(data.commitParents(head())).toEqual([before]);
   expect(log.at(-1)).toContain('41 perks, 1 new');
+});
+
+it('says so when nobody can tell whether the push arrived', async () => {
+  publishList(list(41));
+  const pushed = join(root, 'pushed').replaceAll('\\', '/');
+  remoteCommand('receivepack', `touch '${pushed}'; git-receive-pack "$1"; exit 1`);
+  remoteCommand('uploadpack', `[ -e '${pushed}' ] && exit 1; git-upload-pack "$1"`);
+  await take();
+  expect(log.at(-1)).toContain('It is not known whether the item list was updated');
+  expect(log.at(-1)).toContain('retry a scheduled batch that needs attention');
+  expect(readFileSync(join(root, 'summary.md'), 'utf8')).toContain('It is not known');
+  expect(readFileSync(join(checkout, '.publisher/config.json'), 'utf8')).toBe(json(installed));
 });
 
 it('keeps the list when too many grouped perks lost their facts', async () => {

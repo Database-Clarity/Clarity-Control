@@ -26,7 +26,7 @@ async function main() {
   const runtime = fileURLToPath(import.meta.url);
   if (flag === '--item-list' && source) {
     verifyRuntime(dirname(runtime));
-    await takeNewestList(source);
+    await takeNewestList(source, config === '--accept-changes');
     return;
   }
   const translationWork = createTranslationWork(runtime);

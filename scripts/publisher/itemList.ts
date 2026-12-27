@@ -37,9 +37,10 @@ class ItemListUnknown extends Error {}
 /** The server's own code turns a list into the publisher's facts; its downloads come from `read`. */
 async function listAt(read: ReadFile, sha: string): Promise<List> {
   const part = (name: string) => {
+    const bytes = read(sha, `${name}.json`);
     let value: unknown;
     try {
-      value = JSON.parse(read(sha, `${name}.json`));
+      value = JSON.parse(bytes);
     } catch {
       // Named below.
     }
@@ -87,13 +88,16 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
  * The config's facts for item list `sha`. Refuses unless the same method gives exactly what is
- * installed from the installed commit, and at most 5% of the perks are gone.
+ * installed from the installed commit, and the counts are within the limits: at most 5% of the
+ * perks and 20% of the pointers are gone, and at most 5% of the perks have another name. Only a
+ * person can accept counts above them (`accept`).
  */
 export async function nextList(
   config: List & Pick<Options, 'generatorSha'>,
   sha: string,
   read: ReadFile,
   log: (line: string) => void,
+  accept = false,
 ): Promise<List> {
   const old = config.generatorSha;
   const before = await listAt(read, old);
@@ -118,9 +122,27 @@ export async function nextList(
       `${changed(before.aliases, next.aliases)} other pointers, ` +
       `${changed(before.sandboxConflicts, next.sandboxConflicts)} other conflicts`,
   );
-  if (gone > Object.keys(from).length * 0.05)
+  const both = Object.keys(from).filter((hash) => to[hash]);
+  const pointers = Object.keys(before.aliases ?? {});
+  const limits: [string, number, number, number][] = [
+    ['lacks too many perks', gone, Object.keys(from).length, 0.05],
+    [
+      'lacks too many pointers',
+      pointers.filter((hash) => !next.aliases?.[hash]).length,
+      pointers.length,
+      0.2,
+    ],
+    [
+      'renames too many perks',
+      both.filter((hash) => from[hash]!.name !== to[hash]!.name).length,
+      both.length,
+      0.05,
+    ],
+  ];
+  const over = limits.filter(([, count, of, limit]) => count > of * limit);
+  if (over.length && !accept)
     throw new ItemListKept(
-      `the new item list lacks too many perks (${gone} of ${Object.keys(from).length})`,
+      `the new item list ${over.map(([text, count, of]) => `${text} (${count} of ${of})`).join(', and ')}`,
     );
   return next;
 }
@@ -172,7 +194,12 @@ function unfinished(
   }
 }
 
-async function take(cwd: string, config: PipelineConfig, temp: string): Promise<string> {
+async function take(
+  cwd: string,
+  config: PipelineConfig,
+  temp: string,
+  accept: boolean,
+): Promise<string> {
   const git = (...args: string[]) => run(['-C', cwd, ...args]);
   const list = join(temp, 'list.git');
   run([
@@ -198,6 +225,7 @@ async function take(cwd: string, config: PipelineConfig, temp: string): Promise<
     newest,
     (sha, file) => run(['--git-dir', list, 'show', `${sha}:templates/v2/${file}`]),
     (line) => (summary = line),
+    accept,
   );
   const updated = { ...config, generatorSha: newest, ...next };
   if (!completeFacts(updated)) throw new ItemListKept('the new item list is incomplete');
@@ -263,7 +291,7 @@ async function take(cwd: string, config: PipelineConfig, temp: string): Promise<
   return summary;
 }
 
-export async function takeNewestList(checkout: string): Promise<void> {
+export async function takeNewestList(checkout: string, accept = false): Promise<void> {
   const cwd = resolve(checkout);
   const temp = mkdtempSync(join(tmpdir(), 'publisher-item-list-'));
   const say = (line: string) => {
@@ -280,7 +308,7 @@ export async function takeNewestList(checkout: string): Promise<void> {
       console.log(`The item list ${newest.slice(0, 9)} is the newest.`);
       return;
     }
-    const summary = await take(cwd, config, temp);
+    const summary = await take(cwd, config, temp, accept);
     console.log(summary);
     say(`Took the newest ${summary}.`);
   } catch (error) {
@@ -290,7 +318,7 @@ export async function takeNewestList(checkout: string): Promise<void> {
       .slice(0, 400);
     const line =
       error instanceof ItemListUnknown
-        ? `${error.message}. If a publish is refused in this run, publish again.`
+        ? `${error.message}. If a publish is refused in this run, publish again, and retry a scheduled batch that needs attention.`
         : `The item list was not updated, so new perks still wait: ${reason}`;
     console.log(`::warning::${line}`);
     say(line);
