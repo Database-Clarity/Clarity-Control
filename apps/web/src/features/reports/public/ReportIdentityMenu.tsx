@@ -21,8 +21,14 @@ function loadSheet(): Promise<Sheet> {
   return sheetLoad;
 }
 
+/** The header's account button; it also loads and follows the session for the whole page. */
 export function ReportIdentityMenu() {
   useAuthSession();
+  return <ReportIdentityButton />;
+}
+
+/** The button and its sheet. `inForm`: the form's own "Sign in", styled by the form. */
+export function ReportIdentityButton({ inForm }: { inForm?: string }) {
   const standalone = useReportBase() === feedbackPath;
   const { user, loading, error } = useAuthStore();
   /** The sheet loads on first hover, focus, or press, so a direct link's first paint has only the button. */
@@ -91,15 +97,15 @@ export function ReportIdentityMenu() {
       <button
         ref={button}
         type="button"
-        className={styles.button}
+        className={inForm ?? styles.button}
         style={{ maxWidth: 'none' }}
-        data-identity-button
+        data-identity-button={inForm ? undefined : ''}
         data-picture={pictured ? '' : undefined}
         data-tone={summary.tone}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-busy={pending || undefined}
-        aria-label={`Account: ${summary.detail}`}
+        aria-label={inForm ? undefined : `Account: ${summary.detail}`}
         title={summary.detail}
         onPointerEnter={prefetch}
         onFocus={prefetch}

@@ -1422,6 +1422,11 @@ test('static docs, examples, machine files, and kit stay complete without script
     Buffer.from(outputs.get('reference/kit/CREDITS.txt')!).toString().trim().split('\n'),
   ).toEqual([expect.stringContaining('Bungie')]);
   expect(usage['brand/ClarityCut/ClarityCut-Variable.woff2']).toContain('OFL');
+  // The owner's request about the font reads the same beside the fonts, in the kit, and in Markdown.
+  const request = 'Please use Clarity Cut only for text about Clarity. This is a request, not';
+  expect(page.querySelector('#kit')!.textContent).toContain(request);
+  expect(usage['brand/ClarityCut/ClarityCut-Variable.woff2']).toContain(request);
+  expect(markdown.toString()).toContain(request);
   const contents = JSON.parse(
     Buffer.from(outputs.get('reference/kit/contents.json')!).toString(),
   ) as string[];

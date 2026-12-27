@@ -41,8 +41,9 @@ export const closedText = (note: string) =>
     ? reportRejectReasons[note as keyof typeof reportRejectReasons]
     : note;
 
-/** What the reporter sees as the status word (spam reads as closed). */
-export const statusLabel = (status: string) => (status === 'spam' ? 'closed' : status);
+/** What the reporter sees as the status word; the stored values stay as they are. */
+export const statusLabel = (status: string) =>
+  status === 'spam' ? 'closed' : status === 'triaged' ? 'seen' : status;
 export const withdrawable = (status: string) => status === 'open' || status === 'triaged';
 
 /** The canonical receipt link: the only key to an anonymous report. */

@@ -37,6 +37,16 @@ describe('receipt page', () => {
     vi.unstubAllGlobals();
   });
 
+  it('calls a triaged report "seen" and hides that one was spam', async () => {
+    const { statusLabel } = await import('./ReportReceipt');
+    expect(['open', 'triaged', 'fixed', 'spam'].map(statusLabel)).toEqual([
+      'open',
+      'seen',
+      'fixed',
+      'closed',
+    ]);
+  });
+
   it.each([
     ['/report', false],
     ['/report', true],

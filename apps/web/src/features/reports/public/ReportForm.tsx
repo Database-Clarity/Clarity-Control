@@ -59,6 +59,7 @@ import {
   type ReportDraft,
 } from './draft';
 import { ItemIdentity } from './ItemIdentity';
+import { ReportIdentityButton } from './ReportIdentityMenu';
 import { Dialog } from '../../../ui/Dialog';
 import { mountHumanCheck, type HumanCheck } from './turnstile';
 import { maxScreenshots, prepareScreenshot, ScreenshotError, type Screenshot } from './screenshots';
@@ -1488,7 +1489,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
               {errors.source && <p className={styles.error}>{errors.source}</p>}
             </details>
 
-            <p className={styles.identity}>
+            <div className={styles.identity}>
               {authLoading ? (
                 'Checking sign-in…'
               ) : user ? (
@@ -1497,11 +1498,14 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                 </>
               ) : (
                 <>
-                  Sending as <strong>Anonymous</strong>. Sign in (top right) to use your name. Your
-                  notes are kept.
+                  <p>
+                    Sending as <strong>Anonymous</strong>. Sign in to use your name. Your notes are
+                    kept.
+                  </p>
+                  {apiUrl && <ReportIdentityButton inForm={styles.formSignIn} />}
                 </>
               )}
-            </p>
+            </div>
             <p className={`${styles.muted} ${styles.privacyNarrow}`}>{privacyLine}</p>
 
             <div className={styles.footer} data-refreshed={refreshed || undefined}>

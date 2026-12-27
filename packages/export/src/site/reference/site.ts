@@ -92,6 +92,9 @@ function symbolRulesTable() {
     )
     .join('')}</tbody></table></div>`;
 }
+/** A polite request, never a condition: the OFL allows every use. */
+const clarityCutRequest =
+  'Please use Clarity Cut only for text about Clarity. This is a request, not a condition: its licence, the OFL, lets you use it for anything.';
 function assetDownloads(kit: ReadonlyMap<string, Uint8Array>) {
   const groups = [
     [
@@ -102,7 +105,8 @@ function assetDownloads(kit: ReadonlyMap<string, Uint8Array>) {
     [
       'Clarity Cut fonts',
       'brand/ClarityCut/',
-      'The TTF and WOFF2 files include a variable font with a wght axis and static weights. Keep OFL.txt and FONTLOG.md beside the fonts.',
+      'The TTF and WOFF2 files include a variable font with a wght axis and static weights. Keep OFL.txt and FONTLOG.md beside the fonts. ' +
+        clarityCutRequest,
     ],
     [
       'Brand assets',
@@ -369,7 +373,8 @@ export function referenceSite(
         : path.includes('ClarityCut/')
           ? path.endsWith('OFL.txt') || path.endsWith('FONTLOG.md')
             ? 'Keep this file beside every Clarity Cut font you redistribute.'
-            : 'Clarity Cut derives from Orbitron and has been renamed under SIL OFL 1.1. The variable font has a wght axis. Static files have named weights. Keep OFL.txt and FONTLOG.md.'
+            : 'Clarity Cut derives from Orbitron and has been renamed under SIL OFL 1.1. The variable font has a wght axis. Static files have named weights. Keep OFL.txt and FONTLOG.md. ' +
+              clarityCutRequest
           : path.endsWith('.svg')
             ? 'Original Clarity artwork from the Project Images folder.'
             : path === 'brand/colours.json'
@@ -686,7 +691,9 @@ const lines = file.descriptions[perk.description].en;`;
         rendererApi.map(([fn, ...rest]) => ['`' + fn + '`', ...rest]),
       ) +
       `\n\n[Renderer source](${rendererUrl}) · [Stylesheet](clarity-tooltip.css) · [Decoder](decode-v2.mjs) · [MIT licence](LICENSE)`,
-    kit: '[Partner kit ZIP](partner-kit.zip) · [Contents](kit/contents.json) · [Asset sources and licence notes](kit/usage.json)',
+    kit:
+      '[Partner kit ZIP](partner-kit.zip) · [Contents](kit/contents.json) · [Asset sources and licence notes](kit/usage.json)\n\n' +
+      clarityCutRequest,
   };
   const markdown =
     '# ' +

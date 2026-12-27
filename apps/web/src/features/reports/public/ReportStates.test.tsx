@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
+import type { User } from '../../../services/api';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -98,9 +99,9 @@ function stubFetch(
   return fetch;
 }
 
-async function renderForm(entry: string) {
+async function renderForm(entry: string, user: User | null = null) {
   const { useAuthStore } = await import('../../../stores/auth');
-  useAuthStore.setState({ user: null, loading: false });
+  useAuthStore.setState({ user, loading: false });
   const { ReportForm } = await import('./ReportForm');
   const router = createMemoryRouter(
     [
@@ -117,8 +118,8 @@ async function renderForm(entry: string) {
 
 const draftOf = () => JSON.parse(sessionStorage.getItem('clarity-report-draft:100') ?? 'null');
 
-async function typeInto(field: HTMLTextAreaElement, text: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+async function typeInto(field: HTMLTextAreaElement | HTMLInputElement, text: string) {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!;
   await act(async () => {
     setter.call(field, text);
     field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -266,6 +267,44 @@ describe('report form states', () => {
     expect(reads()).toBe(1);
     expect(tooltipShown()).toBe(true);
     expect(draftOf().notes).toHaveLength(1);
+  });
+
+  it('signs in from the form and still has everything the reporter wrote afterwards', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://worker.example');
+    mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
+    stubFetch(() => json({}));
+    const field = (selector: string) =>
+      host.querySelector<HTMLTextAreaElement | HTMLInputElement>(selector)!;
+    const signIn = () =>
+      [...host.querySelectorAll('button')].find((button) => button.textContent === 'Sign in');
+    const written = {
+      '[id^="note-"] textarea': 'It is 20 now.',
+      'textarea[id$="-overall"]': 'Checked in the Tower.',
+      'input[id$="-link-0"]': 'https://youtu.be/abc',
+      'input[id$="-source"]': 'https://example.com/patch',
+    };
+    await renderForm('/report/100?lang=en');
+    await markFirstLine();
+    for (const [selector, text] of Object.entries(written)) await typeInto(field(selector), text);
+    await act(async () => signIn()!.click());
+    const link = () => document.querySelector<HTMLAnchorElement>('[role="dialog"] a[data-primary]');
+    await until(() => link() !== null, 'the account sheet');
+    expect(link()!.href).toContain('https://worker.example/auth/login');
+    // Everything but the navigation itself, which jsdom does not have.
+    document.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    await act(async () => link()!.click());
+    expect(sessionStorage.getItem('clarity-editor-return-path')).toBe('/report/100?lang=en');
+
+    // Back from GitHub: a new page load in the same tab, now signed in.
+    act(() => root.unmount());
+    vi.resetModules();
+    root = createRoot(host);
+    await renderForm('/report/100?lang=en', { id: 1, login: 'reporter', role: null } as User);
+    for (const [selector, text] of Object.entries(written))
+      expect(field(selector).value).toBe(text);
+    expect(draftOf().notes[0].mark).toEqual({ start: 0, end: 16 });
+    expect(host.textContent).toContain('Sending as reporter.');
+    expect(signIn()).toBeUndefined();
   });
 
   it('offers only published languages and sends an ordinary English report from an unavailable locale URL', async () => {
