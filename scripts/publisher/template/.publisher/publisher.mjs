@@ -22895,6 +22895,75 @@ var init_braces = __esm({
   }
 });
 
+// packages/core/src/translationAge.ts
+function firstEnglishChange(english, source2) {
+  if (!english?.updatedAt || !source2) return void 0;
+  const made = Date.parse(source2);
+  const current2 = Date.parse(english.updatedAt);
+  if (made === current2) return void 0;
+  const all = revisionsOf(english);
+  const known = new Map(all.map(({ revision: revision2, until: until2 }) => [revision2, until2]));
+  const until = known.get(made) ?? (made + 1 === current2 ? void 0 : known.get(made + 1));
+  if (until !== void 0) return until;
+  if (made > current2) return void 0;
+  if (made + 1 === current2) return liveFrom(all[all.length - 1], all);
+  const later = all.filter(({ revision: revision2 }) => revision2 > made && !known.has(revision2 + 1)).map((revision2) => liveFrom(revision2, all));
+  return later.length ? Math.min(...later) : void 0;
+}
+function translationUsableUntil(english, source2) {
+  const first = firstEnglishChange(english, source2);
+  return first === void 0 ? void 0 : first + translationMaxAge;
+}
+function translationTooOld(english, source2, at) {
+  const until = translationUsableUntil(english, source2);
+  return until !== void 0 && at > until;
+}
+function replacedEnglish(before, after, at) {
+  if (!before?.updatedAt || !after) return before?.replaced;
+  if (before.updatedAt === after.updatedAt) return before.replaced;
+  const entries = Object.entries({
+    ...before.replaced,
+    [before.updatedAt]: new Date(at).toISOString()
+  }).filter(([revision2]) => revision2 !== after.updatedAt);
+  const old = entries.map(([, date5]) => Date.parse(date5)).filter((date5) => at > date5 + translationMaxAge);
+  const kept = entries.filter(([, date5]) => Date.parse(date5) >= Math.max(...old));
+  return kept.length ? Object.fromEntries(kept) : void 0;
+}
+function withMark(text) {
+  const { en } = text;
+  if (!en?.updatedAt) return en;
+  const mark = new Date(Date.parse(en.updatedAt) - 1).toISOString();
+  if (en.replaced?.[mark] || !Object.values(text).some((entry) => entry?.sourceUpdatedAt === mark))
+    return en;
+  const all = revisionsOf(en);
+  const from = new Date(liveFrom(all[all.length - 1], all)).toISOString();
+  return { ...en, replaced: { ...en.replaced, [mark]: from } };
+}
+function withReplacedEnglish(before, after, at) {
+  const { en } = after.text;
+  const stored = before?.text.en;
+  if (!en || at === void 0 && !en.replaced && !stored?.replaced) return after;
+  const entry = { ...en };
+  delete entry.replaced;
+  const replaced = at === void 0 ? stored?.replaced : replacedEnglish(before ? withMark(before.text) : void 0, en, at);
+  return { ...after, text: { ...after.text, en: { ...entry, ...replaced && { replaced } } } };
+}
+var translationMaxAge, revisionsOf, liveFrom;
+var init_translationAge = __esm({
+  "packages/core/src/translationAge.ts"() {
+    "use strict";
+    translationMaxAge = 90 * 24 * 60 * 60 * 1e3;
+    revisionsOf = (english) => [
+      ...Object.entries(english.replaced ?? {}).map(([revision2, at]) => ({
+        revision: Date.parse(revision2),
+        until: Date.parse(at)
+      })),
+      { revision: Date.parse(english.updatedAt ?? ""), until: Infinity }
+    ];
+    liveFrom = ({ revision: revision2, until }, all) => Math.max(revision2, ...all.map((other) => other.until).filter((at) => at < until));
+  }
+});
+
 // packages/core/src/validation/numbers.ts
 function gluedNumberIssues(text) {
   if (!text.includes("#") && !text.includes("${")) return [];
@@ -23331,6 +23400,158 @@ var init_copyTime = __esm({
   }
 });
 
+// packages/core/src/removedLines.ts
+function definesLine(document, line) {
+  const text = document?.text.en?.text.replace(/\r/g, "") ?? "";
+  const names = line.kind === "variables" ? extractVariables(text) : line.kind === "titles" ? extractBlocks(text, "title") : exportsOf(text);
+  return Object.hasOwn(names, line.name);
+}
+function withoutExport(text, name2) {
+  let result = "";
+  let at = 0;
+  for (const { from, to } of markupBlocks(text, exportOpen)) {
+    const block = text.slice(from, to);
+    if (exportName(block) !== name2) continue;
+    result += text.slice(at, from);
+    if (!block.startsWith("export hidden ")) {
+      const words = block.split("\n").slice(1, -1).join("\n");
+      result += words && text[to] === "\n" ? `${words}
+` : words;
+    }
+    at = text[to] === "\n" ? to + 1 : to;
+  }
+  return at ? (result + text.slice(at)).trimEnd() : text;
+}
+function withRemovedLines(tooltip, lines2) {
+  const own2 = lines2.filter((line) => line.kind === "tooltip" && line.hash === tooltip.hash);
+  if (!own2.length) return tooltip;
+  const text = { ...tooltip.text };
+  for (const [key, cell] of Object.entries(text)) {
+    const lang = key;
+    if (lang === "en") continue;
+    let body2 = cell.text.replace(/\r/g, "");
+    for (const { name: name2, kept } of own2) {
+      const declared = Object.hasOwn(exportsOf(body2), name2);
+      if (kept[lang] === void 0) {
+        if (declared) body2 = withoutExport(body2, name2);
+      } else if (!declared) body2 = `${body2}
+export hidden ${name2} (
+${kept[lang]}
+)`;
+    }
+    text[lang] = { ...cell, text: body2 };
+  }
+  return { ...tooltip, text };
+}
+function withKeptDefinitions(definitions, lines2) {
+  const shared = lines2.filter((line) => line.kind !== "tooltip");
+  if (!shared.length) return definitions;
+  const result = {
+    exports: Object.assign(/* @__PURE__ */ Object.create(null), definitions.exports),
+    variables: Object.assign(/* @__PURE__ */ Object.create(null), definitions.variables),
+    titles: Object.assign(/* @__PURE__ */ Object.create(null), definitions.titles)
+  };
+  for (const line of shared) {
+    const own2 = result[line.kind][line.name];
+    result[line.kind][line.name] = {
+      ...Object.fromEntries(Object.entries(line.kept).map(([lang, body2]) => [lang, { body: body2 }])),
+      // Only one language loses its text: English and the others stay as they are.
+      ...own2?.en && own2
+    };
+  }
+  return result;
+}
+var removedLinesPath, removedLineSchema, removedLinesSchema, lineKey, linePast, exportOpen, exportName, exportsOf, lineSource, returnedNames;
+var init_removedLines = __esm({
+  "packages/core/src/removedLines.ts"() {
+    "use strict";
+    init_zod();
+    init_languages();
+    init_legacy();
+    init_schemas3();
+    init_model();
+    init_syntax();
+    init_translationAge();
+    removedLinesPath = "live/removed-lines.json";
+    removedLineSchema = external_exports.union([
+      external_exports.object({
+        kind: globalKindSchema,
+        id: globalIdSchema,
+        name: external_exports.string(),
+        removedAt: timestampSchema,
+        kept: external_exports.partialRecord(langSchema, external_exports.string())
+      }).strict(),
+      external_exports.object({
+        kind: external_exports.literal("tooltip"),
+        hash: hashSchema,
+        name: external_exports.string(),
+        removedAt: timestampSchema,
+        kept: external_exports.partialRecord(langSchema, external_exports.string())
+      }).strict()
+    ]);
+    removedLinesSchema = external_exports.object({
+      version: external_exports.literal(1),
+      destination: external_exports.string(),
+      lines: external_exports.array(removedLineSchema)
+    }).strict();
+    lineKey = (line) => line.kind === "tooltip" ? `${line.hash}/${line.name}` : line.id;
+    linePast = (line, at) => at > Date.parse(line.removedAt) + translationMaxAge;
+    exportOpen = /^export [A-z0-9 ]+ \(/gm;
+    exportName = (block) => block.slice(0, block.indexOf("(")).replace(/export|hidden/gi, "").trim();
+    exportsOf = (text) => text?.includes("export ") ? extractBlocks(text.replace(/\r/g, ""), "export") : {};
+    lineSource = (line) => line.kind === "tooltip" ? line.hash : globalAggregateHash(line.kind);
+    returnedNames = (lines2, entries) => lines2.flatMap((line) => {
+      if (line.kind === "tooltip") return [];
+      const entry = entries.find(({ id }) => id === line.id);
+      return entry && !entry.tombstone && entry.definitions.en && entry.name !== line.name ? [{ kind: line.kind, from: line.name, to: entry.name }] : [];
+    });
+  }
+});
+
+// packages/core/src/languageLines.ts
+function named(texts, lang) {
+  const text = texts?.[lang]?.text;
+  const plain = new Set(Object.keys(exportsOf(text?.replace(/\r/g, ""))));
+  const stored = text?.includes("\r") ? new Set(Object.keys(extractBlocks(text, "export"))) : plain;
+  return {
+    /** In either reading. */
+    any: /* @__PURE__ */ new Set([...plain, ...stored]),
+    /** In both. */
+    all: new Set([...plain].filter((name2) => stored.has(name2)))
+  };
+}
+function languageLineIssues(before, after) {
+  const english = named(after, "en");
+  return languages2.flatMap((lang) => {
+    const text = after[lang]?.text;
+    if (lang === "en" || !text?.trim() || text === before?.[lang]?.text) return [];
+    const old = named(before, lang);
+    const now = named(after, lang);
+    return [
+      ...[...now.any].filter((name2) => !old.any.has(name2) && !english.any.has(name2)).map((name2) => ({ lang, name: name2, change: "added" })),
+      ...[...old.all].filter((name2) => !now.all.has(name2) && english.any.has(name2)).map((name2) => ({ lang, name: name2, change: "dropped" }))
+    ];
+  });
+}
+var combinedLineIssues, languageLineMessage, globalNeedsEnglish, globalKeepsTranslation;
+var init_languageLines = __esm({
+  "packages/core/src/languageLines.ts"() {
+    "use strict";
+    init_languages();
+    init_syntax();
+    init_removedLines();
+    combinedLineIssues = (current2, batch, after) => {
+      const { base, proposed } = batch;
+      const fromBatch = (lang) => after[lang]?.text === proposed.text[lang]?.text;
+      const ownPair = fromBatch("en") && base?.text.en?.text !== proposed.text.en?.text;
+      return languageLineIssues(current2, after).filter(({ lang }) => !(ownPair && fromBatch(lang)));
+    };
+    languageLineMessage = ({ name: name2, change }) => change === "added" ? `English has no exported line ${name2}, and only English can add or rename one. Use the name that English has, or remove the export.` : `English still has the exported line ${name2}. Keep "export ${name2}" in the translation, and translate only its text.`;
+    globalNeedsEnglish = (name2) => `${name2}: a global is created in English. Write the English text first`;
+    globalKeepsTranslation = (name2, lang) => `${name2}: only English can remove a global. Keep a text for ${lang}`;
+  }
+});
+
 // packages/core/src/numbers/carry.ts
 function changedNumberSlots(before, after) {
   const alignment = alignSlots(before, after);
@@ -23692,12 +23913,20 @@ function activate({ base, current: current2, proposed }) {
     changed: changed2
   };
 }
-function resolveActivation({
-  base,
-  current: current2,
-  proposed,
-  choices
-}) {
+function resolveActivation(input2) {
+  const result = resolveFields(input2);
+  if (!result.ok || !result.tooltip || !input2.current) return result;
+  const { current: current2, proposed } = input2;
+  const issues = combinedLineIssues(current2.text, input2, result.tooltip.text);
+  if (!issues.length) return result;
+  const { lang, name: name2, change } = issues[0];
+  return {
+    ok: false,
+    missing: [...new Set(issues.map((issue2) => `text.${issue2.lang}`))],
+    reason: `Tooltip ${proposed.hash} (${lang}): the batch translation ` + (change === "added" ? `has the exported line ${name2}, which this English does not have` : `leaves out the exported line ${name2}, which this English has`) + ". Keep the current translation, or choose the other English text"
+  };
+}
+function resolveFields({ base, current: current2, proposed, choices }) {
   const changed2 = changedFields(base, proposed);
   const allowed2 = /* @__PURE__ */ new Set([...changed2, existsField]);
   const unknown2 = Object.keys(choices).filter((field) => !allowed2.has(field));
@@ -23740,7 +23969,7 @@ function upcomingOf(member, current2) {
       choices[field] = "upcoming";
   try {
     for (let pass = 0; pass < 2; pass++) {
-      const resolved = resolveActivation({ ...input2, choices });
+      const resolved = resolveFields({ ...input2, choices });
       if (resolved.ok)
         return { tooltip: resolved.tooltip ?? member.proposed, stale: result.fields };
       for (const field of resolved.missing) choices[field] = "upcoming";
@@ -23756,6 +23985,7 @@ var init_activate = __esm({
     init_languages();
     init_copyTime();
     init_braces();
+    init_languageLines();
     init_merge3();
     init_map();
     init_contentHash();
@@ -24931,9 +25161,9 @@ var LocalRepository = class {
       const header = end < 0 ? "" : output2.toString("latin1", at, end);
       at = end + 1;
       if (header === `${oid5} missing`) continue;
-      const [, named, type, size] = /^([0-9a-f]{40}) ([a-z]+) (\d+)$/.exec(header) ?? [];
+      const [, named2, type, size] = /^([0-9a-f]{40}) ([a-z]+) (\d+)$/.exec(header) ?? [];
       const stop = at + Number(size);
-      if (named !== oid5 || output2[stop] !== 10) throw new Error("Unexpected Git batch output");
+      if (named2 !== oid5 || output2[stop] !== 10) throw new Error("Unexpected Git batch output");
       if (type === "blob") read.set(oid5, output2.toString("utf8", at, stop));
       at = stop + 1;
     }
@@ -25547,71 +25777,7 @@ init_languages();
 
 // packages/core/src/englishFallback.ts
 init_map();
-
-// packages/core/src/translationAge.ts
-var translationMaxAge = 90 * 24 * 60 * 60 * 1e3;
-var revisionsOf = (english) => [
-  ...Object.entries(english.replaced ?? {}).map(([revision2, at]) => ({
-    revision: Date.parse(revision2),
-    until: Date.parse(at)
-  })),
-  { revision: Date.parse(english.updatedAt ?? ""), until: Infinity }
-];
-var liveFrom = ({ revision: revision2, until }, all) => Math.max(revision2, ...all.map((other) => other.until).filter((at) => at < until));
-function firstEnglishChange(english, source2) {
-  if (!english?.updatedAt || !source2) return void 0;
-  const made = Date.parse(source2);
-  const current2 = Date.parse(english.updatedAt);
-  if (made === current2) return void 0;
-  const all = revisionsOf(english);
-  const known = new Map(all.map(({ revision: revision2, until: until2 }) => [revision2, until2]));
-  const until = known.get(made) ?? (made + 1 === current2 ? void 0 : known.get(made + 1));
-  if (until !== void 0) return until;
-  if (made > current2) return void 0;
-  if (made + 1 === current2) return liveFrom(all[all.length - 1], all);
-  const later = all.filter(({ revision: revision2 }) => revision2 > made && !known.has(revision2 + 1)).map((revision2) => liveFrom(revision2, all));
-  return later.length ? Math.min(...later) : void 0;
-}
-function translationUsableUntil(english, source2) {
-  const first = firstEnglishChange(english, source2);
-  return first === void 0 ? void 0 : first + translationMaxAge;
-}
-function translationTooOld(english, source2, at) {
-  const until = translationUsableUntil(english, source2);
-  return until !== void 0 && at > until;
-}
-function replacedEnglish(before, after, at) {
-  if (!before?.updatedAt || !after) return before?.replaced;
-  if (before.updatedAt === after.updatedAt) return before.replaced;
-  const entries = Object.entries({
-    ...before.replaced,
-    [before.updatedAt]: new Date(at).toISOString()
-  }).filter(([revision2]) => revision2 !== after.updatedAt);
-  const old = entries.map(([, date5]) => Date.parse(date5)).filter((date5) => at > date5 + translationMaxAge);
-  const kept = entries.filter(([, date5]) => Date.parse(date5) >= Math.max(...old));
-  return kept.length ? Object.fromEntries(kept) : void 0;
-}
-function withMark(text) {
-  const { en } = text;
-  if (!en?.updatedAt) return en;
-  const mark = new Date(Date.parse(en.updatedAt) - 1).toISOString();
-  if (en.replaced?.[mark] || !Object.values(text).some((entry) => entry?.sourceUpdatedAt === mark))
-    return en;
-  const all = revisionsOf(en);
-  const from = new Date(liveFrom(all[all.length - 1], all)).toISOString();
-  return { ...en, replaced: { ...en.replaced, [mark]: from } };
-}
-function withReplacedEnglish(before, after, at) {
-  const { en } = after.text;
-  const stored = before?.text.en;
-  if (!en || at === void 0 && !en.replaced && !stored?.replaced) return after;
-  const entry = { ...en };
-  delete entry.replaced;
-  const replaced = at === void 0 ? stored?.replaced : replacedEnglish(before ? withMark(before.text) : void 0, en, at);
-  return { ...after, text: { ...after.text, en: { ...entry, ...replaced && { replaced } } } };
-}
-
-// packages/core/src/englishFallback.ts
+init_translationAge();
 function usesEnglishFallback(tooltip, language, at) {
   const english = tooltip.text.en;
   const translation = tooltip.text[language];
@@ -27406,6 +27572,7 @@ ${local.secondary}`, lang, visited) : void 0);
 }
 
 // packages/core/src/exportLegacy.ts
+init_translationAge();
 function exportFacts(facts) {
   if (!facts) return {};
   return {
@@ -28207,6 +28374,9 @@ function migrateLegacy(intermediate) {
   });
 }
 
+// packages/core/src/index.ts
+init_translationAge();
+
 // packages/core/src/publisherVersion.ts
 var publisherVersion1Capabilities = [
   "elementTags",
@@ -28901,10 +29071,25 @@ init_languages();
 init_braces();
 init_syntax();
 init_schemas3();
+
+// packages/core/src/translationRevision.ts
+init_zod();
+init_languages();
+init_schemas3();
+var translationRevisionsSchema = external_exports.partialRecord(
+  langSchema.exclude(["en"]),
+  external_exports.object({
+    commit: external_exports.string().regex(/^[0-9a-f]{40}$/),
+    sourceUpdatedAt: timestampSchema,
+    restore: external_exports.literal(true).optional()
+  }).strict()
+);
+
+// packages/core/src/globals/document.ts
 init_model();
 var globalDocumentCategory = "globals";
 function globalDocument(record3) {
-  const named = { name: record3.name, categoryId: globalDocumentCategory };
+  const named2 = { name: record3.name, categoryId: globalDocumentCategory };
   const text = {};
   for (const [lang, definition] of Object.entries(record3.definitions))
     text[lang] = {
@@ -28915,7 +29100,7 @@ function globalDocument(record3) {
     };
   const document = {
     hash: globalAggregateHash(record3.kind),
-    custom: named,
+    custom: named2,
     associated: [],
     text
   };
@@ -28927,7 +29112,12 @@ function removedGlobalDocument(document, removedAt) {
     archive: { removedAt, lastSeen: { ...document.custom, manifestVersion: "" } }
   };
 }
-var globalChangeSchema = external_exports.object({ id: globalIdSchema, base: tooltipSchema.nullable(), next: tooltipSchema }).strict().refine(
+var globalChangeSchema = external_exports.object({
+  id: globalIdSchema,
+  base: tooltipSchema.nullable(),
+  next: tooltipSchema,
+  translationRevisions: translationRevisionsSchema.optional()
+}).strict().refine(
   ({ base, next }) => [1, 2, 3].includes(next.hash) && !!next.custom?.name && (!base || base.hash === next.hash && !!base.custom?.name && !base.archive),
   { message: "Invalid global change" }
 );
@@ -28982,13 +29172,13 @@ function globalLibraries(tooltips, changes) {
     const taken = entries.some(
       (item) => item !== entry && item.kind === kind2 && !item.tombstone && item.name === name2
     );
-    const named = !taken && !(entry?.name === name2 ? void 0 : globalNameIssue(kind2, name2));
+    const named2 = !taken && !(entry?.name === name2 ? void 0 : globalNameIssue(kind2, name2));
     if (!entry) {
-      if (!named) continue;
+      if (!named2) continue;
       entry = { version: 1, id: newId(), kind: kind2, name: name2, revision: "draft", definitions: {}, nameHistory: [] };
       entries.push(entry);
     }
-    if (named && entry.name !== name2) {
+    if (named2 && entry.name !== name2) {
       renames.push({ kind: kind2, from: entry.name, to: name2 });
       entry.name = name2;
     }
@@ -29116,109 +29306,7 @@ init_prepare();
 // packages/core/src/lineReaders.ts
 init_languages();
 init_prepare();
-
-// packages/core/src/removedLines.ts
-init_zod();
-init_languages();
-init_legacy();
-init_schemas3();
-init_model();
-init_syntax();
-var removedLinesPath = "live/removed-lines.json";
-var removedLineSchema = external_exports.union([
-  external_exports.object({
-    kind: globalKindSchema,
-    id: globalIdSchema,
-    name: external_exports.string(),
-    removedAt: timestampSchema,
-    kept: external_exports.partialRecord(langSchema, external_exports.string())
-  }).strict(),
-  external_exports.object({
-    kind: external_exports.literal("tooltip"),
-    hash: hashSchema,
-    name: external_exports.string(),
-    removedAt: timestampSchema,
-    kept: external_exports.partialRecord(langSchema, external_exports.string())
-  }).strict()
-]);
-var removedLinesSchema = external_exports.object({
-  version: external_exports.literal(1),
-  destination: external_exports.string(),
-  lines: external_exports.array(removedLineSchema)
-}).strict();
-var lineKey = (line) => line.kind === "tooltip" ? `${line.hash}/${line.name}` : line.id;
-var linePast = (line, at) => at > Date.parse(line.removedAt) + translationMaxAge;
-var exportOpen = /^export [A-z0-9 ]+ \(/gm;
-var exportName = (block) => block.slice(0, block.indexOf("(")).replace(/export|hidden/gi, "").trim();
-var exportsOf = (text) => text?.includes("export ") ? extractBlocks(text.replace(/\r/g, ""), "export") : {};
-var lineSource = (line) => line.kind === "tooltip" ? line.hash : globalAggregateHash(line.kind);
-function definesLine(document, line) {
-  const text = document?.text.en?.text.replace(/\r/g, "") ?? "";
-  const names = line.kind === "variables" ? extractVariables(text) : line.kind === "titles" ? extractBlocks(text, "title") : exportsOf(text);
-  return Object.hasOwn(names, line.name);
-}
-function withoutExport(text, name2) {
-  let result = "";
-  let at = 0;
-  for (const { from, to } of markupBlocks(text, exportOpen)) {
-    const block = text.slice(from, to);
-    if (exportName(block) !== name2) continue;
-    result += text.slice(at, from);
-    if (!block.startsWith("export hidden ")) {
-      const words = block.split("\n").slice(1, -1).join("\n");
-      result += words && text[to] === "\n" ? `${words}
-` : words;
-    }
-    at = text[to] === "\n" ? to + 1 : to;
-  }
-  return at ? (result + text.slice(at)).trimEnd() : text;
-}
-function withRemovedLines(tooltip, lines2) {
-  const own2 = lines2.filter((line) => line.kind === "tooltip" && line.hash === tooltip.hash);
-  if (!own2.length) return tooltip;
-  const text = { ...tooltip.text };
-  for (const [key, cell] of Object.entries(text)) {
-    const lang = key;
-    if (lang === "en") continue;
-    let body2 = cell.text.replace(/\r/g, "");
-    for (const { name: name2, kept } of own2) {
-      const declared = Object.hasOwn(exportsOf(body2), name2);
-      if (kept[lang] === void 0) {
-        if (declared) body2 = withoutExport(body2, name2);
-      } else if (!declared) body2 = `${body2}
-export hidden ${name2} (
-${kept[lang]}
-)`;
-    }
-    text[lang] = { ...cell, text: body2 };
-  }
-  return { ...tooltip, text };
-}
-var returnedNames = (lines2, entries) => lines2.flatMap((line) => {
-  if (line.kind === "tooltip") return [];
-  const entry = entries.find(({ id }) => id === line.id);
-  return entry && !entry.tombstone && entry.definitions.en && entry.name !== line.name ? [{ kind: line.kind, from: line.name, to: entry.name }] : [];
-});
-function withKeptDefinitions(definitions, lines2) {
-  const shared = lines2.filter((line) => line.kind !== "tooltip");
-  if (!shared.length) return definitions;
-  const result = {
-    exports: Object.assign(/* @__PURE__ */ Object.create(null), definitions.exports),
-    variables: Object.assign(/* @__PURE__ */ Object.create(null), definitions.variables),
-    titles: Object.assign(/* @__PURE__ */ Object.create(null), definitions.titles)
-  };
-  for (const line of shared) {
-    const own2 = result[line.kind][line.name];
-    result[line.kind][line.name] = {
-      ...Object.fromEntries(Object.entries(line.kept).map(([lang, body2]) => [lang, { body: body2 }])),
-      // Only one language loses its text: English and the others stay as they are.
-      ...own2?.en && own2
-    };
-  }
-  return result;
-}
-
-// packages/core/src/lineReaders.ts
+init_removedLines();
 function reader(view, lines2, lang) {
   const kinds = {
     exports: { ...view.definitions.exports },
@@ -29354,6 +29442,8 @@ function newLineUses({ hash: hash2, before, after }, lines2, canonical) {
 }
 
 // packages/core/src/globals/translationAge.ts
+init_removedLines();
+init_translationAge();
 function definitionsAt(definitions, expired, only) {
   return Object.fromEntries(
     Object.entries(definitions).map(([kind2, entries]) => [
@@ -29523,6 +29613,8 @@ function withTranslationAge(options, {
 }
 
 // packages/core/src/index.ts
+init_removedLines();
+init_languageLines();
 init_inPlaceReview();
 
 // packages/core/src/globalsRelease/model.ts
@@ -29555,6 +29647,7 @@ var emptyGitTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 // packages/core/src/status/index.ts
 init_aliases();
 init_categoryKeys();
+init_translationAge();
 init_languages();
 init_map();
 function isTranslatable(tooltip, aliases = {}) {
@@ -35243,12 +35336,21 @@ function sourceIdentity(entry) {
     )
   };
 }
+function confirmedLanguages(published, saved) {
+  if (!published || published.tombstone || saved.tombstone) return [];
+  return languages2.filter((lang) => {
+    const before = published.definitions[lang];
+    const after = saved.definitions[lang];
+    return lang !== "en" && !!before?.sourceUpdatedAt && !!after?.sourceUpdatedAt && before.body === after.body && Date.parse(before.sourceUpdatedAt) < Date.parse(after.sourceUpdatedAt);
+  });
+}
 function pendingEntries(published, saved) {
   const renames = renamesOf(published, saved.entries);
   const normalized = rewriteEntries(published.entries, renames);
   return saved.entries.filter((entry) => {
     const old = published.entries.find(({ id }) => id === entry.id);
     if (old && old.name !== entry.name && !old.tombstone && !entry.tombstone) return true;
+    if (confirmedLanguages(normalized.find(({ id }) => id === entry.id), entry).length) return true;
     return stableStringify(sourceIdentity(normalized.find(({ id }) => id === entry.id))) !== stableStringify(sourceIdentity(entry));
   });
 }
@@ -36074,9 +36176,9 @@ function inPlacePublishError(error62, pub, tree, live, plan) {
       `${globalName} was removed in English. Remove it from the text.`
     );
   const { published, saved } = inPlaceStores(pub, tree);
-  const named = saved.entries.filter((entry2) => entry2.kind === kind2 && entry2.name === globalName);
-  const entry = named.find(({ tombstone }) => !tombstone);
-  if (!entry && named.length)
+  const named2 = saved.entries.filter((entry2) => entry2.kind === kind2 && entry2.name === globalName);
+  const entry = named2.find(({ tombstone }) => !tombstone);
+  if (!entry && named2.length)
     return String(error62).replace(
       dependency.message,
       `${globalName} was removed in English. Remove it from the text.`
@@ -36210,6 +36312,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
     } catch (error62) {
       refusal2 = refusalMessage(error62);
     }
+    const confirmed = confirmedLanguages(previous, entry);
     const cell = (value2, lang) => value2?.tombstone ? null : value2?.definitions[lang]?.body ?? null;
     return {
       id: entry.id,
@@ -36227,7 +36330,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
           const beforeAvailable = !!previous && !previous.tombstone && // What is out keeps a translation of any age.
           (scope ? before !== null : usable(previous, lang));
           const afterAvailable = !entry.tombstone && usable(entry, lang);
-          return before !== after || beforeAvailable !== afterAvailable || previous?.name !== entry.name && (before !== null || after !== null) ? [
+          return before !== after || confirmed.includes(lang) || beforeAvailable !== afterAvailable || previous?.name !== entry.name && (before !== null || after !== null) ? [
             [
               lang,
               {
@@ -36333,6 +36436,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
 init_syntax();
 init_braces();
 init_languages();
+init_removedLines();
 init_schemas3();
 init_contentHash();
 init_aliases();
@@ -36407,7 +36511,9 @@ var publicGlobalSync = (sync) => ({
 // apps/worker/src/globals/plan.ts
 init_merge3();
 init_model();
+init_languageLines();
 init_braces();
+init_translationAge();
 init_aliases();
 init_languages();
 
@@ -36485,6 +36591,15 @@ function checkEdit(access, base, next, inherited, aliases) {
     if (issue2)
       throw new HttpError(422, "Tooltip " + next.hash + " (" + language + "): " + issue2.message);
   }
+}
+function checkLanguageLines(before, after, batch) {
+  const [issue2] = batch ? combinedLineIssues(before?.text, batch, after.text) : languageLineIssues(before?.text, after.text);
+  if (issue2)
+    throw new HttpError(
+      422,
+      `Tooltip ${after.hash} (${issue2.lang}): ${languageLineMessage(issue2)}`,
+      { hash: after.hash }
+    );
 }
 function checkEnglishRevision(access, head, next, noTranslationImpact, now = Date.now()) {
   const before = head?.text.en;
@@ -36590,7 +36705,7 @@ var sameContent = (a, b) => a.custom?.name === b.custom?.name && !a.archive === 
 function refuse(issue2) {
   if (issue2) throw new HttpError(422, issue2);
 }
-function authorize(access, { base, next }) {
+function authorize(access, { base, next, translationRevisions }) {
   const allowed2 = (roles) => {
     if (!roles.includes(access.role)) throw new HttpError(403, "Permission denied");
   };
@@ -36600,6 +36715,35 @@ function authorize(access, { base, next }) {
   for (const lang of languages2)
     if (textOf(base, lang) !== textOf(next, lang) && !canEditLanguage(access, lang))
       throw new HttpError(403, "Permission denied");
+  for (const lang of confirmedLanguages2(translationRevisions))
+    if (!canEditLanguage(access, lang))
+      throw new HttpError(403, "You may confirm only languages you can edit");
+}
+var confirmedLanguages2 = (revisions) => languages2.filter((lang) => lang !== "en" && revisions?.[lang]);
+function confirmTranslation({ base, translationRevisions }, stored, merged, lang, stamp2) {
+  const proof = translationRevisions[lang];
+  const { [lang]: definition, en: english } = stored.definitions;
+  const marked2 = `${stored.name} (${lang})`;
+  if (proof.restore || !base)
+    throw new HttpError(422, `${marked2}: invalid translation revision`);
+  if (!english || Date.parse(proof.sourceUpdatedAt) !== Date.parse(english.updatedAt))
+    throw new HttpError(
+      422,
+      `${marked2}: English changed after you opened it. Compare the translation with the new English, then mark it again`
+    );
+  if (!definition || definition.body !== textOf(base, lang) || definition.body !== textOf(merged, lang))
+    throw new HttpError(
+      422,
+      `${marked2}: the translation changed after you opened it. Check it again before you mark it as still correct`
+    );
+  if (!definition.sourceUpdatedAt || Date.parse(definition.sourceUpdatedAt) >= Date.parse(english.updatedAt))
+    return void 0;
+  return {
+    ...definition,
+    ...stamp2,
+    sourceRevision: english.revision,
+    sourceUpdatedAt: english.updatedAt
+  };
 }
 function planGlobalChange(change, stored, access, login, at, revision2, aliases, age) {
   const { id, base, next } = change;
@@ -36638,6 +36782,13 @@ function planGlobalChange(change, stored, access, login, at, revision2, aliases,
   const result = base && head ? merge3(base, head, next) : { ok: true, merged: next };
   if (!result.ok) return conflict(result.conflicts.map(({ field }) => field));
   const { merged } = result;
+  for (const lang of languages2) {
+    if (lang === "en") continue;
+    const had = textOf(head, lang) !== void 0;
+    const has = textOf(merged, lang) !== void 0;
+    if (had && !has) refuse(globalKeepsTranslation(name2, lang));
+    if (!had && has && textOf(merged, "en") === void 0) refuse(globalNeedsEnglish(name2));
+  }
   const entry = stored ? structuredClone(stored) : { version: 1, id, kind: kind2, name: name2, revision: revision2, definitions: {}, nameHistory: [] };
   const renamed = stored !== null && merged.custom.name !== stored.name;
   if (!stored || renamed) refuse(globalNameIssue(kind2, merged.custom.name));
@@ -36683,6 +36834,16 @@ function planGlobalChange(change, stored, access, login, at, revision2, aliases,
       // Real migration ancestry is kept; a new definition never gets any.
       ...provenance && { provenance }
     };
+  }
+  for (const lang of confirmedLanguages2(change.translationRevisions)) {
+    const confirmed = stored && confirmTranslation(change, stored, merged, lang, {
+      revision: revision2,
+      updatedAt: at,
+      updatedBy: login
+    });
+    if (!confirmed) continue;
+    entry.definitions[lang] = confirmed;
+    langs.push(lang);
   }
   const changed2 = !stored || renamed || langs.length > 0;
   if (changed2) entry.revision = revision2;
@@ -37086,10 +37247,10 @@ var GlobalsPublisher = class {
     const refuse2 = (global, message2) => new HttpError(422, message2, { global });
     const changed2 = plans.filter((plan) => plan.changed);
     const planned = new Map(changed2.map((plan) => [plan.entry.id, plan]));
-    const named = changed2.filter(
+    const named2 = changed2.filter(
       ({ before: before2, entry }) => !entry.tombstone && before2?.name !== entry.name
     );
-    const localNames = named.length ? this.localNames(tree, captured) : /* @__PURE__ */ new Set();
+    const localNames = named2.length ? this.localNames(tree, captured) : /* @__PURE__ */ new Set();
     const isPublished = new Set(
       captured.published.entries.flatMap(({ id, tombstone }) => tombstone ? [] : [id])
     );
@@ -37103,7 +37264,7 @@ var GlobalsPublisher = class {
         `${beyond.entry.name}: ${unpublishedGlobalLimit} new globals already wait to be published. Publish some in Review or remove some first.`
       );
     const taken = /* @__PURE__ */ new Set();
-    for (const { entry } of named) {
+    for (const { entry } of named2) {
       const key = `${entry.kind}:${entry.name}`;
       const holds = (other) => other.id !== entry.id && !other.tombstone && other.kind === entry.kind && other.name === entry.name;
       if (taken.has(key) || before.entries.some(holds))
@@ -37119,7 +37280,7 @@ var GlobalsPublisher = class {
           `${entry.name} is already defined inside a saved, published, or scheduled tooltip.`
         );
     }
-    const renames = named.flatMap(
+    const renames = named2.flatMap(
       ({ before: before2, entry }) => before2 ? [{ kind: entry.kind, from: before2.name, to: entry.name }] : []
     );
     const documents = this.documents(tree, "tooltips");
@@ -37498,6 +37659,10 @@ function validateBatchSave({
           };
       }
       checkTranslationStamps(seenText, proposed, newest);
+      checkLanguageLines(
+        seenText,
+        english ? withField(proposed, { ...proposed, text: { ...proposed.text, en: english } }, "text.en") : proposed
+      );
       const replaced = rebased ? replacedNumberFields(proposed, stored.proposed) : [];
       if (replaced.length) {
         conflicts.push({
@@ -37556,6 +37721,7 @@ function validateBatchSave({
       }
       checkEnglishRevision(access, current2, proposed, false, Date.parse(now));
       checkTranslationStamps(current2, proposed);
+      checkLanguageLines(current2, proposed);
       refuseUnlowerable(proposed, pin, "saved", current2);
       const member = batchMemberSchema.parse({
         hash: change.hash,
@@ -37647,7 +37813,8 @@ function refuseUses(after, uses, source2, globals2 = []) {
   for (const { line, lang } of uses) {
     const hash2 = lineSource(line);
     const created = globals2.some(
-      ({ next }) => next.hash === hash2 && !next.archive && !!next.text.en && next.custom?.name === line.name
+      // Only a name this save gives: the plan refuses a creation or a rename that is not one.
+      ({ base, next }) => next.hash === hash2 && !next.archive && !!next.text.en && next.custom?.name === line.name && base?.custom?.name !== line.name
     );
     if (created || definesLine(source2(hash2), line)) continue;
     throw new HttpError(
@@ -37688,19 +37855,6 @@ import { createHash as createHash5, createPublicKey, verify } from "node:crypto"
 
 // apps/worker/src/save.ts
 init_zod();
-
-// packages/core/src/translationRevision.ts
-init_zod();
-init_languages();
-init_schemas3();
-var translationRevisionsSchema = external_exports.partialRecord(
-  langSchema.exclude(["en"]),
-  external_exports.object({
-    commit: external_exports.string().regex(/^[0-9a-f]{40}$/),
-    sourceUpdatedAt: timestampSchema,
-    restore: external_exports.literal(true).optional()
-  }).strict()
-);
 
 // apps/worker/src/catalog.ts
 init_zod();
@@ -38038,6 +38192,7 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
         revisionHistory
       );
       checkTranslationStamps(head, merged, merged.text.en, revisions.verified);
+      checkLanguageLines(head, merged);
       if (change.translationRevisions && head && stableStringify(head) === stableStringify(merged)) {
         tooltips.push(merged);
         continue;
@@ -39409,10 +39564,10 @@ function changesDeparted(reader2, tree, document, moves, left) {
   return left.some(({ shown }) => shown !== document.hash) || left.length > 0 && changesPublished(reader2, tree, document, moves);
 }
 function departedMainMessage(main2, showing, facts, perks = {}) {
-  const named = (hash2) => `${facts[hash2]?.name ?? perks[hash2]?.name ?? "Tooltip"} (${hash2})`;
-  const names = (rows) => rows.map(({ hash: hash2 }) => named(hash2)).join(", ");
+  const named2 = (hash2) => `${facts[hash2]?.name ?? perks[hash2]?.name ?? "Tooltip"} (${hash2})`;
+  const names = (rows) => rows.map(({ hash: hash2 }) => named2(hash2)).join(", ");
   const replaced = showing.some((perk) => perk.shown !== main2);
-  const before = `before or together with ${replaced ? `${named(main2)}, which would replace it` : facts[main2] ? "the changed text" : "this removal"}`;
+  const before = `before or together with ${replaced ? `${named2(main2)}, which would replace it` : facts[main2] ? "the changed text" : "this removal"}`;
   const present = showing.filter(({ clearedBy }) => facts[clearedBy]);
   const lost = showing.filter(({ clearedBy }) => !facts[clearedBy]);
   const steps = [];
@@ -39422,7 +39577,7 @@ function departedMainMessage(main2, showing, facts, perks = {}) {
     const [which, it] = perks2.length === 1 ? ["that perk", "it"] : ["those perks", "them"];
     const perk = perks2.length < showing.length ? names(perks2) : which;
     const own2 = perks2.every(({ hash: hash2, clearedBy }) => hash2 === clearedBy);
-    const first = [...new Set(perks2.map(({ clearedBy }) => clearedBy))].map(named);
+    const first = [...new Set(perks2.map(({ clearedBy }) => clearedBy))].map(named2);
     const grouped = perks2.some(({ grouped: grouped2 }) => grouped2);
     const entry = own2 ? grouped ? it : perk : first.join(", ");
     const [them, removal] = first.length === 1 ? ["it", "its removal"] : ["them", "their removals"];
@@ -39438,7 +39593,7 @@ function departedMainMessage(main2, showing, facts, perks = {}) {
       `${names(lost)} ${are} no longer in the game: ${out}confirm ${them} in Archive${out ? "," : ""} and publish ${removal} ${before}.`
     );
   }
-  const shown = [...new Set(showing.map((perk) => perk.shown))].map(named).join(", ");
+  const shown = [...new Set(showing.map((perk) => perk.shown))].map(named2).join(", ");
   return `Apps still show the published text of ${shown} for ${names(showing)}, which no longer ${showing.length === 1 ? "belongs" : "belong"} with it. ${steps.join(" ")}`;
 }
 var clearedPointerMessage = (hash2) => `Apps show another entry's text for tooltip ${hash2}, so clearing its own text removes nothing. Reload the editor and review again.`;
