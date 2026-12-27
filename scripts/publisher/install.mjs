@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { load } from 'js-yaml';
 import { pinVersion } from '../../packages/core/src/publisherVersion.ts';
 import { maxBuffer } from './childProcess.mjs';
+import { completeFacts, installedFiles } from './installedConfig.ts';
 // --allow-capability-drop is the owner-approved undo to an older publisher; without it no lower
 // publisher version is installed.
 const dropFlag = '--allow-capability-drop';
@@ -131,24 +132,6 @@ if (typeof config.publishWritesEnabled !== 'boolean')
 if (config.publishWritesEnabled && baked !== 'true')
   throw new Error('publishWritesEnabled needs a build whose config/publisher.json is enabled');
 const writes = config.publishWritesEnabled;
-const plainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-// The bundle's Feedback item lists need the generator's items (with icons) and categories.json
-// at generatorSha.
-const feedbackInputs = (facts) =>
-  plainObject(facts) &&
-  facts.generatorSha === config.generatorSha &&
-  plainObject(facts.items) &&
-  Object.keys(facts.items).length > 0 &&
-  Object.values(facts.items).every((item) => plainObject(item) && typeof item.icon === 'string') &&
-  Array.isArray(facts.categories) &&
-  facts.categories.length > 0 &&
-  facts.categories.every(
-    (category) =>
-      plainObject(category) &&
-      typeof category.id === 'string' &&
-      category.id !== '' &&
-      (category.legacyType === undefined || typeof category.legacyType === 'string'),
-  );
 if (
   config.repo !== 'Database-Clarity/Live-Clarity-Database' ||
   config.dataBranch !== 'editor-data' ||
@@ -156,23 +139,14 @@ if (
   config.publisherSha !== pin.sourceSha ||
   !/^[a-f0-9]{40}$/.test(config.generatorSha) ||
   !/^[a-f0-9]{64}$/.test(config.keyFingerprint) ||
-  !Object.keys(config.facts ?? {}).length ||
-  !feedbackInputs(config.aliasFacts) ||
+  !completeFacts(config) ||
   new URL(config.keyEndpoint).protocol !== 'https:' ||
   JSON.stringify(config).includes('REPLACE') ||
   JSON.stringify(config).includes('PRIVATE KEY')
 )
   throw new Error('Complete verified public config required');
-// Compute the Git blob identity from the SAME canonical bytes written below. The
-// Worker observes it at the same head as this small installed-generator binding.
-const configBytes = Buffer.from(JSON.stringify(config, null, 2) + '\n', 'utf8');
 const blobOid = (bytes) =>
   createHash('sha1').update(`blob ${bytes.byteLength}\0`).update(bytes).digest('hex');
-const installed = {
-  version: 1,
-  configOid: blobOid(configBytes),
-  generatorSha: config.generatorSha,
-};
 if (mode !== '--verify')
   (mode === '--plan' ? console.error : console.log)(
     `Plan: retire bundle.yml and scripts/build-report-items.mjs, and install pipeline.yml, publisher-run.yml, and pinned .publisher in one commit. ${
@@ -187,8 +161,7 @@ const files = new Map();
 for (const file of readdirSync(join(template, '.publisher')))
   if (file !== 'config.example.json')
     files.set(`.publisher/${file}`, readFileSync(join(template, '.publisher', file)));
-files.set('.publisher/config.json', configBytes);
-files.set('.publisher/installed.json', Buffer.from(JSON.stringify(installed, null, 2) + '\n'));
+for (const [file, bytes] of Object.entries(installedFiles(config))) files.set(file, bytes);
 const downstream =
   plan === 'production'
     ? '\n' +

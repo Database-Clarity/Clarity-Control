@@ -69,12 +69,32 @@ it('gates both production jobs on a confirmed handoff and retains existing reusa
   expect(workflow).toContain("(inputs.publication == '' || needs.legacy.result == 'success')");
 });
 
+it('takes the newest item list before it publishes, and never fails the run over it', () => {
+  const workflow = readFileSync(
+    'scripts/publisher/template/.github/workflows/publisher-run.yml',
+    'utf8',
+  );
+  const { steps } = (
+    createRequire(import.meta.url)('js-yaml').load(workflow) as {
+      jobs: { pipeline: { steps: Record<string, unknown>[] } };
+    }
+  ).jobs.pipeline;
+  const step = steps.findIndex(({ name }) => name === 'Take the newest item list');
+  expect(steps[step]).toEqual({
+    name: 'Take the newest item list',
+    'timeout-minutes': 10,
+    'continue-on-error': true,
+    run: 'node .publisher/publisher.mjs --item-list .',
+  });
+  expect(steps[step + 1]!.id).toBe('publish');
+});
+
 it('ships the reviewed v2 template with a matching integrity pin and documentation', () => {
   const root = 'scripts/publisher/template/.publisher';
   const pin = verifyRuntime(root);
   expect(pin).toEqual({
-    sourceSha: '02206f110462beeb3edfd2dff0827a3ea60d0e75',
-    sha256: 'ff284eb3148ec56c2fdea4d6be97d6e95cedd2da3af208f86ebed9353ce4b3a3',
+    sourceSha: '8ccfb62576416014d25e8b912169a5b31ebb58c5',
+    sha256: '82aad73b0d09a64521e121c8d2851b04d872389c374591156ca3f2cd5565e8e3',
     verifierSha256: 'd960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f',
     publisherVersion: 3,
     capabilities: [

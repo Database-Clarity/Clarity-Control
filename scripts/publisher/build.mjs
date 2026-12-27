@@ -154,6 +154,8 @@ if (!runtime.includes('referenceUploadStampV1'))
   throw new Error('Publisher runtime lacks reference-only upload stamp checks; refusing its PIN');
 if (!runtime.includes('projectShowcase(') || !runtime.includes('editableShowcaseV1'))
   throw new Error('Publisher runtime lacks editable showcase support; refusing its PIN');
+if (!runtime.includes('takeNewestList('))
+  throw new Error('Publisher runtime lacks the item list step; refusing its PIN');
 writeFileSync(
   `${dist}/PIN`,
   JSON.stringify(

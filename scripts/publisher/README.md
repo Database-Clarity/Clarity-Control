@@ -195,9 +195,38 @@ item list, by the rule Archive uses, and `removedPerks` both miss the perk.
 
 The same item list decides here and in Archive. While more than 5% of the saved perks are missing
 from it, Archive is paused, the bundle names nothing, and no removal can be published. There is no
-way past that on the site, on purpose. If an item list is that wrong, pin the previous one in the
-publisher's config, and keep the Worker's generator v2 on it until a good list is out. If Bungie
-really removed that many at once, ask the owner first.
+way past that on the site, on purpose. If an item list is that wrong, put the previous files back
+with a new commit on the generator's v2: the Worker and the publisher both follow it. If the wrong
+list added so many perks or pointers that the previous one lacks more than 5% or 20% of them, the
+publisher does not go back by itself: put the previous files back on v2 first, and then accept that
+list as described below. If Bungie really removed that many at once, ask the owner first.
+
+The item list follows the generator by itself. The first step of the publish job
+(`publisher.mjs --item-list .`, itemList.ts) compares the installed `generatorSha` with the head of
+the generator's v2. A newer list goes into `.publisher/config.json` and `installed.json` in one bot
+commit on editor-data, with a plain push, before the publisher starts. The installed list stays when
+the newest commit does not follow the installed one, when the installed commit does not give back
+exactly what is installed, when more than 5% of the perks or 20% of the pointers are gone, when more
+than 5% of the perks have another name, when a file is broken or does not fit the alias groups, or
+while a publish or batch is unfinished: a candidate or a receipt without its RECORD, a claimed batch,
+a half-finished comparison, or a publish that was confirmed with the installed list. The run then
+goes on as before, stays green, and its summary says why. The next run tries again. A dry-run install never changes its list. `.exports/config.json` on the live
+branch stays as installed: the output jobs read the list from the newest publish receipt.
+
+Only a person can take a list whose counts are above those three limits. First read the counts in the
+summary of the run, and look at the list on v2: a wrong list is corrected there, not accepted. If
+Bungie really removed or renamed that many perks, ask the owner first. Then, while no publish job
+runs or waits (it would refuse its publishes, as after an install), and with push access to editor-data:
+
+    git clone -c core.autocrlf=false --branch editor-data https://github.com/Database-Clarity/Live-Clarity-Database.git
+    cd Live-Clarity-Database
+    node .publisher/publisher.mjs --item-list . --accept-changes
+
+Every other condition stays. A last line that starts with `item list` means that the list was taken;
+otherwise it says why not. The workflow never passes this argument. When the reason names grouped
+perks, stop and ask the developer: every publish would stop on such a list, and the site refuses to
+take perks out of their groups while more than 5% of the grouped perks are missing. So
+`config/alias-groups.json` has to be corrected by hand first, which nobody has tried yet.
 
 Format v2 drops a row whose category is unknown, and only the item list has the category.
 `build-site` (packages/export) therefore takes the last known item of such a row from the history of
@@ -280,8 +309,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `02206f110462beeb3edfd2dff0827a3ea60d0e75` (production release).
-Runtime SHA-256: `ff284eb3148ec56c2fdea4d6be97d6e95cedd2da3af208f86ebed9353ce4b3a3`.
+Current template source: `8ccfb62576416014d25e8b912169a5b31ebb58c5` (production release).
+Runtime SHA-256: `82aad73b0d09a64521e121c8d2851b04d872389c374591156ca3f2cd5565e8e3`.
 
 Publisher version 1 lowers `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
@@ -369,6 +398,8 @@ both in the same installation commit. The small version-1 metadata binds `genera
 to the Git blob OID of the exact installed config bytes. Globals reads verify that binding
 at the current data head, and fail closed if it is missing, malformed, or stale. Re-run
 the installer whenever changing the installed config; hand-editing only config invalidates it.
+Only the item list step also writes both files, with the installer's own code. Start a new public
+config from the installed one, because its item list has moved on since the last install.
 Verify Actions permissions and branch rules before enabling publish writes in a later release:
 data/live must deny force-push/deletion, candidate refs must permit create/CAS/delete. Trusted
 writers control workflows and .publisher; the neighboring PIN detects corruption, not a hostile writer.
