@@ -59,6 +59,7 @@ export function done(queue: WorkQueue, context: SourceContext, item: QueueItem):
         ? { ...future, text: { ...future.text, [item.lang]: staged.next.text[item.lang] } }
         : future,
       item.lang,
+      context.data,
     ).state === 'ready'
   );
 }

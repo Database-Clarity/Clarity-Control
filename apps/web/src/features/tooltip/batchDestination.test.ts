@@ -220,7 +220,9 @@ it('restoring the shown future translation leaves no phantom change or new sourc
   const member = load.upcoming.members[123]!;
   const key = s.batchDraftKey(s.batch.id, 123);
   expect(future.text.de).toEqual(s.current.text.de);
-  expect(upcomingRowState(member, s.current, future, 'de').state).toBe('needs');
+  expect(
+    upcomingRowState(member, s.current, future, 'de', s.useDataStore.getState().data!).state,
+  ).toBe('needs');
   const edit = (language: 'de' | 'fr', text: string) =>
     s.runtime.edit(s.batch.id, member.proposed, future, language, text, 'm');
   edit('de', 'Temporary German rework');
@@ -243,7 +245,10 @@ it('restoring the shown future translation leaves no phantom change or new sourc
   const savedFuture = s.loader.upcomingState([savedMember], s.useDataStore.getState().data!)
     .overlay[123]!.next;
   expect(savedFuture.text.de).toEqual(s.current.text.de);
-  expect(upcomingRowState(savedMember, s.current, savedFuture, 'de').state).toBe('needs');
+  expect(
+    upcomingRowState(savedMember, s.current, savedFuture, 'de', s.useDataStore.getState().data!)
+      .state,
+  ).toBe('needs');
   expect(s.useDraftStore.getState().drafts).toBe(s.before);
   expect(s.useDataStore.getState().data!.bundle.tooltips).toBe(s.saved);
 });

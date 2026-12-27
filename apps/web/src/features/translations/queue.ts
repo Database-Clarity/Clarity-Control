@@ -20,7 +20,7 @@ import {
 import { exoticArmourCategory, exoticArmourLabel, itemFor, listName } from '../navigation/catalog';
 import type { EditorData } from '../../stores/data';
 import { changeKey, changeSizeMemory } from './changeSize';
-import { gapsDaysLeft, gapsLabel, gapsText, parityStateOf } from './parity';
+import { gapsDaysLeft, gapsLabel, gapsText, savedParityState } from './parity';
 
 /** Shared texts are listed as one category, with the id and label that Review gives them. */
 export const globalsCategory = { id: '~globals', label: 'Globals' };
@@ -258,7 +258,7 @@ function buildCoverage(
   const total: Coverage = { translated: 0, outdated: 0, missing: 0 };
   const byCategory = new Map<string, Coverage>();
   for (const entry of translatable) {
-    const { state } = parityStateOf(entry.tooltip, language, data);
+    const { state } = savedParityState(entry.tooltip, language, data);
     const key = state === 'current' ? 'translated' : state;
     let counts = byCategory.get(entry.categoryId);
     if (!counts)
@@ -278,7 +278,7 @@ function buildQueue(
   const outdated: QueueRow[] = [];
   const missing: QueueRow[] = [];
   for (const entry of translatable) {
-    const result = parityStateOf(entry.tooltip, language, data);
+    const result = savedParityState(entry.tooltip, language, data);
     if (result.state === 'current') continue;
     const row: QueueRow = {
       key: `${entry.global ?? entry.hash}:${language}`,

@@ -261,7 +261,7 @@ function Workspace({
     [openId, draft, lang, data],
   );
   const savedEnglish = saved?.text.en;
-  const confirmed = confirmedGlobal(draft, lang, savedEnglish);
+  const confirmed = confirmedGlobal(draft, lang, saved);
   const { sourceCommit } = data.bundle;
   const canConfirm =
     lang !== 'en' &&
@@ -286,6 +286,20 @@ function Workspace({
         openId,
       );
   }
+  // Somebody saved this translation, or a newer English, after the mark: the server would refuse it.
+  // It goes, and the banner asks again if the translation still needs a look.
+  const outrun =
+    editable &&
+    !confirmed &&
+    lang !== 'en' &&
+    !!savedEnglish &&
+    !!draft?.translationRevisions?.[lang] &&
+    Date.parse(draft.translationRevisions[lang].sourceUpdatedAt) <=
+      Date.parse(savedEnglish.updatedAt);
+  useEffect(() => {
+    if (outrun && draft)
+      useDraftStore.getState().setTranslationRevision(draft.base, lang, undefined, openId);
+  }, [outrun, lang, draft, openId]);
   const editorSection = useRef<HTMLElement>(null);
   const work = useWorkThrough(location.state);
   /** Changes the view; `entry` moves to another stable-ID path ('' is the first entry). */
@@ -581,11 +595,12 @@ function Workspace({
                     {!global.text[value]
                       ? 'Missing'
                       : global.text[value]?.text !== base.text[value]?.text ||
-                          confirmedGlobal(draft, value, savedEnglish)
+                          confirmedGlobal(draft, value, saved)
                         ? 'Unsaved'
                         : value === 'en' ||
-                            entry?.definitions[value]?.sourceRevision ===
-                              entry?.definitions.en?.revision
+                            (entry?.definitions[value]?.sourceRevision ===
+                              entry?.definitions.en?.revision &&
+                              !globalNeedsUpdate(openId, undefined, value, data))
                           ? 'Current'
                           : 'Needs review'}
                   </span>

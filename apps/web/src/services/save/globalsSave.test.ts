@@ -522,7 +522,7 @@ describe('one Save', () => {
       expect(await save()).toMatchObject({ kind: 'failed', refused: damage.id });
       expect(calls[0]!.body).toMatchObject({ globals: [{ id: damage.id, translationRevisions }] });
       expect(useDraftStore.getState().drafts).toEqual(drafts);
-      expect(load).toHaveBeenCalledExactlyOnceWith({ background: true });
+      expect(load).toHaveBeenCalledExactlyOnceWith({ background: true, fresh: true });
 
       useSaveState.getState().close();
       serve(() => ({ commit, tooltips: [], globals: [damage], savedAt: Date.now() }));

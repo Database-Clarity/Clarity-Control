@@ -1,9 +1,12 @@
+import type { BatchMember } from '@clarity/core/schedule';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GlobalRecord, RemovedLine, Tooltip } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import { setTranslationAge } from '../../services/translationAge';
 import { gapText, gapsLabel, gapsText, lineGaps, parityStateOf, placesOf } from './parity';
-import { globalNeedsUpdate, needsUpdate } from './pendingState';
+import { upcomingRowState } from './upcoming';
+import { validateChanges } from '../../services/save/validation';
+import { confirmedGlobal, globalNeedsUpdate, needsUpdate } from './pendingState';
 import { translationIndex } from './queue';
 
 const stamp = '2026-10-01T00:00:00.000Z';
@@ -255,5 +258,67 @@ describe('the banner', () => {
     expect(state(mark(stamp))).toMatchObject({ state: 'outdated' });
     expect(globalNeedsUpdate(entry.id, undefined, 'en', all)).toBeNull();
     expect(globalNeedsUpdate('g_unknown0', undefined, 'de', all)).toBeNull();
+  });
+});
+
+describe('beside the save and Upcoming', () => {
+  const line = (name: string, words = 'Zeile') => `export ${name} (\n${words}\n)`;
+  const newer = (tooltip: Tooltip, text: string): Tooltip => ({
+    ...tooltip,
+    text: {
+      ...tooltip.text,
+      en: { ...tooltip.text.en!, text, updatedAt: '2026-11-20T00:00:00.000Z' },
+    },
+  });
+  const german = (tooltip: Tooltip, text: string): Tooltip => ({
+    ...tooltip,
+    text: {
+      ...tooltip.text,
+      de: { ...tooltip.text.de!, text, updatedAt: '2026-11-21T00:00:00.000Z' },
+    },
+  });
+  const errors = (base: Tooltip, saved: Tooltip, next: Tooltip) =>
+    validateChanges([{ hash: base.hash, base, next }], data([saved]))
+      .filter(({ message }) => message.includes('exported line'))
+      .map(({ message }) => message);
+
+  it('lets a draft follow English that changed after it began', () => {
+    const had = doc(10, `A\n${line('Info')}`, `B\n${line('Info')}`);
+    expect(errors(had, newer(had, 'A'), german(had, 'B neu'))).toEqual([]);
+    expect(errors(had, had, german(had, 'B neu'))).toEqual([
+      expect.stringContaining('English still has the exported line Info'),
+    ]);
+    const plain = doc(10, 'A', 'B');
+    const added = german(plain, `B neu\n${line('New')}`);
+    expect(errors(plain, newer(plain, `A\n${line('New')}`), added)).toEqual([]);
+    expect(errors(plain, plain, added)).toEqual([
+      expect.stringContaining('English has no exported line New'),
+    ]);
+  });
+
+  it('calls a batch translation stale while a line of its English is missing', () => {
+    const current = doc(10, 'A', 'B');
+    const proposed = german(newer(current, `A2\n${line('New')}`), 'B2');
+    proposed.text.de!.sourceUpdatedAt = proposed.text.en!.updatedAt;
+    const member = { hash: 10, base: current, proposed } as BatchMember;
+    const state = (future: Tooltip) =>
+      upcomingRowState({ ...member, proposed: future }, current, future, 'de', data([current]))
+        .state;
+    expect(state(proposed)).toBe('stale');
+    expect(state(german(proposed, `B2\n${line('New')}`))).toBe('ready');
+  });
+
+  it('counts a mark only for the translation and the English it was made for', () => {
+    const base = doc(2, '5', '5');
+    const draft = {
+      base,
+      next: base,
+      translationRevisions: {
+        de: { commit: 'a'.repeat(40), sourceUpdatedAt: base.text.en!.updatedAt },
+      },
+    };
+    expect(confirmedGlobal(draft, 'de', base)).toBeDefined();
+    expect(confirmedGlobal(draft, 'de', german(base, '6'))).toBeUndefined();
+    expect(confirmedGlobal(draft, 'de', newer(base, '6'))).toBeUndefined();
   });
 });

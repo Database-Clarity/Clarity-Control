@@ -12,7 +12,7 @@ import {
 } from './savedSources';
 import { loadWorklist } from './worklists';
 import { type CompendiumData, type Lang, type Tooltip } from '@clarity/core';
-import { parityStateOf } from '../translations/parity';
+import { savedParityState } from '../translations/parity';
 import { translatableGlobals } from '../translations/queue';
 import type { User } from '../../services/api';
 import type { Drafts } from '../../services/draftStorage';
@@ -261,7 +261,7 @@ const translations: QueueSource = {
         const tooltip = global
           ? translatableGlobals(data).get(global)
           : data.bundle.tooltips[item.hash];
-        answer = !tooltip || parityStateOf(tooltip, item.lang!, data).state === 'current';
+        answer = !tooltip || savedParityState(tooltip, item.lang!, data).state === 'current';
         answers.set(item.key, answer);
       }
       return answer;

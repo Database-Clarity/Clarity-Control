@@ -90,16 +90,18 @@ const updateOf = (state: ParityState, judged: Tooltip, lang: Lang): Update | nul
       }
     : null;
 
-/** A mark as still correct counts only for the English it was made against. */
+/** A mark as still correct counts only for the English and the translation it was made for. */
 export const confirmedGlobal = (
   draft: Edit | undefined,
   lang: Lang,
-  english: { updatedAt: string } | undefined,
+  saved: Pick<Tooltip, 'text'> | undefined,
 ) => {
   const revision = lang === 'en' ? undefined : draft?.translationRevisions?.[lang];
+  const english = saved?.text.en;
   return revision &&
     english &&
-    Date.parse(revision.sourceUpdatedAt) === Date.parse(english.updatedAt)
+    Date.parse(revision.sourceUpdatedAt) === Date.parse(english.updatedAt) &&
+    saved.text[lang]?.text === draft!.base.text[lang]?.text
     ? revision
     : undefined;
 };
@@ -130,7 +132,7 @@ export function globalNeedsUpdate(
         [lang]: { ...typed, sourceUpdatedAt: source },
       },
     };
-  } else if (confirmedGlobal(draft, lang, english) && saved.text[lang])
+  } else if (confirmedGlobal(draft, lang, saved) && saved.text[lang])
     judged = {
       ...saved,
       text: {

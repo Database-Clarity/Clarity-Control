@@ -10,7 +10,7 @@ import {
   type Tooltip,
 } from '@clarity/core';
 import { savedGlobals } from '../../services/globalDrafts';
-import { translationStateOf } from '../../services/translationAge';
+import { translationAgeOn, translationStateOf } from '../../services/translationAge';
 import type { EditorData } from '../../stores/data';
 
 /** Where a line stands in a text. */
@@ -200,6 +200,19 @@ export function parityStateOf(tooltip: Tooltip, lang: Lang, data: EditorData): P
     exportedInEnglish: !!state.exportedInEnglish || inEnglish,
     gaps,
   };
+}
+
+const savedStates = new WeakMap<EditorData, Map<string, WeakMap<Tooltip, ParityState>>>();
+/** `parityStateOf` for a saved text, once per data set: the queue, the counts, and the finder all ask. */
+export function savedParityState(tooltip: Tooltip, lang: Lang, data: EditorData): ParityState {
+  let byRule = savedStates.get(data);
+  if (!byRule) savedStates.set(data, (byRule = new Map()));
+  const rule = `${lang}/${translationAgeOn()}`;
+  let states = byRule.get(rule);
+  if (!states) byRule.set(rule, (states = new WeakMap()));
+  let state = states.get(tooltip);
+  if (!state) states.set(tooltip, (state = parityStateOf(tooltip, lang, data)));
+  return state;
 }
 
 /** Whole days until apps show English; 0 once the next publish does it. Undefined: no clock. */

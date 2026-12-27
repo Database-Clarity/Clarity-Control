@@ -205,12 +205,29 @@ export type ResolutionResult =
  * need choices; `$exists` is not a choice there). A base whose current is gone needs a choice
  * for `$exists`: 'upcoming' recreates it from the proposal, 'current' leaves it absent.
  */
-export function resolveActivation({
-  base,
-  current,
-  proposed,
-  choices,
-}: ResolutionInput): ResolutionResult {
+export function resolveActivation(input: ResolutionInput): ResolutionResult {
+  const result = resolveFields(input);
+  if (!result.ok || !result.tooltip || !input.current) return result;
+  const { current, proposed } = input;
+  // Each side's translation fits its own English. Beside the other's, it can have a line too many
+  // or too few, and that is a question about the translation.
+  const issues = combinedLineIssues(current.text, proposed.text, result.tooltip.text);
+  if (!issues.length) return result;
+  const { lang, name, change } = issues[0]!;
+  return {
+    ok: false,
+    missing: [...new Set(issues.map((issue) => `text.${issue.lang}`))],
+    reason:
+      `Tooltip ${proposed.hash} (${lang}): the batch translation ` +
+      (change === 'added'
+        ? `has the exported line ${name}, which this English does not have`
+        : `leaves out the exported line ${name}, which this English has`) +
+      '. Keep the current translation, or choose the other English text',
+  };
+}
+
+/** The fields alone, as `upcomingOf` shows them: nobody is there to answer about a line. */
+function resolveFields({ base, current, proposed, choices }: ResolutionInput): ResolutionResult {
   const changed = changedFields(base, proposed);
   const allowed = new Set([...changed, existsField]);
   const unknown = Object.keys(choices).filter((field) => !allowed.has(field));
@@ -243,22 +260,6 @@ export function resolveActivation({
       missing: [...new Set(result.conflicts.map(({ field }) => field))],
       ...('reason' in result ? { reason: String(result.reason) } : {}),
     };
-  // Each side's translation fits its own English. Beside the other's, it can have a line too many
-  // or too few, and that is a question about the translation.
-  const issues = combinedLineIssues(current?.text, proposed.text, result.merged.text);
-  if (issues.length) {
-    const { lang, name, change } = issues[0]!;
-    return {
-      ok: false,
-      missing: [...new Set(issues.map((issue) => `text.${issue.lang}`))],
-      reason:
-        `Tooltip ${proposed.hash} (${lang}): the batch translation ` +
-        (change === 'added'
-          ? `has the exported line ${name}, which this English does not have`
-          : `leaves out the exported line ${name}, which this English has`) +
-        '. Keep the current translation, or choose the other English text',
-    };
-  }
   return { ok: true, tooltip: result.merged };
 }
 
@@ -283,7 +284,7 @@ export function upcomingOf(
       choices[field] = 'upcoming';
   try {
     for (let pass = 0; pass < 2; pass++) {
-      const resolved = resolveActivation({ ...input, choices });
+      const resolved = resolveFields({ ...input, choices });
       if (resolved.ok)
         return { tooltip: resolved.tooltip ?? member.proposed, stale: result.fields };
       for (const field of resolved.missing) choices[field] = 'upcoming';

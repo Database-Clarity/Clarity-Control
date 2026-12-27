@@ -9,7 +9,7 @@
  * - needs: the batch carries no translation of its own for the language (the current one, if any,
  *   was written against the current English).
  * - stale: the batch has a translation, but its English changed after it (sourceUpdatedAt older
- *   than the batch English).
+ *   than the batch English), or it differs from that English in its exported lines or globals.
  * - changed: the batch translation is ready, but the CURRENT translation was edited after the
  *   batch took its base; at publish the upcoming one replaces it (Q4 "Upcoming wins").
  * - ready: the batch translation was written against the batch English.
@@ -18,6 +18,7 @@ import type { Lang, Tooltip } from '@clarity/core';
 import type { BatchMember } from '@clarity/core/schedule';
 import type { EditorData } from '../../stores/data';
 import type { OpenBatch, UpcomingState } from '../tooltip/UpcomingSwitch.store';
+import { lineGaps } from './parity';
 import { translatableEntry } from './queue';
 
 export type UpcomingRowState = 'needs' | 'stale' | 'changed' | 'ready';
@@ -60,6 +61,7 @@ export function upcomingRowState(
   current: Tooltip | null | undefined,
   future: Tooltip,
   language: Lang,
+  data: EditorData,
 ): { state: UpcomingRowState; currentChanged: boolean } {
   const translation = future.text[language];
   if (!translation || !batchChanged(member, language))
@@ -70,7 +72,9 @@ export function upcomingRowState(
   const english = future.text.en;
   const source = translation.sourceUpdatedAt;
   // The tab's own rule: a translation without a known source revision is not guessed outdated.
-  const stale = !!english && !!source && Date.parse(english.updatedAt) - Date.parse(source) > 0;
+  const stale =
+    (!!english && !!source && Date.parse(english.updatedAt) - Date.parse(source) > 0) ||
+    lineGaps(future, language, data).length > 0;
   return { state: stale ? 'stale' : currentChanged ? 'changed' : 'ready', currentChanged };
 }
 
@@ -97,7 +101,7 @@ export function upcomingRows(
       if (textOf(future, 'en') === textOf(current, 'en')) continue;
       const entry = translatableEntry(future, data);
       if (!entry) continue;
-      const { state, currentChanged } = upcomingRowState(member, current, future, language);
+      const { state, currentChanged } = upcomingRowState(member, current, future, language, data);
       rows.push({
         key: `${batch.id}:${hash}:${language}`,
         hash,

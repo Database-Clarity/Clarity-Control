@@ -8,6 +8,7 @@ import {
   languageLineMessage,
   languages,
   maskConflicts,
+  merge3,
   resolveAlias,
   validateGlobalAdditions,
   validateTextWithReads,
@@ -111,6 +112,23 @@ function explainRemoved(
   };
 }
 
+/**
+ * What the edit does to exported lines (core languageLines.ts), against the English it began with.
+ * A newer saved English can have settled an issue since: the Worker merges onto it, so that merge
+ * decides here too. An issue only the merge has is left to the Worker, because the data here is
+ * Current and a batch has an English of its own.
+ */
+function exportedLineIssues(base: Tooltip | null, next: Tooltip, saved: Tooltip | undefined) {
+  const issues = languageLineIssues(base?.text, next.text);
+  if (!issues.length || !base || !saved) return issues;
+  const merged = merge3(base, saved, next);
+  if (!merged.ok) return issues;
+  const kept = new Set(
+    languageLineIssues(saved.text, merged.merged.text).map((issue) => JSON.stringify(issue)),
+  );
+  return issues.filter((issue) => kept.has(JSON.stringify(issue)));
+}
+
 export function validateChanges(
   changes: Change[],
   data: EditorData,
@@ -171,7 +189,7 @@ export function validateChanges(
           ]
         : []),
       ...conflictMarkerIssues([{ hash: unmasked.hash, base, next: unmasked }]),
-      ...languageLineIssues(base ? withoutMarkers(base).text : undefined, raw.text).map(
+      ...exportedLineIssues(base && withoutMarkers(base), raw, data.bundle.tooltips[next.hash]).map(
         (issue) => ({
           hash: next.hash,
           lang: issue.lang,

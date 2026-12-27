@@ -401,7 +401,7 @@ export async function saveCurrent({
       if (
         review.changes.some((change) => change.translationRevisions && change.global === error.key)
       )
-        void useDataStore.getState().load({ background: true });
+        void useDataStore.getState().load({ background: true, fresh: true });
       return { kind: 'failed', accepted, error: message, refused: error.key };
     }
     return fail(errorMessage(error));
