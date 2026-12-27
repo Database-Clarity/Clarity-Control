@@ -187,8 +187,9 @@ Its bundle pushes also write the Feedback item lists (report-items.json, report-
    Confirm data/live/candidate refs have no simulated commits; requests remain pending by design.
    Request/kick/save starts catch-up; no unattended cron in P1. Resume saves.
 
-Rollback installation by draining publisher and output jobs, then reverting the one
-installation commit on editor-data via a normal forward push. The revert restores the prior
+Rollback installation by draining publisher and output jobs, then reverting the later
+"Take item list" commits, newest first, and the one installation commit on editor-data via a
+normal forward push. The revert restores the prior
 workflow files, runtime, PIN, and public config together. Retain requests, receipts, logs, and dry-run
 artifacts.
 Rollback future switch release: first stop/drain any future write-capable publisher, confirm no

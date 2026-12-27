@@ -195,9 +195,21 @@ item list, by the rule Archive uses, and `removedPerks` both miss the perk.
 
 The same item list decides here and in Archive. While more than 5% of the saved perks are missing
 from it, Archive is paused, the bundle names nothing, and no removal can be published. There is no
-way past that on the site, on purpose. If an item list is that wrong, pin the previous one in the
-publisher's config, and keep the Worker's generator v2 on it until a good list is out. If Bungie
+way past that on the site, on purpose. If an item list is that wrong, put the previous files back
+with a new commit on the generator's v2: the Worker and the publisher both follow it. If Bungie
 really removed that many at once, ask the owner first.
+
+The item list follows the generator by itself. The first step of the publish job
+(`publisher.mjs --item-list .`, itemList.ts) compares the installed `generatorSha` with the head of
+the generator's v2. A newer list goes into `.publisher/config.json` and `installed.json` in one bot
+commit on editor-data, with a plain push, before the publisher starts. The installed list stays when
+the newest commit does not follow the installed one, when the installed commit does not give back
+exactly what is installed, when more than 5% of the perks are gone, when a file is broken or does
+not fit the alias groups, or while a publish or batch is unfinished: a candidate or a receipt
+without its RECORD, a claimed batch, a half-finished comparison, or a publish that was confirmed
+with the installed list. The run then goes on as before, stays green, and its summary says why. The
+next run tries again. A dry-run install never changes its list. `.exports/config.json` on the live
+branch stays as installed: the output jobs read the list from the newest publish receipt.
 
 Format v2 drops a row whose category is unknown, and only the item list has the category.
 `build-site` (packages/export) therefore takes the last known item of such a row from the history of
@@ -369,6 +381,8 @@ both in the same installation commit. The small version-1 metadata binds `genera
 to the Git blob OID of the exact installed config bytes. Globals reads verify that binding
 at the current data head, and fail closed if it is missing, malformed, or stale. Re-run
 the installer whenever changing the installed config; hand-editing only config invalidates it.
+Only the item list step also writes both files, with the installer's own code. Start a new public
+config from the installed one, because its item list has moved on since the last install.
 Verify Actions permissions and branch rules before enabling publish writes in a later release:
 data/live must deny force-push/deletion, candidate refs must permit create/CAS/delete. Trusted
 writers control workflows and .publisher; the neighboring PIN detects corruption, not a hostile writer.

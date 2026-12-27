@@ -69,6 +69,26 @@ it('gates both production jobs on a confirmed handoff and retains existing reusa
   expect(workflow).toContain("(inputs.publication == '' || needs.legacy.result == 'success')");
 });
 
+it('takes the newest item list before it publishes, and never fails the run over it', () => {
+  const workflow = readFileSync(
+    'scripts/publisher/template/.github/workflows/publisher-run.yml',
+    'utf8',
+  );
+  const { steps } = (
+    createRequire(import.meta.url)('js-yaml').load(workflow) as {
+      jobs: { pipeline: { steps: Record<string, unknown>[] } };
+    }
+  ).jobs.pipeline;
+  const step = steps.findIndex(({ name }) => name === 'Take the newest item list');
+  expect(steps[step]).toEqual({
+    name: 'Take the newest item list',
+    'timeout-minutes': 5,
+    'continue-on-error': true,
+    run: 'node .publisher/publisher.mjs --item-list .',
+  });
+  expect(steps[step + 1]!.id).toBe('publish');
+});
+
 it('ships the reviewed v2 template with a matching integrity pin and documentation', () => {
   const root = 'scripts/publisher/template/.publisher';
   const pin = verifyRuntime(root);
