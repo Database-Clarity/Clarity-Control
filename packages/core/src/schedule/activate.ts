@@ -1,6 +1,7 @@
 import { languages } from '../languages.js';
 import { ignoreCopyTimes } from '../compendium/copyTime.js';
 import { isMarkupOnly } from '../markup/braces.js';
+import { combinedLineIssues } from '../languageLines.js';
 import { merge3 } from '../merge3.js';
 import { readNumberMap, reconcileNumberMap } from '../numbers/map.js';
 import { stableStringify } from '../contentHash.js';
@@ -242,6 +243,22 @@ export function resolveActivation({
       missing: [...new Set(result.conflicts.map(({ field }) => field))],
       ...('reason' in result ? { reason: String(result.reason) } : {}),
     };
+  // Each side's translation fits its own English. Beside the other's, it can have a line too many
+  // or too few, and that is a question about the translation.
+  const issues = combinedLineIssues(current?.text, proposed.text, result.merged.text);
+  if (issues.length) {
+    const { lang, name, change } = issues[0]!;
+    return {
+      ok: false,
+      missing: [...new Set(issues.map((issue) => `text.${issue.lang}`))],
+      reason:
+        `Tooltip ${proposed.hash} (${lang}): the batch translation ` +
+        (change === 'added'
+          ? `has the exported line ${name}, which this English does not have`
+          : `leaves out the exported line ${name}, which this English has`) +
+        '. Keep the current translation, or choose the other English text',
+    };
+  }
   return { ok: true, tooltip: result.merged };
 }
 

@@ -427,6 +427,19 @@ it('lets a translation in a batch only follow the exported lines of English', as
   }
   const saved = await send('save', line('Info', 'Neue Zeile'));
   expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+
+  // The batch took the line out of both languages: only its own German may do without it.
+  const without = withText(withText(base, 'en', 'Later.'), 'de', 'Ohne.');
+  f.moveData({ [memberPath()]: member(without, base) });
+  expect((await send('rebase', 'Ganz neu, ohne Zeile.')).status).toBe(422);
+  expect((await send('rebase', 'Ohne.')).status).toBe(422);
+  const both = await call(`/batches/${ID}/rebase`, {
+    revision: storedBatch().revision,
+    hash: 123,
+    base,
+    next: without,
+  });
+  expect(both.status, JSON.stringify(both.body)).toBe(200);
 });
 
 it('schedules a never-published item moved back out of Inactive', async () => {
@@ -1475,6 +1488,44 @@ describe('resolve', () => {
     expect(written.text.fr).toEqual(withFrench.text.fr);
     expect(translationStateOf(written, 'fr').state).toBe('outdated');
   });
+  it('asks about a translation whose exported lines do not fit the chosen English', async () => {
+    const line = (words: string) => `Text.\nexport Info (\n${words}\n)`;
+    const path = 'schedule/activation-conflicts/123.json';
+    const resolve = async (current: Tooltip, choices: Record<string, string>) =>
+      call(`/batches/${ID}/resolve`, {
+        hash: 123,
+        expectedCurrent: await contentHash(current),
+        choices,
+      });
+    published();
+    const file = stored(path) as { base: Tooltip };
+    const plain = withText(file.base, 'de', 'Deutsch');
+    const lined = withText(withText(plain, 'en', line('Line')), 'de', line('Zeile'));
+    for (const [base, current, proposed, reason] of [
+      [plain, withText(plain, 'en', 'edited'), lined, 'has the exported line Info, which this English does not have'],
+      [
+        lined,
+        withText(lined, 'en', line('edited')),
+        withText(withText(lined, 'en', 'later'), 'de', 'Ohne'),
+        'leaves out the exported line Info, which this English has',
+      ],
+    ] as const) {
+      f.moveData({ 'tooltips/123.json': current, [path]: { ...file, base, proposed } });
+      expect(await resolve(current, { 'text.en': 'current' })).toMatchObject({
+        status: 409,
+        body: { missing: ['text.de'], error: expect.stringContaining(reason) },
+      });
+      expect(await resolve(current, { 'text.en': 'current', 'text.de': 'upcoming' })).toMatchObject({
+        status: 422,
+        body: { error: expect.stringContaining(reason) },
+      });
+      const kept = await resolve(current, { 'text.en': 'current', 'text.de': 'current' });
+      expect(kept.status, JSON.stringify(kept.body)).toBe(200);
+      expect((stored('tooltips/123.json') as Tooltip).text.de).toEqual(current.text.de);
+      f.moveData({ [batchPath()]: { ...storedBatch(), status: 'published' } });
+    }
+  });
+
   const removedInfo = {
     'config/globals-in-place.json': {
       state: 'active',

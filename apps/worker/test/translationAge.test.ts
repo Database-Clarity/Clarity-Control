@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  globalDocument,
   globalsInPlacePath,
   globalsInPlacePublishContract,
   publishableHash,
@@ -279,6 +280,37 @@ describe('a new use of a removed line', () => {
       details: { hash: 123 },
     });
     expect(f.dataHead).toBe(head);
+  });
+
+  it('is refused beside a global that only claims to have the name', async () => {
+    const base = doc('Damage.', 'Schaden.');
+    start([base]);
+    const record: GlobalRecord = {
+      version: 1,
+      id: 'g_abcdefgh',
+      kind: 'variables',
+      name: 'Damage',
+      revision: 'r1',
+      nameHistory: [],
+      definitions: { en: { body: '5', revision: 'r1', updatedAt: old, updatedBy: 'bob' } },
+    };
+    f.moveData({
+      'globals/entries/g_abcdefgh.json': record,
+      'globals/sync.json': {
+        version: 1,
+        status: 'current',
+        causeIds: [],
+        causeEntries: {},
+        lastFailure: null,
+      },
+    });
+    const claimed = globalDocument(record);
+    claimed.custom!.name = 'Gone';
+    const refused = await save(base, edited(base, 'de', 'Wert #{Gone}'), {
+      globals: [{ id: record.id, base: claimed, next: claimed }],
+    });
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({ details: { hash: 123 } });
   });
 
   it('is no new use where the saved text has it, or English has the line again', async () => {

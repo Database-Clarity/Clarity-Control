@@ -32,6 +32,21 @@ it('leaves alone what was already wrong, unchanged text, and a cleared translati
   expect(languageLineIssues(undefined, { en: text('Info') })).toEqual([]);
 });
 
+it('sees a line that a lone carriage return hides from one of its readers', () => {
+  const change = (before: string, after: string, english = text('Info')) =>
+    languageLineIssues(
+      { en: english, de: { text: before } },
+      { en: english, de: { text: after } },
+    ).map(({ change, name }) => `${change} ${name}`);
+  const line = 'export Info (\nZeile\n)';
+  expect(change(line, `${line}\nZ\rexport Evil (\nx\n)`)).toEqual(['added Evil']);
+  expect(
+    change(line, 'export Two (\nx\n)\nex\rport Info (\nZeile\n)', text('Info', 'Two')),
+  ).toEqual(['dropped Info']);
+  expect(change(line, 'export Info (\nZeile\n\r)')).toEqual(['dropped Info']);
+  expect(change(line, 'Mehr.\r\nexport Info (\r\nZeile\r\n)\r\n')).toEqual([]);
+});
+
 it('knows a hidden export', () => {
   const hidden = { text: 'export hidden Info (\nLine\n)' };
   expect(languageLineIssues({ en: hidden, de: hidden }, { en: hidden, de: text() })).toEqual([

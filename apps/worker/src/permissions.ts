@@ -2,6 +2,7 @@ import {
   hasTooltipText,
   historicalCategoryKey,
   gluedNumberIssues,
+  combinedLineIssues,
   languageLineIssues,
   languageLineMessage,
   isMarkupOnly,
@@ -173,18 +174,12 @@ export function checkEdit(
 export function checkLanguageLines(
   before: Tooltip | null,
   after: Tooltip,
-  /** Another stored text this one may have come from: what it already had is no new change. */
-  other: Tooltip | null = before,
+  /** The batch's stored text. Its own English and translation were checked together already. */
+  proposed?: Tooltip,
 ): void {
-  const known = other === before ? undefined : languageLineIssues(other?.text, after.text);
-  const issue = languageLineIssues(before?.text, after.text).find(
-    (found) =>
-      !known ||
-      known.some(
-        ({ lang, name, change }) =>
-          lang === found.lang && name === found.name && change === found.change,
-      ),
-  );
+  const [issue] = proposed
+    ? combinedLineIssues(before?.text, proposed.text, after.text)
+    : languageLineIssues(before?.text, after.text);
   if (issue)
     throw new HttpError(
       422,

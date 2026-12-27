@@ -23,7 +23,7 @@ import {
   type Access,
 } from './permissions.js';
 import { saveChanges, type SaveInput } from './save.js';
-import { ageRule, refuseNewUses, savedTooltip } from './translationAge.js';
+import { ageRule, refuseNewUses, usedSources } from './translationAge.js';
 import type { Identity } from './types.js';
 
 /**
@@ -317,13 +317,21 @@ export async function rollbackUpload(
   // Lines come and go in English only, so a text from before such a change cannot come back whole.
   if (changes.length) {
     const [fence, removed] = await github.files([globalsInPlacePath, removedLinesPath], head);
+    const sources = new Map<number, Tooltip | null>();
     const rule = ageRule(
       fence?.value,
       removed?.value,
       github.env.LIVE_BRANCH,
-      savedTooltip(github, head),
+      async (hash: number) => sources.get(hash) ?? null,
     );
     const aliases = rule?.lines.length ? await loadAliases(github.env, github) : {};
+    // All in one read: each one by itself would run out of requests in a large upload.
+    const needed = rule?.lines.length ? usedSources(rule, changes, aliases) : [];
+    const read = await github.files(
+      needed.map((hash) => `tooltips/${hash}.json`),
+      head,
+    );
+    for (const [index, hash] of needed.entries()) sources.set(hash, parse(read[index]!, hash));
     for (const change of changes.splice(0))
       try {
         checkLanguageLines(change.base, change.next);

@@ -1,4 +1,5 @@
 import { languages, type Lang } from './languages.js';
+import { extractBlocks } from './markup/syntax.js';
 import { exportsOf } from './removedLines.js';
 
 type Texts = Partial<Record<Lang, { text: string } | undefined>>;
@@ -9,8 +10,21 @@ export interface LanguageLineIssue {
   change: 'added' | 'dropped';
 }
 
-const named = (texts: Texts | undefined, lang: Lang) => exportsOf(texts?.[lang]?.text);
-const has = (names: Record<string, string>, name: string) => Object.hasOwn(names, name);
+/**
+ * The exported lines of a text, read both ways: an import reads the text as stored, where a lone
+ * carriage return starts a line, and every other reader takes the carriage returns out first.
+ */
+function named(texts: Texts | undefined, lang: Lang) {
+  const text = texts?.[lang]?.text;
+  const plain = new Set(Object.keys(exportsOf(text)));
+  const stored = text?.includes('\r') ? new Set(Object.keys(extractBlocks(text, 'export'))) : plain;
+  return {
+    /** In either reading. */
+    any: new Set([...plain, ...stored]),
+    /** In both. */
+    all: new Set([...plain].filter((name) => stored.has(name))),
+  };
+}
 
 /**
  * Exported lines are made, renamed, and removed in English only. What an edit of a translation does
@@ -26,15 +40,30 @@ export function languageLineIssues(before: Texts | undefined, after: Texts): Lan
     const old = named(before, lang);
     const now = named(after, lang);
     return [
-      ...Object.keys(now)
-        .filter((name) => !has(old, name) && !has(english, name))
+      ...[...now.any]
+        .filter((name) => !old.any.has(name) && !english.any.has(name))
         .map((name) => ({ lang, name, change: 'added' as const })),
-      ...Object.keys(old)
-        .filter((name) => !has(now, name) && has(english, name))
+      ...[...old.all]
+        .filter((name) => !now.all.has(name) && english.any.has(name))
         .map((name) => ({ lang, name, change: 'dropped' as const })),
     ];
   });
 }
+
+/**
+ * The same for a text put together from Current and a batch. The batch's own pair of English and
+ * translation was checked when it was stored; one of them beside the other's English was not.
+ */
+export const combinedLineIssues = (
+  current: Texts | undefined,
+  proposed: Texts,
+  after: Texts,
+): LanguageLineIssue[] => {
+  const fromBatch = (lang: Lang) => after[lang]?.text === proposed[lang]?.text;
+  return languageLineIssues(current, after).filter(
+    ({ lang }) => !(fromBatch('en') && fromBatch(lang)),
+  );
+};
 
 /** What is wrong and what to do about it, in the same words in the editor and from the server. */
 export const languageLineMessage = ({ name, change }: LanguageLineIssue): string =>

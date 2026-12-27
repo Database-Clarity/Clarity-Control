@@ -65,8 +65,13 @@ function refuseUses(
   for (const { line, lang } of uses) {
     const hash = lineSource(line);
     const created = globals.some(
-      ({ next }) =>
-        next.hash === hash && !next.archive && !!next.text.en && next.custom?.name === line.name,
+      // Only a name this save gives: the plan refuses a creation or a rename that is not one.
+      ({ base, next }) =>
+        next.hash === hash &&
+        !next.archive &&
+        !!next.text.en &&
+        next.custom?.name === line.name &&
+        base?.custom?.name !== line.name,
     );
     if (created || definesLine(source(hash), line)) continue;
     throw new HttpError(
@@ -76,6 +81,19 @@ function refuseUses(
     );
   }
 }
+
+/** The tooltips that define the removed lines which these changes newly use. */
+export const usedSources = (
+  rule: AgeRule,
+  changes: readonly { base: Tooltip | null; next: Tooltip }[],
+  aliases: Aliases,
+): number[] => [
+  ...new Set(
+    changes.flatMap(({ base, next }) =>
+      newUses(rule, base, next, aliases).map(({ line }) => lineSource(line)),
+    ),
+  ),
+];
 
 type Changes = readonly { next: Tooltip }[];
 const changed = (changes: Changes, hash: number) =>
