@@ -116,8 +116,8 @@ Keep the A5 engine in place during rollback while any stored intermediate contai
 The publisher keeps element tags such as `<arc Jolt />` in `liveDescriptions.json`. The engine reads
 them: format v2 names the element of the words, and the legacy files get today's `<arc/>Jolt`.
 Install the engine that attests `elementTags: true` first, then the publisher. The publisher
-requires the attestation, bound to the engine and PIN blobs at the target head, as soon as the
-candidate holds a tag, so the wrong order is refused and writes nothing.
+requires the attestation, bound to the engine and PIN blobs at the target head, as soon as a row of
+the candidate holds a tag, so the wrong order is refused and writes nothing.
 
 A row published before that holds `<arc/>Jolt`. It stays as it is until its tooltip is published
 again. A change that only adds tags is not a pending change, because the legacy files stay the

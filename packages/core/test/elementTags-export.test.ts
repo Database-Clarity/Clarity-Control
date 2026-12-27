@@ -3,6 +3,7 @@
 // also what the Worker's push-live writes (`lowerElementTags`).
 import { expect, test } from 'vitest';
 import { exportLegacy } from '../src/exportLegacy.js';
+import { exportWithInactiveMoves, type InactiveMoves } from '../src/inactiveMoves.js';
 import { migrateLegacy } from '../src/migrateLegacy.js';
 import { lowerConsumerMarkup, publishedMarkup } from '../src/markup/braces.js';
 import { findElementTags, hasElementTags } from '../src/markup/elementTags.js';
@@ -43,6 +44,16 @@ test('real data: every existing pair raised to a tag exports byte for byte as to
   const pushed = JSON.stringify(exportLegacy(tooltips, 0, facts, {}, { lowerElementTags: true }));
   expect(pushed).toBe(expected);
   expect(unlowered(pushed)).toBeNull();
+});
+
+test("the Worker's direct push stays lowered when a removal is stored", () => {
+  const base = tooltip();
+  const tagged = { ...base, text: { en: { ...base.text.en!, text: '<solar Scorch />' } } };
+  const moves = { 999: { inactive: true } } as unknown as InactiveMoves;
+  const main = (options?: { lowerElementTags: boolean }) =>
+    JSON.stringify(exportWithInactiveMoves([tagged], 0, undefined, {}, moves, options));
+  expect(main({ lowerElementTags: true })).toContain('"<solar/>Scorch"');
+  expect(main()).toContain('"<solar Scorch />"');
 });
 
 test.each(loweredFixtures)(

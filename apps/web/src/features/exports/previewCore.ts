@@ -29,7 +29,6 @@ export type Engine = Pick<
   decodeV1?: (typeof EngineModule)['decodeV1'];
   supportedFormatVersions?: readonly number[];
   itemKeys?: readonly string[];
-  /** Optional format keys the engine reads (engines that export it). */
   /** The showcase markup the engine builds perk -1 from (engines that export it). */
   showcaseText?: string;
   showcaseSource?: (typeof EngineModule)['showcaseSource'];
