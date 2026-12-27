@@ -198,8 +198,9 @@ from it, Archive is paused, the bundle names nothing, and no removal can be publ
 way past that on the site, on purpose. If an item list is that wrong, put the previous files back
 with a new commit on the generator's v2: the Worker and the publisher both follow it. If the wrong
 list added so many perks that the previous one lacks more than 5% of them, the publisher refuses to
-go back: correct the wrong entries in a new commit instead, or install a config with the previous
-list. If Bungie really removed that many at once, ask the owner first.
+go back: correct the wrong entries in a new commit instead, or put the previous files back on v2 and
+then install a config with the previous list. The install alone lasts only until the next publish. If
+Bungie really removed that many at once, ask the owner first.
 
 The item list follows the generator by itself. The first step of the publish job
 (`publisher.mjs --item-list .`, itemList.ts) compares the installed `generatorSha` with the head of
