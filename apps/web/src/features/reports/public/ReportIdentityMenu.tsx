@@ -130,6 +130,7 @@ export function ReportIdentityButton({ inForm }: { inForm?: string }) {
           anchorRef={button}
           user={user}
           pictured={Boolean(pictured)}
+          inForm={Boolean(inForm)}
         />
       )}
     </>

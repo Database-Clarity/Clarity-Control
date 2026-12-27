@@ -17,12 +17,15 @@ export default function ReportIdentitySheet({
   anchorRef,
   user,
   pictured,
+  inForm = false,
 }: {
   open: boolean;
   onClose(): void;
   anchorRef: RefObject<HTMLButtonElement | null>;
   user: User | null;
   pictured: boolean;
+  /** Opened by the form's button: it stands at its column's left edge, often low on the screen. */
+  inForm?: boolean;
 }) {
   const standalone = useReportBase() === feedbackPath;
   /**
@@ -59,7 +62,8 @@ export default function ReportIdentitySheet({
       label="Account"
       restoreFocus={false}
       width={320}
-      align="end"
+      align={inForm ? 'start' : 'end'}
+      flip={inForm}
     >
       <div className={styles.menu}>
         <IdentityStatus
