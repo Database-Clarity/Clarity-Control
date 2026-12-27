@@ -1,4 +1,6 @@
-import { historicalCategoryKey, showcaseName } from '@clarity/core';
+// Their own files, not the package's index: the Feedback site's first script reads this one.
+import { historicalCategoryKey } from '../../../../../packages/core/src/categoryKeys';
+import { showcaseName } from '@clarity/core/markup/showcase';
 import type { Category } from '../../services/generatorSchema';
 
 export const exoticWeaponsCategory = 'exotic-weapons';

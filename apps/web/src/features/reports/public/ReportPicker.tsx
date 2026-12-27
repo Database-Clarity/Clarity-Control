@@ -109,12 +109,13 @@ export function ReportPicker({
   const section = catalog?.sections.find(({ id }) => id === category);
   const group = section?.groups?.find(({ id }) => id === params.get('group'));
   useReportIcons(catalog, section, open, embedded);
-  // Known before the catalog is: the second dropdown keeps its row, so the form below never moves.
-  const groupLabel = catalog
-    ? section?.groupLabel
-    : Object.hasOwn(groupings, category)
-      ? groupingLabels[groupings[category]].group
+  // The second dropdown's row is there before the catalog is. Above a form it also stays when the
+  // catalog has no groups (it is newer than this site), so the form below never moves.
+  const grouping =
+    (embedded || !catalog) && Object.hasOwn(groupings, category)
+      ? groupingLabels[groupings[category]]
       : undefined;
+  const groupLabel = section?.groupLabel ?? grouping?.group;
   useEffect(() => {
     if (typed) typed.current = localQuery;
   }, [typed, localQuery]);
@@ -464,7 +465,8 @@ export function ReportPicker({
               className={finder.group}
               sections={groups}
               value={group?.id ?? ''}
-              disabled={!catalog}
+              disabled={!section?.groups}
+              empty={grouping?.all}
               icons={section?.groups?.some(({ icon }) => !!icon)}
               onChange={(group) => {
                 rewind();

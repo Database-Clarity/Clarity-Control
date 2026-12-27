@@ -165,9 +165,14 @@ describe('receipt page', () => {
     await press('Withdraw feedback');
     await press('Withdrawing…');
     await press('Keep it');
+    await act(async () => button('Withdraw…')!.click());
     await act(async () => {
       document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
     });
+    expect(document.activeElement).toBe(button('Withdrawing…'));
     expect(sent()).toBe(1);
     expect(button('Withdrawing…')).toBeTruthy();
 
