@@ -6815,8 +6815,10 @@ export function registerPublisherContractTests(
     // Re-pinned for a removed member's retained stub: push widens its aliases by the entry the
     // stub shows, not the removal record's group. With no removals in the config, as here, every
     // byte is the same.
+    // Re-pinned for element tags: exportLegacy keeps them for the publisher, so push asks it to
+    // lower them, as before. An untagged push writes the same bytes.
     for (const [path, expected] of [
-      ['apps/worker/src/push.ts', '064ed22ed9fa7e1944703815fc750c18aecc3e54'],
+      ['apps/worker/src/push.ts', '9869256bc1eff83791af2d9999967b9cfae52fe7'],
       ['apps/worker/src/stamp.ts', 'debdbefc1657c970f27b1304e4c8ea509c54b4a1'],
     ]) {
       const content = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
