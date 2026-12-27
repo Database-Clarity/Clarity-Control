@@ -1,4 +1,11 @@
-import { isMovedInactive, resolveAlias, showcaseTooltipHash, type Association, type Lang } from '@clarity/core';
+import {
+  isMovedInactive,
+  resolveAlias,
+  showcaseTooltipHash,
+  type Association,
+  type AssociationKind,
+  type Lang,
+} from '@clarity/core';
 import type { Item } from '../../services/generator';
 import type { EditorData } from '../../stores/data';
 import { itemFor } from '../navigation/catalog';
@@ -86,14 +93,65 @@ export function draftReferenceAdds(
   return added;
 }
 
-export function moveAssociation<T>(
-  associated: readonly T[],
-  index: number,
+/** The groups of the list, in the order they are shown. */
+export const associationKinds = ['key-context', 'related'] as const satisfies AssociationKind[];
+
+/** A place in the shown list: a group, and an index among its entries without the moved one. */
+export interface AssociationPlace {
+  kind: AssociationKind;
+  index: number;
+}
+
+/**
+ * Puts one entry at a place in a group. The stored list stays one array: a move inside a group
+ * only reorders that group's entries among their own places; a move to the other group puts the
+ * entry between its new neighbours, as near to its old place as they allow. Nothing else moves.
+ */
+export function placeAssociation(
+  associated: readonly Association[],
+  hash: number,
+  { kind, index }: AssociationPlace,
+): Association[] {
+  const from = associated.findIndex((entry) => entry.hash === hash);
+  if (from < 0) return [...associated];
+  const moved = { ...associated[from], kind };
+  const others = associated.filter((_, at) => at !== from);
+  const group = others.filter((entry) => entry.kind === kind);
+  const at = Math.max(0, Math.min(index, group.length));
+  if (associated[from].kind === kind) {
+    const ordered = [...group.slice(0, at), moved, ...group.slice(at)];
+    return associated.map((entry) => (entry.kind === kind ? ordered.shift()! : entry));
+  }
+  const after = at > 0 ? others.indexOf(group[at - 1]) + 1 : 0;
+  const before = at < group.length ? others.indexOf(group[at]) : others.length;
+  const to = Math.max(after, Math.min(from, before));
+  return [...others.slice(0, to), moved, ...others.slice(to)];
+}
+
+/** One step up or down in the shown list, also across the border between the groups. */
+export function associationStep(
+  associated: readonly Association[],
+  hash: number,
   direction: -1 | 1,
-): T[] {
-  const next = [...associated];
-  const target = index + direction;
-  if (index < 0 || index >= next.length || target < 0 || target >= next.length) return next;
-  [next[index], next[target]] = [next[target], next[index]];
-  return next;
+): AssociationPlace | undefined {
+  const entry = associated.find((entry) => entry.hash === hash);
+  if (!entry) return undefined;
+  const group = associated.filter(({ kind }) => kind === entry.kind);
+  const index = group.indexOf(entry) + direction;
+  if (index >= 0 && index < group.length) return { kind: entry.kind, index };
+  const kind = associationKinds[associationKinds.indexOf(entry.kind) + direction];
+  return kind && otherGroupPlace(associated, entry.kind);
+}
+
+/** The place in the other group that is nearest: the end of the first, the start of the second. */
+export function otherGroupPlace(
+  associated: readonly Association[],
+  kind: AssociationKind,
+): AssociationPlace {
+  return kind === 'related'
+    ? {
+        kind: 'key-context',
+        index: associated.filter((entry) => entry.kind === 'key-context').length,
+      }
+    : { kind: 'related', index: 0 };
 }

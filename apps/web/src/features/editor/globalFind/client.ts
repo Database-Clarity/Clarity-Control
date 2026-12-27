@@ -9,7 +9,8 @@ import { categoryDisplay } from '../../../services/categoryLabels';
 
 export function entryFor(tooltip: Tooltip, data: EditorData, lang: Lang): FindEntry | undefined {
   const item =
-    data.items[tooltip.hash] ?? tooltip.associated.map(({ hash }) => data.items[hash]).find(Boolean);
+    data.items[tooltip.hash] ??
+    tooltip.associated.map(({ hash }) => data.items[hash]).find(Boolean);
   const classified = classifiedCategory(item, data);
   const categoryId =
     tooltip.custom?.categoryId ?? classified?.id ?? tooltip.archive?.lastSeen.categoryId ?? '';
@@ -33,6 +34,8 @@ export function entryFor(tooltip: Tooltip, data: EditorData, lang: Lang): FindEn
 export interface FindResponse {
   results: FindResult[];
   capped: boolean;
+  /** The category had no match: these come from all categories. */
+  widened?: boolean;
 }
 
 /** Store notifications only reset a timer; snapshots, diffing, and cloning run in idle slices. */

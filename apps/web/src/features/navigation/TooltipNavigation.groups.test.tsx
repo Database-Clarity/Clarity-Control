@@ -419,14 +419,15 @@ describe('Exotic Weapons list', () => {
     await mount('/t/100');
     await act(async () => field().click());
     await type('light frame');
-    const empty = () => host.querySelector('p')!;
-    expect(rows()).toHaveLength(0);
-    expect(empty().textContent).toContain('No tooltips match “light frame” in Dead Messenger.');
-    const buttons = () =>
-      [...empty().querySelectorAll('button')].map((button) => button.textContent);
-    expect(buttons()).toEqual(['Search all exotic weapons', 'Search all categories', 'Clear']);
-    await act(async () => empty().querySelectorAll('button')[0].click());
+    const note = () => host.querySelector('p')!.textContent;
+    expect(note()).toBe('Nothing in Dead Messenger. From all exotic weapons:');
     expect(rows().map(finderRowText)).toEqual(['Hard LightLight Frame · Frame']);
+    const buttons = () => [...host.querySelectorAll('button')].map((button) => button.textContent);
+    expect(buttons()).not.toContain('Search all exotic weapons');
+    expect(buttons()).toContain('Search all categories');
+    await type('ordinary mod');
+    expect(note()).toBe('Nothing in Dead Messenger or Exotic Weapons. From all categories:');
+    expect(rows()).toHaveLength(1);
   });
 
   it('grows the open popup for a wider search scope and keeps that width until close', async () => {
@@ -440,12 +441,15 @@ describe('Exotic Weapons list', () => {
     const width = () => parseFloat(popup.style.width);
     const initial = width();
     await type('ordinary mod');
+    expect(rows()).toHaveLength(1);
+    expect(width()).toBe(initial);
+    await type('frame');
     expect(width()).toBe(initial);
     const widen = [...host.querySelectorAll('button')].find(
       (button) => button.textContent === 'Search all categories',
     )!;
     await act(async () => widen.click());
-    expect(rows().map(finderRowText)[0]).toContain(name);
+    await type('');
     const widened = width();
     expect(widened).toBeGreaterThan(initial);
     await type('zzz');
@@ -456,13 +460,9 @@ describe('Exotic Weapons list', () => {
     expect(parseFloat(reopened.style.width)).toBe(initial);
   });
 
-  it('Enter on an empty list widens one level at a time, and Clear or Escape restore the scope', async () => {
+  it('says so when nothing matches anywhere, and Clear or Escape restore the scope', async () => {
     await mount('/t/100');
     await act(async () => field().click());
-    await type('light frame');
-    expect(rows()).toHaveLength(0);
-    await press('Enter');
-    expect(rows().map(finderRowText)).toEqual(['Hard LightLight Frame · Frame']);
     await type('zzz');
     expect(rows()).toHaveLength(0);
     await press('Enter');

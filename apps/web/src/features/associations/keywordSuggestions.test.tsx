@@ -157,7 +157,8 @@ it('adds with the kind that was clicked, through the draft', async () => {
   await click(toggle());
   await click(button('Builds on Scorch'));
   expect(listed()).toEqual([{ hash: 20, kind: 'key-context' }]);
-  expect(document.activeElement).toBe(button('Add associated tooltip'));
+  // The focus goes to the same button of the next suggestion.
+  expect(document.activeElement).toBe(button('Builds on Jolted'));
   await click(button('References Jolted'));
   expect(listed()).toEqual([
     { hash: 20, kind: 'key-context' },
