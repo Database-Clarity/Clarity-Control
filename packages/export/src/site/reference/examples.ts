@@ -34,7 +34,7 @@ const published = (perks: Published) =>
 const within = (value: number, min: number, max: number) => value >= min && value <= max;
 
 /** The linked perks the page can show: published in the same file, with a name and text. */
-function targets(perks: Published, hash: string, key: 'buildsOn' | 'references') {
+function publishedLinks(perks: Published, hash: string, key: 'buildsOn' | 'references') {
   return (perks[hash]?.[key] ?? []).filter(
     (target) => String(target) !== hash && perks[target]?.name && linesOf(perks[target]).length,
   );
@@ -42,7 +42,8 @@ function targets(perks: Published, hash: string, key: 'buildsOn' | 'references')
 
 /** How many of the two reference lists the page can show for a perk. */
 export const listCount = (perks: Published, hash: string) =>
-  (['buildsOn', 'references'] as const).filter((key) => targets(perks, hash, key).length).length;
+  (['buildsOn', 'references'] as const).filter((key) => publishedLinks(perks, hash, key).length)
+    .length;
 
 /** Settles a tie between equally good tooltips: Envious Arsenal, then Envious Assassin. */
 const preferredTooltips = ['2817499044', '968510818'];
@@ -84,8 +85,8 @@ export function displayPerks(perks: Published, hashes: readonly string[]): Publi
     hashes
       .flatMap((hash) => [
         hash,
-        ...targets(perks, hash, 'buildsOn'),
-        ...targets(perks, hash, 'references'),
+        ...publishedLinks(perks, hash, 'buildsOn'),
+        ...publishedLinks(perks, hash, 'references'),
       ])
       .map((hash) => [hash, perks[hash]!]),
   );
@@ -97,9 +98,9 @@ export function linkExample(
   key: 'buildsOn' | 'references',
 ): { from: string; hashes: number[] } | undefined {
   const hash = [...displayTooltips(perks), ...published(perks).map(([id]) => id)].find(
-    (id) => targets(perks, id, key).length,
+    (id) => publishedLinks(perks, id, key).length,
   );
-  return hash ? { from: perks[hash]!.name!, hashes: targets(perks, hash, key) } : undefined;
+  return hash ? { from: perks[hash]!.name!, hashes: publishedLinks(perks, hash, key) } : undefined;
 }
 
 const hasPart = (test: (part: Part) => unknown) => (line: Line) => partsOf(line).some(test);
