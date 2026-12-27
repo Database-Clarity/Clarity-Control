@@ -280,24 +280,34 @@ try {
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       // A cold item visit loads the picker after the form: its slot keeps the tooltip in place.
-      await page.goto(`http://127.0.0.1:${port}/#/feedback/${hash}?lang=en&cold=${width}`);
-      await page.reload();
-      const firstLine = page.locator('[data-line]').first();
-      await firstLine.waitFor();
-      const before = (await firstLine.boundingBox())?.y;
-      const pickerBefore = await search.count();
-      await page.waitForFunction(
-        () => !document.querySelector('input[aria-label="Tooltip"][disabled]'),
-      );
-      await search.waitFor();
-      const after = (await firstLine.boundingBox())?.y;
-      pickerChecks.push({
-        step: `${width} cold item: picker after form, no shift`,
-        before,
-        after,
-        pickerBefore,
-        passed: before !== undefined && Math.abs(after - before) < 0.5,
-      });
+      for (const scope of ['', '&category=exotic-weapons']) {
+        await page.goto(
+          `http://127.0.0.1:${port}/#/feedback/${hash}?lang=en&cold=${width}${scope}`,
+        );
+        await page.reload();
+        const firstLine = page.locator('[data-line]').first();
+        await firstLine.waitFor();
+        const before = (await firstLine.boundingBox())?.y;
+        const pickerBefore = await search.count();
+        // The picker's own first paint, before its list is here, must not move it either.
+        await search.waitFor();
+        const during = (await firstLine.boundingBox())?.y;
+        await page.waitForFunction(
+          () => !document.querySelector('input[aria-label="Tooltip"][disabled]'),
+        );
+        const after = (await firstLine.boundingBox())?.y;
+        pickerChecks.push({
+          step: `${width} cold item${scope}: picker after form, no shift`,
+          before,
+          during,
+          after,
+          pickerBefore,
+          passed:
+            before !== undefined &&
+            Math.abs(during - before) < 0.5 &&
+            Math.abs(after - before) < 0.5,
+        });
+      }
       await page.goto(`http://127.0.0.1:${port}/#/feedback`);
       await search.waitFor();
       await page.waitForFunction(() => !document.querySelector('input[disabled]'));
@@ -400,7 +410,9 @@ try {
       await widen.click();
       await awaitWidened();
       await record('Pointer widening', search, true);
-      await page.locator('header').click({ position: { x: 160, y: 12 } });
+      // Between the logo's link and Sign in, at every width.
+      const header = await page.locator('header').boundingBox();
+      await page.mouse.click(header.x + header.width * 0.65, header.y + 12);
       assert.equal(await results.count(), 0);
 
       await prepare();

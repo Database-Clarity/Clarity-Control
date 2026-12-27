@@ -235,7 +235,8 @@ $column: 44rem;
 .select {
   scroll-margin-block: 3rem 2.5rem;
   @include theme.mobile {
-    scroll-margin-bottom: calc(var(--tap) + 4rem + env(safe-area-inset-bottom));
+    scroll-margin-block: calc(var(--tap) + 1.5rem)
+      calc(var(--tap) + 4rem + env(safe-area-inset-bottom));
   }
 }
 
@@ -886,6 +887,10 @@ img.icon {
       width: calc(100% - 28rem);
     }
 
+    > * {
+      min-width: 0;
+    }
+
     > :last-child {
       max-width: none;
     }
@@ -902,7 +907,7 @@ img.icon {
   }
 }
 
-// Holds the entry picker's place until it loads: one row, or two on a phone with a group chosen.
+// Holds the entry picker's place until it loads: one row, or two on a phone for a category with groups.
 .pickerSlot {
   @include controls.control-size;
 
@@ -972,7 +977,7 @@ img.icon {
   max-width: 100%;
   margin-left: -0.5rem;
 
-  > p {
+  > p[role='status'] {
     display: none;
   }
 }

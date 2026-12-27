@@ -354,6 +354,8 @@ export function ReportReceipt() {
             contain
             open={confirming}
             onOpenChange={(open) => {
+              // It cannot be stopped any more, so it does not look stopped.
+              if (withdrawing) return;
               setConfirming(open);
               setRefused(null);
             }}
@@ -368,7 +370,8 @@ export function ReportReceipt() {
                     type="button"
                     data-autofocus
                     className={styles.button}
-                    onClick={() => close()}
+                    aria-disabled={withdrawing || undefined}
+                    onClick={() => !withdrawing && close()}
                   >
                     Keep it
                   </button>

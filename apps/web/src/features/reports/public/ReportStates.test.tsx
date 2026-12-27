@@ -658,6 +658,93 @@ describe('report form states', () => {
   });
 });
 
+it('takes the reader to the first wrong field, and opens a closed source link', async () => {
+  stubFetch(() => json({}, 404));
+  await renderForm('/report/100?lang=en');
+  const send = () =>
+    act(async () => {
+      host
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+  const source = host.querySelector<HTMLInputElement>('input[id$="-source"]')!;
+  await writeOverallNote('Wrong.');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(source, 'foo');
+    source.dispatchEvent(new Event('input', { bubbles: true }));
+    source.closest('details')!.open = false;
+  });
+  await send();
+  expect(source.closest('details')!.open).toBe(true);
+  expect(document.activeElement).toBe(source);
+
+  await markFirstLine();
+  await send();
+  expect(document.activeElement).toBe(host.querySelector('textarea[id^="field-"]'));
+});
+
+it('puts an open item’s finder in the header on wide windows and keeps its text in both places', async () => {
+  let compact = false;
+  const listeners = new Set<() => void>();
+  const { compactQuery } = await import('../../../ui/useMedia');
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    get matches() {
+      return query === compactQuery && compact;
+    },
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  }));
+  stubFetch((url) => new Response(`Unexpected ${url}`, { status: 404 }));
+  const [{ ReportPublicPage }, { ReportBase, feedbackPath }] = await Promise.all([
+    import('./ReportPublicPage'),
+    import('./feedbackRoutes'),
+  ]);
+  const page = (
+    <ReportBase.Provider value={feedbackPath}>
+      <ReportPublicPage />
+    </ReportBase.Provider>
+  );
+  const router = createMemoryRouter([{ path: '/feedback/*', element: page }], {
+    initialEntries: ['/feedback/100?lang=en&category=exotic-weapons'],
+  });
+  await act(async () => root.render(<RouterProvider router={router} />));
+  const field = () => host.querySelector<HTMLInputElement>('input[aria-label="Tooltip"]');
+  await until(() => field() !== null, 'the Finder');
+  expect(field()!.closest('header')).not.toBeNull();
+  await until(() => field()!.disabled === false, 'the loaded Finder');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), 'chi');
+    field()!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => {
+    compact = true;
+    for (const listener of listeners) listener();
+  });
+  await until(() => field()?.closest('header') === null, 'the Finder above the form');
+  expect(host.querySelectorAll('input[aria-label="Tooltip"]')).toHaveLength(1);
+  expect(field()!.value).toBe('chi');
+});
+
+it('holds the second dropdown’s row before the finder’s list is here', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => new Promise(() => {})),
+  );
+  const { ReportPicker } = await import('./ReportPicker');
+  const show = async (category: string) => {
+    act(() => root.unmount());
+    root = createRoot(host);
+    const router = createMemoryRouter([{ path: '/feedback', element: <ReportPicker embedded /> }], {
+      initialEntries: [`/feedback?category=${category}`],
+    });
+    await act(async () => root.render(<RouterProvider router={router} />));
+    return host.querySelector('[role="combobox"][aria-label="Weapon"]');
+  };
+  expect(await show('exotic-weapons')).not.toBeNull();
+  expect(await show('weapon-trait')).toBeNull();
+});
+
 describe('editor report routes', () => {
   it('links to Feedback home or the exact item and encoded anchor as the route changes', async () => {
     const { ReportPublicPage } = await import('./ReportPublicPage');

@@ -18,6 +18,7 @@ import { Link, useLocation, useParams, useRoutes } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/auth';
 import { compactQuery, phoneQuery, useMedia } from '../../../ui/useMedia';
 import { Brand } from '../../navigation/Brand';
+import { finderCategoryId, groupings } from '../../navigation/finderCategories';
 import { ClarityLogo } from './ClarityLogo';
 import { requestReportCatalog } from '../../../services/reportCatalogRequest';
 import { ReportIdentityMenu } from './ReportIdentityMenu';
@@ -61,13 +62,16 @@ function FormForItem() {
   const [picker, setPicker] = useState(false);
   const settled = useCallback(() => setPicker(true), []);
   const compact = useMedia(compactQuery);
+  // What was typed in the finder: it is another one after a change of width.
+  const typed = useRef('');
   // Read once the form has settled: the header is mounted long before.
   const header = useContext(HeaderFinder)?.current;
-  const slot = compact ? pickerSlot(new URLSearchParams(search).has('group')) : null;
+  const category = finderCategoryId(new URLSearchParams(search).get('category') ?? '');
+  const slot = compact ? pickerSlot(Object.hasOwn(groupings, category)) : null;
   const finder = picker ? (
     <LoadBoundary what="the list of items">
       <Suspense fallback={slot}>
-        <ReportPicker embedded />
+        <ReportPicker embedded typed={typed} />
       </Suspense>
     </LoadBoundary>
   ) : (

@@ -24,7 +24,7 @@ import {
   FinderVirtualRows,
 } from '../../navigation/FinderView';
 import { finderActiveIndex, finderWindow, retainedFinderRows } from '../../navigation/finderWindow';
-import { finderCategoryId } from '../../navigation/finderCategories';
+import { finderCategoryId, groupingLabels, groupings } from '../../navigation/finderCategories';
 import { finderRowsWidth, useFinderPopupWidth } from '../../navigation/useFinderPopupWidth';
 import finder from '../../navigation/TooltipFinder.module.scss';
 import { browserLang, recentItems } from './draft';
@@ -77,10 +77,17 @@ async function loadFinder() {
  * the next entry is one pick away: its category and group travel with the item URL, and its search
  * text stays local (the form reads `q` as a quote to mark).
  */
-export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
+export function ReportPicker({
+  embedded = false,
+  typed,
+}: {
+  embedded?: boolean;
+  /** Keeps an embedded picker's search text while the page moves it to another place. */
+  typed?: { current: string };
+}) {
   const base = useReportBase();
   const [params, setParams] = useSearchParams();
-  const [localQuery, setLocalQuery] = useState('');
+  const [localQuery, setLocalQuery] = useState(typed?.current ?? '');
   const navigate = useNavigate();
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof loadFinder>>>();
   const [failed, setFailed] = useState('');
@@ -102,6 +109,15 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
   const section = catalog?.sections.find(({ id }) => id === category);
   const group = section?.groups?.find(({ id }) => id === params.get('group'));
   useReportIcons(catalog, section, open, embedded);
+  // Known before the catalog is: the second dropdown keeps its row, so the form below never moves.
+  const groupLabel = catalog
+    ? section?.groupLabel
+    : Object.hasOwn(groupings, category)
+      ? groupingLabels[groupings[category]].group
+      : undefined;
+  useEffect(() => {
+    if (typed) typed.current = localQuery;
+  }, [typed, localQuery]);
   const scope = `${section?.id ?? ''}:${group?.id ?? ''}`;
 
   useEffect(() => {
@@ -179,6 +195,8 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
       reach === 'group' ? section?.allLabel?.toLowerCase() : 'all categories'
     }:`;
   const [recent] = useState(recentItems);
+  // An item that has left the catalog leaves the list.
+  const listed = catalog ? recent.filter((hash) => catalog.entries.has(hash)) : recent;
   const target = (hash: number) => {
     const next = new URLSearchParams({ lang });
     if (section) next.set('category', section.id);
@@ -440,13 +458,14 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
               update({ category, group: '', q: '' });
             }}
           />
-          {section?.groupLabel && (
+          {groupLabel && (
             <FinderPickerView
-              label={section.groupLabel}
+              label={groupLabel}
               className={finder.group}
               sections={groups}
               value={group?.id ?? ''}
-              icons={section.groups?.some(({ icon }) => !!icon)}
+              disabled={!catalog}
+              icons={section?.groups?.some(({ icon }) => !!icon)}
               onChange={(group) => {
                 rewind();
                 setOpen(false);
@@ -484,14 +503,14 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
         </InlineAlert>
       )}
       {!embedded &&
-        (recent.length > 0 ? (
+        !(failed && recent.length > 0) &&
+        (listed.length > 0 ? (
           <section>
             <h2 className={styles.heading}>Opened recently</h2>
             <ul className={styles.rows}>
-              {recent.map((hash) => {
+              {listed.map((hash) => {
+                // The rows keep their place until the names are here.
                 const entry = catalog?.entries.get(hash);
-                // The rows keep their place until the names are here; a removed item leaves.
-                if (catalog && !entry) return null;
                 return (
                   <li key={hash}>
                     {entry ? (

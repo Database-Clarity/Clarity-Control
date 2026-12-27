@@ -22,13 +22,16 @@ import { markedGrouping } from '../marks/finder';
 import { canonicalHash } from './canonicalHash';
 import { itemFor } from './catalogItem';
 import {
-  exoticWeaponsCategory,
   exoticWeaponsSpec,
   exoticWeaponKinds,
   finderCategoryId,
   showcaseFinderCategory,
+  groupingLabels,
+  groupings,
+  type Grouping,
 } from './finderCategories';
 
+export type { Grouping } from './finderCategories';
 export { exoticWeaponsCategory, finderCategoryId } from './finderCategories';
 export { canonicalHash, frameGroupSize } from './canonicalHash';
 export { itemFor, tooltipFor } from './catalogItem';
@@ -254,11 +257,6 @@ export function listName(item: Item, data: FinderCatalog): string {
   return listedItem(item, data).name;
 }
 
-/**
- * What a category's second dropdown groups by: a weapon (exotic owner), an activity (plug), or
- * an artifact (the current artifacts whose sockets offer the perk).
- */
-export type Grouping = 'weapon' | 'activity' | 'artifact' | 'mark';
 export interface CategorySection extends Category {
   items: ListedItem[];
   grouping?: Grouping;
@@ -268,22 +266,9 @@ export interface CategoryGroup {
   sections: CategorySection[];
 }
 
-const activityModCategory = 'armor-mod-activity';
-const artifactPerkCategory = 'armor-mod-seasonal';
 /** Perks that no current artifact socket offers (earlier artifact definitions) sort last. */
 const noArtifact = 'none';
 const noArtifactLabel = 'No current artifact';
-const groupings: Readonly<Record<string, Grouping>> = {
-  [exoticWeaponsCategory]: 'weapon',
-  [activityModCategory]: 'activity',
-  [artifactPerkCategory]: 'artifact',
-};
-const groupingLabels: Readonly<Record<Grouping, { all: string; group: string }>> = {
-  mark: { all: 'All mark types', group: 'Mark type' },
-  weapon: { all: 'All exotic weapons', group: 'Weapon' },
-  activity: { all: 'All activities', group: 'Activity' },
-  artifact: { all: 'All artifacts', group: 'Artifact' },
-};
 
 /** Kind label of an exotic weapon entry (Frame, Perk, Catalyst, Part). */
 export function exoticWeaponKind(item: Pick<Item, 'categoryId'>): string {

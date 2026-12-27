@@ -24,6 +24,25 @@ export const exoticWeaponKinds: Readonly<Record<string, { label: string; rank: n
   'weapon-perk-exotic': { label: 'Part', rank: 3 },
 };
 
+/**
+ * What a category's second dropdown groups by: a weapon (exotic owner), an activity (plug), or
+ * an artifact (the current artifacts whose sockets offer the perk).
+ */
+export type Grouping = 'weapon' | 'activity' | 'artifact' | 'mark';
+const activityModCategory = 'armor-mod-activity';
+const artifactPerkCategory = 'armor-mod-seasonal';
+export const groupings: Readonly<Record<string, Grouping>> = {
+  [exoticWeaponsCategory]: 'weapon',
+  [activityModCategory]: 'activity',
+  [artifactPerkCategory]: 'artifact',
+};
+export const groupingLabels: Readonly<Record<Grouping, { all: string; group: string }>> = {
+  mark: { all: 'All mark types', group: 'Mark type' },
+  weapon: { all: 'All exotic weapons', group: 'Weapon' },
+  activity: { all: 'All activities', group: 'Activity' },
+  artifact: { all: 'All artifacts', group: 'Artifact' },
+};
+
 /** The Finder's presentation category for a generator or report catalog ID. */
 export function finderCategoryId(categoryId: string): string {
   const id = historicalCategoryKey(categoryId);
