@@ -42731,9 +42731,10 @@ var ItemListUnknown = class extends Error {
 };
 async function listAt(read, sha) {
   const part = (name2) => {
+    const bytes = read(sha, `${name2}.json`);
     let value2;
     try {
-      value2 = JSON.parse(read(sha, `${name2}.json`));
+      value2 = JSON.parse(bytes);
     } catch {
     }
     if (typeof value2 !== "object" || value2 === null)
@@ -42772,7 +42773,7 @@ var plain = (list) => ({
   ])
 });
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-async function nextList(config2, sha, read, log) {
+async function nextList(config2, sha, read, log, accept = false) {
   const old = config2.generatorSha;
   const before = await listAt(read, old);
   const mine = plain(before);
@@ -42792,9 +42793,27 @@ async function nextList(config2, sha, read, log) {
   log(
     `item list ${old.slice(0, 9)} -> ${sha.slice(0, 9)}: ${Object.keys(to).length} perks, ${Object.keys(to).filter((hash2) => !from[hash2]).length} new, ${gone} gone, ${changed(before.facts, next.facts)} with another name or type, ${changed(before.aliases, next.aliases)} other pointers, ${changed(before.sandboxConflicts, next.sandboxConflicts)} other conflicts`
   );
-  if (gone > Object.keys(from).length * 0.05)
+  const both = Object.keys(from).filter((hash2) => to[hash2]);
+  const pointers = Object.keys(before.aliases ?? {});
+  const limits2 = [
+    ["lacks too many perks", gone, Object.keys(from).length, 0.05],
+    [
+      "lacks too many pointers",
+      pointers.filter((hash2) => !next.aliases?.[hash2]).length,
+      pointers.length,
+      0.2
+    ],
+    [
+      "renames too many perks",
+      both.filter((hash2) => from[hash2].name !== to[hash2].name).length,
+      both.length,
+      0.05
+    ]
+  ];
+  const over = limits2.filter(([, count, of, limit]) => count > of * limit);
+  if (over.length && !accept)
     throw new ItemListKept(
-      `the new item list lacks too many perks (${gone} of ${Object.keys(from).length})`
+      `the new item list ${over.map(([text, count, of]) => `${text} (${count} of ${of})`).join(", and ")}`
     );
   return next;
 }
@@ -42827,7 +42846,7 @@ function unfinished(git, head, live, candidates) {
       return `publish ${path.slice(-31, -5)} was confirmed with the installed list`;
   }
 }
-async function take(cwd, config2, temp) {
+async function take(cwd, config2, temp, accept) {
   const git = (...args) => run(["-C", cwd, ...args]);
   const list = join2(temp, "list.git");
   run([
@@ -42852,7 +42871,8 @@ async function take(cwd, config2, temp) {
     config2,
     newest,
     (sha, file2) => run(["--git-dir", list, "show", `${sha}:templates/v2/${file2}`]),
-    (line) => summary = line
+    (line) => summary = line,
+    accept
   );
   const updated = { ...config2, generatorSha: newest, ...next };
   if (!completeFacts(updated)) throw new ItemListKept("the new item list is incomplete");
@@ -42913,7 +42933,7 @@ ${summary}`;
   for (const [path, bytes] of files) writeFileSync(join2(cwd, path), bytes);
   return summary;
 }
-async function takeNewestList(checkout) {
+async function takeNewestList(checkout, accept = false) {
   const cwd = resolve2(checkout);
   const temp = mkdtempSync2(join2(tmpdir2(), "publisher-item-list-"));
   const say = (line) => {
@@ -42932,12 +42952,12 @@ async function takeNewestList(checkout) {
       console.log(`The item list ${newest.slice(0, 9)} is the newest.`);
       return;
     }
-    const summary = await take(cwd, config2, temp);
+    const summary = await take(cwd, config2, temp, accept);
     console.log(summary);
     say(`Took the newest ${summary}.`);
   } catch (error62) {
     const reason = String(error62 instanceof ItemListKept ? error62.message : error62).replace(/\s+/g, " ").slice(0, 400);
-    const line = error62 instanceof ItemListUnknown ? `${error62.message}. If a publish is refused in this run, publish again.` : `The item list was not updated, so new perks still wait: ${reason}`;
+    const line = error62 instanceof ItemListUnknown ? `${error62.message}. If a publish is refused in this run, publish again, and retry a scheduled batch that needs attention.` : `The item list was not updated, so new perks still wait: ${reason}`;
     console.log(`::warning::${line}`);
     say(line);
   } finally {
@@ -43961,7 +43981,7 @@ async function main() {
   const runtime = fileURLToPath(import.meta.url);
   if (flag === "--item-list" && source2) {
     verifyRuntime(dirname(runtime));
-    await takeNewestList(source2);
+    await takeNewestList(source2, config2 === "--accept-changes");
     return;
   }
   const translationWork = createTranslationWork(runtime);
