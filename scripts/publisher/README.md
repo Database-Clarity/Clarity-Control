@@ -197,9 +197,9 @@ The same item list decides here and in Archive. While more than 5% of the saved 
 from it, Archive is paused, the bundle names nothing, and no removal can be published. There is no
 way past that on the site, on purpose. If an item list is that wrong, put the previous files back
 with a new commit on the generator's v2: the Worker and the publisher both follow it. If the wrong
-list added so many perks that the previous one lacks more than 5% of them, the publisher does not
-go back by itself: put the previous files back on v2 first, and then accept that list as described
-below. If Bungie really removed that many at once, ask the owner first.
+list added so many perks or pointers that the previous one lacks more than 5% or 20% of them, the
+publisher does not go back by itself: put the previous files back on v2 first, and then accept that
+list as described below. If Bungie really removed that many at once, ask the owner first.
 
 The item list follows the generator by itself. The first step of the publish job
 (`publisher.mjs --item-list .`, itemList.ts) compares the installed `generatorSha` with the head of
@@ -222,9 +222,11 @@ runs or waits (it would refuse its publishes, as after an install), and with pus
     cd Live-Clarity-Database
     node .publisher/publisher.mjs --item-list . --accept-changes
 
-Every other condition stays, and the last line says whether the list was taken. The workflow never
-passes this argument. When the reason names grouped perks, take the missing ones out of their groups
-first: every publish would stop on such a list.
+Every other condition stays. A last line that starts with `item list` means that the list was taken;
+otherwise it says why not. The workflow never passes this argument. When the reason names grouped
+perks, stop and ask the developer: every publish would stop on such a list, and the site refuses to
+take perks out of their groups while more than 5% of the grouped perks are missing. So
+`config/alias-groups.json` has to be corrected by hand first, which nobody has tried yet.
 
 Format v2 drops a row whose category is unknown, and only the item list has the category.
 `build-site` (packages/export) therefore takes the last known item of such a row from the history of

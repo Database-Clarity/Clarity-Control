@@ -204,6 +204,9 @@ it('keeps the list when more than 5% of the perks are gone, or a file is broken'
   await kept('Generator category is missing');
   publishList({ ...list(41), files: { ...list(41).files, sandboxConflicts: null as never } });
   await kept('sandboxConflicts.json of item list');
+  // Git's own message: the file cannot be fetched at all.
+  commit(generator, 'v2', { 'templates/v2/sandboxConflicts.json': null });
+  await kept("sandboxConflicts.json' does not exist in");
   const noIcon = list(41);
   delete (noIcon.files.items[41] as { icon?: string }).icon;
   publishList(noIcon);
@@ -225,6 +228,14 @@ function changed(count: number, pointers: number, names: number) {
   for (let hash = 1; hash <= names; hash++) {
     (value.files.items[hash] as { name: string }).name = `New ${hash}`;
     value.facts[hash]!.name = `New ${hash}`;
+  }
+  // Another type is not another name.
+  if (names) {
+    value.files.categories.push({ id: 'origin-trait', legacyType: 'Origin Trait' });
+    for (let hash = 21; hash <= 30; hash++) {
+      (value.files.items[hash] as { categoryId: string }).categoryId = 'origin-trait';
+      value.facts[hash]!.type = 'Origin Trait';
+    }
   }
   return value;
 }
