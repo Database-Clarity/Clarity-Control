@@ -466,7 +466,8 @@ export function ReportPicker({
               sections={groups}
               value={group?.id ?? ''}
               disabled={!section?.groups}
-              empty={grouping?.all}
+              // Blank while the chosen one's name is on its way, never the wrong name.
+              empty={!catalog && params.get('group') ? undefined : grouping?.all}
               icons={section?.groups?.some(({ icon }) => !!icon)}
               onChange={(group) => {
                 rewind();

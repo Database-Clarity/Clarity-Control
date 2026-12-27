@@ -334,14 +334,16 @@ try {
       await results.getByRole('option').nth(0).click();
       await page.locator('[data-line]').first().waitFor();
       const first = new URL(page.url()).hash;
-      assert.equal(await weapon.textContent().then((t) => t?.includes('Outbreak Perfected')), true);
+      // The dropdown is there before the list that names its choice.
+      await weapon.filter({ hasText: 'Outbreak Perfected' }).waitFor();
       await closed(`${width} entry 1`);
       await search.click();
       await results.waitFor();
       await results.getByRole('option').nth(1).click();
       await page.waitForURL((url) => url.hash !== first);
       await page.locator('[data-line]').first().waitFor();
-      assert.equal(await weapon.textContent().then((t) => t?.includes('Outbreak Perfected')), true);
+      // The dropdown is there before the list that names its choice.
+      await weapon.filter({ hasText: 'Outbreak Perfected' }).waitFor();
       await closed(`${width} entry 2`);
       await page.goBack();
       await page.waitForURL((url) => url.hash === first);
@@ -349,12 +351,10 @@ try {
       await page.goBack();
       await page.locator('[data-line]').first().waitFor({ state: 'detached' });
       const scope = new URLSearchParams(new URL(page.url()).hash.split('?')[1]);
+      await weapon.filter({ hasText: 'Outbreak Perfected' }).waitFor();
       pickerChecks.push({
         step: `${width} Back to picker keeps scope`,
-        passed:
-          scope.get('category') === 'exotic-weapons' &&
-          !!scope.get('group') &&
-          (await weapon.textContent())?.includes('Outbreak Perfected') === true,
+        passed: scope.get('category') === 'exotic-weapons' && !!scope.get('group'),
       });
       await closed(`${width} Back to picker`);
     }

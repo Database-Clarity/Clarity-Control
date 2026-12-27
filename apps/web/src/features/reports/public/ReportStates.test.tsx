@@ -741,7 +741,8 @@ it('holds the second dropdown’s row before the finder’s list is here', async
     await act(async () => root.render(<RouterProvider router={router} />));
     return host.querySelector('[role="combobox"][aria-label="Weapon"]');
   };
-  expect(await show('exotic-weapons')).not.toBeNull();
+  expect((await show('exotic-weapons'))?.textContent).toBe('All exotic weapons');
+  expect((await show('exotic-weapons&group=1'))?.textContent).toBe('');
   expect(await show('weapon-trait')).toBeNull();
 });
 
