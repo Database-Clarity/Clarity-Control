@@ -139,7 +139,18 @@ function span(input: MarkupSpan, context: Context): OutSpan[] {
   const tint = names.includes('elementText')
     ? names.find((name) => (elementTagNames as readonly string[]).includes(name))
     : undefined;
-  if (tint) names.splice(names.indexOf(tint), 1);
+  if (tint) {
+    // The parser keeps the spaces around tagged words in their span. The part holds only the
+    // words: a symbol then touches them, and Markdown does not print the asterisks of `*Jolt *`.
+    const [, before, words, after] = /^(\s*)([^]*?)(\s*)$/.exec(text)!;
+    if (before || after)
+      return [
+        { text: before },
+        ...(words ? span({ ...input, text: words }, context) : []),
+        { text: after },
+      ];
+    names.splice(names.indexOf(tint), 1);
+  }
   // Resolve the standalone drawing before applying any surrounding text style.
   for (const arrow of ['enhancedArrow', 'arrow'])
     if (names.includes(arrow)) names.unshift(...names.splice(names.indexOf(arrow), 1));

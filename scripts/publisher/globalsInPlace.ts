@@ -53,7 +53,6 @@ import {
   type Tooltip,
 } from '../../packages/core/src/index.js';
 import { provesInPlace, type LegacyInput } from '../../packages/export/src/index.js';
-import { lowerInput } from '../../packages/export/src/elementTags.js';
 import { variableReferences } from '../../packages/core/src/markup/braces.js';
 import { removeMarkupComments } from '../../packages/core/src/markup/comments.js';
 import { markupImports } from '../../packages/core/src/markup/prepare.js';
@@ -1199,12 +1198,7 @@ export function refillPublishedDocuments(
     if (unlowered !== undefined)
       throw new Error(`The export of tooltip ${unlowered} still holds unlowered markup.`);
     const hashes = affected.map(({ hash }) => hash);
-    // A row published before element tags were kept holds their lowered form: the same text.
-    const [drift] = provesInPlace(
-      lowerInput(live),
-      lowerInput(expectedBefore),
-      affectedRows(live, expectedBefore, hashes),
-    );
+    const [drift] = provesInPlace(live, expectedBefore, affectedRows(live, expectedBefore, hashes));
     if (drift) throw new Error(drift.message);
     assertInPlaceDocuments(affected, publishedOptions);
     const raw = exportGlobalsProof(

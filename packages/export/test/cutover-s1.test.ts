@@ -340,12 +340,29 @@ describe('ELEMENT-PARTS: a tag names its element and brings no symbol', () => {
         parts: [
           { symbol: 'arc' },
           { text: ' ' },
-          { text: 'Jolt ', element: 'arc' },
+          { text: 'Jolt', element: 'arc' },
+          { text: ' ' },
           { symbol: 'void' },
           { text: 'Scorch', element: 'solar' },
         ],
       },
     ]);
+  });
+
+  test('an element part holds only the words, not the spaces around them', () => {
+    const text = 'Grants <arc  Bolt Charge /> <arc Jolt /> now';
+    expect(written('structured', text)).toEqual([
+      {
+        parts: [
+          { text: 'Grants  ' },
+          { text: 'Bolt Charge', element: 'arc' },
+          { text: ' ' },
+          { text: 'Jolt', element: 'arc' },
+          { text: ' now' },
+        ],
+      },
+    ]);
+    expect(written('markdown', text)).toBe('Grants  *Bolt Charge* *Jolt* now');
   });
 
   test('markdown: the words stay, without the symbol of the tag', () => {
@@ -354,7 +371,7 @@ describe('ELEMENT-PARTS: a tag names its element and brings no symbol', () => {
 
   test('markdown: separate tags keep their own wrappers when an arrow on the line is replaced', () => {
     expect(written('markdown', 'Gain <solar Cure /> <solar Restoration />. <arrow/>')).toBe(
-      'Gain *Cure **Restoration*. →',
+      'Gain *Cure* *Restoration*. →',
     );
   });
 
