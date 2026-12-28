@@ -19913,21 +19913,21 @@ function visit(schema, fnOrHandlers) {
       case "object": {
         const oldShape = def.shape;
         const keys = Object.keys(oldShape);
-        let changed2 = false;
+        let changed = false;
         const newShape = {};
         for (const k of keys) {
           const mapped = run(oldShape[k]);
           if (mapped !== oldShape[k])
-            changed2 = true;
+            changed = true;
           newShape[k] = mapped;
         }
         let newCatchall = def.catchall;
         if (def.catchall) {
           newCatchall = run(def.catchall);
           if (newCatchall !== def.catchall)
-            changed2 = true;
+            changed = true;
         }
-        return changed2 ? clone(s, { ...def, shape: newShape, catchall: newCatchall }) : s;
+        return changed ? clone(s, { ...def, shape: newShape, catchall: newCatchall }) : s;
       }
       case "array": {
         const mapped = run(def.element);
@@ -19935,21 +19935,21 @@ function visit(schema, fnOrHandlers) {
       }
       case "tuple": {
         const oldItems = def.items;
-        let changed2 = false;
+        let changed = false;
         const newItems = [];
         for (const item of oldItems) {
           const mapped = run(item);
           if (mapped !== item)
-            changed2 = true;
+            changed = true;
           newItems.push(mapped);
         }
         let newRest = def.rest;
         if (def.rest) {
           newRest = run(def.rest);
           if (newRest !== def.rest)
-            changed2 = true;
+            changed = true;
         }
-        return changed2 ? clone(s, { ...def, items: newItems, rest: newRest }) : s;
+        return changed ? clone(s, { ...def, items: newItems, rest: newRest }) : s;
       }
       case "record":
       case "map": {
@@ -19963,15 +19963,15 @@ function visit(schema, fnOrHandlers) {
       }
       case "union": {
         const oldOptions = def.options;
-        let changed2 = false;
+        let changed = false;
         const newOptions = [];
         for (const opt of oldOptions) {
           const mapped = run(opt);
           if (mapped !== opt)
-            changed2 = true;
+            changed = true;
           newOptions.push(mapped);
         }
-        return changed2 ? clone(s, { ...def, options: newOptions }) : s;
+        return changed ? clone(s, { ...def, options: newOptions }) : s;
       }
       case "intersection": {
         const newLeft = run(def.left);
@@ -22829,7 +22829,7 @@ function lowerReferences(text, historicalArrow) {
   if (!text.includes("#{") && !(historicalArrow && text.includes(enhancedArrowMarkup))) return text;
   const pattern = historicalArrow ? historicalDelimited : delimited;
   const lines2 = text.split("\n");
-  let changed2 = false;
+  let changed = false;
   for (let index = 0; index < lines2.length; index++) {
     const line = lines2[index];
     if (!line.includes("#{") && !(historicalArrow && line.includes(enhancedArrowMarkup))) continue;
@@ -22851,11 +22851,11 @@ function lowerReferences(text, historicalArrow) {
       at = end + word.length;
     }
     if (out === "" && at === 0) continue;
-    changed2 = true;
+    changed = true;
     out += line.slice(at);
     lines2[index] = declarations2.length ? [out, ...new Set(declarations2)].join("\n") : out;
   }
-  return changed2 ? lines2.join("\n") : text;
+  return changed ? lines2.join("\n") : text;
 }
 function renderEnhancedArrow(text) {
   return text.replaceAll(enhancedArrowMarkup, enhancedArrowGlyph);
@@ -23159,6 +23159,11 @@ var init_model = __esm({
       name: external_exports.string().min(1),
       revision: globalRevisionSchema,
       definitions: external_exports.partialRecord(langSchema, globalDefinitionSchema),
+      /**
+       * Server-owned, only while English is removed: when it was removed, and its record of earlier
+       * revisions. English that comes back continues from here (translationAge.ts).
+       */
+      removedEnglish: globalDefinitionSchema.pick({ updatedAt: true, replaced: true }).strict().optional(),
       nameHistory: external_exports.array(
         external_exports.object({
           name: external_exports.string().min(1),
@@ -23430,9 +23435,9 @@ function withoutExport(text, name2) {
     if (exportName(block) !== name2) continue;
     result += text.slice(at, from);
     if (!block.startsWith("export hidden ")) {
-      const words = block.split("\n").slice(1, -1).join("\n");
-      result += words && text[to] === "\n" ? `${words}
-` : words;
+      const words2 = block.split("\n").slice(1, -1).join("\n");
+      result += words2 && text[to] === "\n" ? `${words2}
+` : words2;
     }
     at = text[to] === "\n" ? to + 1 : to;
   }
@@ -23571,20 +23576,20 @@ var init_languageLines = __esm({
 // packages/core/src/numbers/carry.ts
 function changedNumberSlots(before, after) {
   const alignment = alignSlots(before, after);
-  const changed2 = new Set(alignment.changed);
+  const changed = new Set(alignment.changed);
   const definitions = numberVariables(before);
   const names = new Set(
     definitions.filter(
       (variable) => alignment.before.some(
-        (slot, i) => changed2.has(i) && slot.from >= variable.from && slot.to <= variable.from + variable.value.length
+        (slot, i) => changed.has(i) && slot.from >= variable.from && slot.to <= variable.from + variable.value.length
       )
     ).map((variable) => variable.name)
   );
   alignment.before.forEach((slot, i) => {
     if (slot.kind === "M" && [...formulaLocals(slot.value, before)].some((name2) => names.has(name2)))
-      changed2.add(i);
+      changed.add(i);
   });
-  return changed2;
+  return changed;
 }
 function numericLiterals(source2) {
   const normalized = source2.normalize("NFKC");
@@ -23613,10 +23618,10 @@ function canCarryNumbers(before, after, translation) {
   const oldMap = readNumberMap(before), newMap = readNumberMap(after);
   if (oldMap.ids.length !== newMap.ids.length || oldMap.ids.some((id, i) => id !== newMap.ids[i]))
     return false;
-  const changed2 = changedNumberSlots(before.text, after.text);
+  const changed = changedNumberSlots(before.text, after.text);
   const prose = numberProse(translation.text);
   const maths = numberMathRanges(prose);
-  if (changed2.size && maths.length) {
+  if (changed.size && maths.length) {
     const definitions = numberVariables(translation.text);
     const names = new Set(definitions.map((local) => local.name));
     if (maths.some(({ from, to }) => {
@@ -23631,9 +23636,9 @@ function canCarryNumbers(before, after, translation) {
       return false;
   }
   const tokens = new Set(numberTokens(translation.text).map((token2) => token2.id));
-  if ([...changed2].some((index) => !tokens.has(oldMap.ids[index]))) return false;
+  if ([...changed].some((index) => !tokens.has(oldMap.ids[index]))) return false;
   const oldValues = /* @__PURE__ */ new Set();
-  for (const index of changed2) {
+  for (const index of changed) {
     const slot = alignment.before[index];
     numericLiterals(slot.value).forEach((value2) => oldValues.add(value2));
     if (slot.kind === "M") {
@@ -23857,10 +23862,10 @@ function reconcileScheduledNumbers(base, source2, proposed, tooltip) {
   if (numbers) en.numbers = numbers;
   return { ok: true, tooltip: { ...tooltip, text: { ...tooltip.text, en } } };
 }
-function mergeChanged(base, current2, proposed, changed2, choices = {}, identityBase = base) {
+function mergeChanged(base, current2, proposed, changed, choices = {}, identityBase = base) {
   let from = current2;
   let to = current2;
-  for (const field of changed2) {
+  for (const field of changed) {
     const choice = choices[field] ?? (isTranslationField(field) ? "upcoming" : void 0);
     if (choice === "current") continue;
     if (choice === void 0 && !sameFieldValue(field, fieldValue(base, field), fieldValue(current2, field)))
@@ -23901,7 +23906,7 @@ function mergeChanged(base, current2, proposed, changed2, choices = {}, identity
       ok: false,
       reason: `Tooltip ${proposed.hash} (${issues[0].lang}): ${issues[0].message}`,
       conflicts: issues.map((issue2) => ({
-        field: changed2.includes(`text.${issue2.lang}`) ? `text.${issue2.lang}` : "text.en",
+        field: changed.includes(`text.${issue2.lang}`) ? `text.${issue2.lang}` : "text.en",
         base: void 0,
         head: void 0,
         next: issue2.message
@@ -23910,23 +23915,23 @@ function mergeChanged(base, current2, proposed, changed2, choices = {}, identity
   return result;
 }
 function activate({ base, current: current2, proposed }) {
-  const changed2 = changedFields(base, proposed);
-  if (base === null !== (current2 === null)) return { ok: false, fields: [existsField], changed: changed2 };
+  const changed = changedFields(base, proposed);
+  if (base === null !== (current2 === null)) return { ok: false, fields: [existsField], changed };
   const empty2 = { hash: proposed.hash, text: {}, associated: [] };
   const sides = mergeSides(base, current2, proposed);
-  const result = mergeChanged(sides.base ?? empty2, current2 ?? empty2, sides.next, changed2);
+  const result = mergeChanged(sides.base ?? empty2, current2 ?? empty2, sides.next, changed);
   if (!result.ok)
     return {
       ok: false,
       fields: [...new Set(result.conflicts.map(({ field }) => field))],
-      changed: changed2,
+      changed,
       ..."reason" in result ? { reason: String(result.reason) } : {}
     };
   return {
     ok: true,
     tooltip: boundTranslationSources(result.merged),
     created: current2 === null,
-    changed: changed2
+    changed
   };
 }
 function resolveActivation(input2) {
@@ -23943,8 +23948,8 @@ function resolveActivation(input2) {
   };
 }
 function resolveFields({ base, current: current2, proposed, choices }) {
-  const changed2 = changedFields(base, proposed);
-  const allowed2 = /* @__PURE__ */ new Set([...changed2, existsField]);
+  const changed = changedFields(base, proposed);
+  const allowed2 = /* @__PURE__ */ new Set([...changed, existsField]);
   const unknown2 = Object.keys(choices).filter((field) => !allowed2.has(field));
   if (unknown2.length)
     throw new Error(`Choices for fields the batch does not change: ${unknown2.join(", ")}`);
@@ -23966,7 +23971,7 @@ function resolveFields({ base, current: current2, proposed, choices }) {
   if (choices[existsField]) throw new Error("No existence choice applies here");
   const sides = mergeSides(base, current2, proposed);
   const from = sides.base ?? { hash: proposed.hash, text: {}, associated: [] };
-  const result = mergeChanged(from, current2 ?? from, sides.next, changed2, choices);
+  const result = mergeChanged(from, current2 ?? from, sides.next, changed, choices);
   if (!result.ok)
     return {
       ok: false,
@@ -24329,8 +24334,8 @@ var init_schemas4 = __esm({
         issue2("Conflict tooltips must carry the file hash");
         return;
       }
-      const changed2 = changedFields(file2.base, file2.proposed);
-      if (changed2.join("\n") !== file2.changed.join("\n"))
+      const changed = changedFields(file2.base, file2.proposed);
+      if (changed.join("\n") !== file2.changed.join("\n"))
         issue2("changed must equal the batch-changed fields");
       const result = activate({
         base: file2.base,
@@ -24488,7 +24493,7 @@ function composeParsed(input2, boundSources = true) {
   for (const tooltip2 of [base, proposed, input2.snapshot])
     if (tooltip2 && tooltip2.hash !== hash2)
       throw new Error(`Tooltip does not belong to member ${hash2}`);
-  const changed2 = changedFields(base, proposed);
+  const changed = changedFields(base, proposed);
   let tooltip = proposed;
   let unpublished = [];
   if (snapshot) {
@@ -24522,11 +24527,11 @@ function composeParsed(input2, boundSources = true) {
   if (issue2)
     return { status: "stale", reason: `Tooltip ${hash2} (${issue2.lang}): ${issue2.message}` };
   tooltip = boundSources ? boundTranslationSources(tooltipSchema.parse(tooltip)) : tooltipSchema.parse(tooltip);
-  if (snapshot) return { status: "overlay", tooltip, changed: changed2, unpublished };
+  if (snapshot) return { status: "overlay", tooltip, changed, unpublished };
   return {
     status: "whole",
     tooltip,
-    changed: changed2
+    changed
   };
 }
 var missingSnapshotReason;
@@ -26862,14 +26867,14 @@ function findRetiredMarkup(source2) {
       const blockEnd = Math.max(occurrence.to, ...fix.edits.map((edit) => edit.to));
       const newline = source2.indexOf("\n", blockEnd);
       const blockTo = newline < 0 ? source2.length : newline;
-      const refusal2 = fix.structural && markupCommentContext(source2).comments.some(
+      const refusal3 = fix.structural && markupCommentContext(source2).comments.some(
         (comment) => comment.from < blockTo && comment.to > blockFrom
       ) ? "Blocks containing comments must be fixed by hand." : verifyFix(source2, occurrence, fix);
-      if (refusal2) {
-        reason = refusal2;
-        (occurrence.manualFixes ??= []).push({ label: fix.label, reason: refusal2 });
+      if (refusal3) {
+        reason = refusal3;
+        (occurrence.manualFixes ??= []).push({ label: fix.label, reason: refusal3 });
       }
-      return !refusal2;
+      return !refusal3;
     });
     if (!occurrence.fixes.length) {
       occurrence.refusalReason = reason ?? "A lossless source edit could not be verified.";
@@ -27198,15 +27203,15 @@ function rewriteGlobalRenames(source2, renames) {
 function rewriteTooltipGlobals(document, renames) {
   if (!renames.length) return document;
   const text = { ...document.text };
-  let changed2 = false;
+  let changed = false;
   for (const lang of Object.keys(text)) {
     const cell = text[lang];
     const rewritten = rewriteGlobalRenames(cell.text, renames);
     if (rewritten === cell.text) continue;
     text[lang] = { ...cell, text: rewritten };
-    changed2 = true;
+    changed = true;
   }
-  return changed2 ? { ...document, text } : document;
+  return changed ? { ...document, text } : document;
 }
 
 // packages/core/src/showcasePublication.ts
@@ -28241,7 +28246,7 @@ async function composeTooltipTranslation(live, lang, entry, fallbackIds, liveAli
   }
   if (english && numbers) {
     const retired2 = { ...numbers.retired };
-    let changed2 = false;
+    let changed = false;
     for (const [id, value2] of Object.entries(numbers.retired)) {
       if (!value2 || typeof value2 !== "object") continue;
       const enabled = wanted.has(Number(id));
@@ -28250,9 +28255,9 @@ async function composeTooltipTranslation(live, lang, entry, fallbackIds, liveAli
         ...value2,
         fallback: enabled ? [...value2.fallback, lang] : value2.fallback.filter((code) => code !== lang)
       };
-      changed2 = true;
+      changed = true;
     }
-    if (changed2) text.en = { ...english, numbers: { ...numbers, retired: retired2 } };
+    if (changed) text.en = { ...english, numbers: { ...numbers, retired: retired2 } };
   }
   const tooltip = { ...live, text };
   return { tooltip, marker: await publishableHash(tooltip, liveAliases) };
@@ -29458,20 +29463,50 @@ function lineReaders(view, lines2, langs) {
   }
   return result;
 }
+var words = (text) => text.match(/[A-Za-z0-9]+/g) ?? [];
+var joinsWords = /[^\n]\/\*|[A-Za-z0-9_]#|#\{[A-Za-z0-9]+\}[A-Za-z0-9_#]|^var [^\n]*\{|^import [^\n]*[#{]/m;
+var builtInBrackets = (part) => {
+  const from = part.indexOf("[");
+  const to = part.lastIndexOf("]");
+  return from >= 0 && (to < from || /[[\]<{]/.test(part.slice(from + 1, to)));
+};
+var mayBuildName = (text) => joinsWords.test(text) || text.includes("title") && text.split(/\/>|\n/).some(builtInBrackets);
+var byWord = /* @__PURE__ */ new WeakMap();
+function linesNamedIn(texts, lines2) {
+  if (texts.some(mayBuildName)) return [...lines2];
+  let index = byWord.get(lines2);
+  if (!index) {
+    byWord.set(lines2, index = /* @__PURE__ */ new Map());
+    for (const [at, { name: name2 }] of lines2.entries()) {
+      const word = words(name2)[0] ?? "";
+      const same2 = index.get(word);
+      if (same2) same2.push(at);
+      else index.set(word, [at]);
+    }
+  }
+  const found = /* @__PURE__ */ new Set(["", ...texts.flatMap(words)]);
+  return [...found].flatMap((word) => index.get(word) ?? []).sort((a, b) => a - b).map((at) => lines2[at]);
+}
 function newLineUses({ hash: hash2, before, after }, lines2, canonical) {
-  const others = lines2.filter((line) => line.kind !== "tooltip" || line.hash !== hash2);
-  if (!others.length) return [];
+  if (!lines2.length) return [];
   return languages2.flatMap((lang) => {
     const text = after[lang]?.text;
     if (!text || text === before?.[lang]?.text) return [];
-    const reads = (source2) => reader(
+    const source2 = text.replace(/\r/g, "");
+    if (!linesNamedIn([source2], lines2).length) return [];
+    const earlier = (before?.[lang]?.text ?? "").replace(/\r/g, "");
+    const named2 = linesNamedIn([source2, earlier], lines2).filter(
+      (line) => line.kind !== "tooltip" || line.hash !== hash2
+    );
+    const { shared } = reader(
       { canonical, cell: () => void 0, definitions: { exports: {}, variables: {}, titles: {} } },
-      others,
+      named2,
       lang
-    ).shared(source2?.replace(/\r/g, "") ?? "");
-    const old = reads(before?.[lang]?.text);
-    const now = reads(text);
-    return others.flatMap(
+    );
+    const now = shared(source2);
+    if (!now.size) return [];
+    const old = shared(earlier);
+    return named2.flatMap(
       (line) => now.has(lineKey(line)) && !old.has(lineKey(line)) ? [{ line, lang }] : []
     );
   });
@@ -29695,14 +29730,14 @@ function translationStateOf(tooltip, language, at) {
   if (!translation) return { state: "missing" };
   const sourceUpdatedAt = translation.sourceUpdatedAt;
   const ageMs = sourceUpdatedAt ? Date.parse(english.updatedAt) - Date.parse(sourceUpdatedAt) : 0;
-  const changed2 = at === void 0 ? void 0 : firstEnglishChange(english, sourceUpdatedAt);
+  const changed = at === void 0 ? void 0 : firstEnglishChange(english, sourceUpdatedAt);
   const retired2 = english.numbers?.retired;
   const removedNumbers = retired2 && numberTokens(translation.text).some(({ id }) => id !== void 0 && Object.hasOwn(retired2, id));
-  if (removedNumbers || ageMs > 0 || changed2 !== void 0)
+  if (removedNumbers || ageMs > 0 || changed !== void 0)
     return {
       state: "outdated",
       ...removedNumbers ? { reason: "numbers" } : {},
-      ageMs: Math.max(0, at !== void 0 && changed2 !== void 0 ? at - changed2 : ageMs),
+      ageMs: Math.max(0, at !== void 0 && changed !== void 0 ? at - changed : ageMs),
       sourceUpdatedAt,
       exportedInEnglish: usesEnglishFallback(tooltip, language, at)
     };
@@ -31267,15 +31302,15 @@ function effectiveAliases(generated, input2, items) {
       issues.push({ canonical, reason: "Canonical missing, excluded, or generated alias" });
       continue;
     }
-    const changed3 = "Canonical no longer satisfies alias group basis";
+    const changed2 = "Canonical no longer satisfies alias group basis";
     if (category(base) !== historicalCategoryKey(group.basis.categoryId)) {
-      issues.push({ canonical, reason: changed3 });
+      issues.push({ canonical, reason: changed2 });
       continue;
     }
     const renamed = name(base) !== group.basis.name.trim().toLowerCase();
     const same2 = (hash2) => sameSandboxPerks(items[hash2], base);
     if (renamed && !group.members.every((hash2) => generated[hash2] || same2(hash2)))
-      issues.push({ canonical, reason: changed3 });
+      issues.push({ canonical, reason: changed2 });
     const eligibleMembers = [];
     for (const hash2 of group.members) {
       if (hash2 === canonical) continue;
@@ -31311,9 +31346,9 @@ function effectiveAliases(generated, input2, items) {
     }
   }
   for (const key of Object.keys(aliases)) resolveAlias(Number(key), aliases);
-  let changed2;
+  let changed;
   do {
-    changed2 = false;
+    changed = false;
     for (const [key, group] of Object.entries(groups.groups)) {
       const canonical = Number(key), item = items[key];
       if (!item || !enhanced(item) || generated[key]) continue;
@@ -31328,11 +31363,11 @@ function effectiveAliases(generated, input2, items) {
             member,
             reason: "Enhanced member no longer shares the canonical base group"
           });
-          changed2 = true;
+          changed = true;
         }
       }
     }
-  } while (changed2);
+  } while (changed);
   return { aliases, issues };
 }
 function composeAliases(generated, groups, items, conflicts = {}, pointers) {
@@ -32432,10 +32467,10 @@ import { createHash as createHash8, createPublicKey as createPublicKey3, verify 
 init_schedule();
 
 // apps/worker/src/stamp.ts
-function stampUploads(entries, changed2, livePerks, now, uploader) {
+function stampUploads(entries, changed, livePerks, now, uploader) {
   for (const [key, entry] of Object.entries(entries)) {
     if (isLegacyAliasStub(entry)) continue;
-    if (changed2.has(entry.hash)) {
+    if (changed.has(entry.hash)) {
       entry.lastUpload = now;
       entry.uploadedBy = uploader;
       continue;
@@ -33689,11 +33724,11 @@ function span(input2, context2) {
   if (!format.elementTags && names.includes("elementText")) return [{ text }];
   const tint = names.includes("elementText") ? names.find((name2) => elementTagNames.includes(name2)) : void 0;
   if (tint) {
-    const [, before, words, after] = /^(\s*)([^]*?)(\s*)$/.exec(text);
+    const [, before, words2, after] = /^(\s*)([^]*?)(\s*)$/.exec(text);
     if (before || after)
       return [
         { text: before },
-        ...words ? span({ ...input2, text: words }, context2) : [],
+        ...words2 ? span({ ...input2, text: words2 }, context2) : [],
         { text: after }
       ];
     names.splice(names.indexOf(tint), 1);
@@ -34390,10 +34425,10 @@ function setProjectedAssociations(perks, hash2, associated) {
   const row = perks[hash2];
   if (!row || !("editor" in row)) return;
   if (sameAssociations(row.associated ?? [], associated)) return;
-  const changed2 = { ...row };
-  if (associated.length) changed2.associated = associated;
-  else delete changed2.associated;
-  perks[hash2] = changed2;
+  const changed = { ...row };
+  if (associated.length) changed.associated = associated;
+  else delete changed.associated;
+  perks[hash2] = changed;
 }
 function sameAssociations(before, after, compareKind = true) {
   const kind2 = (entry) => typeof entry === "number" ? "related" : entry.kind;
@@ -34447,18 +34482,18 @@ function preservePublishedConsumerData(previous, candidate) {
   return candidate;
 }
 function comparePublishImpact(convert, before, after, selected, resolveConsumer = (_preset, compare) => compare()) {
-  const changed2 = /* @__PURE__ */ new Map();
+  const changed = /* @__PURE__ */ new Map();
   let compared = 0;
   for (const preset of legacyPresets) {
     const result = resolveConsumer(preset, () => compareConsumer(preset), compared);
     compared += result.compared;
     for (const row of result.rows) {
-      const prior = changed2.get(row.hash);
+      const prior = changed.get(row.hash);
       if (prior) {
         prior.descriptions.push(...row.descriptions);
         prior.metadata.push(...row.metadata);
       } else {
-        changed2.set(row.hash, {
+        changed.set(row.hash, {
           ...row,
           descriptions: [...row.descriptions],
           metadata: [...row.metadata]
@@ -34466,7 +34501,7 @@ function comparePublishImpact(convert, before, after, selected, resolveConsumer 
       }
     }
   }
-  return [...changed2.values()].sort(
+  return [...changed.values()].sort(
     (a, b) => Number(b.dependent && !!b.descriptions.length) - Number(a.dependent && !!a.descriptions.length) || Number(!!b.descriptions.length) - Number(!!a.descriptions.length) || a.hash - b.hash
   );
   function compareConsumer(preset) {
@@ -34815,7 +34850,7 @@ function planLines(input2) {
     definitions: beforeDefinitions
   });
   const chosen = /* @__PURE__ */ new Set([...drafts.keys(), ...gone]);
-  const changed2 = new Set(selected.map(({ id }) => id));
+  const changed = new Set(selected.map(({ id }) => id));
   const changedNames = new Set(
     selected.flatMap(({ id, kind: kind2, name: name2 }) => [
       `${kind2}/${name2}`,
@@ -34825,7 +34860,7 @@ function planLines(input2) {
   const nameOf = (shared) => shared.slice(shared.indexOf("/") + 1);
   const uses = (found) => !!found && found.tooltips.length + found.shared.length > 0;
   const touched = (line, lang) => {
-    if (line.kind === "tooltip" ? drafts.has(line.hash) : changed2.has(line.id)) return true;
+    if (line.kind === "tooltip" ? drafts.has(line.hash) : changed.has(line.id)) return true;
     const found = now.get(lineKey(line))?.[lang];
     return !!found && (found.tooltips.some((hash2) => chosen.has(hash2)) || found.shared.some((name2) => changedNames.has(name2)));
   };
@@ -35095,8 +35130,8 @@ function migrateInPlace(input2) {
     if (sentinel && !row.editor.en) row.editor.en = { main: sentinel, secondary: "" };
   }
   assertInPlaceLibraries(migrated);
-  const [refusal2] = provesInPlace(input2, migrated);
-  if (refusal2) throw new Error(refusal2.message);
+  const [refusal3] = provesInPlace(input2, migrated);
+  if (refusal3) throw new Error(refusal3.message);
   return migrated;
 }
 function proofLibraries(live, options, english) {
@@ -36054,15 +36089,15 @@ function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions,
     if (isLegacyAliasStub(old) || isLegacyAliasStub(filled) || stableStringify(old.editor) === stableStringify(filled.editor))
       continue;
     const perk = live.perks[doc.hash];
-    const changed2 = (language ? [language] : languages2).filter(
+    const changed = (language ? [language] : languages2).filter(
       (lang) => stableStringify(old.editor[lang] ?? null) !== stableStringify(filled.editor[lang] ?? null)
     );
-    if (!changed2.length) continue;
+    if (!changed.length) continue;
     affected.push(doc);
-    changedLanguages.set(doc.hash, changed2);
+    changedLanguages.set(doc.hash, changed);
     const editor = { ...perk.editor };
     const beforeEditor = { ...perk.editor };
-    for (const lang of changed2) {
+    for (const lang of changed) {
       editor[lang] = refillCell(perk.editor, lang, filled.editor[lang], age);
       beforeEditor[lang] = refillLanguage(perk.editor[lang], old.editor[lang]);
     }
@@ -36094,9 +36129,9 @@ function refillPublishedDocuments(live, withAuthoredRows, documents, oldOptions,
       const existing = rawPerks[hash2], source2 = raw[hash2];
       if (!("editor" in existing) || isLegacyAliasStub(source2))
         throw new Error(`Missing shared text proof input for ${hash2}.`);
-      const changed2 = changedLanguages.get(hash2);
+      const changed = changedLanguages.get(hash2);
       const editor = { ...existing.editor };
-      for (const lang of changed2)
+      for (const lang of changed)
         editor[lang] = refillCell(existing.editor, lang, source2.editor[lang], age);
       rawPerks[hash2] = { ...existing, editor };
     }
@@ -36215,9 +36250,9 @@ function planInPlaceRelease(pub, tree, live, selection2, maintainer, hasTooltipS
         try {
           result = plan([...accepted, item]);
           accepted.push(item);
-        } catch (refusal2) {
+        } catch (refusal3) {
           retry.push(item);
-          refusals.push({ id: item.id, error: refusalMessage(refusal2) });
+          refusals.push({ id: item.id, error: refusalMessage(refusal3) });
         }
       }
       if (retry.length === pending.length) break;
@@ -36351,7 +36386,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
     const renamed = previous && !previous.tombstone && !entry.tombstone && previous.name !== entry.name;
     const digest5 = definitionDigest(entry);
     let affected = [];
-    let refusal2;
+    let refusal3;
     let renameOnly = false;
     try {
       testNativeBaseEnhanced ??= !!pub.publishHoldsAt(tree, live);
@@ -36371,7 +36406,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
       affected = [.../* @__PURE__ */ new Set([...Object.keys(plan.refills).map(Number), ...plan.rewritten.keys()])];
       renameOnly = !!renamed && Object.keys(plan.refills).length === 0 && stableStringify(sourceIdentity({ ...previous, name: entry.name })) === stableStringify(sourceIdentity(entry));
     } catch (error62) {
-      refusal2 = refusalMessage(error62);
+      refusal3 = refusalMessage(error62);
     }
     const confirmed = confirmedLanguages(previous, entry);
     const cell = (value2, lang) => value2?.tombstone ? null : value2?.definitions[lang]?.body ?? null;
@@ -36403,7 +36438,7 @@ function bundleInPlaceReview(pub, tree, fence, current2 = new GlobalsPublisher(p
           ] : [];
         })
       ),
-      ...refusal2 ? { refusal: refusal2 } : {}
+      ...refusal3 ? { refusal: refusal3 } : {}
     };
   });
   const pushed = pushedSchema.parse(pub.read(tree, "live/pushed.json"));
@@ -36871,7 +36906,12 @@ function planGlobalChange(change, stored, access, login, at, revision2, aliases,
     }
     langs.push(lang);
     if (body2 === void 0) {
+      const removed = entry.definitions[lang];
       delete entry.definitions[lang];
+      if (age && lang === "en" && removed) {
+        const replaced2 = replacedEnglish(removed, { updatedAt: at }, Date.parse(at));
+        entry.removedEnglish = { updatedAt: at, ...replaced2 && { replaced: replaced2 } };
+      }
       continue;
     }
     refuse(globalBodyIssue(kind2, entry.name, body2));
@@ -36884,7 +36924,9 @@ function planGlobalChange(change, stored, access, login, at, revision2, aliases,
     const old = entry.definitions[lang];
     const kept = age && lang === "en" && old && isMarkupOnly(old.body, body2) ? old : void 0;
     const updatedAt = kept?.updatedAt ?? at;
-    const replaced = lang !== "en" ? void 0 : age ? replacedEnglish(old, { updatedAt }, Date.parse(at)) : old?.replaced;
+    const earlier = lang === "en" ? old ?? entry.removedEnglish : void 0;
+    const replaced = age ? replacedEnglish(earlier, { updatedAt }, Date.parse(at)) : earlier?.replaced;
+    if (lang === "en") delete entry.removedEnglish;
     entry.definitions[lang] = {
       body: body2,
       revision: revision2,
@@ -36906,8 +36948,8 @@ function planGlobalChange(change, stored, access, login, at, revision2, aliases,
     entry.definitions[lang] = confirmed;
     langs.push(lang);
   }
-  const changed2 = !stored || renamed || langs.length > 0;
-  if (changed2) entry.revision = revision2;
+  const changed = !stored || renamed || langs.length > 0;
+  if (changed) entry.revision = revision2;
   const checked = entrySchema2.safeParse(entry);
   if (!checked.success)
     throw new HttpError(422, `${entry.name}: ${checked.error.issues[0]?.message ?? "invalid"}`);
@@ -36917,7 +36959,7 @@ function planGlobalChange(change, stored, access, login, at, revision2, aliases,
     before: stored,
     entry: checked.data,
     langs,
-    changed: changed2,
+    changed,
     structural: !stored || renamed || langs.includes("en") && !entry.definitions.en || // Only the Action can tell whether that language still uses it.
     !!age && langs.some((lang) => !entry.definitions[lang]) || // Only the Action can tell whether English has the line again.
     !!newLines({ before: stored, entry: checked.data }, age?.lines ?? [], aliases ?? {}).length
@@ -37306,9 +37348,9 @@ var GlobalsPublisher = class {
     const before = captured.saved;
     const stored = new Map(before.entries.map((entry) => [entry.id, entry]));
     const refuse2 = (global, message2) => new HttpError(422, message2, { global });
-    const changed2 = plans.filter((plan) => plan.changed);
-    const planned = new Map(changed2.map((plan) => [plan.entry.id, plan]));
-    const named2 = changed2.filter(
+    const changed = plans.filter((plan) => plan.changed);
+    const planned = new Map(changed.map((plan) => [plan.entry.id, plan]));
+    const named2 = changed.filter(
       ({ before: before2, entry }) => !entry.tombstone && before2?.name !== entry.name
     );
     const localNames = named2.length ? this.localNames(tree, captured) : /* @__PURE__ */ new Set();
@@ -37318,7 +37360,7 @@ var GlobalsPublisher = class {
     const waiting = before.entries.filter(
       ({ id, tombstone }) => !tombstone && !isPublished.has(id)
     ).length;
-    const beyond = changed2.filter((plan) => !plan.before)[Math.max(0, unpublishedGlobalLimit - waiting)];
+    const beyond = changed.filter((plan) => !plan.before)[Math.max(0, unpublishedGlobalLimit - waiting)];
     if (beyond)
       throw refuse2(
         beyond.entry.id,
@@ -37347,7 +37389,7 @@ var GlobalsPublisher = class {
     const documents = this.documents(tree, "tooltips");
     const entries = [
       ...before.entries.map((entry) => planned.get(entry.id)?.entry ?? entry),
-      ...changed2.flatMap((plan) => plan.before ? [] : [plan.entry])
+      ...changed.flatMap((plan) => plan.before ? [] : [plan.entry])
     ].map((entry) => structuredClone(entry));
     if (renames.length) {
       const revision2 = randomUUID();
@@ -37372,7 +37414,7 @@ var GlobalsPublisher = class {
     });
     assertGlobalTransition(before, after, documents);
     const age = this.age(tree);
-    for (const plan of changed2)
+    for (const plan of changed)
       for (const { line, lang } of newLines(plan, age?.lines ?? [], captured.authored.aliases)) {
         const restored = line.kind === "tooltip" ? definesLine(documents[line.hash], line) : after.entries.some(
           ({ id, kind: kind2, name: name2, tombstone, definitions }) => !tombstone && !!definitions.en && (id === line.id || kind2 === line.kind && name2 === line.name)
@@ -37383,10 +37425,10 @@ var GlobalsPublisher = class {
             `${plan.entry.name}${lang === "en" ? "" : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`
           );
       }
-    const withdrawn = changed2.filter(
+    const withdrawn = changed.filter(
       ({ before: before2, entry }) => entry.tombstone || before2?.definitions.en && !entry.definitions.en
     );
-    for (const { before: old, entry } of age ? changed2 : []) {
+    for (const { before: old, entry } of age ? changed : []) {
       if (!old || withdrawn.some((plan) => plan.entry === entry)) continue;
       for (const lang of languages2) {
         if (!old.definitions[lang] || entry.definitions[lang]) continue;
@@ -37438,7 +37480,7 @@ var GlobalsPublisher = class {
       if (stableStringify(entry) === stableStringify(stored.get(entry.id) ?? null)) continue;
       this.write(tree, paths.entry(entry.id), entrySchema2.parse(entry));
     }
-    this.append(tree, changed2.flatMap((plan) => plan.before ? [] : [plan.entry.id]));
+    this.append(tree, changed.flatMap((plan) => plan.before ? [] : [plan.entry.id]));
     this.project(tree, after);
   }
   /** New globals go to the end of the catalogue. */
@@ -37680,11 +37722,11 @@ function validateBatchSave({
         merged = result.merged;
       }
       checkEdit(access, stored.proposed, merged);
-      const changed2 = changedFields(stored.proposed, merged);
-      if (!changed2.length) continue;
-      if (batch.status !== "draft" && changed2.some((field) => !isTranslationField(field)))
-        throw new HttpError(409, "Unschedule to edit", { hash: change.hash, fields: changed2 });
-      const proposed = overlay(stored.proposed, merged, changed2);
+      const changed = changedFields(stored.proposed, merged);
+      if (!changed.length) continue;
+      if (batch.status !== "draft" && changed.some((field) => !isTranslationField(field)))
+        throw new HttpError(409, "Unschedule to edit", { hash: change.hash, fields: changed });
+      const proposed = overlay(stored.proposed, merged, changed);
       if (proposed.text.en) {
         const english2 = { ...proposed.text.en };
         const numbers = stored.proposed.text.en?.text === english2.text ? stored.proposed.text.en.numbers : reconcileNumberMap(stored.proposed.text.en, english2, proposed);
@@ -37702,7 +37744,7 @@ function validateBatchSave({
       const edited = change.base.text.en;
       for (const lang of languages2) {
         const entry = proposed.text[lang];
-        if (lang === "en" || !entry || !changed2.includes(`text.${lang}`)) continue;
+        if (lang === "en" || !entry || !changed.includes(`text.${lang}`)) continue;
         let seen = shown.text[lang];
         if (seen?.sourceUpdatedAt && english && !isMarkupOnly(seen.text, entry.text) && seen.sourceUpdatedAt !== english.updatedAt) {
           const older = Math.min(Date.parse(seen.sourceUpdatedAt), Date.parse(english.updatedAt));
@@ -37770,9 +37812,9 @@ function validateBatchSave({
         continue;
       }
       checkEdit(access, current2, next);
-      const changed2 = changedFields(current2, next);
-      if (!changed2.length) continue;
-      const proposed = overlay(current2, next, changed2);
+      const changed = changedFields(current2, next);
+      if (!changed.length) continue;
+      const proposed = overlay(current2, next, changed);
       if (proposed.text.en) {
         const english = { ...proposed.text.en };
         const numbers = current2?.text.en?.text === english.text ? current2.text.en.numbers : reconcileNumberMap(current2?.text.en, english, proposed);
@@ -37857,54 +37899,66 @@ function validateScheduleMembers(hashes, files, pushed, checkUnpublished = true)
 
 // apps/worker/src/translationAge.ts
 function ageRule(fence, removed, destination, saved) {
+  if (fence === void 0) return void 0;
   const { data } = globalsInPlaceFenceSchema.safeParse(fence);
-  if (!data?.translationAge || data.destination !== destination) return void 0;
-  if (removed === void 0 || removed === null) return { lines: [], saved };
+  if (!data || data.translationAge && data.destination !== destination)
+    throw new HttpError(502, `Invalid repository file: ${globalsInPlacePath}`);
+  if (!data.translationAge) return void 0;
+  if (removed === void 0) return { lines: [], saved };
   const record3 = removedLinesSchema.safeParse(removed);
   if (!record3.success || record3.data.destination !== destination)
     throw new HttpError(502, `Invalid repository file: ${removedLinesPath}`);
   return { lines: record3.data.lines, saved };
 }
-var newUses = ({ lines: lines2 }, before, after, aliases) => newLineUses(
-  { hash: after.hash, before: before?.text, after: after.text },
-  lines2,
-  (hash2) => resolveAlias(hash2, aliases)
-);
-function refuseUses(after, uses, source2, globals2 = []) {
+function newUses({ lines: lines2 }, changes, aliases) {
+  const found = changes.map(({ before, after }) => ({
+    after,
+    uses: newLineUses(
+      { hash: after.hash, before: before?.text, after: after.text },
+      lines2,
+      (hash2) => resolveAlias(hash2, aliases)
+    )
+  }));
+  const sources = new Set(found.flatMap(({ uses }) => uses.map(({ line }) => lineSource(line))));
+  return { found, sources: [...sources] };
+}
+function refusal2({ after, uses }, sources, globals2 = []) {
   for (const { line, lang } of uses) {
     const planned = globals2.filter(({ kind: kind2, name: name2 }) => kind2 === line.kind && name2 === line.name);
-    if (planned.length ? planned.some(({ tombstone, definitions }) => !tombstone && definitions.en) : definesLine(source2(lineSource(line)), line))
+    if (planned.length ? planned.some(({ tombstone, definitions }) => !tombstone && definitions.en) : definesLine(sources.get(lineSource(line)), line))
       continue;
-    throw new HttpError(
+    return new HttpError(
       422,
       `Tooltip ${after.custom?.name || after.hash}${lang === "en" ? "" : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`,
       { hash: after.hash }
     );
   }
 }
-var changed = (changes, hash2) => changes.find(({ next }) => next.hash === hash2)?.next;
-async function refuseNewUses(rule, before, after, aliases, { saved = [], globals: globals2 } = {}) {
-  const uses = rule ? newUses(rule, before, after, aliases) : [];
-  const sources = /* @__PURE__ */ new Map();
-  for (const { line } of uses) {
-    const hash2 = lineSource(line);
-    if (!sources.has(hash2))
-      sources.set(
-        hash2,
-        saved.find((tooltip) => tooltip.hash === hash2) ?? await rule.saved(hash2)
-      );
-  }
-  refuseUses(after, uses, (hash2) => sources.get(hash2), globals2);
+async function newUseRefusals(rule, changes, aliases, { tooltips = [], globals: globals2 } = {}) {
+  if (!rule?.lines.length) return [];
+  const { found, sources } = newUses(rule, changes, aliases);
+  const known = new Map(tooltips.map((tooltip) => [tooltip.hash, tooltip]));
+  const missing = sources.filter((hash2) => !known.has(hash2));
+  if (missing.length)
+    for (const [index, tooltip] of (await rule.saved(missing)).entries())
+      known.set(missing[index], tooltip);
+  return found.map((change) => refusal2(change, known, globals2));
+}
+async function refuseNewUses(...args) {
+  const refused = (await newUseRefusals(...args)).find(Boolean);
+  if (refused) throw refused;
 }
 var withStoredRecord = (stored, sent) => sent.text.en?.updatedAt === stored.text.en?.updatedAt ? withReplacedEnglish(stored, sent, void 0) : sent;
 function refuseBatchUses(rule, changes, aliases) {
   if (!rule?.lines.length) return;
-  for (const { before, next } of changes)
-    refuseUses(
-      next,
-      newUses(rule, before, next, aliases),
-      (hash2) => changed(changes, hash2) ?? rule.saved(hash2)
-    );
+  const { found, sources } = newUses(rule, changes, aliases);
+  const saved = rule.saved(sources);
+  const known = new Map(sources.map((hash2, index) => [hash2, saved[index]]));
+  for (const { after } of changes) known.set(after.hash, after);
+  for (const change of found) {
+    const refused = refusal2(change, known);
+    if (refused) throw refused;
+  }
 }
 
 // scripts/publisher/currentSave.ts
@@ -38149,17 +38203,19 @@ async function verifyTranslationRevisions(change, head, merged, access, now, his
   return { verified, marked: marked2, restored };
 }
 async function refuseRemovedLines(age, { tooltips, before }, globals2, aliases) {
-  if (!age?.lines.length) return;
-  const save = { saved: tooltips, globals: globals2.map(({ entry }) => entry) };
-  for (const [index, tooltip] of tooltips.entries())
-    await refuseNewUses(age, before[index], tooltip, aliases, save);
+  await refuseNewUses(
+    age,
+    tooltips.map((after, index) => ({ before: before[index], after })),
+    aliases,
+    { tooltips, globals: globals2.map(({ entry }) => entry) }
+  );
 }
 async function planSaveChanges(input2, access, current2, saveAliases, exporterPin, now = Date.now(), revisionHistory, partTrailers, aged = false) {
   const conflicts = [];
   const tooltips = [];
   const before = [];
   const writes = {};
-  const changed2 = [];
+  const changed = [];
   const carried = [];
   const kept = [];
   const marked2 = [];
@@ -38186,11 +38242,13 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
         delete next.text.en.numbers;
         if (change.base?.text.en?.numbers) next.text.en.numbers = change.base.text.en.numbers;
       }
+      const stored = head?.text.en;
+      if (aged && stored && !stored.text.trim() && !next.text.en) next.text.en = stored;
       let merged = next;
       let rebased = false;
       if (head && sides) {
         rebased = stableStringify(head) !== stableStringify(change.base);
-        const result = rebased ? merge3(withStoredRecord(head, sides.base), head, next) : { ok: true, merged: next };
+        const result = rebased ? merge3(withStoredRecord(head, sides.base), head, withStoredRecord(head, next)) : { ok: true, merged: next };
         if (!result.ok) {
           conflicts.push({
             ...change,
@@ -38225,6 +38283,12 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
         delete english.numbers;
         if (numbers) english.numbers = numbers;
       }
+      if (aged && stored && !merged.text.en)
+        merged.text.en = {
+          text: "",
+          updatedAt: new Date(Math.max(now, Date.parse(stored.updatedAt) + 1)).toISOString(),
+          updatedBy: revisionHistory?.login ?? stored.updatedBy
+        };
       merged = withReplacedEnglish(head, merged, aged ? now : void 0);
       for (const lang of languages2)
         if (lang !== "en" && merged.text[lang]?.text !== head?.text[lang]?.text)
@@ -38286,13 +38350,13 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
       if ((rebased || change.translationRevisions) && !fields.length && head && stableStringify(head) === stableStringify(merged))
         continue;
       writes[`tooltips/${merged.hash}.json`] = merged;
-      changed2.push(`${merged.hash}=${fields.join(",") || "none"}`);
+      changed.push(`${merged.hash}=${fields.join(",") || "none"}`);
     }
   } catch (error62) {
     throw partRefusal(error62, reviewingHash);
   }
   if (conflicts.length) return { conflicts };
-  if (partTrailers) Object.assign(partTrailers, { kept, changed: changed2, carried, marked: marked2, restored });
+  if (partTrailers) Object.assign(partTrailers, { kept, changed, carried, marked: marked2, restored });
   return {
     writes,
     tooltips,
@@ -38301,7 +38365,7 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
     message: `${input2.message}
 
 ${kept.length ? `Clarity-No-Translation-Impact: ${kept.join(",")}
-` : ""}Clarity-Changed: ${changed2.join(";") || "none"}${carried.length ? `
+` : ""}Clarity-Changed: ${changed.join(";") || "none"}${carried.length ? `
 Clarity-Carried: ${carried.join(";")}` : ""}${marked2.length ? `
 Clarity-Still-Correct: ${marked2.join(";")}` : ""}${restored.length ? `
 Clarity-Restored-Translation-Revision: ${restored.join(";")}` : ""}`
@@ -38405,10 +38469,10 @@ async function drainCurrentSaves(pub) {
             pub.read(tree, globalsInPlacePath),
             pub.read(tree, removedLinesPath),
             pub.options.liveBranch,
-            (hash2) => {
+            (hashes) => hashes.map((hash2) => {
               const value2 = pub.read(tree, `tooltips/${hash2}.json`);
               return value2 === void 0 ? null : tooltipSchema.parse(value2);
-            }
+            })
           );
           const validated = await planSaveChanges(
             input2,
@@ -38446,7 +38510,7 @@ async function drainCurrentSaves(pub) {
             };
           else if (!("conflicts" in validated)) {
             await refuseRemovedLines(age, validated, merged.plans, pub.aliasesAt(tree));
-            globals2 = merged.plans.filter(({ changed: changed2 }) => changed2);
+            globals2 = merged.plans.filter(({ changed }) => changed);
             landed = { ...tree };
             for (const [path, tooltip] of Object.entries(validated.writes))
               landed[path] = pub.writeBlob(json2(tooltip));
@@ -38773,15 +38837,14 @@ var SchedulePreparer = class {
           this.pub.read(tree, globalsInPlacePath),
           this.pub.read(tree, removedLinesPath),
           this.pub.options.liveBranch,
-          (hash2) => {
+          (hashes) => hashes.map((hash2) => {
             const value2 = this.pub.read(tree, `tooltips/${hash2}.json`);
             return stored.get(hash2) ?? (value2 === void 0 ? null : tooltipSchema.parse(value2));
-          }
+          })
         ),
         result.written.map(({ hash: hash2, base, proposed }) => ({
-          hash: hash2,
           before: stored.get(hash2) ?? base,
-          next: proposed
+          after: proposed
         })),
         aliases
       );
@@ -39247,8 +39310,8 @@ var SchedulePreparer = class {
       const due = batch.notBefore ? Date.parse(batch.notBefore) : -Infinity;
       const now = this.pub.options.now();
       const consumed = !!batch.claim || batch.status === "published" || batch.status === "scheduled" && now >= due;
-      const changed2 = batch.status !== "scheduled" || batch.revision !== stage.revision;
-      if (!stage.ready && !consumed && !changed2 && now - Date.parse(stage.updatedAt) < 864e5)
+      const changed = batch.status !== "scheduled" || batch.revision !== stage.revision;
+      if (!stage.ready && !consumed && !changed && now - Date.parse(stage.updatedAt) < 864e5)
         continue;
       if (stage.ready) {
         const requestPath = scheduleIntentPaths.request(stage.id);
@@ -39257,7 +39320,7 @@ var SchedulePreparer = class {
           const request = record3.data;
           try {
             if (consumed) reject("Batch published before these edits landed");
-            if (changed2) reject("The accepted schedule changed before these edits landed");
+            if (changed) reject("The accepted schedule changed before these edits landed");
             const checked = verifiedRequest(this.pub, tree, requestPath);
             const { intent } = checked;
             if (intent.kind !== "save" || intent.scheduledParts !== stage.parts || intent.expectedRevision !== stage.revision || intent.requester.id !== stage.ownerId)
@@ -39766,8 +39829,8 @@ async function heldRows(inputs, payload) {
     (pair2) => roots.has(pair2.base) && roots.has(pair2.enhanced) && switchingPair(reader2, tree, pair2)
   );
   const close = () => {
-    for (let changed2 = true; changed2; ) {
-      changed2 = false;
+    for (let changed = true; changed; ) {
+      changed = false;
       for (const [hash2, showing] of inputs.departedMains ?? []) {
         const document2 = saved.get(hash2);
         const left = showing.filter(
@@ -39776,14 +39839,14 @@ async function heldRows(inputs, payload) {
         if (held.has(hash2) || !document2) continue;
         if (!changesDeparted(reader2, tree, document2, moves, left)) continue;
         hold({ hash: hash2, code: "refused", reason: departedMainMessage(hash2, left, facts, perks) });
-        changed2 = true;
+        changed = true;
       }
       for (const pair2 of pairs) {
         const { base, enhanced: enhanced2 } = pair2;
         if (held.has(base) === held.has(enhanced2)) continue;
         const [hash2, on2] = held.has(base) ? [enhanced2, base] : [base, enhanced2];
         hold({ hash: hash2, code: "dependency", reason: enhancedPairPublishMessage(pair2), on: on2 });
-        changed2 = true;
+        changed = true;
       }
       for (const [root, needs] of dependencies) {
         if (held.has(root)) continue;
@@ -39795,7 +39858,7 @@ async function heldRows(inputs, payload) {
           reason: `Publishes together with held tooltip ${on2}.`,
           on: on2
         });
-        changed2 = true;
+        changed = true;
       }
     }
   };
@@ -40325,10 +40388,10 @@ function context(pub, tree, live, at) {
     const { lang } = row;
     const id = row.kind === "tooltip" ? { kind: row.kind, hash: row.hash, lang } : { kind: row.kind, id: row.id, lang };
     const next = { ...input2, perks: { ...input2.perks } };
-    const changed2 = [];
+    const changed = [];
     const refill = (rows) => {
       Object.assign(next.perks, rows);
-      changed2.push(...Object.keys(rows).map(Number));
+      changed.push(...Object.keys(rows).map(Number));
     };
     let tooltip;
     let global;
@@ -40393,7 +40456,7 @@ function context(pub, tree, live, at) {
             value: entry ? filled.updateTracker?.descriptions[lang] : void 0
           }
         );
-        changed2.push(hash2);
+        changed.push(hash2);
         const near = plan && readersIn(lang)([hash2, ...plan.refill]);
         const documents = near ? snapshots(lang, /* @__PURE__ */ new Set([hash2]), near) : Boolean(current2.editor[lang]?.englishFallback) !== Boolean(filled.editor[lang]?.englishFallback) ? snapshots(lang, /* @__PURE__ */ new Set([hash2])) : [];
         if (documents.length) {
@@ -40466,7 +40529,7 @@ function context(pub, tree, live, at) {
     }
     const beforeLookup = priorLookup ??= expandAliases(input2.perks);
     const lookup = Object.create(beforeLookup);
-    for (const hash2 of changed2) {
+    for (const hash2 of changed) {
       const updated = liveEntry(next, hash2);
       lookup[hash2] = updated;
       for (const [alias] of incomingAliases(hash2, aliases)) {
@@ -40480,11 +40543,11 @@ function context(pub, tree, live, at) {
       }
     }
     const fact = (data, hash2, expanded) => effectFacts(data, hash2, lang, aliases, pub.options.facts, expanded, data === input2 ? storedLines : lines2);
-    const facts = changed2.map((hash2) => [hash2, fact(next, hash2, lookup)]);
-    if (changed2.length) {
-      for (const key of (readers ??= publicationReaders(input2))(changed2)) {
+    const facts = changed.map((hash2) => [hash2, fact(next, hash2, lookup)]);
+    if (changed.length) {
+      for (const key of (readers ??= publicationReaders(input2))(changed)) {
         const hash2 = Number(key);
-        if (changed2.includes(hash2) || !beforeLookup[hash2] && !lookup[hash2]) continue;
+        if (changed.includes(hash2) || !beforeLookup[hash2] && !lookup[hash2]) continue;
         const before2 = beforeLookup[hash2] && fact(input2, hash2, beforeLookup);
         const after = lookup[hash2] && fact(next, hash2, lookup);
         if (!same(before2, after)) facts.push([hash2, after]);
@@ -40509,7 +40572,7 @@ function context(pub, tree, live, at) {
       affectedHashes: affected,
       ...id.kind === "tooltip" ? { snapshot: tree[snapshotPath(id.hash)] } : {}
     };
-    return { unchanged, ready, tooltip, global, changed: changed2, next, facts };
+    return { unchanged, ready, tooltip, global, changed, next, facts };
   }
   return {
     input: input2,
@@ -40666,7 +40729,7 @@ async function planTranslations(pub, tree, live, payload, timeout = translationP
           lines2
         );
         const reviewed = new Set(lane3.flatMap(({ facts }) => facts.map(([hash2]) => hash2)));
-        for (const key of readers(lane3.flatMap(({ changed: changed2 }) => changed2))) {
+        for (const key of readers(lane3.flatMap(({ changed }) => changed))) {
           const hash2 = Number(key);
           if (reviewed.has(hash2) || !lookup[hash2] && !beforeLookup[hash2]) continue;
           const before = beforeLookup[hash2] && effectFacts(ctx.input, hash2, lang, ctx.aliases, pub.options.facts, beforeLookup, ctx.storedLines);
@@ -40952,10 +41015,10 @@ var Publisher = class _Publisher {
           return { ...entry, digest: await digestOf(held) };
         })
       );
-    const changed2 = entries.filter(
+    const changed = entries.filter(
       ({ hash: hash2, digest: digest5 }) => !neutral?.has(hash2) && pushed[hash2] !== digest5
     );
-    if (!capable(aliasUploadStampCapability)) return changed2.map(({ hash: hash2 }) => hash2);
+    if (!capable(aliasUploadStampCapability)) return changed.map(({ hash: hash2 }) => hash2);
     let liveAliases;
     const aliasOnly = async (hash2, digest5) => {
       const marker2 = pushed[hash2];
@@ -40997,7 +41060,7 @@ var Publisher = class _Publisher {
       return stableStringify(main2(before.editor)) === stableStringify(main2(after.editor)) && (marker2 === bare || !!snapshot && marker2 === await legacyPublishableHash(snapshot));
     };
     const stamps = [];
-    for (const { hash: hash2, digest: digest5 } of changed2) {
+    for (const { hash: hash2, digest: digest5 } of changed) {
       if (!await aliasOnly(hash2, digest5)) stamps.push(hash2);
     }
     return stamps;
@@ -41975,12 +42038,12 @@ var Publisher = class _Publisher {
       );
       const pin2 = this.read(sourceTree, ".publisher/PIN");
       if (referenceDocuments && !r.translations && Array.isArray(pin2?.capabilities) && pin2.capabilities.includes(referenceUploadStampCapability)) {
-        const changed2 = new Set(r.changed);
+        const changed = new Set(r.changed);
         for (const [index, document] of referenceDocuments.entries()) {
           const { hash: hash2, digest: digest5 } = ordinaryEntries[index];
           const old = live.perks[hash2];
           const next = perks[hash2];
-          if (!changed2.has(hash2) && old && "editor" in old && next && "editor" in next && !sameAssociations(old.associated ?? [], next.associated ?? []) && this.heldReferences(sourceTree, document, digest5))
+          if (!changed.has(hash2) && old && "editor" in old && next && "editor" in next && !sameAssociations(old.associated ?? [], next.associated ?? []) && this.heldReferences(sourceTree, document, digest5))
             perks[hash2] = { ...next, lastUpload: r.now, uploadedBy: r.requester.login };
         }
       }
@@ -43066,15 +43129,15 @@ var Publisher = class _Publisher {
           if (attempt < 2 && !rebuilding.scoped) continue;
         }
         const moved = error62 instanceof SourceAdvanced && error62.scoped ? error62 : error62 instanceof RefRace && rebuilding?.scoped ? rebuilding : void 0;
-        let refusal2 = error62 instanceof TranslationPartRefusal ? error62 : void 0;
+        let refusal3 = error62 instanceof TranslationPartRefusal ? error62 : void 0;
         const requestBlob = moved?.requestBlob ?? tree[p.request];
         if (moved) {
           this.credits(requestBlob, opId);
           const envelope2 = JSON.parse(this.git.blob(requestBlob));
           const payload = translationPublishPayloadSchema.parse(JSON.parse(envelope2.payload));
-          refusal2 = translationCheckRefusal(payload.rows, "review-changed");
+          refusal3 = translationCheckRefusal(payload.rows, "review-changed");
         }
-        if (!refusal2 && !(error62 instanceof ConsumerOutputRejected)) throw error62;
+        if (!refusal3 && !(error62 instanceof ConsumerOutputRejected)) throw error62;
         const live = this.head(this.options.liveBranch);
         const pending = this.git.head(p.candidate);
         if (this.receipt(live, opId) || pending && this.git.ancestor(pending, live))
@@ -43085,11 +43148,11 @@ var Publisher = class _Publisher {
           opId,
           void 0,
           void 0,
-          refusal2 ? {
+          refusal3 ? {
             status: "rejected",
             code: "selected-rows-changed",
-            error: refusal2.message,
-            rows: refusal2.rows
+            error: refusal3.message,
+            rows: refusal3.rows
           } : error62 instanceof NamedPartRefusal ? {
             status: "rejected",
             code: "selected-rows-changed",
@@ -43104,7 +43167,7 @@ var Publisher = class _Publisher {
           requestBlob,
           void 0,
           void 0,
-          refusal2 || rebuilding?.scoped ? { requestBlob } : rebuilding?.batch ? s : void 0
+          refusal3 || rebuilding?.scoped ? { requestBlob } : rebuilding?.batch ? s : void 0
         );
         try {
           if (pending && (recorded !== false || this.receipt(pending, opId)?.requestBlob === requestBlob && this.git.tree(this.head(this.options.dataBranch))[p.request] !== requestBlob && !this.git.ancestor(pending, this.head(this.options.liveBranch))))
@@ -43236,13 +43299,13 @@ var Publisher = class _Publisher {
             held = await this.wholeSelectionHeld(tree, push, aliases, live);
             push = keptPayload(push, held, aliases);
             if (!push.impact && !push.hashes.length && !push.globals?.length) {
-              const changed2 = held.some(({ code }) => code === "changed");
+              const changed = held.some(({ code }) => code === "changed");
               await this.record(
                 opId,
                 void 0,
                 void 0,
                 {
-                  status: changed2 ? "stale" : "rejected",
+                  status: changed ? "stale" : "rejected",
                   error: "Nothing in this publish could go live. Review the held tooltips.",
                   held
                 },
