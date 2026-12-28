@@ -511,7 +511,9 @@ describe('switch OFF', () => {
       expect([path, response.status]).toEqual([path, 503]);
     }
     const pending: Promise<unknown>[] = [];
-    worker.scheduled({ cron: '* * * * *' }, f.env, { waitUntil: (p) => pending.push(p) });
+    worker.scheduled({ cron: '* * * * *', scheduledTime: 0 }, f.env, {
+      waitUntil: (p) => pending.push(p),
+    });
     expect(await Promise.all(pending)).toEqual([{ status: 'off' }]);
     // Only the read that publish and save retries share (autoRetry.test.ts); no kick.
     expect(f.subrequests).toBe(2);
@@ -1709,7 +1711,9 @@ describe('cron tick', () => {
   });
   it('dispatches by event.cron: the minute trigger never purges reports', async () => {
     const pending: Promise<unknown>[] = [];
-    worker.scheduled({ cron: '* * * * *' }, f.env, { waitUntil: (p) => pending.push(p) });
+    worker.scheduled({ cron: '* * * * *', scheduledTime: 0 }, f.env, {
+      waitUntil: (p) => pending.push(p),
+    });
     expect(await Promise.all(pending)).toEqual([{ status: 'idle' }]);
   });
 });
