@@ -9,7 +9,7 @@ import {
   markupTransforms,
   type MarkupGlobals,
 } from '@clarity/core';
-import { insertionRejection } from '../markupInsertion';
+import { insertionMessage, insertionRejection } from '../markupInsertion';
 import { suggestionRowOrder } from '../markupRow/order';
 import {
   judgeItems,
@@ -78,7 +78,7 @@ test('offers tags around a whole base and enhanced pair, and no pair around it',
       expect(refused(id), `${id} ${from}-${to}`).toBeUndefined();
     }
     const pair = items.find((item) => item.id.endsWith('base-enhanced-pair'));
-    if (pair) expect(pair.unavailable).toBe(unavailableReasons.context);
+    if (pair) expect(pair.unavailable).toBe(insertionMessage('context'));
   }
 });
 
@@ -91,7 +91,7 @@ test.each([
   const { items } = requested(doc, caret);
   const pairs = items.filter((item) => item.insert.includes('{{'));
   expect(pairs.length).toBeGreaterThan(0);
-  for (const pair of pairs) expect(pair.unavailable, pair.id).toBe(unavailableReasons.context);
+  for (const pair of pairs) expect(pair.unavailable, pair.id).toBe(insertionMessage('context'));
 });
 
 /** Every option the registry holds. The Format wraps and the PvE/PvP snippets are the same markup as a tag, which lists them. */
@@ -194,7 +194,7 @@ describe('the menu opened on request', () => {
       ).toBeNull();
     }
     expect(items.find((item) => item.id === 'tag:pve')!.unavailable).toBe(
-      unavailableReasons.context,
+      'The formula ${2+ has no }. Close it first.',
     );
     // A declaration needs its own line; a transform needs a selection it fits.
     const mid = requested('Gains ').items;
@@ -276,21 +276,22 @@ describe('the menu in the editor', () => {
 
   test('the menu shows before the insertion rules are asked; Enter is held to them either way', () => {
     const view = editor('Gains ${2+ ');
+    const blocked = 'The formula ${2+ has no }. Close it first.';
     openSuggest(view);
     const shown = suggestState(view.state)!;
     const tag = shown.items.findIndex((item) => item.id === 'tag:pve');
     expect(shown.judged).toBe(false);
     expect(shown.items[tag]!.unavailable).toBeUndefined();
     // Not judged yet, and Enter still inserts nothing the rules decline.
-    expect(acceptSuggestion(view, tag)).toBe('context');
+    expect(acceptSuggestion(view, tag)).toEqual({ blocked });
     expect(view.state.doc.toString()).toBe('Gains ${2+ ');
-    expect(suggestState(view.state)!.message).toBe(unavailableReasons.context);
+    expect(suggestState(view.state)!.message).toBe(blocked);
     judgeSuggestions(view);
     const judged = suggestState(view.state)!;
     expect(judged.judged).toBe(true);
     // Nothing pinned fits on this line, so the pinned part is gone and the list reorders.
     const judgedTag = judged.items.findIndex((item) => item.id === 'tag:pve');
-    expect(judged.items[judgedTag]!.unavailable).toBe(unavailableReasons.context);
+    expect(judged.items[judgedTag]!.unavailable).toBe(blocked);
     expect(acceptSuggestion(view, judgedTag)).toBe('unavailable');
     expect(view.state.doc.toString()).toBe('Gains ${2+ ');
     view.destroy();
@@ -304,6 +305,17 @@ describe('the menu in the editor', () => {
     const icon = snapshot.items.findIndex((item) => item.id === 'icon:solar');
     expect(acceptSuggestion(view, icon)).toBe('inserted');
     expect(view.state.doc.toString()).toBe('Reload qqqq<solar/>');
+    view.destroy();
+  });
+
+  test('a block takes the whole empty line, with its spaces', () => {
+    const view = editor('Text\n  \nMore');
+    view.dispatch({ selection: { anchor: 6 } });
+    openSuggest(view);
+    const items = suggestState(view.state)!.items;
+    const title = items.findIndex((item) => item.insert.startsWith('title Name ('));
+    expect(acceptSuggestion(view, title)).toBe('inserted');
+    expect(view.state.doc.toString()).toMatch(/^Text\ntitle Name \(\n.*\n\)\nMore$/);
     view.destroy();
   });
 
@@ -330,7 +342,7 @@ describe('the menu in the editor', () => {
     const order = ['Transforms', 'Snippets', 'Tags', 'Symbols', 'Variables', 'Globals'];
     expect(categories).toEqual([...categories].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
     expect(judged.items.find((item) => item.id === 'tag:pve')!.unavailable).toBe(
-      unavailableReasons.context,
+      'The tag <pvp [5] /> is in the way. Choose a place or words before or after it.',
     );
     view.destroy();
   });

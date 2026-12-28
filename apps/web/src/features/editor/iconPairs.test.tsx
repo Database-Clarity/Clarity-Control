@@ -12,7 +12,7 @@ import { lowerElementTags, type MarkupGlobals } from '@clarity/core';
 import { ClarityEditor } from './ClarityEditor';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { groupChange, linePairs, pairAt } from './iconPairs';
-import { insertionMessages, insertMarkup, markupOptions } from './markupInsertion';
+import { insertionMessage, insertMarkup, markupOptions } from './markupInsertion';
 import { toggleRaw } from './symbols';
 import {
   acceptChip,
@@ -211,7 +211,7 @@ describe('in the editor', () => {
     ['a joined pair', 'Gain <void/>Breach now.\nDeals ${2 damage.'],
     ['a spaced pair', 'Gain <void/> Breach now.\nDeals ${2 damage.'],
   ])('a refusal shows in the popover, however %s was grouped', (_, doc) => {
-    const reason = insertionMessages['tag-unclosed'];
+    const reason = insertionMessage('tag-unclosed');
     const icon = { anchor: 5, head: 5 + '<void/>'.length };
     const spaced = doc.includes('/> Breach');
     const view = mount(doc);
@@ -249,7 +249,7 @@ describe('in the editor', () => {
     });
     act(() => view.dispatch({ selection: { anchor: 5, head: 5 + '<void/>'.length } }));
     act(() => popoverButton('Group with icon')!.click());
-    expect(popover()?.textContent).toContain(insertionMessages['tag-unclosed']);
+    expect(popover()?.textContent).toContain(insertionMessage('tag-unclosed'));
     key(view, { key: 'Enter' });
     expect(popover()).toBeNull();
   });
@@ -260,7 +260,7 @@ describe('in the editor', () => {
     act(() => view.dispatch({ effects: toggleRaw.of(true) }));
     act(() => view.dispatch({ selection: { anchor: doc.indexOf('Breach') + 2 } }));
     key(view, { key: 'Enter', altKey: true });
-    expect(popover()?.textContent).toContain(insertionMessages['tag-unclosed']);
+    expect(popover()?.textContent).toContain(insertionMessage('tag-unclosed'));
     key(view, { key: 'Enter' });
     expect(view.state.doc.toString()).toBe(doc);
   });

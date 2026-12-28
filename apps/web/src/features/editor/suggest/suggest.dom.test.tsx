@@ -369,7 +369,12 @@ describe('the suggestion menu', () => {
     expect(menu()).not.toBeNull();
     press(view, 'Enter');
     expect(view.state.doc.toString()).toBe('Gains ${2+ <pve');
-    expect(menu()!.querySelector('[role=alert]')!.textContent).toMatch(/Cannot insert|variable/);
+    expect(menu()!.querySelector('[role=alert]')!.textContent).toBe(
+      'The formula ${2+ has no }. Close it first.',
+    );
+    // The reason stands in one place, not also as a hover note.
+    expect(menu()!.textContent!.split('Close it first')).toHaveLength(2);
+    expect(menu()!.querySelector('[title]')).toBeNull();
   });
 
   it('does not open in a read-only editor or while the editor is blurred', () => {

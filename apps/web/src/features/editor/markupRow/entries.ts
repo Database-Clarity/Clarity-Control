@@ -23,7 +23,7 @@ import {
 } from '@clarity/core';
 import {
   insertMarkup,
-  insertionMessages,
+  insertionMessage,
   markupOptions,
   type MarkupOption,
   type Rejection,
@@ -87,7 +87,7 @@ export function entryMessage(result: EntryResult): string {
     case 'composing':
       return 'Finish composing text before inserting markup.';
     default:
-      return insertionMessages[result];
+      return insertionMessage(result);
   }
 }
 

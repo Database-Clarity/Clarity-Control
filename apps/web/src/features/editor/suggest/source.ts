@@ -16,7 +16,7 @@ import {
   type MarkupGlobals,
   type Snippet,
 } from '@clarity/core';
-import { insertionChecker, type Rejection } from '../markupInsertion';
+import { insertionChecker, insertionMessage } from '../markupInsertion';
 import {
   checkedNameTag,
   checkedWrap,
@@ -125,22 +125,13 @@ export interface SuggestItem {
   saveSnippet?: boolean;
 }
 
-/** The short reason an option shows when it cannot go at the caret. */
+/** Why an option has nowhere to go at any place like this one; insertionMessage has the rest. */
 export const unavailableReasons = {
-  context: 'Cannot go inside this markup.',
-  expansion: 'An import or variable here may change the markup.',
-  'tag-output': 'Tagging here would change the rendered tooltip.',
-  'tag-unresolved': 'A tooltip variant could not be evaluated.',
-  'tag-invisible': 'The tag could not be matched to the selected text in the rendered tooltip.',
-  'tag-unclosed':
-    'An unclosed maths block or comment in this tooltip or an import could change the tag. Close it first.',
-  'table-link': 'Links cannot go in table cells.',
-  'line-style': 'This line already has that style.',
   line: 'Needs an empty line.',
   noSelection: 'Select the text to transform first.',
   noFit: 'Does not fit the selected text.',
   enhanced: `${enhancedSnippetNote}.`,
-} as const satisfies Record<Rejection | 'line' | 'noSelection' | 'noFit' | 'enhanced', string>;
+};
 
 const triggers = {
   variable: /#[a-zA-Z0-9]*$/,
@@ -491,6 +482,12 @@ function build(
       about: snippet.about,
       insert: expanded.text,
       stops: expanded.stops,
+      // A block's first and last line hold nothing else, not even the spaces of an empty line.
+      ...(snippet.block &&
+        !noLine && {
+          from: context.lineFrom,
+          to: context.lineFrom + context.lineText.length,
+        }),
       preview: snippet.group === 'Blocks' || noLine ? null : undefined,
       ...(showOutsideScope && custom?.enhanced
         ? { unavailable: unavailableReasons.enhanced }
@@ -649,7 +646,7 @@ function build(
           insert,
           from: tagged?.from,
           nameTag,
-          ...(tagged ? {} : { unavailable: unavailableReasons.context }),
+          ...(tagged ? {} : { unavailable: insertionMessage('context') }),
           usage: symbol.usage,
           keys: `${query} ${symbol.keywords}`,
         });
@@ -846,13 +843,12 @@ export function judgeItems(
         typed: !selection || item.from === item.to,
         link: item.link,
         lineStyle: item.lineStyle,
-        elementIcon: item.id.startsWith('icon:') && isElementName(item.id.slice(5)),
         insert: item.insert,
       },
     );
     if (!rejection) return item;
     changed = true;
-    return { ...item, unavailable: unavailableReasons[rejection] };
+    return { ...item, unavailable: insertionMessage(rejection) };
   });
   return changed ? judged : items;
 }

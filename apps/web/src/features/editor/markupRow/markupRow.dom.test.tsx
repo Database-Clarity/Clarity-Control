@@ -1254,7 +1254,7 @@ it('keeps the row, disabled, while the text is paused read-only (the text never 
 
 
 it('inserts with the newest imports, and lists a changed definition, while the row stays open', () => {
-  const doc = 'import main from 42\nplain';
+  const doc = 'import main from 42\nplain\n*/';
   const render = (next: MarkupGlobals) =>
     act(() =>
       root.render(
@@ -1263,14 +1263,14 @@ it('inserts with the newest imports, and lists a changed definition, while the r
     );
   render({ ...globals, imports: { 42: '/*' } });
   const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!;
-  act(() => view.dispatch({ selection: { anchor: doc.length } }));
-  // The imported text opens a comment, so nothing may be inserted after it.
+  act(() => view.dispatch({ selection: { anchor: doc.indexOf('\n*/') } }));
+  // The imported text opens a comment that ends below, so nothing may be inserted between.
   click(entryButton('icon:arc'));
   expect(view.state.doc.toString()).toBe(doc);
   // Another draft's text changes: the same definitions, so the row does not render for it.
   render({ ...globals, imports: { 42: 'Imported text' } });
   click(entryButton('icon:arc'));
-  expect(view.state.doc.toString()).toBe(`${doc}<arc/>`);
+  expect(view.state.doc.toString()).toBe('import main from 42\nplain<arc/>\n*/');
   click(host.querySelector<HTMLButtonElement>('[title^="Every markup option"]')!);
   const listed = (name: string) =>
     [...document.querySelectorAll('[data-all-button]')].some(
@@ -1471,7 +1471,7 @@ describe('the markup row', () => {
     click(entryButton('icon:solar'));
     expect(view.state.doc.toString()).toBe('<bold word />');
     const note = host.querySelector<HTMLElement>('[data-row-note]')!;
-    expect(note.textContent).toMatch(/Cannot insert markup/);
+    expect(note.textContent).toMatch(/is in the way/);
     // Read out in the editor's own live region, once.
     expect(view.dom.querySelector('.cm-announced')!.textContent).toBe(note.textContent);
     expect(note.hasAttribute('role')).toBe(false);
@@ -1497,7 +1497,7 @@ describe('the markup row', () => {
     for (const id of ['inline:bold', 'inline:exotic', 'pve', 'pvp', 'icon:solar', 'icon:primary'])
       for (const caret of [7, 11, 15]) {
         expect(at(id, caret), `${id} at ${caret}`).toBe(doc);
-        expect(host.querySelector('[data-row-note]')!.textContent).toMatch(/Cannot insert markup/);
+        expect(host.querySelector('[data-row-note]')!.textContent).toMatch(/is in the way|cannot go into/);
       }
     for (const [from, to] of [
       [6, 10],
@@ -1528,7 +1528,9 @@ describe('the markup row', () => {
       [6, 16],
     ] as const) {
       expect(at('base-enhanced-pair', from, to), `pair at ${from}-${to}`).toBe(doc);
-      expect(host.querySelector('[data-row-note]')!.textContent).toMatch(/Cannot insert markup/);
+        expect(host.querySelector('[data-row-note]')!.textContent).toMatch(
+          /is in the way|cannot go into/,
+        );
     }
     expect(at('base-enhanced-pair', 6)).toBe('Deals {{base}{enhanced}}{{15}{17}} damage');
   });
@@ -1737,7 +1739,9 @@ describe('the markup row', () => {
       expect(entryButton('inline:bold').hasAttribute('aria-pressed')).toBe(false);
       click(entryButton('inline:bold'));
       expect(view.state.doc.toString()).toBe(doc);
-      expect(host.querySelector('[data-row-note]')!.textContent).toMatch(/Cannot insert markup/);
+        expect(host.querySelector('[data-row-note]')!.textContent).toMatch(
+          /is in the way|cannot go into/,
+        );
     }
     for (const caret of [5, 20]) {
       act(() => view.dispatch({ selection: { anchor: caret } }));
