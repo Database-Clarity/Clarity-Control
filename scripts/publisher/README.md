@@ -44,8 +44,13 @@ Publisher version 3 publishes the associated tooltips of the Feature showcase (`
 in `liveDescriptions.json`). A version 2 publisher and an older Worker refuse a showcase that has
 them, and their message wrongly asks for a clean copy, so install the publisher first, then the
 Worker, then the site. The Worker refuses to save them until the installed PIN is version 3. An
-older engine ignores the list, so the engine on `converter` can follow at any time. While the saved
-showcase has associated tooltips, a rolled back publisher or Worker refuses only the showcase.
+older engine ignores the list, so the engine on `converter` can follow at any time.
+
+A publisher rolled back below version 3 keeps the published showcase, but rejects every request
+that names a showcase with associated tooltips as a whole: the other tooltips in an explicit
+selection, a scheduled batch, or a staged save do not go live or save either. Nothing is lost.
+Before such a rollback, let the queue finish, and unschedule each batch that holds the showcase.
+Afterwards, ignore the message's advice to discard the draft: that would drop the associated tooltips.
 
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the
