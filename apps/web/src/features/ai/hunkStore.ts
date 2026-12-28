@@ -3,7 +3,7 @@ import type { Drafts } from '../../services/draftStorage';
 import { useDraftStore } from '../../stores/drafts';
 import { postArchivedProposal, type ArchivedProposal } from './archive';
 import { rejectDraftUpdate, restoreDraftUpdate } from './rejectedDrafts';
-import { endNotes, useAiNotes } from './notes';
+import { endNotes } from './notes';
 
 /** Both note fields stop here (the Worker refuses longer ones with 413). */
 export const aiNoteLimit = 500;
@@ -391,9 +391,8 @@ export function archiveSavedProposals(
   for (const [hash, text] of saved) {
     const list = sessions[hash] ?? [];
     // The model's words go with the Save, unless a newer run came in while it was on its way.
-    const noted = useAiNotes.getState().byHash[hash]?.run;
-    const ofNoted = ({ run }: ProposalSession) => run === noted;
-    if (!list.some(ofNoted) || sent[hash]?.some(ofNoted)) endNotes(hash);
+    const newer = list.some(({ run }) => !sent[hash]?.some((session) => session.run === run));
+    if (!newer) endNotes(hash);
     const done = new Set<number>();
     for (const session of sent[hash] ?? []) {
       const { run } = session;

@@ -34,8 +34,9 @@ export function EntryNotes({
       if (!notes) restoreNotes(hash);
       else if (!notes.kept) keepNotes(hash, notes);
     }
-    // Without a draft the notes stay for an undo, until another text is saved (in another tab).
-    else if (notes && about.current.saved !== saved) endNotes(hash);
+    // Without a draft the notes stay for an undo, until another text is saved (in another tab). Read
+    // from the device, they go with the draft: another tab may have discarded it.
+    else if (notes && (notes.kept || about.current.saved !== saved)) endNotes(hash);
   }, [hash, saved, hasDraft, notes]);
   return null;
 }

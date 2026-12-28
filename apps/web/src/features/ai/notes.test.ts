@@ -125,9 +125,23 @@ describe('AI notes', () => {
     keepNotes(7, notes());
     const sent = useAiHunks.getState().sessions;
     showNotes(7, notes({ run: run(), comment: 'Newer.' }));
+    keepNotes(7, shown()!);
     archiveSavedProposals(new Map([[7, 'x']]), sent);
     expect(shown()?.comment).toBe('Newer.');
+    // Also when the tooltip was left in the meantime.
+    leaveNotes(7);
+    archiveSavedProposals(new Map([[7, 'x']]), sent);
+    restoreNotes(7);
+    expect(shown()?.comment).toBe('Newer.');
     archiveSavedProposals(new Map([[7, 'x']]));
+    expect(shown()).toBeUndefined();
+    expect(records()).toEqual([]);
+  });
+
+  it('end with a Discard', () => {
+    showNotes(7, notes());
+    keepNotes(7, notes());
+    useDraftStore.getState().discard(7);
     expect(shown()).toBeUndefined();
     expect(records()).toEqual([]);
   });

@@ -824,7 +824,8 @@ describe('a draft for a tooltip that has text', () => {
       expect.stringContaining('Deals 10 damage.'),
       expect.stringContaining('Deals 20 damage.'),
     ]);
-    await act(async () => useDraftStore.getState().discard(10));
+    // Another tab discards the draft: here it only goes away.
+    await act(async () => useDraftStore.setState({ drafts: {} }));
     expect(page.host.querySelector('[data-status-notes]')).toBeNull();
     await page.unmount();
     page = await mount('/t/10');
