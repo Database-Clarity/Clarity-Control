@@ -23,11 +23,12 @@ const openRouter: AiKey = {
   baseUrl: 'https://openrouter.ai/api/v1',
 };
 const usage = { input: 812, output: 140, cacheRead: 6_400, cacheWrite: 0, reasoning: 60 };
+const proposal = { english: 'Proposed.', reasons: [], associations: [], doubts: [], comment: '' };
 type FinishedDraft = Exclude<DraftResult, { kind: 'cancelled' }>;
 
 const ok = (timings: readonly ReplyTiming[], repaired = false): FinishedDraft => ({
   kind: 'ok',
-  proposal: { english: 'Proposed.', notes: '' },
+  proposal,
   usage: [usage],
   repaired,
   timings,
@@ -89,7 +90,7 @@ describe('draft timing report', () => {
   it('names the OpenAI-style preset and marks the repair call', () => {
     const result: FinishedDraft = {
       kind: 'ok',
-      proposal: { english: 'Proposed.', notes: '' },
+      proposal,
       usage: [usage, usage],
       repaired: true,
       timings: [
@@ -108,7 +109,7 @@ describe('draft timing report', () => {
   it('counts a long silent wait as thinking when no reasoning delta arrives', () => {
     const result: FinishedDraft = {
       kind: 'ok',
-      proposal: { english: 'Proposed.', notes: '' },
+      proposal,
       usage: [{ input: 900, output: 3_538, cacheRead: 0, cacheWrite: 0 }],
       repaired: false,
       timings: [{ requestStart: 0, headers: 1_600, firstAnswer: 14_100, end: 15_500 }],

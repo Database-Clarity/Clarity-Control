@@ -28,7 +28,11 @@ const browser = await chromium.launch({
 const proposal = {
   replace: { 1: '<yellow 15% /> and <purple void /> damage resistance while sprinting.' },
   append: ['Lasts <pve 5 /> seconds after the final blow.'],
-  notes: 'The duration comes from the Compendium cell; <b>check</b> it in game.',
+  reasons: [
+    { at: '<purple void />', why: 'The cell gives the resistance only against Void.' },
+    { at: 'Lasts <pve 5 />', why: 'The duration comes from the Compendium cell.' },
+  ],
+  comment: 'The duration comes from the Compendium cell; <b>check</b> it in game.',
 };
 
 async function open(
@@ -608,7 +612,7 @@ await check('Cancel ends a run and leaves the text alone', async () => {
 });
 
 await check('invalid markup is repaired once, then refused with the issues', async () => {
-  const bad = { english: 'import main from 999', notes: '' };
+  const bad = { english: 'import main from 999' };
   const { context, page } = await open('dark', 1280, { replies: [bad, bad] });
   try {
     const before = await doc(page);

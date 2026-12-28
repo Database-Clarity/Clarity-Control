@@ -112,7 +112,9 @@ The control hides once the tooltip has text.
 A **draft update** is a draft for a tooltip that already has text. The same control offers it
 while the saved English is exactly the text it was written for, and its popover says why the text
 changed. It loads as changes against the text as it is now, each to keep or reject as in Draft with
-AI, and Save waits until all are decided. Rejecting every change also removes the associations the
+AI, and Save waits until all are decided. Its file may carry `reasons`, a list of `{ "at", "why" }`:
+`at` is words copied from the changed line, and `why` then stands in that change's row, as after a
+run of Draft with AI. Rejecting every change also removes the associations the
 draft added (ones edited since stay) and takes the entry off this account's worklist, on every
 device: the browser keeps the list (`clarity-rejected-drafts:v1:<user id>` in localStorage, so it
 works offline and signed out) and exchanges single additions and removals with the Worker

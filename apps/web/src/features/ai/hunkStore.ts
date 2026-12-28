@@ -3,6 +3,7 @@ import type { Drafts } from '../../services/draftStorage';
 import { useDraftStore } from '../../stores/drafts';
 import { postArchivedProposal, type ArchivedProposal } from './archive';
 import { rejectDraftUpdate, restoreDraftUpdate } from './rejectedDrafts';
+import type { ModelNotes } from './result';
 
 /** Both note fields stop here (the Worker refuses longer ones with 413). */
 export const aiNoteLimit = 500;
@@ -14,6 +15,8 @@ export interface ProposalChange {
   old: string;
   /** The model's new text (as proposed; later typing is in the saved text). */
   new: string;
+  /** The model's reason, '' without one. */
+  reason: string;
   note: string;
   decision?: ProposalDecision;
   /** The fate a Ctrl+Z reopened; a redo puts it back (the hunk is gone again). */
@@ -31,6 +34,8 @@ export interface ProposalSession {
   /** A note on the whole draft. */
   note: string;
   changes: Readonly<Record<number, ProposalChange>>;
+  /** What the model said beside the reasons at the changes. */
+  notes?: ModelNotes;
   /** Set when the changes came from a stored draft update, not a model run in this tab. */
   stored?: StoredDraft;
   /** A stored draft undone completely was archived; it stays here in case Ctrl+Z reopens it. */
@@ -49,7 +54,8 @@ export interface ProposalStarted {
   model: string;
   guideSha: string;
   proposed: string;
-  changes: readonly { id: number; old: string; new: string }[];
+  changes: readonly { id: number; old: string; new: string; reason?: string }[];
+  notes?: ModelNotes;
   stored?: StoredDraft;
 }
 
@@ -100,6 +106,11 @@ export function useStoredDraft(hash: number): StoredDraft | undefined {
   return useAiHunks((state) => state.sessions[hash]?.at(-1)?.stored);
 }
 
+/** What the model said about its latest draft of this tooltip. */
+export function useModelNotes(hash: number): ModelNotes | undefined {
+  return useAiHunks((state) => state.sessions[hash]?.at(-1)?.notes);
+}
+
 let nextRun = 1;
 /** Runs stored already, so a queued save that lands later stores none of them again. */
 const archived = new Set<number>();
@@ -122,7 +133,12 @@ export function startProposals(
 function newSession(hash: number, started: ProposalStarted): ProposalSession {
   const changes: Record<number, ProposalChange> = {};
   for (const change of started.changes)
-    changes[change.id] = { old: change.old, new: change.new, note: '' };
+    changes[change.id] = {
+      old: change.old,
+      new: change.new,
+      reason: change.reason ?? '',
+      note: '',
+    };
   return {
     run: nextRun++,
     hash,
@@ -131,6 +147,7 @@ function newSession(hash: number, started: ProposalStarted): ProposalSession {
     proposed: started.proposed,
     note: '',
     changes,
+    ...(started.notes ? { notes: started.notes } : {}),
     ...(started.stored ? { stored: started.stored } : {}),
   };
 }

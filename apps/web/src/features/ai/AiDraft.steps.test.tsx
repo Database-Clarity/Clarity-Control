@@ -52,6 +52,7 @@ const show = async (hash: number) => {
           globals={{ variables: '', titles: '' }}
           associated={[]}
           compendiumLink={undefined}
+          savedCompendiumLink={undefined}
           editor={() => (hash === shown ? view : null)}
         />
       </MemoryRouter>,

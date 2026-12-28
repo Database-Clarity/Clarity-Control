@@ -143,6 +143,15 @@
   white-space: pre-wrap;
 }
 
+.modelNotes {
+  overflow-wrap: anywhere;
+}
+
+.lines {
+  margin: 0;
+  padding-left: 1.125rem;
+}
+
 // The whole-draft note: a compact multi-line field in its own popover.
 .draftNote {
   display: flex;

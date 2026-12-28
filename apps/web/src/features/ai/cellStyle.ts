@@ -286,8 +286,14 @@ function sentence(items: string[]): string {
   return `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
 }
 
-/** The annotated cell text, with a legend naming only the tags this cell actually uses. */
-export function annotatedCellText(cell: CompendiumCell): string {
+/** A cell's annotated text, and the legend for the tags it uses ('' without any). */
+export interface AnnotatedCell {
+  legend: string;
+  text: string;
+}
+
+/** The annotated cell, with a legend naming only the tags this cell actually uses. */
+export function annotatedCell(cell: CompendiumCell): AnnotatedCell {
   const runs = styledRuns(cell);
   const used = new Set<CellTag | 'small'>();
   for (const run of runs) {
@@ -295,11 +301,18 @@ export function annotatedCellText(cell: CompendiumCell): string {
     if (run.small) used.add('small');
   }
   const text = body(runs);
-  if (!used.size) return text;
+  if (!used.size) return { legend: '', text };
   const tags = TAG_ORDER.filter((tag) => used.has(tag));
   const legend = tags.map((tag) => `{${tag}}…{/${tag}} = ${DESCRIPTIONS[tag]}`);
   const colourNote = COLOUR_NAMES.some((name) => used.has(name))
     ? ' Colour names are the sheet’s own highlighting, without a documented meaning.'
     : '';
-  return `Annotations: ${sentence(legend)}.${colourNote} Tags are source-only; a tag names the sheet’s colour or size, not a fact about the word.\n${text}`;
+  return {
+    legend: `Annotations: ${sentence(legend)}.${colourNote} Tags are source-only; a tag names the sheet’s colour or size, not a fact about the word.`,
+    text,
+  };
 }
+
+/** The legend, when there is one, above the text. */
+export const cellText = ({ legend, text }: AnnotatedCell): string =>
+  legend ? `${legend}\n${text}` : text;

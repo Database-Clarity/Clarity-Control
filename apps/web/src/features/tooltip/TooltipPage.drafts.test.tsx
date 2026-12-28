@@ -746,6 +746,22 @@ describe('a draft for a tooltip that has text', () => {
     serve(update());
   });
 
+  it.each([
+    [
+      'the reasons in its file',
+      [{ at: '20 damage', why: 'The cell says 20.' }],
+      'The cell says 20.',
+    ],
+    ['no reasons when they are not readable', 'x', undefined],
+  ])('shows %s at the changes', async (_, reasons, shown) => {
+    serve(update({ reasons }));
+    const page = await mount('/t/10');
+    await load(page);
+    expect(count()).toBeGreaterThan(0);
+    expect(page.host.querySelector('.cm-ai-reason')?.textContent).toBe(shown);
+    await page.unmount();
+  });
+
   it('is offered with its note and loads as changes that wait for a decision', async () => {
     const page = await mount('/t/10');
     await page.settle();

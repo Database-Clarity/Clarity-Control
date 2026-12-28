@@ -64,6 +64,7 @@ function Harness({ initial }: { initial: string }) {
         globals={globals}
         associated={[]}
         compendiumLink={undefined}
+        savedCompendiumLink={undefined}
         editor={() => {
           const dom = host.querySelector<HTMLElement>('.cm-editor');
           return dom && EditorView.findFromDOM(dom);
@@ -171,7 +172,16 @@ describe('Draft with AI', () => {
   });
 
   it('drafts an empty tooltip into hunks, waits for a decision, and Keep all keeps the text', async () => {
-    relay({ text: proposalJson('Grants damage resistance.\nLasts 5 seconds.', '<b>Check</b> it') });
+    relay({
+      text: proposalJson('Grants damage resistance.\nLasts 5 seconds.', {
+        reasons: [
+          { at: 'damage resistance', why: 'From the <b>cell</b>.' },
+          { at: 'not in the text', why: 'Fits no change.' },
+        ],
+        doubts: ['Two durations.'],
+        comment: '<b>Check</b> it',
+      }),
+    });
     await mount();
     // One usable key: no key picker (the unreadable row is skipped).
     expect(host.textContent).not.toContain('Key');
@@ -187,7 +197,13 @@ describe('Draft with AI', () => {
     expect(button('Next change')).toBeDefined();
     // Notes are plain text too.
     expect(host.querySelector('b')).toBeNull();
-    expect(host.textContent).toContain('<b>Check</b> it');
+    const notes = host.querySelector('[aria-label="Notes from the model"]')!.textContent;
+    expect(notes).toContain('<b>Check</b> it');
+    expect(notes).toContain('Two durations.');
+    expect(notes).toContain('Fits no change.');
+    expect(notes).not.toContain('From the');
+    // The reason stands at its change.
+    expect(host.querySelector('.cm-ai-reason')?.textContent).toBe('From the <b>cell</b>.');
     // Another run, and leaving the entry, wait for the decision.
     expect(button('Run')).toBeUndefined();
     expect(host.textContent).toContain('Decide the AI change first');
@@ -276,9 +292,9 @@ describe('Draft with AI', () => {
     expect(host.textContent).toContain("The model's text failed markup checks.");
     expect(button('Copy text')).toBeDefined();
     expect(editorText()).toBe('Old.');
-    expect(
-      apiRequest.mock.calls.filter(([path]) => /\/messages(?:\?|$)/.test(path)),
-    ).toHaveLength(2);
+    expect(apiRequest.mock.calls.filter(([path]) => /\/messages(?:\?|$)/.test(path))).toHaveLength(
+      2,
+    );
     // The repaired run still posts exactly once, with both calls and the repair flag.
     const timing = apiRequest.mock.calls.filter(([path]) => path === '/ai/timing');
     expect(timing).toHaveLength(1);

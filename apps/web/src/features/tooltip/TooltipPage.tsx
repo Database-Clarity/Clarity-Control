@@ -1042,19 +1042,21 @@ function TooltipWorkspace({
       // As Draft with AI: changes against the text as it is now, each one to keep or reject.
       if (draft.basedOn !== savedEnglish || !editor || hunksOf(editor.state).hunks.length)
         return false;
-      const { model, english, styleGuideSha, createdAt, mismatchNote, references } = draft;
+      const { model, english, styleGuideSha, createdAt, mismatchNote, references, reasons } = draft;
       const applied = applyProposal(
         editor,
         english,
-        (hunks) =>
+        (hunks, otherReasons) =>
           startProposal(activeHash, {
             model,
             guideSha: styleGuideSha,
             proposed: english,
-            changes: hunks.map(({ id, old, next }) => ({ id, old, new: next })),
+            changes: hunks.map(({ id, old, next, reason }) => ({ id, old, new: next, reason })),
+            notes: { comment: '', doubts: [], otherReasons, associations: [] },
             stored: { createdAt, mismatchNote },
           }),
         [addDraftReferences(references)],
+        reasons,
       );
       if (applied) editor.focus();
       return applied;
@@ -1188,6 +1190,7 @@ function TooltipWorkspace({
                     globals={globalsFor(activeHash, batchEditing ? futureGlobals : typedGlobals)}
                     associated={activeTooltip.associated}
                     compendiumLink={activeTooltip.compendium}
+                    savedCompendiumLink={activeBase.compendium}
                     editor={activeEditor}
                   />
                 )}

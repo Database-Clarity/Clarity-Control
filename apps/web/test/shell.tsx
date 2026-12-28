@@ -548,7 +548,10 @@ Object.assign(window, {
         remove?: number[];
         append?: string[];
         english?: string;
-        notes?: string;
+        /** The rest of the result (spec-2 section 3). */
+        reasons?: { at: string; why: string }[];
+        doubts?: string[];
+        comment?: string;
         status?: number;
       }[],
       { guide = true, delay = 0 }: { guide?: boolean; delay?: number } = {},
@@ -618,7 +621,12 @@ Object.assign(window, {
         const english = reply.english ?? [...lines, ...(reply.append ?? [])].join('\n');
         return new Response(
           anthropicStream({
-            text: JSON.stringify({ english, notes: reply.notes ?? '' }),
+            text: JSON.stringify({
+              english,
+              reasons: reply.reasons ?? [],
+              doubts: reply.doubts ?? [],
+              comment: reply.comment ?? '',
+            }),
             usage: { input: 812, output: 140, cacheRead: 6400, cacheWrite: 0 },
           }),
           { headers: { 'content-type': 'text/event-stream' } },

@@ -131,4 +131,13 @@ export function errorResponse(
   });
 }
 
-export const proposalJson = (english: string, notes = '') => JSON.stringify({ english, notes });
+/** The model's result; the parts a test does not name are empty. */
+export const proposalJson = (
+  english: string,
+  parts: {
+    reasons?: { at: string; why: string }[];
+    doubts?: string[];
+    comment?: string;
+    associations?: { id: string; kind: string; why: string }[];
+  } = {},
+) => JSON.stringify({ english, reasons: [], doubts: [], comment: '', ...parts });

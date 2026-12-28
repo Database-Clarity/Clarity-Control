@@ -286,6 +286,49 @@ describe('AI hunks', () => {
     expect(buttons(v, 'Reject this change')[0]!.title).toBe('Reject this change (Ctrl+Shift+Enter)');
   });
 
+  it.each([1, 5, 40])('shows the reason of each of %i changes in its row', (count) => {
+    const lines = (word: string) =>
+      Array.from({ length: count }, (_, index) => `same ${index}\n${word} ${index}.`).join('\n');
+    const { view: v } = editor(lines('old'));
+    applyProposal(
+      v,
+      lines('new'),
+      undefined,
+      [],
+      Array.from({ length: count }, (_, index) => ({ at: `new ${index}.`, why: `Why ${index}` })),
+    );
+    // Rows below the drawn part of a long text are not in the DOM, so the state is asked too.
+    expect(hunks(v).map(({ reason }) => reason)).toEqual(
+      Array.from({ length: count }, (_, index) => `Why ${index}`),
+    );
+    const row = v.dom.querySelector('.cm-ai-actions')!;
+    expect(row.getAttribute('aria-label')).toBe(`AI change 1 of ${count}: Why 0`);
+    expect(row.querySelector('.cm-ai-actions-label')!.textContent).toBe(`1 of ${count}`);
+    expect(row.querySelector('.cm-ai-reason')!.textContent).toBe('Why 0');
+  });
+
+  it('keeps a reason with its change through Keep, Reject, and undo', () => {
+    const { view: v } = editor(before);
+    let other: readonly { why: string }[] = [];
+    applyProposal(v, after, (_, rest) => (other = rest), [], [
+      { at: 'new b', why: 'For b' },
+      { at: 'nowhere', why: 'Lost' },
+    ]);
+    expect(other.map(({ why }) => why)).toEqual(['Lost']);
+    const rows = () =>
+      [...v.dom.querySelectorAll('.cm-ai-actions')].map((row) => row.getAttribute('aria-label'));
+    // A change without a reason has the caption alone.
+    expect(rows()).toEqual(['AI change 1 of 2', 'AI change 2 of 2: For b']);
+    expect(v.dom.querySelectorAll('.cm-ai-reason')).toHaveLength(1);
+    buttons(v, 'Keep this change')[0]!.click();
+    expect(rows()).toEqual(['AI change 1 of 1: For b']);
+    buttons(v, 'Reject this change')[0]!.click();
+    expect(rows()).toEqual([]);
+    undo(v);
+    undo(v);
+    expect(rows()).toEqual(['AI change 1 of 2', 'AI change 2 of 2: For b']);
+  });
+
   it('washes every line of a multi-paragraph draft, blank lines included', async () => {
     const { view: v } = editor('');
     applyProposal(v, 'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.');

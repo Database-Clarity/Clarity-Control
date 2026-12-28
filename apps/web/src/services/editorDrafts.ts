@@ -1,5 +1,6 @@
 import { tooltipSchema, type CompendiumCell, type CompendiumData } from '@clarity/core';
 import { z } from 'zod';
+import { readReasons } from '../features/ai/result';
 import { blobSha } from '../features/ai/styleGuide';
 
 /**
@@ -63,6 +64,8 @@ const editorDraftFields = z.object({
   basedOn: z.string().min(1).max(20000).optional(),
   /** A draft update only: what was mismatched and why the text changed. */
   mismatchNote: z.string().trim().min(1).max(1000).optional(),
+  /** A draft update only: why, for each change. A wrong shape is dropped, never the draft. */
+  reasons: z.unknown().transform(readReasons).optional(),
   /** A draft update only: git blob SHA-1 of the style guide (the proposal archive needs it). */
   styleGuideSha: blobShaSchema.optional(),
 });

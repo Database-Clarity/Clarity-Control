@@ -5,15 +5,16 @@ import {
   type CompendiumLink,
 } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
+import { isPendingLink } from '../../services/pendingCopy';
 import { categoryDisplay } from '../../services/categoryLabels';
 import { canonicalHash, itemFor } from '../navigation/catalog';
-import { matchLocation } from '../compendium/sourceLocation';
+import { linkLocation, matchLocation } from '../compendium/sourceLocation';
 import { manifestDescription, manifestText, type SandboxPerkText } from '../manifest/manifestText';
 import { compareStats, type ManifestStats } from '../manifest/manifestStats';
 import { referenceMarkupEntries } from '../editor/markupRow/entries';
 import { offersBaseEnhanced, type ScopedMarkupGlobals } from '../editor/markupScope';
 import type { EntryInputs, GlobalLine, StableInputs } from './contextPack';
-import { annotatedCellText } from './cellStyle';
+import { annotatedCell } from './cellStyle';
 
 /**
  * Collects the context pack's inputs from what the editor page already has loaded: the static
@@ -64,13 +65,23 @@ function stats(
   });
 }
 
-function compendiumCell(link: CompendiumLink | undefined, source: CompendiumData | null) {
-  if (!link || !source) return null;
-  const resolution = resolveCompendiumLink(link, source);
-  if (!('row' in resolution)) return null;
+/**
+ * The linked cell as it is now, and as the last save copied it into the tooltip's link: the pair
+ * that marks a changed cell in the Compendium pane and in Source changes.
+ */
+function compendiumCell(
+  link: CompendiumLink | undefined,
+  saved: CompendiumLink | undefined,
+  source: CompendiumData | null,
+): EntryInputs['compendium'] {
+  if (!link) return null;
+  const resolution = source && resolveCompendiumLink(link, source);
+  const match = resolution && 'row' in resolution ? resolution : null;
   return {
-    text: annotatedCellText(resolution.row.cell),
-    location: matchLocation(resolution, source).label,
+    location: (match ? matchLocation(match, source) : linkLocation(link, source, { stale: true }))
+      .label,
+    current: match && annotatedCell(match.row.cell),
+    saved: saved && !isPendingLink(saved) ? annotatedCell(saved.snapshot) : null,
   };
 }
 
@@ -118,6 +129,8 @@ export interface EntrySources {
   english: string;
   associated: readonly Association[];
   compendiumLink: CompendiumLink | undefined;
+  /** The link as last saved, with its copy of the cell; undefined without one. */
+  savedCompendiumLink: CompendiumLink | undefined;
   compendium: CompendiumData | null;
   perks: SandboxPerkText | undefined;
   manifestStats: ManifestStats | undefined;
@@ -141,7 +154,11 @@ export function entryInputs(sources: EntrySources): EntryInputs {
     category: categoryId ? categoryDisplay(categoryId).label : 'Unknown',
     manifest,
     stats: stats(hash, sources.enhancedHash, sources.manifestStats),
-    compendium: compendiumCell(sources.compendiumLink, sources.compendium),
+    compendium: compendiumCell(
+      sources.compendiumLink,
+      sources.savedCompendiumLink,
+      sources.compendium,
+    ),
     english: sources.english,
     associations: sources.associated.flatMap((row) => {
       const target = itemFor(row.hash, data);

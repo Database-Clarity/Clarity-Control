@@ -1,5 +1,13 @@
 import type { ContextPack } from './contextPack';
 import type { AnthropicEffort } from '../../services/ai/keys';
+import {
+  readAssociations,
+  readComment,
+  readDoubts,
+  readReasons,
+  type Reason,
+  type SuggestedAssociation,
+} from './result';
 
 /**
  * The two provider adapters (spec 6). The browser builds the whole provider request body; the
@@ -58,27 +66,56 @@ export interface ReaderHooks {
   timing?: ReplyTiming;
 }
 
-/** The proposal the model returns (spec 6; association rows arrive with S4). */
+/**
+ * The result the model is asked for (spec-2 section 3). It has no limits on length or number: not
+ * every provider takes those in a schema, and the reader applies them (result.ts). Associations
+ * are not asked for yet.
+ */
 export const resultSchema = {
   type: 'object',
   properties: {
     english: { type: 'string', description: 'The complete tooltip text in Clarity markup.' },
-    notes: {
+    reasons: {
+      type: 'array',
+      description: 'Why the text changed: one entry for each change.',
+      items: {
+        type: 'object',
+        properties: {
+          at: { type: 'string', description: 'Words copied exactly from the changed line.' },
+          why: { type: 'string', description: 'The reason, in at most 15 words of plain text.' },
+        },
+        required: ['at', 'why'],
+        additionalProperties: false,
+      },
+    },
+    doubts: {
+      type: 'array',
+      description: 'Problems in the source, one plain-text sentence each; usually empty.',
+      items: { type: 'string' },
+    },
+    comment: {
       type: 'string',
-      description: 'Short plain-text notes for the editor (source doubts), or an empty string.',
+      description: 'What was done, or the answer to a question, in plain text.',
     },
   },
-  required: ['english', 'notes'],
+  required: ['english', 'reasons', 'doubts', 'comment'],
   additionalProperties: false,
 } as const;
 
 export interface Proposal {
   english: string;
-  notes: string;
+  reasons: readonly Reason[];
+  associations: readonly SuggestedAssociation[];
+  doubts: readonly string[];
+  comment: string;
 }
 
 /** Anthropic Messages: stable pack as cached system blocks, the entry as one user message. */
-export function anthropicBody(pack: ContextPack, model: string, effort: AnthropicEffort = 'medium') {
+export function anthropicBody(
+  pack: ContextPack,
+  model: string,
+  effort: AnthropicEffort = 'medium',
+) {
   return {
     model,
     max_tokens: 16000,
@@ -96,12 +133,7 @@ export function anthropicBody(pack: ContextPack, model: string, effort: Anthropi
  * `supported_parameters`, N18); otherwise the pack's own JSON instructions carry the shape.
  * No `reasoning_effort` at all when none is chosen ("provider default").
  */
-export function chatBody(
-  pack: ContextPack,
-  model: string,
-  structured: boolean,
-  effort?: string,
-) {
+export function chatBody(pack: ContextPack, model: string, structured: boolean, effort?: string) {
   return {
     model,
     stream: true,
@@ -299,7 +331,7 @@ export function finished(reply: ModelReply): 'ok' | 'cut' | 'refusal' {
   return reply.stopReason === 'end_turn' || reply.stopReason === 'stop' ? 'ok' : 'cut';
 }
 
-/** The proposal JSON from a finished reply; null when it is not the agreed shape. */
+/** The proposal JSON from a finished reply; null without a text. Any other part may be missing. */
 export function parseProposal(text: string): Proposal | null {
   // Plain-JSON providers sometimes fence the object; nothing else is stripped.
   const trimmed = text
@@ -313,11 +345,14 @@ export function parseProposal(text: string): Proposal | null {
     return null;
   }
   if (!value || typeof value !== 'object') return null;
-  const { english, notes } = value as Record<string, unknown>;
+  const { english, reasons, associations, doubts, comment } = value as Record<string, unknown>;
   if (typeof english !== 'string') return null;
   // The editor stores \n: a reply with \r\n would put its hunks past the text.
   return {
     english: english.replace(/\r\n?/g, '\n'),
-    notes: typeof notes === 'string' ? notes : '',
+    reasons: readReasons(reasons),
+    associations: readAssociations(associations),
+    doubts: readDoubts(doubts),
+    comment: readComment(comment),
   };
 }

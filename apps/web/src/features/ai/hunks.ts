@@ -24,6 +24,7 @@ import { changedInkShare } from '../manifest/manifestText';
 import { aiIcon } from './aiIcons';
 import { HunkNote } from './HunkNote';
 import { changeId, lineEdits, oldLines, type LineEdit } from './lineDiff';
+import { matchReasons, type Reason } from './result';
 
 /**
  * AI changes ("hunks") in the editor, Copilot-style (spec 9.4): the proposal is already in the
@@ -40,6 +41,8 @@ export interface Hunk extends Omit<LineEdit, 'insert'> {
   id: number;
   /** The model's new text for this change, as proposed (the archive keeps it). */
   next: string;
+  /** Why the model made this change, '' without a reason. It stands in the change's row. */
+  reason: string;
 }
 
 export interface HunkHost {
@@ -146,23 +149,30 @@ function newLines(doc: Text, hunk: Hunk): [number, number] | null {
  * Puts a proposal into the editor as hunks: one transaction (one undo step) that turns the text
  * as it is now into `proposal`, line by line. False when nothing would change or the editor is
  * read-only. The text then goes through the editor's ordinary change path: an unsaved draft.
- * `onApplied` sees the hunks (their proposed new text) for the archive.
+ * `onApplied` sees the hunks (their proposed new text) for the archive, and the reasons that fit
+ * none of them.
  */
 export function applyProposal(
   view: EditorView,
   proposal: string,
-  onApplied?: (hunks: readonly Hunk[]) => void,
+  onApplied?: (hunks: readonly Hunk[], otherReasons: readonly Reason[]) => void,
   /** What else the same undo step does (a stored draft's associations). */
   effects: readonly StateEffect<unknown>[] = [],
+  reasons: readonly Reason[] = [],
 ): boolean {
   if (view.state.readOnly) return false;
   const edits = lineEdits(view.state.doc.toString(), proposal);
   if (!edits.length) return false;
   const changes = view.state.changes(edits.map(({ from, to, insert }) => ({ from, to, insert })));
-  const hunks = edits.map(({ insert, ...edit }): Hunk => ({
+  const { whys, other } = matchReasons(
+    edits.map(({ old, insert }) => ({ old, next: insert })),
+    reasons,
+  );
+  const hunks = edits.map(({ insert, ...edit }, index): Hunk => ({
     ...edit,
     id: changeId(),
     next: insert,
+    reason: whys[index]!,
     from: changes.mapPos(edit.from, -1),
     to: changes.mapPos(edit.from, -1) + insert.length,
   }));
@@ -177,7 +187,7 @@ export function applyProposal(
     userEvent: 'input.ai',
     scrollIntoView: true,
   });
-  onApplied?.(hunks);
+  onApplied?.(hunks, other);
   return true;
 }
 
@@ -265,22 +275,40 @@ class ActionsWidget extends WidgetType {
     readonly id: number,
     readonly index: number,
     readonly count: number,
+    readonly reason: string,
   ) {
     super();
   }
   eq(other: ActionsWidget) {
-    return other.id === this.id && other.index === this.index && other.count === this.count;
+    return (
+      other.id === this.id &&
+      other.index === this.index &&
+      other.count === this.count &&
+      other.reason === this.reason
+    );
   }
   toDOM(view: EditorView) {
     // A row of its own above the change: the buttons never sit on the text.
     const root = document.createElement('div');
     root.className = 'cm-ai-actions';
     root.setAttribute('role', 'group');
-    root.setAttribute('aria-label', `AI change ${this.index + 1} of ${this.count}`);
+    const place = `${this.index + 1} of ${this.count}`;
+    const { reason } = this;
+    root.setAttribute('aria-label', `AI change ${place}${reason ? `: ${reason}` : ''}`);
     const caption = document.createElement('span');
     caption.className = 'cm-ai-actions-label';
-    caption.textContent = `AI change ${this.index + 1} of ${this.count}`;
+    caption.textContent = reason ? place : `AI change ${place}`;
     root.append(caption);
+    if (reason) {
+      const why = document.createElement('span');
+      why.className = 'cm-ai-reason';
+      why.textContent = reason;
+      // Two lines hold any one reason; several on one change can be longer.
+      why.addEventListener('mouseenter', () => {
+        why.title = why.scrollHeight > why.clientHeight ? reason : '';
+      });
+      root.append(why);
+    }
     // The note control comes first so Keep and Reject keep their places at the right edge.
     const note = document.createElement('span');
     note.className = 'cm-ai-note';
@@ -529,7 +557,7 @@ function decorate(state: EditorState): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   hunks.forEach((hunk, index) => {
     const span = newLines(state.doc, hunk);
-    const actions = new ActionsWidget(hunk.id, index, hunks.length);
+    const actions = new ActionsWidget(hunk.id, index, hunks.length, hunk.reason);
     const old = oldLines(hunk);
     const code: Code = raw ? 'all' : changesLinks(state.doc, hunk) ? 'links' : 'none';
     const words = inlineChanges(state.doc, hunk, span);
@@ -642,14 +670,21 @@ const theme = EditorView.baseTheme({
     whiteSpace: 'pre-wrap',
   },
   '.cm-ai-apart': { marginRight: '0.5ch' },
-  // Its own row above the change: the small caption left, the icon buttons at the right edge.
+  // Its own row above the change: the small caption left, the reason, the icon buttons at the right
+  // edge. The texts' first lines stand level with the buttons.
   '.cm-ai-actions': {
-    minHeight: '1.75rem',
+    '--ai-row': '1.75rem',
+    minHeight: 'var(--ai-row)',
     display: 'flex',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: '0.25rem',
     padding: '0 2px 0 6px',
     whiteSpace: 'nowrap',
+  },
+  '.cm-ai-actions-label, .cm-ai-reason': {
+    paddingTop: 'calc((var(--ai-row) - 1.35em) / 2)',
+    fontFamily: 'system-ui, sans-serif',
+    lineHeight: '1.35',
   },
   // The note control's React root takes no box of its own: its button is one of the row's.
   '.cm-ai-note': { display: 'contents' },
@@ -658,10 +693,22 @@ const theme = EditorView.baseTheme({
     marginRight: 'auto',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
-    fontFamily: 'system-ui, sans-serif',
     fontSize: '0.6875rem',
-    lineHeight: '1',
     color: 'var(--text2)',
+  },
+  // Why the change was made: ordinary text, at most two lines.
+  '.cm-ai-reason': {
+    flex: '1',
+    minWidth: '0',
+    marginInline: '0.25rem',
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: '2',
+    overflow: 'hidden',
+    overflowWrap: 'anywhere',
+    whiteSpace: 'normal',
+    fontSize: '0.75rem',
+    color: 'var(--editor-text)',
   },
   // One square icon button, the app's control height: 28px, 36px on phones and coarse pointers.
   '.cm-ai-actions button': {
@@ -682,8 +729,21 @@ const theme = EditorView.baseTheme({
   '.cm-ai-actions button svg': { display: 'block', width: '1rem', height: '1rem' },
   '.cm-ai-actions button:hover': { background: 'var(--hover)' },
   '@media (pointer: coarse), (max-width: 700px)': {
-    '.cm-ai-actions': { minHeight: 'var(--tap)' },
+    '.cm-ai-actions': { '--ai-row': 'var(--tap)' },
     '.cm-ai-actions button': { width: 'var(--tap)', height: 'var(--tap)' },
+  },
+  // A phone gives the reason the full width below the caption and the buttons, and never cuts it.
+  '@media (max-width: 700px)': {
+    '.cm-ai-actions': { flexWrap: 'wrap' },
+    '.cm-ai-reason': {
+      order: '1',
+      flex: '0 0 100%',
+      boxSizing: 'border-box',
+      marginInline: '0',
+      padding: '0 2px 0.25rem 0',
+      display: 'block',
+      overflow: 'visible',
+    },
   },
 });
 

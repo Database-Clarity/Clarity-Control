@@ -5,7 +5,7 @@ import { validateText, type Association, type CompendiumLink } from '@clarity/co
 import { Popover } from '../../ui/Popover';
 import { When } from '../../ui/When';
 import { useAuthStore } from '../../stores/auth';
-import { useDataStore } from '../../stores/data';
+import { useDataStore, whenCopiesReady } from '../../stores/data';
 import { setUnsavedWork } from '../../stores/leaveGuard';
 import { useCompendiumStore } from '../compendium/store';
 import { loadSandboxPerkText, useSandboxPerkText } from '../manifest/manifestText';
@@ -15,14 +15,7 @@ import pageStyles from '../tooltip/TooltipPage.module.scss';
 import { buildPack } from './contextPack';
 import { entryInputs, stableInputs } from './gather';
 import { AiIcon } from './aiIcons';
-import {
-  applyProposal,
-  hunksOf,
-  jumpToHunk,
-  keepHunks,
-  loadedText,
-  undoHunks,
-} from './hunks';
+import { applyProposal, hunksOf, jumpToHunk, keepHunks, loadedText, undoHunks } from './hunks';
 import {
   aiNoteLimit,
   decideFirstMessage,
@@ -30,14 +23,11 @@ import {
   startProposal,
   useAiHunks,
   useDraftNote,
+  useModelNotes,
   useStoredDraft,
 } from './hunkStore';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
-import {
-  anthropicEffortOf,
-  anthropicEfforts,
-  effortLabels,
-} from '../../services/ai/keys';
+import { anthropicEffortOf, anthropicEfforts, effortLabels } from '../../services/ai/keys';
 import {
   failureMessage,
   needsSettings,
@@ -48,6 +38,7 @@ import {
 } from './run';
 import { DraftStatus, DraftTiming, type DraftTimingInfo } from './DraftTiming';
 import { postDraftTiming } from './timing';
+import type { ModelNotes } from './result';
 import { loadStyleGuide, type StyleGuide } from './styleGuide';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import styles from './AiDraft.module.scss';
@@ -78,6 +69,23 @@ const loadModels = (key: AiKey) => {
 };
 let lastChoice: { keyId: string; model: string } | null = null;
 
+/**
+ * Resolves once the Compendium and the saved copies of its cells are here, or failed to load: every
+ * request says how the cell is now and how it was.
+ */
+async function cellsLoaded(): Promise<void> {
+  const copies = whenCopiesReady().catch(() => undefined);
+  if (useCompendiumStore.getState().loading)
+    await new Promise<void>((resolve) => {
+      const stop = useCompendiumStore.subscribe(({ loading }) => {
+        if (loading) return;
+        stop();
+        resolve();
+      });
+    });
+  await copies;
+}
+
 /** Tests: a fresh session (keys, model lists, and the last choice read again). */
 export function resetAiDraftSession() {
   keysOnce = undefined;
@@ -95,6 +103,8 @@ export interface AiDraftProps {
   /** The draft's current associations and Compendium link. */
   associated: readonly Association[];
   compendiumLink: CompendiumLink | undefined;
+  /** The Compendium link as last saved: its copy of the cell shows what changed since. */
+  savedCompendiumLink: CompendiumLink | undefined;
   /** The editor holding this tooltip, when mounted. */
   editor(): EditorView | null;
 }
@@ -127,10 +137,10 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
   const { hash, editor, canDraft = true } = props;
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
-  const [notes, setNotes] = useState('');
   const [timing, setTiming] = useState<DraftTimingInfo | null>(null);
   const count = useAiHunks((state) => state.counts[hash] ?? 0);
   const stored = useStoredDraft(hash);
+  const notes = useModelNotes(hash);
   const { pathname } = useLocation();
   // A phone has a shorter button, and no Next change: each change is decided in its own row.
   const phone = useMedia(phoneQuery);
@@ -159,9 +169,6 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
   // Leaving the entry (or the page) cancels a run in flight.
   const running = phase.kind === 'running' ? phase.controller : null;
   useEffect(() => () => running?.abort(), [running]);
-  useEffect(() => {
-    if (!count) setNotes('');
-  }, [count]);
 
   const act = (run: (view: EditorView) => boolean) => {
     const view = editor();
@@ -236,12 +243,7 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
                   </p>
                 </section>
               )}
-              {notes && (
-                <section aria-label="Notes from the model">
-                  <p className={styles.note}>Notes from the model</p>
-                  <p className={styles.notes}>{notes}</p>
-                </section>
-              )}
+              {notes && <NotesView notes={notes} />}
               <DraftTiming info={timing} />
             </div>
           );
@@ -272,8 +274,7 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
           timing={timing}
           onTiming={setTiming}
           onPhase={setPhase}
-          onDone={(text) => {
-            setNotes(text);
+          onDone={() => {
             close(false);
             editor()?.focus();
           }}
@@ -289,6 +290,7 @@ function DraftForm({
   globals,
   associated,
   compendiumLink,
+  savedCompendiumLink,
   editor,
   phase,
   timing,
@@ -300,7 +302,7 @@ function DraftForm({
   timing: DraftTimingInfo | null;
   onTiming(timing: DraftTimingInfo | null): void;
   onPhase(phase: Phase): void;
-  onDone(notes: string): void;
+  onDone(): void;
 }) {
   const data = useDataStore((state) => state.data);
   const perks = useSandboxPerkText();
@@ -440,12 +442,14 @@ function DraftForm({
       return;
     }
     lastChoice = { keyId: key.id, model: model.trim() };
-    const asked = loadedText(view.state);
     const controller = new AbortController();
     const progress: DraftProgress = { repair: false, phase: 'waiting', words: 0 };
     const startedAt = performance.now();
     onTiming(null);
     onPhase({ kind: 'running', controller, progress, startedAt });
+    if (compendiumLink) await cellsLoaded();
+    if (controller.signal.aborted) return onPhase({ kind: 'idle' });
+    const asked = loadedText(view.state);
     const pack = buildPack(
       stableInputs(guide.text, globals, data),
       entryInputs({
@@ -455,6 +459,7 @@ function DraftForm({
         english: view.state.doc.toString(),
         associated,
         compendiumLink,
+        savedCompendiumLink,
         compendium: useCompendiumStore.getState().data,
         perks,
         manifestStats: stats,
@@ -483,6 +488,7 @@ function DraftForm({
       usage: result.usage,
     });
     if (result.kind === 'failed') return onPhase({ kind: 'failed', failure: result.failure });
+    const { proposal } = result;
     // The text as it is now: edits made while the model worked are kept and diffed against.
     const live = editor();
     if (!live || live.state.readOnly)
@@ -495,18 +501,29 @@ function DraftForm({
     const waiting = hunksOf(live.state).hunks.length;
     if (waiting) return onPhase({ kind: 'message', text: decideFirstMessage(waiting) });
     if (
-      !applyProposal(live, result.proposal.english, (hunks) =>
-        startProposal(hash, {
-          model: model.trim(),
-          guideSha: guide.sha,
-          proposed: result.proposal.english,
-          changes: hunks.map((hunk) => ({ id: hunk.id, old: hunk.old, new: hunk.next })),
-        }),
+      !applyProposal(
+        live,
+        proposal.english,
+        (hunks, otherReasons) =>
+          startProposal(hash, {
+            model: model.trim(),
+            guideSha: guide.sha,
+            proposed: proposal.english,
+            changes: hunks.map(({ id, old, next, reason }) => ({ id, old, new: next, reason })),
+            notes: {
+              comment: proposal.comment,
+              doubts: proposal.doubts,
+              otherReasons,
+              associations: proposal.associations,
+            },
+          }),
+        [],
+        proposal.reasons,
       )
     )
       return onPhase({ kind: 'message', text: 'The model proposed no changes.' });
     onPhase({ kind: 'idle' });
-    onDone(result.proposal.notes.trim());
+    onDone();
   }
 
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -657,6 +674,37 @@ function DraftForm({
       {phase.kind === 'failed' && <FailureView failure={phase.failure} />}
       <DraftTiming info={timing} />
     </div>
+  );
+}
+
+/** The model's words about the whole draft; the reasons stand at their changes. */
+function NotesView({ notes: { comment, doubts, otherReasons } }: { notes: ModelNotes }) {
+  if (!comment && !doubts.length && !otherReasons.length) return null;
+  const list = (title: string, lines: readonly string[]) =>
+    lines.length > 0 && (
+      <>
+        <p className={styles.note}>{title}</p>
+        <ul className={styles.lines}>
+          {lines.map((line, index) => (
+            <li key={index}>{line}</li>
+          ))}
+        </ul>
+      </>
+    );
+  return (
+    <section aria-label="Notes from the model" className={styles.modelNotes}>
+      {comment && (
+        <>
+          <p className={styles.note}>Notes from the model</p>
+          <p className={styles.notes}>{comment}</p>
+        </>
+      )}
+      {list('Doubts about the source', doubts)}
+      {list(
+        'Other reasons',
+        otherReasons.map(({ why }) => why),
+      )}
+    </section>
   );
 }
 

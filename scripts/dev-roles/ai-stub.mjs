@@ -9,11 +9,15 @@
  * before its headers, then every event follows one pace apart (thinking deltas first), so the
  * Draft popover's live phases can be seen. `CLARITY_STUB_AI_REPAIR=1` sends invalid markup on the
  * first call of a run and a valid reply to its repair, so the second-call phase can be exercised.
+ * `CLARITY_STUB_AI_REPLY=<file>` answers with the recorded result in that JSON file.
  */
+import { readFileSync } from 'node:fs';
+
 export const stubOpenAiBase = 'https://ai-stub.example.com/v1';
 
 const pace = Math.max(0, Number(process.env.CLARITY_STUB_AI_DELAY_MS ?? 0) || 0);
 const repair = process.env.CLARITY_STUB_AI_REPAIR === '1';
+const recorded = process.env.CLARITY_STUB_AI_REPLY;
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -61,9 +65,13 @@ const data = (value) => `data: ${JSON.stringify(value)}\n\n`;
 
 /** The reply body for one POST; invalid unless the request already carries a repair. */
 function answer(bad = false) {
-  return bad
-    ? JSON.stringify({ english: 'import main from 999', notes: '' })
-    : JSON.stringify({ english: 'Stub reply.', notes: '', associations: [] });
+  if (!bad && recorded) return readFileSync(recorded, 'utf8');
+  return JSON.stringify({
+    english: bad ? 'import main from 999' : 'Stub reply.',
+    reasons: bad ? [] : [{ at: 'Stub reply.', why: 'The stub always writes this.' }],
+    doubts: [],
+    comment: '',
+  });
 }
 
 /** A body that arrives event by event when a pace is set, or in one piece. */

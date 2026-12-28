@@ -118,7 +118,8 @@ async function call(
   }
 }
 
-const unreadable = 'The reply was not the agreed JSON object {"english": …, "notes": …}.';
+const unreadable =
+  'The reply was not the agreed JSON object {"english": …, "reasons": …, "doubts": …, "comment": …}.';
 
 /**
  * One Draft: the call, the end-of-stream check, the JSON, and the editor's markup validation, with
