@@ -82,9 +82,11 @@ ${Object.keys(themeTokens.dark)
 .clarity-glue{display:inline-block;max-inline-size:100%;word-break:break-all}.clarity-note,.clarity-link{color:var(--link);text-decoration:underline;text-underline-offset:.15em}
 .clarity-join{display:inline-flex;align-items:baseline;max-inline-size:100%}
 .clarity-join>.clarity-icon{flex-shrink:0}
-.clarity-note{display:inline-flex;min-height:0;max-inline-size:100%;overflow-wrap:anywhere;white-space:normal}
+.clarity-note{overflow-wrap:anywhere;white-space:normal}
+/* A note or link stays one element: its symbol holds on to the first word, and the rest wraps like the sentence. */
+.clarity-glue-wraps{display:inline;white-space:nowrap;word-break:normal}.clarity-glue-wraps>.clarity-join{display:inline}.clarity-glue-wraps [data-clarity-detail]{white-space:normal}
 .clarity-note{text-decoration-style:dotted}.clarity-tooltip sup{line-height:0;font-size:.75em}
-.clarity-note{font:inherit;line-height:inherit;background:transparent;border:0;padding:0;cursor:pointer;text-align:start}
+.clarity-note{cursor:pointer}
 .clarity-note.clarity-note-open,.clarity-note[aria-expanded=true]{text-decoration-style:solid;background:color-mix(in srgb,var(--link) 16%,transparent)}
 .clarity-note-body>.clarity-tooltip{display:inline}.clarity-note-body{white-space:normal}
 .clarity-expansion{display:block;margin:.35em 0;padding:.35em .6em;border-inline-start:2px solid var(--ctl-edge);background:var(--raised);color:var(--text)}
@@ -189,7 +191,6 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .tip{background:var(--tp-surface);color:var(--tp-text);padding:10px;font-size:14px;line-height:1.3;border:1px solid var(--line);border-radius:3px;min-width:0;overflow-wrap:anywhere}
 .wrap-example{max-inline-size:15ch}
 [data-link-row]>.clarity-references{margin:0;padding:0;border:0}
-.tip .clarity-note{min-height:0;border-radius:0;padding:0}
 .tip:has(>.tip-content){padding:0}.tip-content{padding:8px 10px}
 .perk-tooltip{position:fixed;z-index:45;display:flex;flex-direction:column;text-align:start}
 .perk-tooltip>.tip-content{min-height:0;overflow:auto;overscroll-behavior:contain}
@@ -218,7 +219,7 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
   .concepts :is(.clarity-reference-name,.reference-all,.reference-footer .clarity-references-label){min-height:28px}
   .concepts .clarity-reference-name>.clarity-perk-icon{width:22px;height:22px}
   .concepts .reference-panel button.reference-icon-button{width:36px;height:36px;min-height:36px}
-  .concepts .tip :is(.clarity-note,.clarity-link){padding-block:6px;margin-block:-6px}.concepts .tip .clarity-link{display:inline-block}
+  .concepts .tip :is(.clarity-note,.clarity-link){padding-block:6px;background-clip:content-box}
 }
 pre{font:12px/1.5 Consolas,monospace;background:var(--raised);padding:10px;border:1px solid var(--line);border-radius:3px;white-space:pre;overflow:auto;max-width:100%;margin:8px 0}
 code{font-family:Consolas,monospace;font-size:.9em;overflow-wrap:anywhere}pre code{font:inherit;overflow-wrap:normal}

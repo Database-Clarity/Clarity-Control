@@ -449,7 +449,7 @@ for (const feature of document.querySelectorAll('[data-feature]')) {
   const note = feature.dataset.feature === 'part-note';
   const result = renderDom(lines, { notes: note ? 'expand' : 'inline' });
   feature.replaceChildren(result);
-  if (note) result.querySelector('button').click();
+  if (note) result.querySelector('.clarity-note').click();
   // The symbols row draws the whole set in the documented order.
   const ids = feature.closest('tr')?.querySelectorAll('.symbol-ids code') ?? [];
   if (ids.length) {

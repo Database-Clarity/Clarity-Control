@@ -346,10 +346,10 @@ test('nested notes render inline, strings pass through, and icon overrides work'
     },
   ];
   const output = renderer.renderDom(nested, { notes: 'expand' });
-  expect(output.querySelectorAll('button')).toHaveLength(1);
+  expect(output.querySelectorAll('[role=button]')).toHaveLength(1);
   expect(output.textContent).toBe('OuterInner (Body)');
-  output.querySelector('button').click();
-  expect(output.querySelector('button').getAttribute('aria-expanded')).toBe('true');
+  output.querySelector('[role=button]').click();
+  expect(output.querySelector('[role=button]').getAttribute('aria-expanded')).toBe('true');
   expect(renderer.renderText('plain <text>')).toBe('plain <text>');
   expect(renderer.renderDom('plain <text>').textContent).toBe('plain <text>');
   const override = renderer.renderDom([{ parts: [{ symbol: 'solar' }] }], {
@@ -373,7 +373,7 @@ test('inline notes contain no block rows, and expansion bodies follow the intact
   expect(inline.textContent).toBe('This refills (From reserves.) the magazine.');
   expect(inline.querySelector('.clarity-line .clarity-line')?.tagName).toBe('SPAN');
   const expand = renderer.renderDom(content, { notes: 'expand' });
-  const button = expand.querySelector('button');
+  const button = expand.querySelector('[role=button]');
   button.click();
   expect(expand.firstElementChild.textContent).toBe('This refills the magazine.');
   expect(expand.lastElementChild.classList.contains('clarity-expansion')).toBe(true);
@@ -930,9 +930,51 @@ describe('a note opens at its word', () => {
     expect(box(hover(1200, 770).note)).toEqual([884, 696, 320, 748]);
   });
 
-  test('clear of a word that wraps over two lines', () => {
-    word = new DOMRect(580, 200, 60, 40);
-    expect(box(hover(600, 205).note)[1]).toBe(244);
+  test('at the line under the pointer, or the first line, when its words break over two', () => {
+    const lines = [new DOMRect(580, 200, 60, 18), new DOMRect(400, 218, 90, 18)];
+    const { term, tip } = setup('popover');
+    term.getClientRects = () => lines as unknown as DOMRectList;
+    const note = tip.querySelector<HTMLElement>('.clarity-popover')!;
+    for (const [x, y] of [
+      [600, 205],
+      [420, 230],
+    ] as const) {
+      pointer(term.parentElement!, 'pointerenter', x, y);
+      vi.advanceTimersByTime(150);
+      expect(box(note).slice(0, 2)).toEqual([x, y + 20]);
+      pointer(term.parentElement!, 'pointerleave', x, y);
+      vi.advanceTimersByTime(250);
+    }
+    term.focus();
+    expect(box(note).slice(0, 2)).toEqual([580, 222]);
+  });
+
+  test('its words are an inline button, pressed by Enter and Space', () => {
+    const { term } = setup('expand');
+    expect([term.tagName, term.getAttribute('role'), term.tabIndex]).toEqual(['SPAN', 'button', 0]);
+    const key = (type: string, key: string, repeat = false) =>
+      term.dispatchEvent(new KeyboardEvent(type, { key, repeat, bubbles: true, cancelable: true }));
+    const expanded = () => term.getAttribute('aria-expanded');
+    expect(key('keydown', 'Enter')).toBe(false);
+    expect(expanded()).toBe('true');
+    key('keydown', 'Enter', true);
+    expect(expanded()).toBe('true');
+    // Space presses when it is let go, and never scrolls the page.
+    expect(key('keydown', ' ')).toBe(false);
+    expect(expanded()).toBe('true');
+    key('keyup', ' ');
+    expect(expanded()).toBe('false');
+    expect(key('keydown', 'Tab')).toBe(true);
+  });
+
+  test('a symbol before a note holds on to its first word only', () => {
+    const glue = (part: object) =>
+      renderer
+        .renderDom([{ parts: [{ symbol: 'void' }, { text: 'Volatile Rounds', ...part }] }])
+        .querySelector('.clarity-glue');
+    expect(glue({ note: [{ parts: [{ text: 'x' }] }] }).className).toContain('clarity-glue-wraps');
+    expect(glue({ link: 'https://example.com' }).className).toContain('clarity-glue-wraps');
+    expect(glue({}).className).toBe('clarity-glue');
   });
 
   test('scrolls inside the larger side when it fits on neither', () => {

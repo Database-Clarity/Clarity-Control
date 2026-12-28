@@ -165,6 +165,20 @@ export function renderText(lines, options = {}) {
   if (opts.notes === 'footnotes') text += entries.filter(d => d.note || opts.links !== 'drop').map(d => '\n[' + d.n + '] ' + d.label + ': ' + (d.note ? renderText(d.note, { ...opts, notes: 'inline' }) : safeUrl(d.link) || 'Unsafe link omitted')).join('');
   return text;
 }
+/** A note's words, as an inline element with a button's role: a real button never breaks over two lines. */
+const noteButton = text => {
+  const result = node('span', text || '', 'clarity-note');
+  result.setAttribute('role', 'button');
+  result.tabIndex = 0;
+  // Enter presses at once and Space when it is let go, as on a button. Neither scrolls the page.
+  result.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    if (event.key === 'Enter' && !event.repeat) result.click();
+  });
+  result.addEventListener('keyup', event => { if (event.key === ' ') result.click(); });
+  return result;
+};
 /** Render tooltip content. symbol(id) may replace bundled artwork. */
 export function renderDom(lines, options = {}) {
   const opts = { notes: 'popover', interactive: true, ...options };
@@ -200,11 +214,10 @@ export function renderDom(lines, options = {}) {
       if (opts.notes === 'inline' || opts.nested) {
         result.append(document.createTextNode(' ('), renderDom(part.note, { ...opts, notes: 'inline', nested: true, interactive: false }), document.createTextNode(')'));
       } else if (opts.interactive && opts.notes === 'trigger') {
-        result = node('button', part.text || '', 'clarity-note');
-        result.type = 'button';
+        result = noteButton(part.text);
       } else if (opts.interactive && opts.notes !== 'numbered') {
         const wrapper = node('span', null, 'clarity-term');
-        result = node('button', part.text || '', 'clarity-note'); result.type = 'button';
+        result = noteButton(part.text);
         const body = node(opts.notes === 'expand' ? 'div' : 'span', null, 'clarity-note-body');
         body.id = 'clarity-note-' + (++serial); body.hidden = true;
         body.append(renderDom(part.note, { ...opts, notes: 'inline', nested: true, interactive: false }));
@@ -242,8 +255,7 @@ export function renderDom(lines, options = {}) {
             if (!body.hidden) return;
             if (closeNote !== hide) closeNote?.();
             closeNote = hide;
-            const word = result.getBoundingClientRect();
-            at = pointer && { x: pointer.x - word.left, y: pointer.y - word.top };
+            at = pointer && notePoint(result, pointer.x, pointer.y);
             body.hidden = false;
             result.classList.add('clarity-note-open');
             controller = new AbortController();
@@ -320,7 +332,8 @@ export function renderDom(lines, options = {}) {
           row.append(...slices.map(drawSlice));
           continue;
         }
-        const group = node('span', null, 'clarity-glue');
+        const group = node('span', null, slices.some(slice => layout[slice.index].atomic)
+          ? 'clarity-glue clarity-glue-wraps' : 'clarity-glue');
         for (const edge of wrapEdges(layout, slices)) {
           const target = edge.glued ? node('span', null, 'clarity-join') : group;
           target.append(...edge.slices.map(drawSlice));

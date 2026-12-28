@@ -694,6 +694,17 @@ const pressed = () =>
     .map((button) => button.textContent);
 
 
+it('keeps a note after a symbol in one element that can wrap', async () => {
+  const { lines } = parseMarkup(
+    'title Rounds (\nBody\n)\nGrants <void/><title Volatile Rounds [Rounds] /> and <void/>Void.',
+  );
+  await act(async () => root.render(<MarkupLines lines={lines} />));
+  const [note, plain] = host.querySelectorAll(`.${styles.iconGlue}`);
+  expect(note.classList.contains(styles.glueWraps)).toBe(true);
+  expect(note.querySelectorAll('[tabindex]')).toHaveLength(1);
+  expect(plain.classList.contains(styles.glueWraps)).toBe(false);
+});
+
 it('groups a changed element icon and its touching grapheme in Compare', async () => {
   const before = parseMarkup('Hits with weapons deal extra damage.').lines;
   const after = parseMarkup('Hits with <kinetic Kinetic /> weapons deal extra damage.').lines;

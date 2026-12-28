@@ -316,7 +316,14 @@ export function renderWrappedParts(
   };
   return runs.map(({ glued, slices }, index) =>
     glued ? (
-      <span key={index} className={styles.iconGlue}>
+      <span
+        key={index}
+        className={
+          slices.some((slice) => layout[slice.index].atomic)
+            ? `${styles.iconGlue} ${styles.glueWraps}`
+            : styles.iconGlue
+        }
+      >
         {symbolWrapEdges(layout, slices).map((edge, key) =>
           edge.glued ? (
             <span
