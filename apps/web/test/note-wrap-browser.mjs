@@ -22,6 +22,12 @@ const port = 5298;
 const words = 'prevents PvE Combatants from directly targeting you';
 const symbolWords = 'Volatile Rounds to all of your equipped weapons';
 const body = 'They instead shoot at your last visible location or stop firing.';
+// Without spaces, the text that touches the note and its symbol is the whole sentence. It has to fit.
+const japanese = [
+  '敵を倒すと',
+  'ボイドの過充電',
+  'が発動し、武器のダメージが10秒間25%増加します。この効果は最大3回まで重複します。',
+];
 const markup = [
   'title Hidden (',
   body,
@@ -32,6 +38,7 @@ const markup = [
   `Cloaks you and <title ${words} [Hidden] /> for 5 seconds.`,
   `Cloaks you and ${words} for 5 seconds.`,
   `Grants <void/><title ${symbolWords} [Rounds] /> for 5 seconds.`,
+  `${japanese[0]}<void/><title ${japanese[1]} [Rounds] />${japanese[2]}`,
 ].join('\n');
 const lines = [
   {
@@ -62,6 +69,14 @@ const lines = [
         ],
       },
       { text: ' for 5 seconds.' },
+    ],
+  },
+  {
+    parts: [
+      { text: japanese[0] },
+      { symbol: 'void' },
+      { text: japanese[1], note: [{ parts: [{ text: body }] }] },
+      { text: japanese[2] },
     ],
   },
 ];

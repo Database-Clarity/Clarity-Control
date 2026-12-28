@@ -1,7 +1,8 @@
 /**
  * Writes how much width a scroll bar takes on this device into `--scroll-bar`: about 15px for a
  * classic one, 0 where scroll bars float over the content (touch screens, most Macs). The shared
- * scroller rule (ui/controls.scss) takes its reserved space out of the padding with it.
+ * scroller rule (ui/controls.scss) takes its reserved space out of the padding with it. Measured
+ * once, at start: after a browser zoom that padding can be a few pixels off until the next load.
  */
 export function measureScrollBar(): void {
   const probe = document.createElement('div');

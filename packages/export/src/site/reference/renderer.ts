@@ -171,12 +171,19 @@ const noteButton = text => {
   result.setAttribute('role', 'button');
   result.tabIndex = 0;
   // Enter presses at once and Space when it is let go, as on a button. Neither scrolls the page.
+  let spaceHeld = false;
   result.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
-    if (event.key === 'Enter' && !event.repeat) result.click();
+    if (event.key === ' ') spaceHeld = true;
+    else if (!event.repeat) result.click();
   });
-  result.addEventListener('keyup', event => { if (event.key === ' ') result.click(); });
+  result.addEventListener('keyup', event => {
+    if (event.key !== ' ' || !spaceHeld) return;
+    spaceHeld = false;
+    result.click();
+  });
+  result.addEventListener('blur', () => { spaceHeld = false; });
   return result;
 };
 /** Render tooltip content. symbol(id) may replace bundled artwork. */

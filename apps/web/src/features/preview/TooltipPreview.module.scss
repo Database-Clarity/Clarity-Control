@@ -640,10 +640,10 @@ $symbol: 0.75rem;
   white-space: pre-wrap;
 }
 // A note or link stays one element, so it cannot be cut into runs. Its symbol holds on to its
-// first word instead, and the words after that wrap like the rest of the sentence.
+// first word instead, and the words after that wrap like the rest of the sentence. Only that join
+// is unbreakable: Japanese and Chinese have no spaces, so the group can hold the whole sentence.
 .glueWraps {
   display: inline;
-  white-space: nowrap;
   word-break: normal;
   > .iconJoin {
     display: inline;

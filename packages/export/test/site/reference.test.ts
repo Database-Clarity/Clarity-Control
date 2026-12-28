@@ -964,6 +964,9 @@ describe('a note opens at its word', () => {
     expect(expanded()).toBe('true');
     key('keyup', ' ');
     expect(expanded()).toBe('false');
+    // Space let go here but pressed on another control does nothing.
+    key('keyup', ' ');
+    expect(expanded()).toBe('false');
     expect(key('keydown', 'Tab')).toBe(true);
   });
 

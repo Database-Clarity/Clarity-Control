@@ -691,6 +691,7 @@ $queue-needed: 56.9rem;
 .inlinePreview .rows {
   position: static;
   max-height: none;
+  scrollbar-gutter: auto;
   margin-inline: 0;
   padding-inline: 0;
   background: transparent;

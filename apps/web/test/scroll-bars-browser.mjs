@@ -86,6 +86,27 @@ const measure = (page) =>
     };
   });
 
+/** Whether the open dialog's content changes its width once there is more than fits. */
+const movedByBar = async (page, name) => {
+  const dialog = page.getByRole('dialog', { name });
+  await dialog.waitFor();
+  return dialog.evaluate((dialog) => {
+    const scroller = [dialog, ...dialog.querySelectorAll('*')].find(
+      (element) => getComputedStyle(element).overflowY === 'auto',
+    );
+    // One part of it stands for the content: first short, then too tall.
+    const [part, ...others] = scroller.children;
+    for (const other of others) other.style.display = 'none';
+    const widthAt = (height) => {
+      part.style.cssText = `height: ${height}px; min-height: 0; overflow: hidden; flex: none`;
+      return [scroller.scrollHeight > scroller.clientHeight, part.getBoundingClientRect().width];
+    };
+    const [[early, short], [scrolls, long]] = [widthAt(20), widthAt(5000)];
+    if (early || !scrolls) throw new Error('The test did not make it start to scroll');
+    return short !== long;
+  });
+};
+
 const first =
   'The first line is long enough to wrap in the preview column, so a narrower column would break it in other places.' +
   '\nMore text.'.repeat(10); // Two digits of line numbers in both texts.
@@ -117,6 +138,14 @@ try {
             .map((element) => element.className),
         );
         assert.deepEqual(twice, [], `${label}: a box that never scrolls keeps space for a bar`);
+
+        // A pop-up and a dialog: their content stays when they start to scroll.
+        await page.getByRole('button', { name: 'Worklists', exact: true }).click();
+        assert.equal(await movedByBar(page, 'Worklists'), false, `${label}: the pop-up moved`);
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: /^Drafts/ }).click();
+        await page.getByRole('button', { name: /^Discard draft / }).click();
+        assert.equal(await movedByBar(page, 'Discard draft'), false, `${label}: the dialog moved`);
         await context.close();
       }
 
