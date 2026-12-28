@@ -122,7 +122,8 @@ Worker has them. The worklists show these entries as "Draft updates · <category
 
 **Review changes → Drafts** (editors and maintainers) lists every draft at once: Numbers only, Small
 edits (up to six changed words or signs), Larger edits, Needs your call (the note says "Owner:"), and
-New texts. The group comes from the draft's two texts each time, never from a stored label. **Accept**
+New texts. The group comes from the draft's two texts each time, never from a stored label. An element
+tag or symbol that is only added does not count, but the row names it. **Accept**
 leaves the same local draft as loading it in the editor and keeping every change, and **Reject** does
 what rejecting every change does; a rejected first draft goes on the same list. A draft whose saved
 text changed since leaves the list, and one with an own unsaved edit opens in the editor. **Save N**

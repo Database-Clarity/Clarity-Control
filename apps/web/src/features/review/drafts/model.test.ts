@@ -42,6 +42,57 @@ it('calls a changed unit, sign, word, link, or import an edit', () => {
   expect(draftSize('import main from 12', 'import main from 13')).toBe('small');
   expect(draftSize('a b c d e f g', 'h i j k l m n')).toBe('large');
 });
+it('does not count an element that is only added, or a symbol that becomes a tag', () => {
+  const numbers = (before: string, after: string) =>
+    expect(draftSize(`Deals 5 ${before} twice.`, `Deals 6 ${after} twice.`)).toBe('numbers');
+  numbers('Arc damage', '<arc/>Arc damage');
+  numbers('Arc damage', '<arc Arc /> damage');
+  numbers('<solar/>Scorch', '<solar Scorch />');
+  numbers("<strand/>'Grapple Tangle'", "<strand 'Grapple Tangle' />");
+  numbers('<void Volatile /> Rounds', '<void Volatile Rounds />');
+  numbers('<void/>Volatile Rounds', '<void Volatile Rounds />');
+  numbers("Jolt's", "<arc Jolt />'s");
+  numbers('Jolts', '<arc Jolt />s');
+  numbers('stacks, <solar/>40 Scorch', 'stacks, 40 <solar Scorch />');
+  numbers('<stasis/><pve 40 /> <pvp [20] /> Slow', '<pve 40 /> <pvp [20] /> <stasis Slow />');
+  const words = 'one two three four five six seven';
+  expect(draftSize(`${words} old`, `<arc ${words} /> new`)).toBe('small');
+});
+it('counts another element, and a removed symbol or tag', () => {
+  const small = (before: string, after: string) =>
+    expect(draftSize(`Deals 5 ${before} twice.`, `Deals 5 ${after} twice.`)).toBe('small');
+  small('<stasis/>Strand damage', '<strand Strand /> damage');
+  small('<solar Scorch />', '<strand Scorch />');
+  small('<solar/>Scorch', 'Scorch');
+  small('<solar Scorch />', 'Scorch');
+  small('<void Volatile Rounds />', '<void Volatile /> Rounds');
+  small('<solar/>Solar Ignition', '<solar Ignition />');
+  small('<arc/>Jolt and Blind', 'Jolt and <arc Blind />');
+  small('Jolt', '<arc Jolt />s');
+  // A tag that holds no word.
+  small('<solar 40 />', '<arc 40 />');
+  small('<solar 40 />', '40');
+  // A symbol that stands for no word.
+  small('5: 10', '5: <arc/>: 10');
+});
+it('counts a line break that goes, but not a space', () => {
+  expect(draftSize('Kills grant it.\n\nLasts 5 seconds.', 'Kills grant it. Lasts 6 seconds.')).toBe(
+    'small',
+  );
+  expect(draftSize('Deals 5  damage.', 'Deals 6 damage.')).toBe('numbers');
+  // A tag never goes over a line's end.
+  expect(draftSize('Apply Scorch\nJolt for 5s', 'Apply <solar Scorch\nJolt /> for 6s')).toBe(
+    'small',
+  );
+  const link = (value: number) => `https://a.example/b\n${value} damage`;
+  expect(draftSize(link(5), link(6))).toBe('numbers');
+});
+it('reads a symbol before a long run of amounts in no time', () => {
+  const row = `| <arc/>${'12.5%|'.repeat(3000)} |`;
+  const start = performance.now();
+  expect(draftSize(row, row.replace('12', '13'))).toBe('numbers');
+  expect(performance.now() - start).toBeLessThan(2000);
+});
 it('lists a draft only for the saved text it was written for, and not once it is rejected', () => {
   const data = dataFor();
   const [changed, rejected, , kept] = realDrafts;

@@ -1,7 +1,7 @@
 import { Fragment, memo } from 'react';
 import type { EditorData } from '../../../stores/data';
 import { diffGlobals } from '../../history/DiffView';
-import { changedBits, type ChangedBit } from './changedBits';
+import { changedBits, changedTags, type ChangedBit } from './changedBits';
 import type { EditorDraftUpdate } from './model';
 import styles from './Drafts.module.scss';
 
@@ -17,7 +17,7 @@ export function bitsOf(draft: EditorDraftUpdate, data: EditorData): ChangedBit[]
   return found.bits;
 }
 
-/** "Kill energy 15% → 16.5%": each changed place with the words around it. */
+/** "Kill energy 15% → 16.5%": each changed place with the words around it, then changed tags. */
 export const Changed = memo(function Changed({
   draft,
   data,
@@ -26,7 +26,9 @@ export const Changed = memo(function Changed({
   data: EditorData;
 }) {
   const bits = bitsOf(draft, data);
-  if (!bits.length) return <span className={styles.quiet}>Only the markup changes.</span>;
+  const { added, removed } = changedTags(draft.basedOn, draft.english);
+  const tags = added.length + removed.length > 0;
+  if (!bits.length && !tags) return <span className={styles.quiet}>Only the markup changes.</span>;
   return (
     <>
       {bits.map(({ lead, before, after, tail, joined, enhanced }, index) => (
@@ -42,6 +44,14 @@ export const Changed = memo(function Changed({
           {tail && ` ${tail}`}
         </Fragment>
       ))}
+      {tags && (
+        <>
+          <span className={styles.quiet}>{bits.length > 0 && ' · '}Element tags: </span>
+          {removed.length > 0 && <del>{removed.join(', ')}</del>}
+          {removed.length > 0 && added.length > 0 && <span aria-hidden="true"> → </span>}
+          {added.length > 0 && <ins>{added.join(', ')}</ins>}
+        </>
+      )}
     </>
   );
 });

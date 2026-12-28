@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { MarkupGlobals } from '@clarity/core';
-import { changedBits } from './changedBits';
+import { changedBits, changedTags } from './changedBits';
 import { realDrafts } from './testData.testSupport';
 
 const globals = { variables: '', titles: '', imports: {} } as unknown as MarkupGlobals;
@@ -39,4 +39,29 @@ it('shows an enhanced change of its own with the values of a base change', () =>
 });
 it('has nothing to show when only the markup changes', () => {
   expect(line('Deals **10** damage.', 'Deals **10**  damage.')).toEqual([]);
+});
+it('names every changed element tag, which has no text of its own', () => {
+  expect(
+    changedTags(
+      '<solar/>Scorch, <solar/>40 Scorch, <stasis/>Strand, <arc Jolt />, Arc, and <void/>Void.',
+      '<solar Scorch />, 40 <solar Scorch />, <strand Strand />, <arc Jolt />, <arc Arc />, and Void.',
+    ),
+  ).toEqual({
+    added: ['Scorch (Solar)', 'Scorch (Solar)', 'Strand (Strand)', 'Arc (Arc)'],
+    removed: ['Strand (Stasis)', 'Void (Void)'],
+  });
+  const none = { added: [], removed: [] };
+  expect(changedTags('Lasts 5 seconds.', 'Lasts 6 seconds.')).toEqual(none);
+  expect(changedTags('<solar/>40 Scorch', '<solar/>45 Scorch')).toEqual(none);
+  expect(changedTags('<stasis/><pvp [50 Slow] /> for', '<stasis/><pvp [60 Slow] /> for')).toEqual(
+    none,
+  );
+  expect(changedTags('for 2s', '<stasis/><pvp [60 Slow] /> for 2s').added).toEqual([
+    'Slow (Stasis)',
+  ]);
+  // A symbol that stands for no word goes, and a tag of its element comes elsewhere.
+  expect(changedTags('5: <arc/>: 10. Jolt it', '5: : 10. <arc Jolt /> it')).toEqual({
+    added: ['Jolt (Arc)'],
+    removed: ['(Arc)'],
+  });
 });
