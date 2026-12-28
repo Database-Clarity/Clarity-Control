@@ -331,7 +331,12 @@ function LayoutContent() {
             </>
           )}
           <div className={styles.mainCol}>
-            <main className={styles.main} id="main-content" tabIndex={-1}>
+            <main
+              className={styles.main}
+              id="main-content"
+              tabIndex={-1}
+              data-fills={isEditor || undefined}
+            >
               <SettingsSync />
               <RememberRoute />
               {/* These replace the page while it cannot be shown, so they take space nothing else is using. */}

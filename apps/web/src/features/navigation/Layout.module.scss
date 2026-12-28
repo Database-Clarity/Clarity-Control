@@ -75,8 +75,8 @@
     align-self: start;
     height: calc(var(--app-h) - var(--header-h, 37px));
     padding: 0.75rem;
-    // Their lists scroll, not the column.
-    scrollbar-gutter: auto;
+    // Their lists scroll; the column itself scrolls only in a very short window.
+    @include controls.scroller(0.75rem);
   }
 }
 
@@ -230,12 +230,18 @@
     .main {
       flex: 1 1 auto;
       min-height: 0;
-      overflow: auto;
       overscroll-behavior-x: contain;
-      // The editor page's workspace fills this scroller's height (the text scrolls inside).
       display: flex;
       flex-direction: column;
       padding: 0.25rem 1rem 0.75rem;
+      @include controls.scroller(1rem);
+
+      // The tooltip workspace fills this scroller's height and never makes it scroll (its text and
+      // its side pane scroll inside, and the pane's bar uses this padding).
+      &[data-fills] {
+        scrollbar-gutter: auto;
+        padding-inline-end: 1rem;
+      }
     }
   }
   // The editor sits close to the preview column: the divider's own 1rem is the gap between them
