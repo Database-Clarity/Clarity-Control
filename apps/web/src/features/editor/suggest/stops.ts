@@ -5,6 +5,7 @@ import {
   StateField,
   type EditorState,
   type Extension,
+  type Text,
 } from '@codemirror/state';
 import { Decoration, EditorView, keymap } from '@codemirror/view';
 import { closeLinkEffect, hiddenLinkAt, openLinkEffect } from '../linkFields';
@@ -99,12 +100,12 @@ export function visibleStops(
 /**
  * Opens a link's fields when the stop is one with some to fill in. `state` holds the text as it is
  * now. A field still on its placeholder opens empty; a filled one, and the words a snippet brings,
- * show (linkFields.ts).
+ * show (linkFields.ts). `before`: the text before an insertion that this stop is all of.
  */
-export const stopEffects = (state: EditorState, stop: StopRange | undefined) => {
+export const stopEffects = (state: EditorState, stop: StopRange | undefined, before?: Text) => {
   const { text, target } = stop?.fields ?? {};
   const link = stop && (text || target) ? hiddenLinkAt(state, stop.from) : null;
-  return link ? [openLinkEffect(link.openTo, {}, text ? 'text' : 'target')] : [];
+  return link ? [openLinkEffect(link.openTo, {}, text ? 'text' : 'target', before)] : [];
 };
 
 /** From a link's fields on to the snippet's next stop, or past its last. False without stops. */

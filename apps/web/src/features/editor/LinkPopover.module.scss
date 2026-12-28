@@ -21,6 +21,15 @@
   border-radius: 0.25rem;
   @include controls.overlay-surface;
   @include controls.contain-focus-rings;
+  // Holds the focus on a touch screen while no field of it should.
+  &:focus {
+    outline: none;
+  }
+}
+
+// Its fields and buttons stand in the popover's own column.
+.newTitle {
+  display: contents;
 }
 
 .field {
@@ -45,19 +54,31 @@
 .control {
   position: relative;
   min-width: 0;
-  input {
+  input,
+  textarea {
     @include controls.field;
+    display: block;
     width: 100%;
     box-sizing: border-box;
     text-overflow: ellipsis;
+    &[aria-invalid='true'] {
+      border-color: var(--diag-warn);
+    }
+  }
+  textarea {
+    max-height: 9rem;
+    padding: 0.25rem 0.5rem;
+    line-height: inherit;
+    resize: none;
+    field-sizing: content;
+    min-height: calc(3lh + 0.5rem + 2px);
+  }
+  input {
     &[role='combobox'] {
       padding-right: 1.75rem;
       @include theme.mobile-or-coarse {
         padding-right: var(--tap);
       }
-    }
-    &[aria-invalid='true'] {
-      border-color: var(--diag-warn);
     }
     &[readonly] {
       background: transparent;
@@ -122,6 +143,10 @@
       box-shadow: inset 2px 0 0 var(--accent-ink);
     }
   }
+  .new {
+    color: var(--link);
+    border-bottom: 1px solid var(--line);
+  }
   small {
     flex: none;
     font-size: 0.75rem;
@@ -153,4 +178,13 @@
   button {
     @include controls.button;
   }
+  // The same as a dialog's (ui/Dialog.module.scss).
+  [data-primary] {
+    border-color: var(--accent-ink);
+  }
+}
+
+.newButton {
+  @include controls.button;
+  justify-self: start;
 }

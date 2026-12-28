@@ -108,7 +108,7 @@ const ref = (page, words) => page.locator('.cm-ref', { hasText: words }).first()
 const dialog = (page) => page.getByRole('dialog');
 const field = (page, name) =>
   dialog(page)
-    .locator('input')
+    .locator('input, textarea')
     .and(page.getByLabel(name, { exact: true }));
 const visible = (page) => page.evaluate(() => document.querySelector('.cm-content').innerText);
 const focused = (page) =>
@@ -200,7 +200,10 @@ async function desktop() {
       assert(await dialog(page).getByText('cannot hold').isVisible());
       assert.equal(await text(page), doc);
       await page.keyboard.press('Enter');
-      assert(await dialog(page).getByText('cannot hold').isVisible(), 'Enter keeps a refused value');
+      assert(
+        await dialog(page).getByText('cannot hold').isVisible(),
+        'Enter keeps a refused value',
+      );
       await input.fill('');
       assert.equal(await text(page), doc);
       await page.keyboard.press('Tab');
@@ -384,7 +387,10 @@ async function desktop() {
   });
   await check('bold text has an Untag button in its popover', async () => {
     await reset(page);
-    await page.locator('.cm-tint-bold').first().click({ modifiers: ['Alt'] });
+    await page
+      .locator('.cm-tint-bold')
+      .first()
+      .click({ modifiers: ['Alt'] });
     const untag = page.getByRole('button', { name: 'Untag' });
     await untag.waitFor();
     await shot(page, 'untag-1280');
@@ -415,6 +421,196 @@ async function desktop() {
   await finish(run);
 }
 
+/** Selects words and presses the bar's Title reference. */
+const titleOn = async (page, words, press = 'click') => {
+  await page.evaluate((selected) => {
+    const from = window.cm.state.doc.toString().indexOf(selected);
+    window.cm.focus();
+    window.cm.dispatch({ selection: { anchor: from, head: from + selected.length } });
+  }, words);
+  await settle(page);
+  await page.getByRole('button', { name: /title/i }).first()[press]();
+  await dialog(page).waitFor();
+};
+const button = (page, name) => dialog(page).getByRole('button', { name, exact: true });
+const choice = (page, name) => page.getByRole('option', { name });
+
+async function newTitle() {
+  label = 'new title';
+  const run = await open({});
+  const { page } = run;
+  await check('by keyboard alone, from selected words to the note; one undo', async () => {
+    const doc = 'Targets are jolted now.';
+    await reset(page, doc);
+    await titleOn(page, 'jolted');
+    assert.equal(await focused(page), 'Title');
+    await shot(page, 'new-1-choose');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    assert.equal(await focused(page), 'Note');
+    assert.equal(await field(page, 'Name').inputValue(), 'jolted');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await focused(page), 'Name');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' effect');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Chains lightning.');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Lasts 10 secondss');
+    // The field's own undo, not the text's.
+    await page.keyboard.press('Control+z');
+    assert(!(await field(page, 'Note').inputValue()).endsWith('secondss'));
+    await field(page, 'Note').fill('Chains lightning.\nLasts 10 seconds.');
+    assert.equal(await text(page), doc.replace('jolted', '<title jolted [Name] />'));
+    await inside(page);
+    await shot(page, 'new-2-note');
+    await page.keyboard.press('Control+Enter');
+    await dialog(page).waitFor({ state: 'detached' });
+    assert.equal(await focused(page), 'editor');
+    const written = `${doc.replace('jolted', '<title jolted [jolted effect] />')}\n\ntitle jolted effect (\nChains lightning.\nLasts 10 seconds.\n)`;
+    assert.equal(await text(page), written);
+    await settle(page);
+    await shot(page, 'new-3-created');
+    await ref(page, 'jolted').hover();
+    await page.locator('.clarity-reference-popover', { hasText: 'Chains lightning.' }).waitFor();
+    await shot(page, 'new-4-hover');
+    await page.mouse.move(2, 2);
+    await page.keyboard.press('Control+z');
+    assert.equal(await text(page), doc);
+    await page.keyboard.press('Control+y');
+    assert.equal(await text(page), written);
+  });
+  await check('by mouse; a used name is refused; the note goes on in the text', async () => {
+    await reset(page, 'Refills the magazine.\n\ntitle Own (\nOnly in this tooltip.\n)');
+    await titleOn(page, 'magazine');
+    await choice(page, 'New title').click();
+    await field(page, 'Name').fill('Own');
+    assert(await dialog(page).getByText('This tooltip already has a title named Own.').isVisible());
+    await button(page, 'Write in the text').click();
+    assert(await dialog(page).isVisible());
+    await shot(page, 'new-5-refused');
+    await field(page, 'Name').fill('Magazine');
+    await field(page, 'Note').fill('Holds');
+    await button(page, 'Write in the text').click();
+    await dialog(page).waitFor({ state: 'detached' });
+    await page.keyboard.type(' bullets.');
+    const now = await text(page);
+    assert(now.includes('<title magazine [Magazine] />'), now);
+    assert(
+      now.endsWith('title Own (\nOnly in this tooltip.\n)\n\ntitle Magazine (\nHolds bullets.\n)'),
+      now,
+    );
+    await page.getByRole('button', { name: 'Arc' }).first().click();
+    assert((await text(page)).endsWith('Holds bullets.<arc/>\n)'), await text(page));
+  });
+  await check('a press outside keeps the note for the next time', async () => {
+    await reset(page, 'Some words here.');
+    await titleOn(page, 'words');
+    await choice(page, 'New title').click();
+    await page.keyboard.type('Half');
+    await page.locator('#navigated').evaluate((element) => (element.textContent = 'x'));
+    await page.locator('#navigated').click();
+    await dialog(page).waitFor({ state: 'detached' });
+    assert.equal(await text(page), 'Some <title words [Name] /> here.');
+    // Its words are still selected: the first click only takes the selection away.
+    await page.evaluate(() => window.cm.dispatch({ selection: { anchor: 0 } }));
+    await ref(page, 'words').click();
+    await button(page, 'New title').click();
+    assert.equal(await field(page, 'Note').inputValue(), 'Half');
+    await page.keyboard.press('Escape');
+    await dialog(page).waitFor({ state: 'detached' });
+    assert.equal(await text(page), 'Some <title words [Name] /> here.');
+  });
+  await check('a typed name that is no title starts the new one', async () => {
+    await reset(page);
+    await ref(page, 'refill').click();
+    assert.equal(await button(page, 'New title').count(), 0);
+    await field(page, 'Title').fill('Zap');
+    assert(await dialog(page).getByText('There is no title named Zap.').isVisible());
+    await shot(page, 'new-6-unknown');
+    await page.keyboard.press('Enter');
+    assert.equal(await field(page, 'Name').inputValue(), 'Zap');
+    await page.keyboard.press('Escape');
+    assert.equal(await text(page), await start(page));
+  });
+  await check('words with a symbol or a tag are refused as before', async () => {
+    const doc = 'An <arc/> arc and <bold bold words /> end.';
+    await reset(page, doc);
+    for (const words of ['<arc/> arc', '<bold bold words />']) {
+      await page.evaluate((selected) => {
+        const from = window.cm.state.doc.toString().indexOf(selected);
+        window.cm.dispatch({ selection: { anchor: from, head: from + selected.length } });
+      }, words);
+      await page.getByRole('button', { name: /title/i }).first().click();
+      await settle(page);
+      assert.equal(await dialog(page).count(), 0, words);
+      assert.equal(await text(page), doc);
+    }
+  });
+  await finish(run);
+}
+
+async function newTitleTouch() {
+  label = 'new title, touch 390';
+  const run = await open({ width: 390, height: 844, phone: true });
+  const { page } = run;
+  const usable = async (name) => {
+    await settle(page);
+    const area = await dialog(page).boundingBox();
+    await button(page, name).scrollIntoViewIfNeeded();
+    const box = await button(page, name).boundingBox();
+    assert(
+      box.y >= area.y && box.y + box.height <= area.y + area.height + 0.5,
+      JSON.stringify([area, box]),
+    );
+  };
+  await check('with the keyboard open, from selected words to the note', async () => {
+    await reset(page, `${'Line.\n'.repeat(4)}Targets are jolted now.`);
+    // The page as the on-screen keyboard leaves it.
+    await page.setViewportSize({ width: 390, height: 430 });
+    await titleOn(page, 'jolted', 'tap');
+    assert.equal(await focused(page), 'Title');
+    await settle(page);
+    await inside(page);
+    await shot(page, 'new-phone-1-choose');
+    await choice(page, 'New title').tap();
+    assert.equal(await focused(page), 'Note', 'the open keyboard stays');
+    await page.keyboard.type('Chains lightning.');
+    await inside(page);
+    await usable('Create title');
+    await shot(page, 'new-phone-2-note');
+    await button(page, 'Create title').tap();
+    await dialog(page).waitFor({ state: 'detached' });
+    assert(
+      (await text(page)).endsWith(
+        '<title jolted [jolted] /> now.\n\ntitle jolted (\nChains lightning.\n)',
+      ),
+      await text(page),
+    );
+    await settle(page);
+    await shot(page, 'new-phone-3-created');
+  });
+  await check('opened by a tap, no field takes the focus', async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await reset(page);
+    await page.evaluate(() => window.cm.contentDOM.blur());
+    await ref(page, 'gone').tap();
+    await dialog(page).waitFor();
+    const typing = () =>
+      page.evaluate(() => ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName));
+    assert.equal(await typing(), false);
+    await button(page, 'New title').tap();
+    await settle(page);
+    assert.equal(await typing(), false);
+    assert.equal(await field(page, 'Name').inputValue(), 'Missing');
+    await inside(page);
+    await shot(page, 'new-phone-4-missing');
+    await button(page, 'Back').tap();
+    assert.equal(await typing(), false);
+  });
+  await finish(run);
+}
+
 async function variants() {
   for (const [name, query] of [
     ['read-only', '&readonly'],
@@ -432,6 +628,12 @@ async function variants() {
         await dialog(page).getByRole('button', { name: 'Remove link' }).count(),
         locked ? 0 : 1,
       );
+      if (locked) {
+        await page.keyboard.press('Escape');
+        await ref(page, 'gone').click();
+        await dialog(page).getByText('There is no title named Missing.').waitFor();
+        assert.equal(await dialog(page).getByText('New title').count(), 0);
+      }
       await shot(page, name);
       await page.keyboard.press('Escape');
       assert.equal(await text(page), await start(page));
@@ -480,7 +682,10 @@ async function touch() {
     await page.locator('.cm-tint-bold').first().tap();
     await untag.waitFor();
     assert.equal(await text(page), doc);
-    await page.locator('.cm-line').nth(1).tap({ position: { x: 5, y: 8 } });
+    await page
+      .locator('.cm-line')
+      .nth(1)
+      .tap({ position: { x: 5, y: 8 } });
     await untag.waitFor({ state: 'detached' });
     await page.locator('.cm-tint-bold').first().tap();
     await untag.waitFor();
@@ -544,13 +749,31 @@ async function screens() {
           }
           assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         });
+        await check('the new title fits, with its reasons', async () => {
+          await (phone ? ref(page, 'gone').tap() : ref(page, 'gone').click());
+          await button(page, 'New title')[phone ? 'tap' : 'click']();
+          await field(page, 'Name').fill('Own');
+          await field(page, 'Note').fill('One line of the note that is long enough to wrap.\n)');
+          await settle(page);
+          await inside(page);
+          const cut = await dialog(page).evaluate((element) =>
+            [...element.querySelectorAll('button')].some(
+              (item) => item.scrollWidth > item.clientWidth + 1,
+            ),
+          );
+          assert.equal(cut, false);
+          assert(await dialog(page).evaluate((el) => el.scrollWidth <= el.clientWidth));
+          await shot(page, `${theme}-${width}-${scale}-new`);
+          await page.keyboard.press('Escape');
+          assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        });
         await finish(run);
       }
 }
 
 try {
   const only = process.env.LINK_FIELDS_ONLY?.split(',');
-  for (const part of [desktop, variants, touch, screens])
+  for (const part of [desktop, newTitle, variants, touch, newTitleTouch, screens])
     if (!only || only.includes(part.name)) await part();
 } finally {
   await browser.close();

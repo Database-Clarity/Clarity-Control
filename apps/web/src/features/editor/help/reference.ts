@@ -102,6 +102,10 @@ const braced = (text: string) =>
 const helpAbout: Readonly<Record<string, string>> = {
   'enhanced-block':
     'Enhanced-only lines: var lines first, then each line starts with the enhanced arrow.',
+  title:
+    'Text that shows a title when hovered. On selected words, Title reference opens the fields to choose a title or to make a new one.',
+  'decl-title':
+    'The title’s own text. New title, in the fields of a title reference, writes it for you.',
 };
 
 /** The rows that are not markup options. */
@@ -217,8 +221,8 @@ export const editorKeys: readonly EditorKey[] = [
     label: 'Open the caret’s tag, link, or title',
     keys: 'Alt+Enter',
     about:
-      'On tagged text (also Alt+click), Enter then edits the text; Backspace removes the tag and keeps the text. On a link or title (also a click), its fields open.',
-    words: 'tag colour color remove untag link title address fields',
+      'On tagged text (also Alt+click), Enter then edits the text; Backspace removes the tag and keeps the text. On a link or title (also a click), its fields open; New title there makes the title it shows.',
+    words: 'tag colour color remove untag link title address fields new note',
   },
   {
     id: 'key-comment',
