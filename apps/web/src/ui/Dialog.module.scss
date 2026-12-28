@@ -127,6 +127,9 @@
     padding: 0;
     border: 0;
     border-radius: 0;
+    // The body scrolls instead.
+    overflow: hidden;
+    scrollbar-gutter: auto;
 
     // `[open]` keeps the closed dialog at display: none.
     &[open] {
@@ -146,15 +149,12 @@
   // var(--ctl-text) title, and one 8px page edge (--page-x) for the header, body, and footer.
   .header,
   .footer {
-    position: sticky;
-    z-index: 1;
     flex: none;
     background: var(--raised);
     padding: 0.25rem var(--page-x);
   }
 
   .header {
-    top: 0;
     align-items: center;
     min-height: var(--bar);
     box-sizing: border-box;
@@ -180,12 +180,13 @@
   }
 
   .body {
-    flex: 1 0 auto;
+    flex: 1 1 auto;
+    min-height: 0;
     padding: 0.5rem var(--page-x);
+    @include controls.scroller(var(--page-x));
   }
 
   .footer {
-    bottom: 0;
     margin-top: 0;
     padding-bottom: calc(0.25rem + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--line);
@@ -199,13 +200,5 @@
     height: auto;
     border-top: 1px solid var(--pop-edge);
     border-radius: 0.5rem 0.5rem 0 0;
-    // Its body scrolls instead.
-    scrollbar-gutter: auto;
-
-    .body {
-      flex: 0 1 auto;
-      min-height: 0;
-      @include controls.scroller(var(--page-x));
-    }
   }
 }

@@ -654,6 +654,7 @@
   width: auto;
   max-height: 60%;
   overflow: hidden;
+  scrollbar-gutter: auto;
   padding: 0;
   border-inline-end: 0;
   border-bottom: 1px solid var(--hair);
@@ -825,6 +826,8 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
     flex: 1 1 auto;
     padding-inline-end: 0;
     border-inline-end: 0;
+    // The scroll bar stands in the page's own edge, so the list ends where the tabs above it do.
+    margin-inline-end: calc(-1 * min(var(--scroll-bar, 0px), var(--page-x, var(--pad))));
   }
 }
 

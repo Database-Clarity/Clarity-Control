@@ -106,6 +106,17 @@ try {
         assert.equal(before.scrolls, false, `${label}: the short text fits`);
         assert.equal(after.scrolls, true, `${label}: the long text scrolls`);
         assert.deepEqual(after.kept, before.kept, `${label}: the scroll bar moved something`);
+        // A box that hands its scrolling to a part inside it must not keep the space as well.
+        await page.getByRole('button', { name: 'Changes since the last save' }).click();
+        const twice = await page.evaluate(() =>
+          [...document.querySelectorAll('body *')]
+            .filter((element) => {
+              const { overflowY, scrollbarGutter } = getComputedStyle(element);
+              return overflowY === 'hidden' && scrollbarGutter === 'stable';
+            })
+            .map((element) => element.className),
+        );
+        assert.deepEqual(twice, [], `${label}: a box that never scrolls keeps space for a bar`);
         await context.close();
       }
 
