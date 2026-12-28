@@ -1558,6 +1558,13 @@ describe('resolve', () => {
     },
     'tooltips/200.json': { ...tooltip(), hash: 200 },
   };
+  const broken = {
+    'config/globals-in-place.json': { ...removedInfo['config/globals-in-place.json'], state: 'on' },
+  };
+  const brokenRefusal = {
+    status: 502,
+    body: { error: 'Invalid repository file: config/globals-in-place.json' },
+  };
   const refusal = {
     error: expect.stringContaining('uses Info, which was removed in English. Remove it from the text.'),
   };
@@ -1569,7 +1576,11 @@ describe('resolve', () => {
     const using = withText(tooltip(), 'de', 'Text\nimport Info from 200');
     expect(await rebase(tooltip(), using)).toMatchObject({ status: 422, body: refusal });
     f.moveData({ 'tooltips/123.json': using });
-    expect((await rebase(using, withText(using, 'en', 'other words'))).status).toBe(200);
+    f.moveData(broken);
+    const next = withText(using, 'en', 'other words');
+    expect(await rebase(using, next)).toMatchObject(brokenRefusal);
+    f.moveData(removedInfo);
+    expect((await rebase(using, next)).status).toBe(200);
   });
   it.each([200, 789])('refuses a resolution that starts to use a removed line of %s', async (from) => {
     const { current } = published();
@@ -1587,6 +1598,14 @@ describe('resolve', () => {
       choices: { 'text.en': 'upcoming' },
     });
     expect(resolved).toMatchObject({ status: 422, body: refusal });
+    f.moveData(broken);
+    expect(
+      await call(`/batches/${ID}/resolve`, {
+        hash: 123,
+        expectedCurrent: await contentHash(current),
+        choices: { 'text.en': 'upcoming' },
+      }),
+    ).toMatchObject(brokenRefusal);
   });
 
   it('with the translation age rule, the record names the new time of the English', async () => {

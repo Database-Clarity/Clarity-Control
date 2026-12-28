@@ -162,6 +162,31 @@ export function lineReaders(
 
 type Texts = Partial<Record<Lang, { text: string }>>;
 
+const words = (text: string) => text.match(/[A-Za-z0-9_]+/g) ?? [];
+/** A name that a variable, a comment, or maths can put together: its words are not in the text. */
+const builtName = /^import [^\n]*[#{/]|<title [^\n>]*\[[^\]\n]*[#{/]/m;
+
+/** The lines by the first word of their name, so that a text looks up only what it can use. */
+const byWord = new WeakMap<readonly Line[], Map<string, number[]>>();
+function linesNamedIn<T extends Line>(texts: readonly string[], lines: readonly T[]): T[] {
+  if (texts.some((text) => builtName.test(text))) return [...lines];
+  let index = byWord.get(lines);
+  if (!index) {
+    byWord.set(lines, (index = new Map()));
+    for (const [at, { name }] of lines.entries()) {
+      const word = words(name)[0] ?? '';
+      const same = index.get(word);
+      if (same) same.push(at);
+      else index.set(word, [at]);
+    }
+  }
+  const found = new Set(['', ...texts.flatMap(words)]);
+  return [...found]
+    .flatMap((word) => index.get(word) ?? [])
+    .sort((a, b) => a - b)
+    .map((at) => lines[at]!);
+}
+
 /**
  * The lines that one text reads after an edit and did not read before, per language. A tooltip has
  * its `hash`; a shared text has none.
@@ -171,20 +196,25 @@ export function newLineUses<T extends Line>(
   lines: readonly T[],
   canonical: (hash: number) => number,
 ): { line: T; lang: Lang }[] {
-  const others = lines.filter((line) => line.kind !== 'tooltip' || line.hash !== hash);
-  if (!others.length) return [];
+  if (!lines.length) return [];
   return languages.flatMap((lang) => {
     const text = after[lang]?.text;
     if (!text || text === before?.[lang]?.text) return [];
-    const reads = (source: string | undefined) =>
-      reader(
-        { canonical, cell: () => undefined, definitions: { exports: {}, variables: {}, titles: {} } },
-        others,
-        lang,
-      ).shared(source?.replace(/\r/g, '') ?? '');
-    const old = reads(before?.[lang]?.text);
-    const now = reads(text);
-    return others.flatMap((line) =>
+    const source = text.replace(/\r/g, '');
+    if (!linesNamedIn([source], lines).length) return [];
+    const earlier = (before?.[lang]?.text ?? '').replace(/\r/g, '');
+    const named = linesNamedIn([source, earlier], lines).filter(
+      (line) => line.kind !== 'tooltip' || line.hash !== hash,
+    );
+    const { shared } = reader(
+      { canonical, cell: () => undefined, definitions: { exports: {}, variables: {}, titles: {} } },
+      named,
+      lang,
+    );
+    const now = shared(source);
+    if (!now.size) return [];
+    const old = shared(earlier);
+    return named.flatMap((line) =>
       now.has(lineKey(line)) && !old.has(lineKey(line)) ? [{ line, lang }] : [],
     );
   });

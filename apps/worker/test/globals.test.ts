@@ -486,7 +486,7 @@ describe('globals in a save', () => {
     expect((await save([edited(record(), body('new'))], tooltip('mine'))).status).toBe(503);
     f.moveData({
       '.publisher/PIN': { publisherVersion: 1 },
-      [globalsInPlacePath]: { state: 'hold' },
+      [globalsInPlacePath]: { ...(f.current()[globalsInPlacePath] as object), state: 'hold' },
     });
     expect((await save([edited(record(), body('new'))], tooltip('mine'))).status).toBe(503);
     expect(f.commits).toHaveLength(0);

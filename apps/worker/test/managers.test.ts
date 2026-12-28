@@ -483,6 +483,10 @@ describe('upload rollback', () => {
       expect(body.skipped).toHaveLength(60);
       expect(body.skipped[0].detail).toContain('uses Info, which was removed in English');
       expect(fixture.subrequests).toBeLessThan(15);
+      fixture.moveData({ [globalsInPlacePath]: { state: 'active', translationAge: true } });
+      const broken = await apply(5, 'de', body.upload);
+      expect(broken.status).toBe(502);
+      expect(await broken.text()).toContain(globalsInPlacePath);
     },
   );
 

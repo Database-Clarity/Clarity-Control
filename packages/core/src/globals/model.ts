@@ -73,6 +73,14 @@ export const globalRecordSchema = z
     name: z.string().min(1),
     revision: globalRevisionSchema,
     definitions: z.partialRecord(langSchema, globalDefinitionSchema),
+    /**
+     * Server-owned, only while English is removed: when it was removed, and its record of earlier
+     * revisions. English that comes back continues from here (translationAge.ts).
+     */
+    removedEnglish: globalDefinitionSchema
+      .pick({ updatedAt: true, replaced: true })
+      .strict()
+      .optional(),
     nameHistory: z.array(
       z
         .object({

@@ -61,8 +61,7 @@ import { clearedStates } from './inactiveMoves.js';
 import {
   ageRule,
   refuseNewUses,
-  savedTooltip,
-  withSources,
+  savedTooltips,
   withStoredRecord,
   type AgeRule,
 } from './translationAge.js';
@@ -362,17 +361,11 @@ export async function saveChanges(
       }
       return proofFiles.get(key) ?? null;
     };
-    const age = await withSources(
-      github,
-      headCommit,
-      ageRule(
-        snapshot.files[1]?.value,
-        snapshot.files[2]?.value,
-        github.env.LIVE_BRANCH,
-        savedTooltip(github, headCommit),
-      ),
-      input.changes,
-      saveAliases,
+    const age = ageRule(
+      snapshot.files[1]?.value,
+      snapshot.files[2]?.value,
+      github.env.LIVE_BRANCH,
+      savedTooltips(github, headCommit),
     );
     const trailers = preparePart && {
       kept: [],
@@ -582,10 +575,12 @@ export async function refuseRemovedLines(
   globals: readonly GlobalPlan[],
   aliases: Aliases,
 ): Promise<void> {
-  if (!age?.lines.length) return;
-  const save = { saved: tooltips, globals: globals.map(({ entry }) => entry) };
-  for (const [index, tooltip] of tooltips.entries())
-    await refuseNewUses(age, before[index]!, tooltip, aliases, save);
+  await refuseNewUses(
+    age,
+    tooltips.map((after, index) => ({ before: before[index], after })),
+    aliases,
+    { tooltips, globals: globals.map(({ entry }) => entry) },
+  );
 }
 
 /** Validate and merge against one pinned head for either the Worker or the publisher Action. */
@@ -643,7 +638,7 @@ export async function planSaveChanges(
         // reparsing the same tooltip twice solely to decide whether a merge is needed.
         rebased = stableStringify(head) !== stableStringify(change.base);
         const result = rebased
-          ? merge3(withStoredRecord(head, sides.base), head, next)
+          ? merge3(withStoredRecord(head, sides.base), head, withStoredRecord(head, next))
           : { ok: true as const, merged: next };
         if (!result.ok) {
           // The merged sides, so that the browser finds exactly these conflicts.
@@ -688,6 +683,17 @@ export async function planSaveChanges(
         delete english.numbers;
         if (numbers) english.numbers = numbers;
       }
+      // English that is taken out stays as an empty text, as the editor clears it: its record of
+      // earlier revisions has to outlast it.
+      const cleared = head?.text.en;
+      if (aged && cleared && !merged.text.en)
+        merged.text.en = cleared.text.trim()
+          ? {
+              text: '',
+              updatedAt: new Date(Math.max(now, Date.parse(cleared.updatedAt) + 1)).toISOString(),
+              updatedBy: revisionHistory?.login ?? cleared.updatedBy,
+            }
+          : cleared;
       merged = withReplacedEnglish(head, merged, aged ? now : undefined);
       // Authorization above covers the submitted edits, before server-owned map changes.
       for (const lang of languages)

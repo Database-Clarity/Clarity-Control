@@ -129,13 +129,16 @@ function exportedLineIssues(base: Tooltip | null, next: Tooltip, saved: Tooltip 
   return issues.filter((issue) => kept.has(JSON.stringify(issue)));
 }
 
+const batchLineNote =
+  'The batch refuses this translation unless the English in the batch matches it.';
+
 export function validateChanges(
   changes: Change[],
   data: EditorData,
   fallback: LiveFallback = {},
   /** Whether this save may clear the English text of a published tooltip. */
   clearing = false,
-  /** Whether this save goes to a batch from Current data: the batch has an English of its own. */
+  /** Whether this save goes to a batch: it can have an English of its own, so its server decides. */
   toBatch = false,
 ): SaveIssue[] {
   const globals = splitGlobals(changes, data, withoutMarkers);
@@ -191,14 +194,15 @@ export function validateChanges(
           ]
         : []),
       ...conflictMarkerIssues([{ hash: unmasked.hash, base, next: unmasked }]),
-      ...(toBatch
-        ? []
-        : exportedLineIssues(base && withoutMarkers(base), raw, data.bundle.tooltips[next.hash])
+      ...exportedLineIssues(
+        base && withoutMarkers(base),
+        raw,
+        data.bundle.tooltips[next.hash],
       ).map((issue) => ({
         hash: next.hash,
         lang: issue.lang,
-        severity: 'error' as const,
-        message: languageLineMessage(issue),
+        severity: toBatch ? ('warning' as const) : ('error' as const),
+        message: `${languageLineMessage(issue)}${toBatch ? ` ${batchLineNote}` : ''}`,
         from: 0,
         to: 0,
       })),

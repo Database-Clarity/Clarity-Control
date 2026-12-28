@@ -225,7 +225,13 @@ async function prepare() {
         next.text.en!.text += '1';
         return { id: entry.id, base, next };
       });
-      files.set('config/globals-in-place.json', { version: 1 });
+      files.set('config/globals-in-place.json', {
+        state: 'active',
+        destination: 'cpu-live',
+        legacyData: 'a'.repeat(40),
+        legacyLive: 'b'.repeat(40),
+        migratedLive: 'c'.repeat(40),
+      });
       files.set('globals/sync.json', {
         version: 1,
         status: 'current',

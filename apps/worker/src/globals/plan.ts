@@ -205,7 +205,12 @@ export function planGlobalChange(
     }
     langs.push(lang);
     if (body === undefined) {
+      const removed = entry.definitions[lang];
       delete entry.definitions[lang];
+      if (age && lang === 'en' && removed) {
+        const replaced = replacedEnglish(removed, { updatedAt: at }, Date.parse(at));
+        entry.removedEnglish = { updatedAt: at, ...(replaced && { replaced }) };
+      }
       continue;
     }
     refuse(globalBodyIssue(kind, entry.name, body));
@@ -224,8 +229,9 @@ export function planGlobalChange(
       lang !== 'en'
         ? undefined
         : age
-          ? replacedEnglish(old, { updatedAt }, Date.parse(at))
+          ? replacedEnglish(old ?? entry.removedEnglish, { updatedAt }, Date.parse(at))
           : old?.replaced;
+    if (lang === 'en') delete entry.removedEnglish;
     entry.definitions[lang] = {
       body,
       revision,

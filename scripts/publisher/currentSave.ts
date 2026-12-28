@@ -167,10 +167,11 @@ export async function drainCurrentSaves(pub: Publisher) {
             pub.read(tree, globalsInPlacePath),
             pub.read(tree, removedLinesPath),
             pub.options.liveBranch,
-            (hash) => {
-              const value = pub.read(tree, `tooltips/${hash}.json`);
-              return value === undefined ? null : tooltipSchema.parse(value);
-            },
+            (hashes) =>
+              hashes.map((hash) => {
+                const value = pub.read(tree, `tooltips/${hash}.json`);
+                return value === undefined ? null : tooltipSchema.parse(value);
+              }),
           );
           const validated = await planSaveChanges(
             input,

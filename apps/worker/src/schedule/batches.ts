@@ -48,7 +48,7 @@ import {
   type Access,
 } from '../permissions.js';
 import { consumerAliasScope, withSandboxPointers } from '../sandboxPointers.js';
-import { ageRule, refuseNewUses, savedTooltip } from '../translationAge.js';
+import { ageRule, refuseNewUses, savedTooltips } from '../translationAge.js';
 import type { Identity } from '../types.js';
 import {
   appendEvent,
@@ -510,14 +510,30 @@ export async function rebaseBatch(
       state.extra[2]?.value,
       state.extra[3]?.value,
       github.env.LIVE_BRANCH,
-      async (hash: number) => {
-        if (!own.includes(hash)) return savedTooltip(github, state.head)(hash);
-        const [file] = await github.files([schedulePaths.member(batchId, hash)], state.head);
-        return file && parseMember(file.value, batchId, hash).proposed;
+      async (hashes: number[]) => {
+        const inBatch = hashes.filter((hash) => own.includes(hash));
+        const files = await github.files(
+          inBatch.map((hash) => schedulePaths.member(batchId, hash)),
+          state.head,
+        );
+        const others = hashes.filter((hash) => !own.includes(hash));
+        const saved = await savedTooltips(github, state.head)(others);
+        const known = new Map([
+          ...others.map((hash, index) => [hash, saved[index]!] as const),
+          ...inBatch.map((hash, index) => {
+            const file = files[index];
+            return [hash, file ? parseMember(file.value, batchId, hash).proposed : null] as const;
+          }),
+        ]);
+        return hashes.map((hash) => known.get(hash)!);
       },
     );
     if (age?.lines.length)
-      await refuseNewUses(age, current, proposed, await loadAliases(github.env, github));
+      await refuseNewUses(
+        age,
+        [{ before: current, after: proposed }],
+        await loadAliases(github.env, github),
+      );
     const member = batchMemberSchema.parse({
       hash: input.hash,
       base: current,

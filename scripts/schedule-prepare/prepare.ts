@@ -211,15 +211,15 @@ export class SchedulePreparer {
           this.pub.read(tree, globalsInPlacePath),
           this.pub.read(tree, removedLinesPath),
           this.pub.options.liveBranch,
-          (hash) => {
-            const value = this.pub.read(tree, `tooltips/${hash}.json`);
-            return stored.get(hash) ?? (value === undefined ? null : tooltipSchema.parse(value));
-          },
+          (hashes) =>
+            hashes.map((hash) => {
+              const value = this.pub.read(tree, `tooltips/${hash}.json`);
+              return stored.get(hash) ?? (value === undefined ? null : tooltipSchema.parse(value));
+            }),
         ),
         result.written.map(({ hash, base, proposed }) => ({
-          hash,
           before: stored.get(hash) ?? base,
-          next: proposed,
+          after: proposed,
         })),
         aliases,
       );

@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  firstEnglishChange,
   globalDocument,
   globalsInPlacePath,
   globalsInPlacePublishContract,
@@ -135,6 +136,44 @@ describe('when English changed', () => {
     expect((await save(base, edited(base, 'en', 'Other damage.'))).status).toBe(409);
   });
 
+  it('is no conflict for older code where only the markup of English changed meanwhile', async () => {
+    const seen = doc('<solar/>Scorch', 'Schaden.');
+    const replaced = { [iso(0)]: old };
+    start(true, {
+      ...seen,
+      text: { ...seen.text, en: { ...seen.text.en!, text: '<solar Scorch />', replaced } },
+    });
+    expect((await save(seen, edited(seen, 'de', 'Mehr Schaden.'))).status).toBe(200);
+    expect(stored().text.de!.text).toBe('Mehr Schaden.');
+    expect(stored().text.en).toMatchObject({ text: '<solar Scorch />', updatedAt: old, replaced });
+  });
+
+  it.each(['cleared', 'removed'])('is still known after English was %s and written again', async (how) => {
+    const day = 24 * 60 * 60_000;
+    const base = doc('Damage.', 'Schaden.');
+    // The translation has been behind since 60 days ago.
+    const changed = iso(now - 60 * day);
+    base.text.en = { ...text('More damage.', changed), replaced: { [iso(now - 200 * day)]: changed } };
+    base.text.de!.sourceUpdatedAt = iso(now - 200 * day);
+    start(true, base);
+    f.moveData({
+      'live/pushed.json': { 123: 'a'.repeat(64) },
+      'live/tooltips/123.json': base,
+    });
+    const gone = structuredClone(base);
+    if (how === 'removed') delete gone.text.en;
+    else gone.text.en = text('', iso(now));
+    const first = await save(base, gone);
+    expect(first, JSON.stringify(first)).toMatchObject({ status: 200 });
+    vi.setSystemTime(now + 1000);
+    const empty = stored();
+    const back = { ...empty, text: { ...empty.text, en: text('New damage.', iso(now + 1000)) } };
+    expect((await save(empty, back)).status).toBe(200);
+    expect(firstEnglishChange(stored().text.en, stored().text.de!.sourceUpdatedAt)).toBe(
+      Date.parse(changed),
+    );
+  });
+
   it('ends for a translation that is still correct', async () => {
     const base = doc('More damage.', 'Schaden.');
     base.text.en!.updatedAt = iso(now - 1000);
@@ -212,6 +251,44 @@ describe('when English changed', () => {
     expect(plan('More damage', false).replaced).toBeUndefined();
     expect(plan('<solar Scorch />', false).updatedAt).toBe(iso(now));
   });
+
+  it.each([true, false])('is still known after English of a shared text left and came back (rule %s)', (on) => {
+    const day = 24 * 60 * 60_000;
+    const [source, changed] = [iso(now - 200 * day), iso(now - 60 * day)];
+    const stamp = { body: 'Damage', revision: 'r0', updatedBy: 'alice' };
+    const plan = (stored: GlobalRecord, change: (next: Tooltip) => void, at: number) => {
+      const base = globalDocument(stored);
+      const next = structuredClone(base);
+      change(next);
+      const result = planGlobalChange(
+        { id: stored.id, base, next }, stored, { role: 'maintainer', login: 'alice' }, 'alice',
+        iso(at), 'r1', {}, on ? { lines: [] } : undefined,
+      );
+      if (!('entry' in result)) throw new Error('conflict');
+      return result.entry;
+    };
+    const gone = plan(
+      {
+        version: 1, id: 'g_shared0000', kind: 'titles', name: 'Shared', revision: 'r0', nameHistory: [],
+        definitions: {
+          en: { ...stamp, updatedAt: changed, replaced: { [source]: changed } },
+          de: { ...stamp, updatedAt: source, sourceUpdatedAt: source },
+        },
+      },
+      (next) => delete next.text.en,
+      now,
+    );
+    expect(gone.definitions.en).toBeUndefined();
+    const back = plan(gone, (next) => (next.text.en = text('New damage', iso(now + 1000))), now + 1000);
+    expect(back.removedEnglish).toBeUndefined();
+    expect(back.definitions.en!.replaced).toEqual(
+      on
+        ? { [source]: changed, [changed]: iso(now), [iso(now)]: iso(now + 1000) }
+        : undefined,
+    );
+    if (!on) expect(gone.removedEnglish).toBeUndefined();
+    if (on) expect(firstEnglishChange(back.definitions.en, source)).toBe(Date.parse(changed));
+  });
 });
 
 describe('exported lines', () => {
@@ -253,6 +330,39 @@ describe('exported lines', () => {
       'English has no exported line Info',
     );
     expect((await save(seen, edited(seen, 'de', line('Detail', 'Zeile')))).status).toBe(200);
+  });
+});
+
+describe('a broken rule file', () => {
+  it.each([
+    ['with an unknown state', { state: 'on' }],
+    ['with another switch', { translationAge: 'yes' }],
+    ['that is empty', null],
+  ])('stops a save: %s', async (_label, broken) => {
+    const base = doc('Damage.', 'Schaden.');
+    f.moveData({
+      [globalsInPlacePath]: broken && { ...fence(true), ...broken },
+      'tooltips/123.json': base,
+    });
+    const head = f.dataHead;
+    expect(await save(base, edited(base, 'de', 'Mehr Schaden.'))).toMatchObject({
+      status: 502,
+      body: { error: `Invalid repository file: ${globalsInPlacePath}` },
+    });
+    expect(f.dataHead).toBe(head);
+  });
+
+  it.each([
+    ['no removed lines yet', undefined, 200],
+    ['a broken list of removed lines', { version: 1 }, 502],
+  ])('%s', async (_label, list, status) => {
+    const base = doc('Damage.', 'Schaden.');
+    f.moveData({
+      [globalsInPlacePath]: fence(true),
+      ...(list && { [removedLinesPath]: list }),
+      'tooltips/123.json': base,
+    });
+    expect((await save(base, edited(base, 'de', 'Mehr Schaden.'))).status).toBe(status);
   });
 });
 
@@ -369,14 +479,14 @@ describe('a new use of a removed line', () => {
   it('is refused in a batch, unless the batch writes the line again', () => {
     const base = doc('Damage.', 'Schaden.');
     const next = edited(base, 'de', 'import Info from 200');
-    const rule = { lines: [line], saved: () => source };
-    const change = { hash: 123, before: base, next };
+    const rule = { lines: [line], saved: () => [source] };
+    const change = { before: base, after: next };
     expect(() => refuseBatchUses(rule, [change], {})).toThrow(
       'Tooltip 123 (de) uses Info, which was removed in English. Remove it from the text.',
     );
     const restored = edited(source, 'en', 'export Info (\nLine\n)');
-    refuseBatchUses(rule, [change, { hash: 200, before: source, next: restored }], {});
-    refuseBatchUses(rule, [{ ...change, before: next }], {});
+    refuseBatchUses(rule, [change, { before: source, after: restored }], {});
+    refuseBatchUses(rule, [{ before: next, after: next }], {});
   });
 
   it('sends a shared text that gains one to the publisher, which decides', () => {

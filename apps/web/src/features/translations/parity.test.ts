@@ -296,7 +296,7 @@ describe('beside the save and Upcoming', () => {
     ]);
   });
 
-  it('leaves a conflict, and a save from Current to a batch, to the server', () => {
+  it('leaves a conflict to the server, and only warns about a save to a batch', () => {
     const had = doc(10, `A\n${line('Info')}`, `B\n${line('Info')}`);
     expect(errors(had, german(newer(had, 'A'), 'B anders'), german(had, 'B neu'))).toEqual([]);
     const change = [{ hash: 10, base: had, next: german(had, 'B neu') }];
@@ -304,8 +304,14 @@ describe('beside the save and Upcoming', () => {
       validateChanges(change, data([had]), {}, false, toBatch).filter(({ message }) =>
         message.includes('exported line'),
       );
-    expect(found(false)).toHaveLength(1);
-    expect(found(true)).toEqual([]);
+    expect(found(false)).toMatchObject([{ severity: 'error' }]);
+    expect(found(true)).toMatchObject([
+      {
+        severity: 'warning',
+        lang: 'de',
+        message: expect.stringMatching(/still has the exported line Info.* The batch refuses this/),
+      },
+    ]);
   });
 
   it('calls a batch translation stale while a line of its English is missing', () => {
