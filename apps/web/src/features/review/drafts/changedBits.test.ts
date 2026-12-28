@@ -50,5 +50,18 @@ it('names every changed element tag, which has no text of its own', () => {
     added: ['Scorch (Solar)', 'Scorch (Solar)', 'Strand (Strand)', 'Arc (Arc)'],
     removed: ['Strand (Stasis)', 'Void (Void)'],
   });
-  expect(changedTags('Lasts 5 seconds.', 'Lasts 6 seconds.')).toEqual({ added: [], removed: [] });
+  const none = { added: [], removed: [] };
+  expect(changedTags('Lasts 5 seconds.', 'Lasts 6 seconds.')).toEqual(none);
+  expect(changedTags('<solar/>40 Scorch', '<solar/>45 Scorch')).toEqual(none);
+  expect(changedTags('<stasis/><pvp [50 Slow] /> for', '<stasis/><pvp [60 Slow] /> for')).toEqual(
+    none,
+  );
+  expect(changedTags('for 2s', '<stasis/><pvp [60 Slow] /> for 2s').added).toEqual([
+    'Slow (Stasis)',
+  ]);
+  // A symbol that stands for no word goes, and a tag of its element comes elsewhere.
+  expect(changedTags('5: <arc/>: 10. Jolt it', '5: : 10. <arc Jolt /> it')).toEqual({
+    added: ['Jolt (Arc)'],
+    removed: ['(Arc)'],
+  });
 });

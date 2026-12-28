@@ -4,7 +4,7 @@ import { elementTagNames } from '@clarity/core';
  * How much a draft changes, read from its two texts each time and never from a stored label.
  * "Numbers only" may change any value: also one inside a tag, in a `var` line, or in a
  * base/enhanced pair (a plain number that becomes a pair stays one value). A changed unit, sign,
- * word, or link is an edit.
+ * word, line break, or link is an edit; a changed space inside a line is not.
  *
  * The symbol and the tag of an element (`<solar/>Scorch`, `<solar Scorch />`) do not count while
  * they are only added to words that stay the same, or while a symbol becomes a tag of its element,
@@ -30,30 +30,34 @@ const token = new RegExp(
 const isNumber = /^\d/;
 
 const element = `(${elementTagNames.join('|')})`;
-const tag = new RegExp(String.raw`<${element} ([^<|[\]\n]+) \/>`, 'g');
+/** With the word's ending, which may stand after the tag: `<arc Jolt />'s`. */
+const tag = new RegExp(String.raw`<${element} ([^<|[\]\n]+) \/>((?:['’]?\p{L}+)?)`, 'gu');
 /** A symbol stands for the word after it, also past an amount: `<stasis/><pve 40 /> Slow`. */
 const symbol = new RegExp(
-  String.raw`<${element}\/>((?: *(?:x?[\d.,|?%]+|<pv[ep] [^<>]*\/>)(?!\p{L}))* *['‘’"]?)(${word})`,
+  String.raw`<${element}\/>((?: *(?:x?[\d.,|?%]+(?![\d.,|?%])|<pv[ep] [^<>]*\/>)(?!\p{L}))* *['‘’"]?)(${word})`,
   'gu',
 );
 const everyWord = new RegExp(word, 'gu');
 
+/** An amount that names what it counts: `<stasis/><pvp [50 Slow] />`. */
+const counted = /<pv[ep] [^<>]*?(\p{L}{2,})/u;
 const anyElement = new RegExp(`${tag.source}|${symbol.source}|<${element}\\/>`, 'gu');
 /** Every tag and symbol in a text, with the words it stands for. */
 export const elementMarks = (text: string) =>
-  [...text.matchAll(anyElement)].map(([source, tagged, words, ahead, , next, alone]) => ({
-    source,
+  [...text.matchAll(anyElement)].map(([, tagged, words, , ahead, amount, next, alone]) => ({
+    tag: tagged !== undefined,
     element: (tagged ?? ahead ?? alone)!,
-    words: (words ?? next ?? '').trim(),
+    words: (words ?? amount?.match(counted)?.[1] ?? next ?? '').trim(),
   }));
 
-/** Moves the elements from the markup onto their words. A symbol without a word stays as it is. */
+/** Moves the elements from the markup onto their words. One without a word stays as it is. */
 const withElements = (text: string) =>
   text
     .replace(symbol, `$2$3${mark}$1`)
-    .replace(tag, (_, name: string, words: string) =>
-      words.replace(everyWord, (found) => found + mark + name),
-    );
+    .replace(tag, (source, name: string, words: string, ending: string) => {
+      const marked = (words + ending).replace(everyWord, (found) => found + mark + name);
+      return marked === words + ending ? source : marked;
+    });
 
 const tokens = (text: string) => withElements(text).match(token) ?? [];
 
@@ -63,7 +67,9 @@ const kept = (before: string, after: string) =>
 
 /** The words with every value replaced: texts that keep them all differ in numbers only. */
 const shape = (text: string) =>
-  tokens(text.replace(pair, '0')).map((found) => (isNumber.test(found) ? '0' : found));
+  tokens(text.replace(pair, '0').replaceAll('\n', '¶')).map((found) =>
+    isNumber.test(found) ? '0' : found,
+  );
 
 /** Changed words and signs; a replaced one counts once, and a new element does not count. */
 export function changedWords(before: string, after: string): number {
