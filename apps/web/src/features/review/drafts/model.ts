@@ -74,6 +74,14 @@ export function originalName(draft: EditorDraft, data: EditorData): string | und
   const item = itemFor(original.hash, data);
   return item ? editorName(item) : 'the normal version';
 }
+/** "Shortened from Jolt.", for a Prismatic copy that comes with the normal version's text. */
+export function originNote(draft: EditorDraft, data: EditorData): string | undefined {
+  const name = originalName(draft, data);
+  if (!name) return undefined;
+  return onlyLeavesOut(textBefore(draft), draft.english)
+    ? `Shortened from ${name}.`
+    : `Based on ${name}, with other changes.`;
+}
 /** Compares every draft's texts ahead, in slices: the rows are then ready at once. */
 export const prepareGroups = (drafts: Iterable<EditorDraft>) => inSlices(drafts, groupOf);
 

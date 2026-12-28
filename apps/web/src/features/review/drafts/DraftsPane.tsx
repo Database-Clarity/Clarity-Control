@@ -416,7 +416,12 @@ function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own:
   const { before, after } = useMemo(() => withDraft(draft, data), [draft, data]);
   return (
     <section aria-label="Selected draft" className={review.detail}>
-      {draft.question && <p className={review.sentence}>{draft.question}</p>}
+      {draft.question && (
+        <section aria-label="Open question" className={styles.question}>
+          <p className={review.note}>Open question</p>
+          <p className={review.sentence}>{draft.question}</p>
+        </section>
+      )}
       <p className={review.sentence}>
         {isDraftUpdate(draft)
           ? draft.mismatchNote

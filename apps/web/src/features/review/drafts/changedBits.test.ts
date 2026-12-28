@@ -40,6 +40,14 @@ it('shows an enhanced change of its own with the values of a base change', () =>
 it('has nothing to show when only the markup changes', () => {
   expect(line('Deals **10** damage.', 'Deals **10**  damage.')).toEqual([]);
 });
+it('shows what changes in the note of a word, which has the same name before and after', () => {
+  const debuffed = (weaken: string) =>
+    `Kills against <void/><title Void Debuffed [debuffs] /> enemies heal.\n\ntitle debuffs (\nVoid Debuffs are <void Weaken />${weaken}, and <void Volatile />.\n)`;
+  expect(line(debuffed(''), debuffed(' for <pve 6 /> <pvp [3] /> seconds'))).toEqual([
+    'Void Debuffs are [Weaken,] [Weaken for 6 [3] seconds,] and',
+  ]);
+  expect(line(debuffed(''), `Also: ${debuffed('')}`)).toEqual([' [] [Also:] Kills']);
+});
 it('names every changed element tag, which has no text of its own', () => {
   expect(
     changedTags(

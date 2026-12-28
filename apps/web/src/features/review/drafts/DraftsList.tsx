@@ -29,7 +29,7 @@ import {
   isDraftUpdate,
   isTrivial,
   matchesDraft,
-  originalName,
+  originNote,
   type DraftGroupId,
   type DraftRow,
   type DraftState,
@@ -59,7 +59,7 @@ const Body = memo(function Body({ draft, data }: { draft: EditorDraft; data: Edi
         <Changed draft={draft} data={data} />
       </span>
       <span className={styles.why}>
-        {isDraftUpdate(draft) ? draft.mismatchNote : `Shortened from ${originalName(draft, data)}.`}
+        {isDraftUpdate(draft) ? draft.mismatchNote : originNote(draft, data)}
       </span>
     </span>
   );

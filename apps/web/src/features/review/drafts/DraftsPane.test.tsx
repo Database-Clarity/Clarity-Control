@@ -349,7 +349,9 @@ it('shows the question of a first draft and its difference from the original, al
   await open(`/review?view=drafts&draftSize=call&draft=${asks.hash}`);
   await settled();
   const detail = host.querySelector('[aria-label="Selected draft"]')!;
-  expect(detail.querySelector('p')!.textContent).toBe(asks.question);
+  expect(detail.querySelector('[aria-label="Open question"]')!.textContent).toBe(
+    `Open question${asks.question}`,
+  );
   expect(detail.textContent).toContain(`${data.items[asks.copyOf!.hash]!.name} → Draft`);
   expect(detail.textContent).toContain('(7.5 with Ember of Solace)');
   expect(detail.textContent).toContain('Also cures you.');

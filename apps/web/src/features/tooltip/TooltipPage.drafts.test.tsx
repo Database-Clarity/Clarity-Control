@@ -239,6 +239,21 @@ it('keeps the focus on the button from one drafted tooltip to the next, and clos
   await page.unmount();
 });
 
+it('names the normal version a Prismatic copy was shortened from', async () => {
+  const copy = {
+    ...draft(10),
+    english: 'Heals you.',
+    copyOf: { hash: 11, text: 'Heals you. Also cures you.' },
+  };
+  setEditorDraftFetch(async (path) =>
+    Response.json(path === 'index.json' ? { schemaVersion: 1, hashes: [10] } : copy),
+  );
+  const page = await mount('/t/10');
+  await page.settle();
+  expect((await page.open()).textContent).toContain('Shortened from Written perk.');
+  await page.unmount();
+});
+
 it('leaves an open draft closed once AI changes that came meanwhile are decided', async () => {
   const page = await mount('/t/10');
   await page.settle();
