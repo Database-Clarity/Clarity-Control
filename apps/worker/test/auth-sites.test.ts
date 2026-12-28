@@ -89,7 +89,7 @@ describe('old origin is unchanged by the site allow-list', () => {
       expect(response.headers.get('Access-Control-Allow-Headers')).toBe(
         'Authorization, Content-Type',
       );
-      expect(response.headers.get('Access-Control-Max-Age')).toBe('600');
+      expect(response.headers.get('Access-Control-Max-Age')).toBe('7200');
       expect(response.headers.get('Vary')).toBe('Origin');
     }
   });

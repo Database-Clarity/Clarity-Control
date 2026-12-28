@@ -20,7 +20,12 @@ import { TooltipNavigation } from '../navigation/TooltipNavigation';
 import { disposeSteppingActivity } from '../navigation/steppingActivity';
 import { picker, pickOption } from '../navigation/finderPicker.testUtils';
 import { useMarksStore } from './store';
-import { buildMarkedSection, markedRouteCategory, markedScopeValue } from './finder';
+import {
+  buildMarkedSection,
+  filterMarkedSection,
+  markedRouteCategory,
+  markedScopeValue,
+} from './finder';
 import { markedQueueItems, marksQueue } from './source';
 import { useAuthStore } from '../../stores/auth';
 
@@ -118,6 +123,20 @@ it('groups marked entries across categories, keeps multiple memberships, and pre
   );
   expect(markedRouteCategory(10, '?g=all:mark.retest', [section])).toBe('marked');
   expect(markedRouteCategory(20, '?g=mark.retest', [section])).toBeUndefined();
+});
+it('filters the Marked list as if it were built from the matching entries', () => {
+  const base = navigationGroups(data, '');
+  const full = buildMarkedSection(base, marks)!;
+  for (const hashes of [[10], [30], [10, 30], [20], []]) {
+    const entries = Object.fromEntries(
+      Object.entries(marks.entries).filter(([hash]) => hashes.includes(Number(hash))),
+    );
+    const filtered = filterMarkedSection(full, new Set(hashes));
+    const built = buildMarkedSection(base, { ...marks, entries });
+    expect(filtered).toEqual(built);
+    if (filtered && built)
+      expect(groupedSection(filtered, data)).toEqual(groupedSection(built, data));
+  }
 });
 it('freezes mark queues, and finishes an item when its mark or type is removed', () => {
   const items = markedQueueItems(data, 'retest');

@@ -56,7 +56,7 @@ function latestCommits(git, head, path, count, skip = 0) {
       entries.push({
         sha: value.trim(),
         commit: {
-          author: { name, date },
+          author: { name, email, date },
           committer: { date: committedDate },
           message: message.trimEnd(),
         },

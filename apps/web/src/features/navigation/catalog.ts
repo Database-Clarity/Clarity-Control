@@ -22,13 +22,16 @@ import { markedGrouping } from '../marks/finder';
 import { canonicalHash } from './canonicalHash';
 import { itemFor } from './catalogItem';
 import {
-  exoticWeaponsCategory,
   exoticWeaponsSpec,
   exoticWeaponKinds,
   finderCategoryId,
   showcaseFinderCategory,
+  groupingLabels,
+  groupings,
+  type Grouping,
 } from './finderCategories';
 
+export type { Grouping } from './finderCategories';
 export { exoticWeaponsCategory, finderCategoryId } from './finderCategories';
 export { canonicalHash, frameGroupSize } from './canonicalHash';
 export { itemFor, tooltipFor } from './catalogItem';
@@ -254,11 +257,6 @@ export function listName(item: Item, data: FinderCatalog): string {
   return listedItem(item, data).name;
 }
 
-/**
- * What a category's second dropdown groups by: a weapon (exotic owner), an activity (plug), or
- * an artifact (the current artifacts whose sockets offer the perk).
- */
-export type Grouping = 'weapon' | 'activity' | 'artifact' | 'mark';
 export interface CategorySection extends Category {
   items: ListedItem[];
   grouping?: Grouping;
@@ -268,22 +266,9 @@ export interface CategoryGroup {
   sections: CategorySection[];
 }
 
-const activityModCategory = 'armor-mod-activity';
-const artifactPerkCategory = 'armor-mod-seasonal';
 /** Perks that no current artifact socket offers (earlier artifact definitions) sort last. */
 const noArtifact = 'none';
 const noArtifactLabel = 'No current artifact';
-const groupings: Readonly<Record<string, Grouping>> = {
-  [exoticWeaponsCategory]: 'weapon',
-  [activityModCategory]: 'activity',
-  [artifactPerkCategory]: 'artifact',
-};
-const groupingLabels: Readonly<Record<Grouping, { all: string; group: string }>> = {
-  mark: { all: 'All mark types', group: 'Mark type' },
-  weapon: { all: 'All exotic weapons', group: 'Weapon' },
-  activity: { all: 'All activities', group: 'Activity' },
-  artifact: { all: 'All artifacts', group: 'Artifact' },
-};
 
 /** Kind label of an exotic weapon entry (Frame, Perk, Catalyst, Part). */
 export function exoticWeaponKind(item: Pick<Item, 'categoryId'>): string {
@@ -297,7 +282,7 @@ export interface FinderGroup {
    */
   id: string;
   label: string;
-  /** An artifact's icon path, from the generator. */
+  /** The icon path of the group's weapon or artifact. */
   icon?: string;
   entries: Entry[];
   index: Map<string, number>;
@@ -352,9 +337,9 @@ function weaponOwnerIds(data: FinderCatalog): Map<string, number> {
 
 const commonOwners = new WeakMap<readonly Item[], boolean>();
 /**
- * Every entry of a list is owned by the same two or more items (Exotic Class Items: each perk is
- * on all three class items), so a per-row "shared perk" mark would say nothing. Data-driven: a
- * list whose owners differ keeps the mark.
+ * Every entry of a list is owned by the same two or more items, so a per-row "shared perk" mark
+ * would say nothing. Data-driven: a list whose owners differ keeps the mark (Exotic Class Items:
+ * 30 of the 36 perks belong to one class item, 6 to all three).
  */
 export function sharesAllOwners(items: readonly Item[]): boolean {
   const cached = commonOwners.get(items);
@@ -392,6 +377,7 @@ export function groupedSection(
     mine.push(id);
     itemGroups.set(item.hash, mine);
     const group = groups.get(id) ?? { id, label, order, icon, items: [] };
+    group.icon ??= icon;
     group.items.push(item);
     groups.set(id, group);
     if (!firstGroup.has(item.hash)) firstGroup.set(item.hash, id);
@@ -403,7 +389,8 @@ export function groupedSection(
       if (!owners.length) add('0', 'No weapon', 0, item);
       for (const owner of owners) {
         const name = entryOwnerLabel(owner, item, data);
-        add(String(nameIds.get(name) ?? owner), name, 0, item);
+        const id = nameIds.get(name) ?? owner;
+        add(String(id), name, 0, item, item.ownerIcons?.[id]);
       }
     }
   } else if (section.grouping === 'artifact') {
@@ -484,7 +471,7 @@ const browseGroups = new WeakMap<FinderCatalog | readonly Item[], CategoryGroup[
  * instead of adding their cost to the same long task.
  */
 export function prepareNavigationGroups(data: FinderCatalog): void {
-  if (!browseGroups.has(data)) browseGroups.set(data, itemGroups(data, ''));
+  if (!browseGroups.has(data)) browseGroups.set(data, itemGroups(data));
 }
 
 export function navigationGroups(
@@ -497,11 +484,9 @@ export function navigationGroups(
 ): CategoryGroup[] {
   const search = query.trim().toLocaleLowerCase();
   const key = targets ?? data;
-  let groups = search ? undefined : browseGroups.get(key);
-  if (!groups) {
-    groups = itemGroups(data, search, targets);
-    if (!search) browseGroups.set(key, groups);
-  }
+  let groups = browseGroups.get(key);
+  if (!groups) browseGroups.set(key, (groups = itemGroups(data, targets)));
+  if (search) groups = matchingGroups(groups, data, search, targets);
   const globals: CategoryGroup = {
     name: 'Globals',
     sections: globalTypes
@@ -551,54 +536,28 @@ export function navigationGroups(
   return result;
 }
 
-/** The item categories (without Globals) whose entries match `search` (lower-cased). */
-function itemGroups(data: FinderCatalog, search: string, targets?: readonly Item[]): CategoryGroup[] {
-  // The unfiltered header catalogue already classified most association targets.
-  // Reuse those listings and classify the additional targets only as needed.
-  const prepared = !search && targets ? browseGroups.get(data) : undefined;
-  const listings = prepared && new Map<number, ListedItem>();
-  if (prepared && listings)
-    for (const group of prepared)
-      for (const { items } of group.sections)
-        for (const item of items) listings.set(item.hash, item);
-
+/** The entries of `groups` that match `search` (lower-cased), in the list's own order. */
+function matchingGroups(
+  groups: CategoryGroup[],
+  data: FinderCatalog,
+  search: string,
+  targets?: readonly Item[],
+): CategoryGroup[] {
   const matchingAliases = new Set<number>();
-  if (search) {
-    for (const alias of Object.keys(data.aliases)) {
-      const item = targets ? itemFor(Number(alias), data) : data.items[alias];
-      if (alias.includes(search) || item?.name.toLocaleLowerCase().includes(search)) {
-        matchingAliases.add(
-          targets ? resolveAlias(Number(alias), data.aliases) : canonicalHash(Number(alias), data),
-        );
-      }
+  for (const alias of Object.keys(data.aliases)) {
+    const item = targets ? itemFor(Number(alias), data) : data.items[alias];
+    if (alias.includes(search) || item?.name.toLocaleLowerCase().includes(search)) {
+      matchingAliases.add(
+        targets ? resolveAlias(Number(alias), data.aliases) : canonicalHash(Number(alias), data),
+      );
     }
   }
-  const items = (
-    targets ??
-    Object.values(data.items).concat(
-      Object.values(data.bundle.tooltips)
-        .filter(
-          (tooltip) =>
-            !data.items[tooltip.hash] &&
-            tooltip.custom &&
-            !isDefaultPerkPlaceholder(tooltip.hash, data),
-        )
-        .map((tooltip) => itemFor(tooltip.hash, data)!),
-    )
-  ).filter((item) => {
-    if (item.hash === showcaseTooltipHash || isHistoryOnlyCategory(item.categoryId)) return false;
-    if (
-      !targets &&
-      ([1, 2, 3].includes(item.hash) ||
-        isSetSelector(item) ||
-        canonicalHash(item.hash, data) !== item.hash)
-    )
-      return false;
-    if (!search) return true;
+  const matches = (item: ListedItem) => {
     // Pairing affects navigation, but an unaliased enhanced item remains its own target.
     const hashes = targets ? [item.hash] : variantHashes(item.hash, data);
     return (
-      item.name.toLocaleLowerCase().includes(search) ||
+      // The item's own name: exotic armour is listed under its piece's.
+      (item.perkName ?? item.name).toLocaleLowerCase().includes(search) ||
       item.setName?.toLocaleLowerCase().includes(search) ||
       hashes.some(
         (hash) =>
@@ -611,7 +570,51 @@ function itemGroups(data: FinderCatalog, search: string, targets?: readonly Item
       }) ||
       matchingAliases.has(item.hash)
     );
-  });
+  };
+  return groups
+    .map((group) => ({
+      ...group,
+      sections: group.sections
+        .map((section) => ({ ...section, items: section.items.filter(matches) }))
+        .filter((section) => section.items.length),
+    }))
+    .filter((group) => group.sections.length);
+}
+
+/** The item categories (without Globals) and their entries. */
+function itemGroups(data: FinderCatalog, targets?: readonly Item[]): CategoryGroup[] {
+  // The unfiltered header catalogue already classified most association targets.
+  // Reuse those listings and classify the additional targets only as needed.
+  const prepared = targets && browseGroups.get(data);
+  const listings = prepared && new Map<number, ListedItem>();
+  if (prepared && listings)
+    for (const group of prepared)
+      for (const { items } of group.sections)
+        for (const item of items) listings.set(item.hash, item);
+
+  const items = (
+    targets ??
+    Object.values(data.items).concat(
+      Object.values(data.bundle.tooltips)
+        .filter(
+          (tooltip) =>
+            !data.items[tooltip.hash] &&
+            tooltip.custom &&
+            !isDefaultPerkPlaceholder(tooltip.hash, data),
+        )
+        .map((tooltip) => itemFor(tooltip.hash, data)!),
+    )
+  ).filter(
+    (item) =>
+      item.hash !== showcaseTooltipHash &&
+      !isHistoryOnlyCategory(item.categoryId) &&
+      (targets ||
+        !(
+          [1, 2, 3].includes(item.hash) ||
+          isSetSelector(item) ||
+          canonicalHash(item.hash, data) !== item.hash
+        )),
+  );
   const categories = [
     ...data.categories.filter((category) => !(category.id in exoticWeaponKinds)),
     ...derivedCategories.filter((c) => !data.categories.some((existing) => existing.id === c.id)),

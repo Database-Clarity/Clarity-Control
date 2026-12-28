@@ -21,7 +21,7 @@ const loaded: Marks = {
   entries: { 42: [{ type: 'y', note: 'Private', by: 2, at }] },
 };
 const limited = { roles: ['maintainer' as const] };
-const notice = 'This mark type changed elsewhere. Open it again to edit.';
+const notice = 'This mark type changed elsewhere.';
 let root: Root;
 let host: HTMLDivElement;
 /** The marks on the server, which other people change too. */
@@ -37,6 +37,15 @@ const button = (text: string) =>
 const click = (text: string) => act(async () => button(text)!.click());
 const colour = (value: string) =>
   act(async () => host.querySelector<HTMLInputElement>(`input[value=${value}]`)!.click());
+const nameField = () => host.querySelector<HTMLInputElement>('form input:not([type])')!;
+const name = (value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+      nameField(),
+      value,
+    );
+    nameField().dispatchEvent(new Event('input', { bubbles: true }));
+  });
 const settled = () =>
   act(async () => vi.waitFor(() => expect(useMarksStore.getState().saving).toBe(false)));
 const type = (id: string) => server.types.find((item) => item.id === id);
@@ -89,39 +98,44 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('A: closes the form of another type that changed elsewhere, so its older scope is never saved', async () => {
+it('A: keeps the form of another type that changed elsewhere, and never saves its older scope', async () => {
   type('y')!.scope = limited;
-  await openDuringSave('Yankee');
+  await openDuringSave('Yankee', () => name('Yankee two'));
   expect(useMarksStore.getState().syncFailure).toBeNull();
-  expect(button('Save type')).toBeUndefined();
   expect(host.textContent).toContain(notice);
-  // Opened again, the form starts from the type as it is, and the notice is gone.
-  await click('Edit Yankee');
-  expect(host.textContent).not.toContain(notice);
-  await colour('green');
+  expect(nameField().value).toBe('Yankee two');
+  expect(type('y')!.label).toBe('Yankee');
+  expect(host.textContent).toContain('The name you typed is still here');
+  // Save again is the decision: my name, and their scope.
   await click('Save type');
   await settled();
-  expect(type('y')).toMatchObject({ colour: 'green', scope: limited });
+  expect(host.textContent).not.toContain(notice);
+  expect(type('y')).toMatchObject({ label: 'Yankee two', colour: 'amber', scope: limited });
 });
-it('B: closes the form of the same type, reopened before its own save was refused', async () => {
+it('B: an untouched form follows its type, reopened before its own save was refused', async () => {
   type('x')!.scope = limited;
   await openDuringSave('Xray');
   expect(useMarksStore.getState().syncFailure?.message).toContain('changed elsewhere');
   await click('Discard changes');
-  expect(button('Save type')).toBeUndefined();
   expect(host.textContent).toContain(notice);
   expect(writes).toEqual([]);
-  expect(type('x')).toMatchObject({ colour: 'amber', scope: limited });
+  await colour('green');
+  await click('Save type');
+  await settled();
+  expect(type('x')).toMatchObject({ colour: 'green', scope: limited });
 });
-it('C: closes a removal that was asked for another number of marks', async () => {
+it('C: takes back a removal that was asked for another number of marks', async () => {
   server.entries[43] = [{ type: 'y', by: 2, at }];
   server.entries[44] = [{ type: 'y', by: 2, at }];
   await openDuringSave('Yankee', async () => {
+    await name('Yankee two');
     await click('Remove type and its 1 mark');
     expect(host.textContent).toContain('its marks on 1 entry?');
   });
   expect(button('Remove type and marks')).toBeUndefined();
-  expect(host.textContent).toContain(notice);
+  expect(button('Remove type and its 3 marks')).toBeDefined();
+  expect(nameField().value).toBe('Yankee two');
+  expect(host.textContent).toContain('Confirm the removal again');
   expect(type('y')).toBeDefined();
 });
 it("keeps the form of a type opened again during one's own save", async () => {
@@ -133,16 +147,99 @@ it("keeps the form of a type opened again during one's own save", async () => {
   expect(writes).toHaveLength(2);
   expect(type('x')!.colour).toBe('green');
 });
-it('says so when the type of an open form was removed, and forgets it on sign-out', async () => {
+it('keeps the form of a type removed elsewhere, cannot save it, and forgets it on sign-out', async () => {
   server.types.pop();
   server.entries = {};
-  await openDuringSave('Yankee');
-  expect(host.querySelector('form')).toBeNull();
-  expect(host.textContent).toContain('This mark type was removed elsewhere.');
+  await openDuringSave('Yankee', () => name('Yankee two'));
+  expect(nameField().value).toBe('Yankee two');
+  expect(host.textContent).toContain('This mark type was removed elsewhere');
+  expect((button('Save type') as HTMLButtonElement).disabled).toBe(true);
+  expect(button('Remove type and its 0 marks')).toBeUndefined();
   const { user } = useAuthStore.getState();
   await act(async () => useAuthStore.setState({ user: null, token: null }));
   await act(async () => useAuthStore.setState({ user, token: 'token' }));
   await act(async () => useMarksStore.getState().accept(structuredClone(server)));
   expect(host.textContent).toContain('Xray');
+  expect(host.textContent).not.toContain('elsewhere');
+  expect(host.querySelector('form')).toBeNull();
+});
+/** One box of "Shown to" or "In languages". */
+const tick = (legend: string, label: string) =>
+  act(async () =>
+    [...host.querySelectorAll('fieldset')]
+      .filter((item) => item.querySelector(':scope > legend')?.textContent === legend)
+      .flatMap((item) => [...item.querySelectorAll('label')])
+      .find((item) => item.textContent?.trim() === label)!
+      .querySelector('input')!
+      .click(),
+  );
+it('takes back the languages picked here when the roles changed elsewhere, and keeps the name', async () => {
+  type('y')!.scope = limited;
+  await openDuringSave('Yankee', async () => {
+    await name('Yankee two');
+    await tick('In languages', 'All languages');
+    await colour('green');
+  });
+  await click('Save type');
+  await settled();
+  expect(type('y')).toMatchObject({ label: 'Yankee two', colour: 'amber' });
+  expect(type('y')!.scope).toEqual(limited);
+});
+it('a mark added elsewhere leaves the form as it is', async () => {
+  server.entries[43] = [{ type: 'y', by: 2, at }];
+  await openDuringSave('Yankee', () => colour('green'));
+  expect(host.textContent).not.toContain('elsewhere');
+  await click('Save type');
+  await settled();
+  expect(type('y')!.colour).toBe('green');
+});
+it('a refused save stays with Retry and Discard, and the form opens on the newest version', async () => {
+  await click('Edit Yankee');
+  await name('Yankee two');
+  type('y')!.scope = { roles: ['maintainer', 'editor'] };
+  await click('Save type');
+  await settled();
+  expect(host.querySelector('form')).toBeNull();
+  type('y')!.scope = limited;
+  await click('Retry mark changes');
+  await settled();
+  expect(host.querySelector('form')).toBeNull();
+  await click('Discard changes');
+  await click('Edit Yankee');
+  await colour('red');
+  await click('Save type');
+  await settled();
+  expect(type('y')).toMatchObject({ label: 'Yankee', colour: 'red', scope: limited });
+});
+it('sends no second save while one is on its way, and follows the type meanwhile', async () => {
+  type('y')!.scope = limited;
+  let sent!: () => void;
+  const held = new Promise<void>((resolve) => (sent = resolve));
+  const real = vi.mocked(apiRequest).getMockImplementation()!;
+  vi.mocked(apiRequest).mockImplementation(async (path, init) => {
+    if (init?.method === 'PUT') await held;
+    return real(path, init);
+  });
+  await click('Edit Xray');
+  await click('Remove type and its 0 marks');
+  await click('Remove type and marks');
+  await click('Edit Yankee');
+  await name('Yankee three');
+  expect((button('Save type') as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => host.querySelector('form')!.requestSubmit());
+  await act(async () => sent());
+  await settled();
+  expect(writes).toHaveLength(1);
+  await click('Save type');
+  await settled();
+  expect(type('y')).toMatchObject({ label: 'Yankee three', scope: limited });
+});
+it('says nothing about a form that another account had open', async () => {
+  await click('Edit Yankee');
+  await name('Yankee two');
+  await act(async () =>
+    useAuthStore.setState({ user: { id: 2, login: 'bob', role: 'maintainer' }, token: 'token' }),
+  );
+  await act(async () => useMarksStore.getState().accept(structuredClone(server)));
   expect(host.textContent).not.toContain('elsewhere');
 });

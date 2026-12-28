@@ -30,6 +30,7 @@ import {
 } from '../markupInsertion';
 import { isElementName } from '../elementTags';
 import { rememberMadeTag, switchedOnTag, switchOffTag } from '../symbols';
+import { endComposition } from '../selectedText';
 import { insertItem } from '../suggest/state';
 import { enhancedArrowSnippet as arrowSnippet, type SuggestItem } from '../suggest/source';
 import { rowOrder, rowSeparator } from './order';
@@ -92,6 +93,7 @@ export function entryMessage(result: EntryResult): string {
 
 function guard(view: EditorView): 'read-only' | 'composing' | null {
   if (view.state.readOnly) return 'read-only';
+  endComposition(view);
   if (view.compositionStarted || view.composing) return 'composing';
   return null;
 }
@@ -106,6 +108,7 @@ export function pressEntry(
   view: EditorView,
   globals: MarkupGlobals,
 ): EntryResult {
+  endComposition(view);
   const before = view.state;
   const tag = switchedOnTag(before);
   if (!tag || tagEntryId(tag.name) !== entry.id) {

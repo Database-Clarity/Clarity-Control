@@ -38,6 +38,7 @@ import { initializeCompendiumDiffWorker, prepareCompendiumDiff } from './compend
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { stagedCompendiumReview, useDraftStore } from '../../stores/drafts';
+import { useDraftsBesideText } from './draftsBesideText';
 import { useSettingsStore } from '../../stores/settings';
 import { apiUrl } from '../../services/api';
 import { isPendingLink } from '../../services/pendingCopy';
@@ -68,10 +69,9 @@ import { linkLocation, matchLocation } from './sourceLocation';
 import { SourceRef } from './SourceRef';
 import { usePaneStatus } from './paneStatus';
 import { createPaneDecodeGuard } from './paneDecodeActivity';
-import { useSteppingActivity } from '../navigation/steppingActivity';
+import { endStep, steppingTargetHash, useSteppingActivity } from '../navigation/steppingActivity';
 import { combinedDraftBase, openDraftSaveReview } from '../../services/save/openReview';
-import { plainError } from '../../services/httpError';
-import { InlineAlert } from '../../ui/InlineAlert';
+import { ErrorAlert } from '../../ui/LoadBoundary';
 import { warmLinkPicker } from './LinkPicker';
 
 /**
@@ -101,12 +101,6 @@ function reachBurstTarget(burst: Burst, target: number) {
   return burst.moved;
 }
 
-/** The entry in a published stepping target (`/t/<hash>?…`). */
-function steppingTargetHash(target: string | undefined) {
-  const hash = target && /^\/t\/(\d+)/.exec(target)?.[1];
-  return hash ? Number(hash) : undefined;
-}
-
 /** Follow the finder's published identity without rebuilding the sheet during a flick. */
 function PaneDisplay({
   pane,
@@ -114,6 +108,7 @@ function PaneDisplay({
   bodyHash,
   loading = false,
   skeleton,
+  skeletonHash,
   lockHeader,
 }: {
   pane: ReturnType<typeof RightPane>;
@@ -121,6 +116,8 @@ function PaneDisplay({
   bodyHash?: number;
   loading?: boolean;
   skeleton?: ReactNode;
+  /** The entry the skeleton was made for: it follows a flick later than the finder does. */
+  skeletonHash?: number;
   lockHeader?: () => ReactNode;
 }) {
   const published = useSteppingActivity((state) => steppingTargetHash(state.target));
@@ -151,7 +148,12 @@ function PaneDisplay({
       <>
         {sheet}
         <SkeletonStatus>Loading Compendium…</SkeletonStatus>
-        {skeleton}
+        <div
+          style={{ display: 'contents' }}
+          data-other-entry={skeletonHash !== current || undefined}
+        >
+          {skeleton}
+        </div>
       </>
     ) : (
       sheet
@@ -247,9 +249,12 @@ export function CompendiumPanel({
   }, [incomingBase, stepping]);
   const editor = useDataStore((state) => state.data);
   const source = useCompendiumStore((state) => state.data);
-  const sourceReady = !!source;
+  // While the Compendium loads again the pane waits for it, so the pane's pause must not hold it.
+  const sourceReady = useCompendiumStore((state) => !!state.data && !state.loading);
   const decodeGuard = useMemo(createPaneDecodeGuard, []);
+  const incomingHash = useRef(incomingBase.hash);
   useLayoutEffect(() => {
+    incomingHash.current = incomingBase.hash;
     if (sourceReady) decodeGuard.begin(incomingBase.hash);
     else decodeGuard.dispose();
   }, [incomingBase.hash, sourceReady, decodeGuard]);
@@ -268,8 +273,10 @@ export function CompendiumPanel({
       const data = useDataStore.getState().data;
       const canonical = (value: string) =>
         data ? canonicalHash(Number(value), data) : Number(value);
-      if (hash && (!oldHash || canonical(hash) !== canonical(oldHash)))
-        decodeGuard.begin(canonical(hash));
+      if (!hash || (oldHash && canonical(hash) === canonical(oldHash))) return;
+      // Back on the route of the entry the pane was given, which can be an override of it.
+      const own = incomingHash.current;
+      decodeGuard.begin(canonical(String(own)) === canonical(hash) ? own : canonical(hash));
     };
     window.addEventListener('hashchange', navigation, true);
     window.addEventListener('popstate', navigation, true);
@@ -279,7 +286,7 @@ export function CompendiumPanel({
       decodeGuard.dispose();
     };
   }, [sourceReady, decodeGuard]);
-  const drafts = useDraftStore((state) => state.drafts);
+  const drafts = useDraftsBesideText();
   const userId = useAuthStore((state) => state.user?.id);
   const diffMode = useSettingsStore((state) => state.device.remembered.compendiumDiff);
   // One subscription supplies both the incoming preparation and displayed row.
@@ -472,7 +479,7 @@ const PaneContents = memo(function PaneContents({
   excluded: boolean;
   matching: boolean;
   matchError?: string;
-  onCommitted(hash: number): void;
+  onCommitted(hash: number): () => void;
 }) {
   const { data: compendium, loading, error, load } = useCompendiumStore();
   const data = useDataStore((state) => state.data);
@@ -486,7 +493,7 @@ const PaneContents = memo(function PaneContents({
   const scale = useSettingsStore((state) => state.device.compendiumScale);
   const [diffMode, setDiffMode] = useCompendiumDiffMode();
   const bodyRef = useRef<HTMLDivElement>(null);
-  const width = useElementWidth(bodyRef);
+  const width = useElementWidth(bodyRef, 'compendium-pane');
   // Unmeasured (no layout) counts as roomy; a narrow pane puts the switch above the diff instead.
   // Touch-sized controls (phone, coarse pointer) are wider than the measure below allows for.
   const phone = useMedia(phoneQuery);
@@ -555,6 +562,7 @@ const PaneContents = memo(function PaneContents({
     return warmLinkPicker(compendium, warmCategory, warmName, link);
   }, [canEdit, saving, compendium, warmCategory, warmName, link]);
   const openRelink = async () => {
+    endStep();
     // An enhanced override may be selected only in editor state. Put it in the
     // origin URL so the picker and browser both return to the same editor.
     if (data) {
@@ -595,7 +603,7 @@ const PaneContents = memo(function PaneContents({
     setPaneStatus(base.hash, paneStatus);
   }, [setPaneStatus, base.hash, paneStatus]);
   useEffect(() => {
-    if (!waiting) onCommitted(base.hash);
+    if (!waiting) return onCommitted(base.hash);
   }, [base.hash, waiting, onCommitted]);
   const retainedPane = useRef<{ hash: number; pane: ReturnType<typeof RightPane> }>();
   const wasStepping = useRef(false);
@@ -721,7 +729,9 @@ const PaneContents = memo(function PaneContents({
       >
         {canEdit && saving && <p role="status">{saveInProgressMessage}</p>}
         {loading && <p role="status">Loading Compendium...</p>}
-        {error && <InlineAlert onRetry={() => void load(true)}>{plainError(error)}</InlineAlert>}
+        {error && (
+          <ErrorAlert error={error} what="the Compendium" onRetry={() => void load(true)} />
+        )}
         {!link && (
           <p
             role={matching && !matched ? 'status' : undefined}
@@ -757,7 +767,7 @@ const PaneContents = memo(function PaneContents({
             ) : null}
           </p>
         )}
-        {!link && matchError && <InlineAlert>{plainError(matchError)}</InlineAlert>}
+        {!link && matchError && <ErrorAlert error={matchError} what="the Compendium" />}
         {!link && matched && (
           <>
             <p className={approvalChanged ? styles.warning : undefined}>
@@ -1026,6 +1036,7 @@ const PaneContents = memo(function PaneContents({
       target={target}
       bodyHash={previous?.hash}
       loading
+      skeletonHash={pendingBase.hash}
       skeleton={
         showSkeleton && (
           <CompendiumPaneSkeleton

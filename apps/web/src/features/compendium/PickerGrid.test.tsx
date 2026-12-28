@@ -35,12 +35,13 @@ const tab: CompendiumSheet = {
   ]).flat(),
 };
 
-/** Lets the grid's own tasks (MessageChannel, timers) run to completion. */
+/** Lets the grid's own tasks (a frame, then timers) run to completion. */
 async function drain() {
   await act(async () => {
+    await vi.advanceTimersByTimeAsync(16);
     for (let i = 0; i < 6; i++) {
       await new Promise<void>((resolve) => setImmediate(resolve));
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(1);
     }
   });
 }
@@ -52,12 +53,13 @@ afterEach(() => {
 });
 
 /**
- * Layout as the browser would give it: 40 px rows, a 20 px letters line, a 240 px view. Row tops
- * follow the mounted rows' order; scrollTop is the scroller's own.
+ * Layout as the browser would give it: 40 px rows (or as given), a 20 px letters line, a 240 px
+ * view. Row tops follow the mounted rows' order; scrollTop is the scroller's own.
  */
-function layout() {
-  const rowHeight = 40,
-    letters = 20;
+function layout(rowHeight: (row: number) => number = () => 40) {
+  const letters = 20;
+  const heightOf = (rows: Iterable<Element>) =>
+    [...rows].reduce((sum, row) => sum + rowHeight(Number(row.getAttribute('data-row'))), 0);
   const scrollerOf = (node: Element) => node.closest<HTMLElement>('[data-picker-sheet]');
   const bodyOf = (node: Element) => scrollerOf(node)?.children[1] as HTMLElement | undefined;
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (
@@ -76,8 +78,8 @@ function layout() {
     const padding = (element: HTMLElement) =>
       (parseFloat(element.style.paddingTop) || 0) + (parseFloat(element.style.paddingBottom) || 0);
     if (body && this === body)
-      return this.querySelectorAll('tr').length * rowHeight + padding(this);
-    if (body && this.parentElement === body) return this.querySelectorAll('tr').length * rowHeight;
+      return heightOf(this.querySelectorAll('tr')) + padding(this);
+    if (body && this.parentElement === body) return heightOf(this.querySelectorAll('tr'));
     return 0;
   });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -89,8 +91,9 @@ function layout() {
     const row = this.closest('tr');
     const index = row ? rows.indexOf(row) : 0;
     const spacer = parseFloat(body.style.paddingTop) || 0;
-    const top = letters + (this === body ? 0 : spacer) + index * rowHeight - scroller.scrollTop;
-    const height = this === body ? body.offsetHeight : rowHeight;
+    const before = heightOf(rows.slice(0, index));
+    const top = letters + (this === body ? 0 : spacer) + before - scroller.scrollTop;
+    const height = this === body ? body.offsetHeight : row ? heightOf([row]) : 0;
     return { top, height } as DOMRect;
   });
 }
@@ -118,17 +121,14 @@ function render(props: Partial<Parameters<typeof PickerGrid>[0]> = {}) {
   return { host, root, sheet, rows, handlers, all };
 }
 
-it('opens hidden, mounts the target band first, fills below then above, centres it, then reveals', async () => {
+it('opens empty, then mounts the target with the rows around it and centres it', async () => {
   layout();
   const { sheet, rows } = render();
-  // The opening commit (the route into the Compendium tab) holds no band; the fill's first task
-  // mounts the target's band, hidden.
+  // The opening commit (the route into the Compendium tab) holds no band.
   expect(rows()).toEqual([]);
   expect(sheet.getAttribute('data-grid-filling')).toBe('true');
-  expect((sheet.children[1] as HTMLElement).style.visibility).toBe('hidden');
   await drain();
   expect(sheet.getAttribute('data-grid-filling')).toBe('false');
-  expect((sheet.children[1] as HTMLElement).style.visibility).toBe('');
   const mounted = rows();
   expect(mounted).toContain(15);
   expect(mounted).toEqual([...mounted].sort((a, b) => a - b));
@@ -143,6 +143,71 @@ it('opens hidden, mounts the target band first, fills below then above, centres 
   // Never past the 17-row window around the pick.
   expect(mounted[0]).toBeGreaterThanOrEqual(15 - 8);
   expect(mounted.at(-1)).toBeLessThanOrEqual(15 + 8);
+});
+
+it('centres a target between tall rows above and short rows below', async () => {
+  const heightOf = (row: number) => (row < 15 ? 120 : row > 15 ? 15 : 40);
+  layout(heightOf);
+  const { sheet, rows } = render();
+  const body = sheet.children[1] as HTMLElement;
+  // As a browser: no further than the end of the content.
+  let scrolled = 0;
+  Object.defineProperty(sheet, 'scrollTop', {
+    get: () => scrolled,
+    set: (value: number) => {
+      scrolled = Math.max(0, Math.min(value, 20 + body.offsetHeight - 240));
+    },
+  });
+  await drain();
+  const before = rows().slice(0, rows().indexOf(15));
+  const top = 20 + (parseFloat(body.style.paddingTop) || 0) - scrolled;
+  expect(before.reduce((sum, row) => sum + heightOf(row), top)).toBe(20 + (220 - 40) / 2);
+});
+
+it('waits for the first paint of a desktop stage that opens, but not for a jump inside an open one', async () => {
+  layout();
+  const { host, sheet, rows, root, all } = render();
+  // One timer's time: less than a frame.
+  const tasks = () => act(async () => void (await vi.advanceTimersByTimeAsync(1)));
+  await tasks();
+  expect(rows()).toEqual([]);
+  await drain();
+  expect(rows()).toContain(15);
+  const dialog = document.createElement('dialog');
+  dialog.open = true;
+  document.body.append(dialog);
+  dialog.append(host);
+  act(() => root.render(createElement(PickerGrid, { ...all, target: { row: 40 } })));
+  await tasks();
+  expect(rows()).toContain(40);
+  expect(sheet.getAttribute('data-grid-filling')).toBe('false');
+});
+
+it('does not wait for the first paint of a phone stage', async () => {
+  layout();
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 700px)' }));
+  const { rows } = render();
+  expect(rows()).toEqual([]);
+  await act(async () => void (await vi.advanceTimersByTimeAsync(1)));
+  expect(rows()).toContain(15);
+  vi.unstubAllGlobals();
+});
+
+it('fills in a few large parts: the rows around the target, the rest below, the rest above', async () => {
+  layout();
+  const { sheet } = render();
+  // One record per commit that mounted rows: how many were there before it.
+  const parts: number[] = [];
+  const observer = new MutationObserver((records) =>
+    parts.push(...records.map(({ oldValue }) => Number(oldValue))),
+  );
+  observer.observe(sheet, { attributeFilter: ['data-grid-bands'], attributeOldValue: true });
+  await drain();
+  observer.disconnect();
+  // Six rows first, then one part per edge.
+  expect(parts.slice(0, 2)).toEqual([0, 6]);
+  expect(parts.length).toBeLessThanOrEqual(3);
+  expect(sheet.getAttribute('data-grid-complete')).toBe('true');
 });
 
 it('mounts rows as an edge comes near; rows added above keep the view still', async () => {
@@ -214,7 +279,8 @@ it('re-centres on a new target in view without remounting, and remounts for one 
   expect(rows()).toEqual(mounted.filter((row) => row >= near - 8 && row <= near + 8));
   expect(sheet.getAttribute('data-grid-filling')).toBe('false');
   act(() => root.render(createElement(PickerGrid, { ...all, target: { row: 40 } })));
-  expect(rows()).toEqual([40]);
+  // Nothing of the old place stays while the new one is not centred yet.
+  expect(rows()).toEqual([]);
   expect(sheet.getAttribute('data-grid-filling')).toBe('true');
   await drain();
   expect(rows()).toContain(40);
@@ -349,6 +415,126 @@ it('keeps Whole tab virtual: spacers span the tab, mounted rows stay few, both e
   expect(rows()[0]).toBeGreaterThanOrEqual(30 - 8);
   expect(rows().at(-1)).toBeLessThanOrEqual(30 + 8);
   expect(body.style.paddingBottom).toBe('');
+});
+
+/** How far the row's middle stands from the view's middle (px). */
+function offMiddle(sheet: HTMLElement, rows: number[], row: number) {
+  const body = sheet.children[1] as HTMLElement;
+  const top = (parseFloat(body.style.paddingTop) || 0) + rows.indexOf(row) * 40 - sheet.scrollTop;
+  return rows.includes(row) ? top + 20 - 110 : NaN;
+}
+
+it('centres a jump to a mounted row whose neighbours are not all mounted', async () => {
+  layout();
+  const { sheet, rows, root, all } = render({ target: { row: 20, col: 0 } });
+  await drain();
+  const mounted = rows();
+  for (const row of [mounted[0]!, mounted.at(-1)!]) {
+    act(() => root.render(createElement(PickerGrid, { ...all, target: { row, col: 0 } })));
+    // At once, and still so when the rest has mounted.
+    expect(sheet.getAttribute('data-grid-filling')).toBe('false');
+    expect(offMiddle(sheet, rows(), row)).toBe(0);
+    await drain();
+    expect(offMiddle(sheet, rows(), row)).toBe(0);
+    act(() => root.render(createElement(PickerGrid, { ...all, target: { row: 20, col: 0 } })));
+    await drain();
+  }
+  root.unmount();
+});
+
+it.each([
+  { whole: false, height: 20, end: 220 },
+  { whole: true, height: 20, end: 220 },
+  // The 17 rows do not fill the view.
+  { whole: false, height: 10, end: 170 },
+])(
+  "shows a jump near the sheet's end where it stays (Whole tab $whole, $height px rows)",
+  async ({ whole, height, end }) => {
+    layout(() => height);
+    const { sheet, rows, root, all } = render({ target: { row: 15, col: 0 }, whole });
+    const body = sheet.children[1] as HTMLElement;
+    // As a browser: no further than the end of the content.
+    let scrolled = 0;
+    const furthest = () => Math.max(0, 20 + body.offsetHeight - 240);
+    Object.defineProperty(sheet, 'scrollTop', {
+      get: () => Math.min(scrolled, furthest()),
+      set: (value: number) => {
+        scrolled = Math.max(0, Math.min(value, furthest()));
+      },
+    });
+    await drain();
+    const topOf = (row: number) =>
+      (parseFloat(body.style.paddingTop) || 0) + rows().indexOf(row) * height - sheet.scrollTop;
+    for (const row of [36, 38, 40]) {
+      act(() => root.render(createElement(PickerGrid, { ...all, target: { row, col: 0 } })));
+      // Up to the end of the fill's own task: what the first paint shows.
+      while (sheet.getAttribute('data-grid-filling') === 'true')
+        await act(async () => void (await vi.advanceTimersToNextTimerAsync()));
+      const shown = topOf(row);
+      // The sheet's last row stands at the view's lower edge, or under the rows above it.
+      expect(shown + (40 - row + 1) * height).toBe(end);
+      if (whole) expect(body.offsetHeight).toBe(40 * height);
+      await drain();
+      expect(topOf(row)).toBe(shown);
+      act(() => root.render(createElement(PickerGrid, { ...all, target: { row: 5, col: 0 } })));
+      await drain();
+    }
+    root.unmount();
+  },
+);
+
+it('keeps a jump in Whole tab in the middle while rows of other heights mount around it', async () => {
+  const heightOf = (row: number) => (row > 23 ? 200 : 20);
+  layout(heightOf);
+  const { sheet, rows, root } = render({ target: { row: 20, col: 0 }, whole: true });
+  await drain();
+  const body = sheet.children[1] as HTMLElement;
+  const above = rows().slice(0, rows().indexOf(20));
+  // The spacer above counts the rows not seen yet by the average of those seen.
+  const top = above.reduce((sum, row) => sum + heightOf(row), parseFloat(body.style.paddingTop));
+  expect(Math.round(top - sheet.scrollTop)).toBe((220 - 20) / 2);
+  root.unmount();
+});
+
+it('shows a jump in the middle when it closed right after it and opens again', async () => {
+  layout();
+  const observers: (() => void)[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        observers.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const { sheet, rows, root, all } = render({ target: { row: 20, col: 0 } });
+  await drain();
+  const writes = vi.fn();
+  // One that still has to mount, and one that is mounted already.
+  for (const row of [34, 31]) {
+    act(() => root.render(createElement(PickerGrid, { ...all, target: { row, col: 0 } })));
+    hidden = true;
+    let kept = sheet.scrollTop;
+    Object.defineProperty(sheet, 'scrollTop', {
+      configurable: true,
+      get: () => kept,
+      set: (value: number) => {
+        if (hidden) writes(value);
+        kept = value;
+      },
+    });
+    await drain();
+    hidden = false;
+    act(() => observers.forEach((callback) => callback()));
+    await drain();
+    expect(offMiddle(sheet, rows(), row)).toBe(0);
+  }
+  // Writing it while closed would lose the place the browser keeps.
+  expect(writes).not.toHaveBeenCalled();
+  root.unmount();
+  vi.unstubAllGlobals();
 });
 
 it('closes Whole tab while hidden and reopens on the rows around the cursor, every time', async () => {

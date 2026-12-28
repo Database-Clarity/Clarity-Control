@@ -98,40 +98,36 @@ document.documentElement.classList.add('js');
 // Each response can come from a different deployment or cache entry.
 const decodePublished = file => decode(file, { source: 'published-reference' });
 const showcase = decode(read('showcase-data'));
-const { examples, perks: samples } = read('display-examples'), labels = read('reference-labels');
-const sampleChoices = new Map(examples.map(example => ['example-' + example.hash, example]));
-const [demoHash = '-1', longDemoHash = demoHash] = sampleChoices.keys();
+// The start tooltip and a second one, chosen from the published file when the page was built.
+const { tooltips, perks: samples, linkTags } = read('display-examples'), labels = read('reference-labels');
+const [demoHash = '-1', secondHash = demoHash] = tooltips;
 const manifestHeaders = read('reference-manifest');
 const manifestTypeNames = JSON.parse($('reference-manifest-types')?.textContent ?? '{}');
-const manifestForHash = (hash, language, sample) => {
+const manifestForHash = (hash, language) => {
   const { icon, itemTypeDisplayName } = Object.hasOwn(manifestHeaders, hash) ? manifestHeaders[hash] : {};
   const type = typeof itemTypeDisplayName === 'string'
     ? (language === 'en' ? itemTypeDisplayName : undefined)
     : itemTypeDisplayName?.[language];
   const demoType = language === 'en' && Object.hasOwn(manifestTypeNames, hash) ? manifestTypeNames[hash] : undefined;
-  return { icon, itemTypeDisplayName: sample ? demoType ?? type : type ?? demoType };
+  return { icon, itemTypeDisplayName: Object.hasOwn(samples, hash) ? demoType ?? type : type ?? demoType };
 };
 const proposals = read('proposal-list');
 const rendering = {
   popover: ['popover', true], expand: ['expand', true], hold: ['numbered', false],
   footnotes: ['numbered', false], anchored: ['trigger', true], tap: ['numbered', false], long: ['numbered', false],
 };
-let perks = showcase, selected = demoHash, cleanups = [], request, status = 'loading';
+const embedded = { ...samples, ...showcase };
+let perks = embedded, selected = demoHash, cleanups = [], request, status = 'loading';
 let loadedLanguage = 'en';
 
 function contentFor(hash) {
-  const example = sampleChoices.get(hash);
-  const itemHash = example?.hash ?? hash;
-  const perk = (example ? samples : perks)[itemHash];
+  const perk = perks[hash];
   const language = Object.hasOwn(perk.descriptions, loadedLanguage) ? loadedLanguage : 'en';
-  const manifest = id => manifestForHash(id, language, Boolean(example));
-  const catalog = example
-    ? { ...samples, [itemHash]: { ...perk, buildsOn: example.buildsOn, references: example.references } }
-    : perks;
+  const manifest = id => manifestForHash(id, language);
   return {
-    perk, language, lines: perk.descriptions[language] ?? '', manifest: manifest(itemHash), manifestForHash: manifest,
+    perk, language, lines: perk.descriptions[language] ?? '', manifest: manifest(hash), manifestForHash: manifest,
     name: hash === '-1' ? (perk.name === 'Reference unavailable' ? perk.name : showcaseName) : perk.name || hash,
-    groups: referenceGroups(catalog, itemHash, language),
+    groups: referenceGroups(perks, hash, language),
     labels: labels[$('language').value],
   };
 }
@@ -255,23 +251,24 @@ function renderPerk(output, id, index, mode, content) {
 }
 function draw() {
   cleanups.forEach(cleanup => cleanup()); cleanups = [];
-  const content = contentFor(selected || demoHash);
-  $('live-summary').parentElement.hidden = !selected;
-  $('live-json').parentElement.hidden = !selected;
-  if (selected) {
-    const { perk, language, lines } = content;
-    const summary = demoTip(content, { notes: 'popover', interactive: true });
-    summary.querySelector('.clarity-header-copy strong').id = 'selected-name';
-    $('live-summary').replaceChildren(summary);
-    referenceLists(summary, content, 'live', { interactive: true });
-    $('live-json').textContent = compactJson({ ...perk, descriptions: { [language]: lines } });
-  }
-  for (const { id, mode } of proposals) {
+  const content = contentFor(selected);
+  const other = selected === secondHash ? demoHash : secondHash;
+  const second = other !== selected && Object.hasOwn(perks, other) ? contentFor(other) : null;
+  // Hints name the tags, Show all, and E only while a shown tooltip has links.
+  const linked = [content, second].some(shown => shown && Object.values(shown.groups).some(list => list.length));
+  $('display-links').hidden = !linked;
+  const { perk, language, lines } = content;
+  const summary = demoTip(content, { notes: 'popover', interactive: true });
+  summary.querySelector('.clarity-header-copy strong').id = 'selected-name';
+  $('live-summary').replaceChildren(summary);
+  referenceLists(summary, content, 'live', { interactive: true });
+  $('live-json').textContent = compactJson({ ...perk, descriptions: { [language]: lines } });
+  for (const { id, mode, hint, linkHint } of proposals) {
+    $(id + '-hint').textContent = linked && linkHint || hint;
     const host = $(id), output = host.querySelector('[data-render]');
     output.replaceChildren();
     renderPerk(output, id, 0, mode, content);
-    const alternate = selected === longDemoHash ? demoHash : longDemoHash;
-    if (alternate !== (selected || demoHash)) renderPerk(output, id, 1, mode, contentFor(alternate));
+    if (second) renderPerk(output, id, 1, mode, second);
     showSnapshot(host.querySelector('[data-snapshot]'), content, mode);
   }
 }
@@ -281,14 +278,13 @@ const LIST_LIMIT = 50, query = $('query'), list = $('perk-list');
 let matches = [], active = -1;
 const count = value => new Intl.NumberFormat('en').format(value);
 function nameOf(id) {
-  if (sampleChoices.has(id)) return samples[sampleChoices.get(id).hash]?.name ?? id;
   if (id === '-1') return showcaseName;
   return (perks[id]?.name || 'Perk') + ' (' + id + ')';
 }
 function search(text) {
   const term = text.trim().toLowerCase();
   const found = id => !term || (id + ' ' + nameOf(id)).toLowerCase().includes(term);
-  const examples = [...sampleChoices.keys(), '-1'].filter(found).map(id => ({ id, group: 'Display examples (example references)' }));
+  const features = ['-1'].filter(found).map(id => ({ id, group: 'All format features' }));
   // Names that start with the text come first, then a word that does, then the hash, then the rest.
   const rank = id => {
     const name = (perks[id]?.name || '').toLowerCase();
@@ -296,12 +292,12 @@ function search(text) {
   };
   const real = Object.keys(perks).filter(id => id !== '-1' && found(id)).map(id => ({ id, group: 'Published perks', rank: rank(id) }))
     .sort((a, b) => a.rank - b.rank);
-  return [...examples, ...real];
+  return [...features, ...real];
 }
 function showStatus() {
   const total = Object.keys(perks).filter(id => id !== '-1').length;
   const filtering = !list.hidden && query.value.trim() && query.value !== nameOf(selected);
-  const shown = matches.filter(match => match.id === '-1' || !sampleChoices.has(match.id)).length;
+  const shown = matches.length;
   $('load-state').textContent = status === 'loading' ? 'Loading the published file…' :
     status === 'error' ? 'Could not load this language. Retry to load its published perks.' :
     filtering ? count(shown) + (shown === 1 ? ' matching perk.' : ' matching perks.') : count(total) + ' perks loaded.';
@@ -375,7 +371,7 @@ function commit(index) {
   draw();
 }
 function choices() {
-  if (!sampleChoices.has(selected) && selected !== '-1' && !Object.hasOwn(perks, selected)) selected = demoHash;
+  if (!Object.hasOwn(perks, selected)) selected = Object.hasOwn(perks, demoHash) ? demoHash : '-1';
   if (list.hidden) query.value = nameOf(selected);
   else openList(query.value === nameOf(selected) ? '' : query.value);
   showStatus();
@@ -414,7 +410,7 @@ async function load(event) {
   status = 'loading'; showStatus(); $('retry').hidden = true;
   const textRequest = fetch('./v2/text/' + language + '.json', { signal, cache }).then(async response => {
     if (!response.ok) throw new Error('Text file unavailable');
-    return decodePublished(await response.json())['-1']?.descriptions[language];
+    return decodePublished(await response.json())[demoHash]?.descriptions[language];
   }).catch(() => null);
   try {
     const response = await fetch('./v2/lines/' + language + '.json', { signal, cache });
@@ -429,7 +425,7 @@ async function load(event) {
     choices();
   } catch {
     if (signal.aborted) return;
-    perks = showcase; loadedLanguage = 'en'; status = 'error';
+    perks = embedded; loadedLanguage = 'en'; status = 'error';
     $('file-json').textContent = 'The requested lines file is unavailable.';
     $('retry').hidden = false;
     choices();
@@ -442,14 +438,14 @@ $('theme').addEventListener('change', () => {
   if ($('theme').value === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = $('theme').value;
 });
-const sampleContent = contentFor(demoHash);
-$('references-example').replaceChildren(...Object.entries(sampleContent.groups).map(([kind, entries]) =>
-  renderReferences(entries, { label: labels.en[kind], manifestForHash: sampleContent.manifestForHash })));
+for (const row of document.querySelectorAll('[data-link-row]')) {
+  const key = row.dataset.linkRow;
+  row.replaceChildren(renderReferences(linkTags[key], { label: labels.en[key], manifestForHash: hash => manifestForHash(hash, 'en') }));
+}
 for (const feature of document.querySelectorAll('[data-feature]')) {
   const sample = JSON.parse(document.querySelector('[data-example="' + feature.dataset.feature + '"]').textContent);
-  // Rows show real published lines; a row without them falls back to its single-part example.
-  let lines = Array.isArray(sample) ? sample : [sample.parts || sample.spacer ? sample : { parts: [sample] }];
-  if (!Array.isArray(sample) && feature.dataset.feature === 'part-spacer') lines = [{ parts: [{ text: 'Above the gap.' }] }, sample, { parts: [{ text: 'Below the gap.' }] }];
+  // Rows show real published lines; a row without them shows its bare part.
+  const lines = Array.isArray(sample) ? sample : [sample.parts || sample.spacer ? sample : { parts: [sample] }];
   const note = feature.dataset.feature === 'part-note';
   const result = renderDom(lines, { notes: note ? 'expand' : 'inline' });
   feature.replaceChildren(result);

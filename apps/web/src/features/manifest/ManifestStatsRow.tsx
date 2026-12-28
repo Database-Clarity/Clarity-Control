@@ -36,7 +36,7 @@ export function ManifestStatsRow({
   );
   if (!rows.length) return null;
   return (
-    <dl className={styles.stats} aria-label="Manifest stats">
+    <dl className={styles.stats} aria-label="Manifest stats" data-entry-text>
       {rows.map(({ hash: stat, before, after, paired }) => {
         const value =
           !paired || before?.value === after?.value ? (

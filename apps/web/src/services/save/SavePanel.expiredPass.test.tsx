@@ -63,9 +63,8 @@ describe('expired pass on save (EXPIRED-PASS-1220)', () => {
     const { useDataStore } = await import('../../stores/data');
     const { useDraftStore } = await import('../../stores/drafts');
     const { useConflictStore } = await import('../../stores/conflicts');
-    const { IdentityStatus, identitySummary, useAuthSession } = await import(
-      '../../features/auth/AuthStatus'
-    );
+    const { IdentityStatus, identitySummary, useAuthSession } =
+      await import('../../features/auth/AuthStatus');
     const { SaveController } = await import('./SavePanel');
     const { openDraftSaveReview } = await import('./openReview');
     const { useSaveNotice } = await import('./notice');
@@ -114,7 +113,10 @@ describe('expired pass on save (EXPIRED-PASS-1220)', () => {
 
     await act(async () => root.render(createElement(Harness)));
     await until(
-      () => useAuthStore.getState().user?.id === alice.id && useDraftStore.getState().owner === '1' && useDraftStore.getState().hydrated,
+      () =>
+        useAuthStore.getState().user?.id === alice.id &&
+        useDraftStore.getState().owner === '1' &&
+        useDraftStore.getState().hydrated,
       'initial signed-in session and draft bucket',
     );
 
@@ -216,7 +218,10 @@ describe('expired pass on save (EXPIRED-PASS-1220)', () => {
       expect(saveButton()?.textContent, label).toBe('Retry');
       expect(useAuthStore.getState().user?.id, label).toBe(alice.id);
       expect(sessionToken(), label).toBe(freshPass);
-      expect(requests.filter((request) => request.path === '/me'), label).toHaveLength(0);
+      expect(
+        requests.filter((request) => request.path === '/me'),
+        label,
+      ).toHaveLength(0);
       await act(async () => useSaveState.getState().close());
     }
 

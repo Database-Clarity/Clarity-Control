@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { publishAccountPath, publishOpIdSchema, readPublishAccount } from '@clarity/core';
 import type { GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
+import { lateSaves, readNotes } from './saveNotes.js';
 import { settingsFileId } from './settings.js';
 import type { Identity } from './types.js';
 
@@ -12,16 +13,17 @@ const ackSchema = z.object({ opId: publishOpIdSchema }).strict();
  * text) and which of its publishes it acknowledged. Any signed-in account may read its own index,
  * including one whose role changed since it published. `acknowledged` is null when the settings
  * database cannot be read: the web then shows every notice the index asks for (fail open).
+ * `saves` are its saves that did not land (saveNotes.ts), read here because every visit asks this.
  */
 export async function publishMine(github: GitHub, user: Identity) {
-  const path = publishAccountPath(user.id);
-  const snapshot = await github.publishSnapshot([path]);
+  const account = await settingsFileId(github.env.SESSION_SECRET, user.id);
+  const notes = await readNotes(github.env, account);
+  const snapshot = await github.publishSnapshot([publishAccountPath(user.id), ...notes.paths]);
   const { entries } = readPublishAccount(snapshot.files[0]?.value);
   let acknowledged: string[] | null = null;
   try {
     const db = github.env.SETTINGS_DB;
     if (db) {
-      const account = await settingsFileId(github.env.SESSION_SECRET, user.id);
       const row = await db
         .prepare('SELECT json_group_array(op_id) AS ids FROM publish_acks WHERE account_id = ?')
         .bind(account)
@@ -35,7 +37,10 @@ export async function publishMine(github: GitHub, user: Identity) {
   } catch {
     acknowledged = null;
   }
-  return json({ entries, acknowledged });
+  const saves = await lateSaves(github, user, account, notes, snapshot.files.slice(1)).catch(
+    () => [],
+  );
+  return json({ entries, acknowledged, saves });
 }
 
 /**

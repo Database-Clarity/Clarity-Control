@@ -1,0 +1,208 @@
+@use '../../../data/variables' as theme;
+@use '../../../ui/controls';
+@use '../../../ui/diff/marks';
+
+.segment {
+  white-space: nowrap;
+}
+
+.written {
+  margin-block: 0.25rem 0.75rem;
+}
+
+.warn {
+  margin: 0 0 0.75rem;
+  color: var(--warn);
+}
+
+.quiet {
+  color: var(--text3);
+}
+
+// Find has its own line; the group select shows its whole value ("Needs your call (74)").
+.filters.filters {
+  grid-template-columns: auto minmax(0, 1fr);
+
+  > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  @container review-list (max-width: 17rem) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+// "46 shown" and "Accept all 46", or the question in its place: the rows below never move.
+.all {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 1.75rem;
+  padding-inline: 0.125rem;
+  color: var(--text2);
+  font-size: 0.75rem;
+
+  @include theme.mobile-or-coarse {
+    min-height: var(--tap);
+  }
+}
+
+.answer {
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
+
+  button {
+    @include controls.button;
+    white-space: nowrap;
+  }
+}
+
+// "Rejected Thermal Atomization. Undo", for a moment in place of the counts.
+.told {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+  min-width: 0;
+
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+// As far below the comparison as the closed "is the same" line.
+.source > section {
+  margin-top: 0.5rem;
+}
+
+.list {
+  // The width of the checkbox at a row's start and of the editor button at its end.
+  --side: 1.75rem;
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  margin-inline: -0.375rem;
+
+  @include theme.mobile {
+    --side: var(--tap);
+    margin-inline: 0;
+  }
+}
+
+// As wide as the rows' text, the list's scrollbar taken off.
+.measure {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 0;
+  overflow-y: scroll;
+  visibility: hidden;
+
+  > div {
+    margin-inline: calc(var(--side) + 0.5rem) 0.5rem;
+  }
+}
+
+// A row is one line; the trivial ones add what changed and why below it, as tall as that is.
+.row.row {
+  > .link {
+    display: block;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: var(--line);
+    min-width: 0;
+    line-height: var(--line);
+  }
+
+  // The text below the name runs on under the editor button.
+  &[data-size] {
+    position: relative;
+    align-items: flex-start;
+
+    > :not(.link) {
+      height: var(--line);
+    }
+
+    > :last-child {
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-end: 0;
+    }
+
+    .head {
+      margin-inline-end: var(--side);
+    }
+  }
+}
+
+// The name comes first: a category that does not fit beside it wraps out of the line.
+.head:not(:has([data-state])) {
+  flex-wrap: wrap;
+}
+
+.name {
+  flex: 1 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.head:has([data-state]) .name {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.head > small {
+  flex: none;
+  line-height: inherit;
+
+  &[data-state='accepted'] {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  &[data-state='own'] {
+    color: var(--warn);
+  }
+}
+
+.body {
+  display: block;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+
+  del {
+    @include marks.del-mark;
+  }
+
+  ins {
+    @include marks.ins-mark;
+  }
+}
+
+.changed {
+  display: block;
+}
+
+// At most two lines; the open draft has all of it.
+.why {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: var(--text2);
+}

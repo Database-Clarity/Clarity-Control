@@ -1,13 +1,6 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useState, type ComponentPropsWithoutRef } from 'react';
+import { bungieIcon, loadedIcon } from '../../services/iconFiles';
 import styles from './FinderPicker.module.scss';
-
-const bungie = 'https://www.bungie.net';
-/** The icon URL the preview header uses: a manifest path on bungie.net, or an https URL. */
-export function finderIconUrl(icon: string | undefined): string | undefined {
-  if (!icon) return undefined;
-  const url = icon.startsWith('/') ? `${bungie}${icon}` : icon;
-  return /^https:\/\//i.test(url) ? url : undefined;
-}
 
 /**
  * Icons that mounted in one commit get their image together, once that commit has painted: the
@@ -32,10 +25,32 @@ export function afterPaint(show: () => void) {
 }
 
 /**
- * A row's icon in a fixed box, so rows never shift: the image arrives just after the row first
- * paints, is loaded lazily by the browser and decoded off the main thread, and is cached by
- * HTTP. Nothing waits for it; a missing or failed icon leaves the box empty. A recycled row keeps
- * its shown state, so scrolling and stepping swap the image at once.
+ * A game icon. One whose file has loaded (services/iconFiles.ts) is drawn in the same frame as the
+ * things around it. Until then, and for one that no file holds, it comes from Bungie.
+ */
+export function GameIcon({
+  icon,
+  alt = '',
+  ...props
+}: Omit<ComponentPropsWithoutRef<'img'>, 'src' | 'decoding'> & { icon: string | undefined }) {
+  const loaded = loadedIcon(icon);
+  const url = loaded ?? bungieIcon(icon);
+  // A picture that has yet to arrive gets a new element: the old one would show the last picture.
+  return url ? (
+    <img
+      {...props}
+      key={loaded ? 'loaded' : url}
+      src={url}
+      alt={alt}
+      decoding={loaded ? 'sync' : 'async'}
+    />
+  ) : null;
+}
+
+/**
+ * A row's icon in a fixed box, so rows never shift. A loaded icon comes with its row. Any other
+ * arrives just after the row first paints, is loaded lazily, and is decoded off the main thread;
+ * nothing waits for it, and a missing or failed icon leaves the box empty.
  */
 export const FinderIcon = memo(function FinderIcon({
   icon,
@@ -45,27 +60,25 @@ export const FinderIcon = memo(function FinderIcon({
   /** An already visible selection starts loading in the same commit as its label. */
   immediate?: boolean;
 }) {
-  const url = finderIconUrl(icon);
+  const url = bungieIcon(icon);
   const [shown, setShown] = useState(false);
   // A failure belongs to its URL: a recycled row that gets another icon shows it again.
   const [failed, setFailed] = useState<string>();
+  const now = immediate || loadedIcon(icon) !== undefined;
   useEffect(() => {
-    if (immediate || shown || !url) return;
+    if (now || shown || !url) return;
     let live = true;
     afterPaint(() => live && setShown(true));
     return () => {
       live = false;
     };
-  }, [immediate, shown, url]);
+  }, [now, shown, url]);
   return (
     <span className={styles.icon} aria-hidden="true">
-      {(immediate || shown) && url && url !== failed && (
-        <img
-          key={url}
-          src={url}
-          alt=""
-          loading={immediate ? 'eager' : 'lazy'}
-          decoding="async"
+      {(now || shown) && url && url !== failed && (
+        <GameIcon
+          icon={icon}
+          loading={now ? 'eager' : 'lazy'}
           draggable={false}
           onError={() => setFailed(url)}
         />

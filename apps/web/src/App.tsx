@@ -10,6 +10,7 @@ import { LazyLostTextPage as LostTextPage } from './features/lost-text/LazyLostT
 import { SettingsRedirect } from './features/settings/SettingsRedirect';
 import { PlaceholderPage } from './ui/PlaceholderPage';
 import { useAuthStore } from './stores/auth';
+import { manifestFactsLoaded } from './features/compendium/manifestFacts';
 import { useEffect } from 'react';
 import { canPublishTranslations } from './features/auth/permissions';
 import { editorStartPath, visibleLinks } from './features/navigation/links';
@@ -17,6 +18,7 @@ import { preloadWorkspaces, workspacePage } from './workspacePreload';
 import { reviewRoute } from './features/review/route';
 
 import { AppLazyPage } from './AppLazyPage';
+import { SiteError } from './SiteError';
 import { TooltipPage } from './features/tooltip/TooltipPage';
 const loadTranslationsPage = workspacePage(() =>
   import('./features/translations/TranslationsPage').then((module) => ({
@@ -66,14 +68,17 @@ const loadGalleryPage = () =>
   import('./features/gallery/GalleryPage').then((module) => ({ default: module.GalleryPage }));
 const GalleryPage = () => <AppLazyPage load={loadGalleryPage} />;
 const loadGalleryFrame = () =>
-  import('./features/gallery/GalleryFrame').then((module) => ({ default: module.GalleryFrame }));
+  manifestFactsLoaded()
+    .then(() => import('./features/gallery/GalleryFrame'))
+    .then((module) => ({ default: module.GalleryFrame }));
 const GalleryFrame = () => <AppLazyPage load={loadGalleryFrame} />;
 // The Reports page (role holders; spec r1128-reports-list-design): its own lazy chunk, never
 // preloaded, so nothing of it loads with the editor.
-const loadReportsQueuePage = () =>
+const loadReportsQueuePage = workspacePage(() =>
   import('./features/reports/queue/ReportsQueuePage').then((module) => ({
     default: module.ReportsQueuePage,
-  }));
+  })),
+);
 const ReportsQueuePage = () => <AppLazyPage load={loadReportsQueuePage} />;
 const ReportPage = () => (
   <AppLazyPage load={() => import('./features/reports/public/ReportPublicPage')} />
@@ -153,7 +158,7 @@ const globalRoutes: RouteObject[] =
  * router, which the leave guard's useBlocker needs) and tests hand them to createMemoryRouter.
  * The auth callback lives outside the Layout.
  */
-export const routes: RouteObject[] = [
+const pages: RouteObject[] = [
   { path: 'auth/callback', element: <AuthCallback /> },
   // Receives drafts from the old site; outside the Layout so it loads no data and is inert alone.
   { path: 'migrate', element: <MigratePage /> },
@@ -217,6 +222,8 @@ export const routes: RouteObject[] = [
     ],
   },
 ];
+/** What nothing else caught, a loader's error included. */
+export const routes: RouteObject[] = [{ errorElement: <SiteError />, children: pages }];
 
 /** The routes as an element, for rendering inside an existing data router (tests, fixtures). */
 export function App() {

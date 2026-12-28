@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import styles from './TooltipPreview.module.scss';
 import { act, createElement } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +16,8 @@ import type { DiffSpan } from '../history/renderedDiff';
 import { Lines, MarkupLines, PreviewSpan, TitleAnchor } from './MarkupRenderer';
 import { editorData } from '../../services/save/fixtures.testSupport';
 import { compareRenders } from './compare';
-import { type CompareDecoration, CompareLines, type EnhancedView, PreviewColumn, type PreviewColumnProps, versionLabels } from './PreviewColumn';
+import { type CompareDecoration, CompareLines } from './CompareLines';
+import { type EnhancedView, PreviewColumn, type PreviewColumnProps, versionLabels } from './PreviewColumn';
 import type { PreviewMode } from './previewMode';
 import { guidedFixture } from '../../../test/guided-fixture';
 import { useDraftStore } from '../../stores/drafts';
@@ -780,48 +782,53 @@ describe('PreviewColumn', () => {
     }
   });
 
-  it('retains visible text and cancels obsolete preview documents while stepping', async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) =>
-      setTimeout(() => run(0), 16),
-    );
-    vi.stubGlobal('cancelAnimationFrame', clearTimeout);
+  it('keeps the shown text in place but hidden through the urgent frame of a step, and never shows a skipped one', async () => {
     const painted = vi.fn();
-    try {
-      await render({ hash: 10, baseText: 'Previous content', enhanced: [], mode: 'base' });
-      await render({
-        hash: 11,
-        baseText: 'Skipped content',
-        enhanced: [],
-        mode: 'base',
-        stepping: true,
-        onDocumentPaint: painted,
-      });
-      expect(host.textContent).toContain('Previous content');
-      await render({
-        hash: 12,
-        baseText: 'Newest content',
-        enhanced: [],
-        mode: 'base',
-        stepping: true,
-        onDocumentPaint: painted,
-      });
-      expect(host.textContent).toContain('Previous content');
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(17);
-      });
-      expect(host.textContent).toContain('Newest content');
-      expect(host.textContent).not.toContain('Skipped content');
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(17);
-      });
-      expect(painted).toHaveBeenCalledWith(12);
-      expect(painted).not.toHaveBeenCalledWith(11);
-    } finally {
-      // Unstub first: the frame stub was taken under fake timers.
-      vi.unstubAllGlobals();
-      vi.useRealTimers();
-    }
+    const step = (hash: number, baseText: string) =>
+      flushSync(() =>
+        root.render(
+          <PreviewColumn
+            hash={hash}
+            lang="en"
+            name="Perk"
+            baseText={baseText}
+            baseGlobals={globals('Weapon Trait')}
+            enhanced={[]}
+            mode="base"
+            onMode={vi.fn()}
+            variant={undefined}
+            onVariant={vi.fn()}
+            stepping
+            onDocumentPaint={painted}
+          />,
+        ),
+      );
+    const shown = () => host.querySelector('[class*="description"]')?.textContent;
+    const busy = () => host.querySelector('section[data-tooltip-hash]')?.getAttribute('aria-busy');
+    const hidden = () =>
+      host.querySelector('[data-other-entry] [class*="description"][data-entry-text]') !== null;
+    await render({ hash: 10, baseText: 'Previous content', enhanced: [], mode: 'base' });
+    expect(hidden()).toBe(false);
+    // Every text the page holds at any time, also between two renders.
+    const seen = new Set<string | null | undefined>();
+    const watch = new MutationObserver(() => seen.add(shown()));
+    watch.observe(host, { subtree: true, childList: true, characterData: true });
+    await act(async () => {
+      step(11, 'Skipped content');
+      expect(shown()).toBe('Previous content');
+      expect(hidden()).toBe(true);
+      expect(busy()).toBe('true');
+      step(12, 'Newest content');
+      expect(shown()).toBe('Previous content');
+      expect(painted).not.toHaveBeenCalled();
+    });
+    expect(shown()).toBe('Newest content');
+    expect(hidden()).toBe(false);
+    expect(busy()).toBeNull();
+    await act(async () => vi.waitFor(() => expect(painted).toHaveBeenCalledWith(12)));
+    expect(painted).not.toHaveBeenCalledWith(11);
+    watch.disconnect();
+    expect(seen).not.toContain('Skipped content');
   });
   it('shows only the newest text after a pause in typing', async () => {
     vi.useFakeTimers();

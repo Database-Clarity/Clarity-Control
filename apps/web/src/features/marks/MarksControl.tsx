@@ -33,6 +33,39 @@ interface Resolved {
   index: number;
 }
 
+/** The words on the Marks button: the first marks' names, or "Marks (2)" while `compact`. */
+export function MarksWords({
+  hash,
+  language,
+  compact,
+}: {
+  hash: number;
+  language?: Lang;
+  compact?: boolean;
+}) {
+  const role = useAuthStore((state) => state.user?.role);
+  const entries = useVisibleEntryMarks(hash, language);
+  const failed = useMarksStore((state) => !!state.syncFailure);
+  const error = useMarksError();
+  const allowed = !!apiUrl && (role === 'editor' || role === 'maintainer');
+  return (
+    <span className={styles.trigger}>
+      {error
+        ? 'Marks unavailable'
+        : failed && allowed
+          ? 'Marks need retry'
+          : compact || !entries.length
+            ? 'Marks'
+            : entries.slice(0, 2).map((entry) => (
+                <span key={entry.type} className={styles.chip} data-colour={entry.colour}>
+                  {entry.label}
+                </span>
+              ))}
+      {entries.length && (compact || entries.length > 2) ? ` (${entries.length})` : null}
+    </span>
+  );
+}
+
 /** Mark details and editing for the current entry in the editor header. */
 export function MarksControl({
   hash,
@@ -177,22 +210,7 @@ export function MarksControl({
       label="Entry marks"
       triggerLabel="Entry marks"
       className={`${className ?? ''} ${styles.control}`}
-      trigger={
-        <span className={styles.trigger}>
-          {error
-            ? 'Marks unavailable'
-            : failed && allowed
-              ? 'Marks need retry'
-              : compact || !entries.length
-                ? 'Marks'
-                : entries.slice(0, 2).map((entry) => (
-                    <span key={entry.type} className={styles.chip} data-colour={entry.colour}>
-                      {entry.label}
-                    </span>
-                  ))}
-          {entries.length && (compact || entries.length > 2) ? ` (${entries.length})` : null}
-        </span>
-      }
+      trigger={<MarksWords hash={hash} language={language} compact={compact} />}
       open={open}
       onOpenChange={setOpen}
       contain

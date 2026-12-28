@@ -20,6 +20,7 @@ import {
 } from '../../../services/scheduled/api';
 import { errorMessage } from '../../../services/http';
 import { isOpenStatus } from '@clarity/core/schedule';
+import { whenCopiesReady } from '../../../stores/data';
 import type { IndexEntry } from './model';
 
 export interface BatchDetail {
@@ -87,6 +88,8 @@ async function readDetail(head: string, entry: IndexEntry): Promise<BatchDetail>
     record,
     membership,
     membership.then((hashes) => readBatchMembers(head, entry.id, hashes)),
+    // The list and the detail compare members with whole current tooltips while they render.
+    whenCopiesReady(),
   ]);
   if (!batch) throw new Error(`Batch ${entry.name} is missing at ${head.slice(0, 8)}`);
   const present = members.filter((member): member is BatchMember => member !== null);

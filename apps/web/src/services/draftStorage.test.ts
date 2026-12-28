@@ -1,10 +1,17 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { Tooltip } from '@clarity/core';
+import type { CompendiumCell, Tooltip } from '@clarity/core';
 import { browserIO, clearMoved, collectSnapshot } from '../features/migrate/storage';
 import { createDraftStore } from '../stores/drafts';
-import { createIndexedDbStorage, draftsSchema, userDraftKey } from './draftStorage';
+import {
+  createIndexedDbStorage,
+  draftsSchema,
+  sameDraftContent,
+  userDraftKey,
+  type Drafts,
+} from './draftStorage';
+import { pendingCell } from './pendingCopy';
 
 // Drafts of globals sit in the tooltip buckets, under `g_<id>`.
 const tooltip = (hash: number, text: string): Tooltip => ({
@@ -205,4 +212,79 @@ it('reads only plain objects as drafts', () => {
   for (const value of [new Date(), new Map(), new Set(), [], 'x'])
     expect(draftsSchema.safeParse(value).success).toBe(false);
   expect(draftsSchema.parse(global)).toEqual(global);
+});
+
+it('writes drafts without turning any into text, and still sees every change of another tab', async () => {
+  const drafts = Object.fromEntries(
+    Array.from({ length: 50 }, (_, at) => [at + 10, draft(at + 10)]),
+  );
+  await bucket(account, drafts);
+  const mine = createIndexedDbStorage(account, 'a');
+  await mine.read();
+  const texts = vi.spyOn(JSON, 'stringify');
+  await mine.write({ ...drafts, 10: draft(10, 'Edited') });
+  await mine.write({ ...drafts, 10: draft(10, 'Edited again') });
+  expect(texts).not.toHaveBeenCalled();
+  texts.mockRestore();
+
+  // One word, one field, one draft more, one less: none is ever written over.
+  const last = { ...drafts, 10: draft(10, 'Edited again') };
+  const fewer = Object.fromEntries(Object.entries(last).slice(1));
+  for (const theirs of [
+    { ...last, 59: draft(59, 'draft') },
+    { ...last, 59: { ...draft(59), changedAt: '2026-12-01T00:00:00Z' } },
+    { ...last, 60: draft(60) },
+    fewer,
+    {},
+  ]) {
+    await bucket(account, theirs);
+    await expect(mine.write({ ...last, 11: draft(11, 'Mine') })).rejects.toThrow('Another tab');
+    expect(await bucket(account)).toEqual(theirs);
+  }
+});
+
+it('takes a draft whose link was filled in after a write for its own', async () => {
+  const link = (snapshot: CompendiumCell) => ({
+    gid: '1',
+    rowKey: 'Row',
+    snapshot,
+    snapshotAt: '2026-10-01T00:00:00Z',
+  });
+  const pending: Drafts[string] = {
+    base: { ...tooltip(10, 'Saved'), compendium: link(pendingCell('0'.repeat(32))) },
+    next: { ...tooltip(10, 'Draft'), compendium: link({ plain: 'Restored', runs: [] }) },
+  };
+  const mine = createIndexedDbStorage(account, 'a');
+  await mine.read();
+  await mine.write({ 10: pending });
+  // As fillDraftCopies does when the saved tooltip has no link any more.
+  pending.base.compendium = undefined;
+  pending.next.compendium = undefined;
+  await mine.write({ 10: pending });
+  expect(await mine.read()).toEqual({ 10: draft(10) });
+});
+
+it('tries a write again when another tab changed only the time of a draft', async () => {
+  const stored = (changedAt: string) => ({ 10: { ...draft(10), changedAt } });
+  await bucket(account, stored('2026-12-01T00:00:00Z'));
+  const state = tab('a').getState;
+  await state().activate(7);
+  await bucket(account, stored('2026-12-02T00:00:00Z'));
+  state().edit(draft(11).base, 'en', 'Mine', 'alice');
+  await state().flush();
+  expect(state()).toMatchObject({ error: null, external: false });
+  expect(await bucket(account)).toMatchObject({
+    10: { changedAt: '2026-12-02T00:00:00Z' },
+    11: { next: { text: { en: { text: 'Mine' } } } },
+  });
+});
+
+it('takes drafts that mark different translations as correct for different ones', () => {
+  const marked = (of: string): Drafts[string] => ({
+    ...draft(10),
+    translationRevisions: { de: { of } } as unknown as Drafts[string]['translationRevisions'],
+  });
+  expect(sameDraftContent(marked('a'), marked('a'))).toBe(true);
+  expect(sameDraftContent(marked('a'), marked('b'))).toBe(false);
+  expect(sameDraftContent(marked('a'), draft(10))).toBe(false);
 });

@@ -1,5 +1,7 @@
+import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { postArchivedProposal, type ArchivedProposal } from './archive';
+import { postArchivedProposal, sendArchivedProposals, type ArchivedProposal } from './archive';
+import { useSaveNotice } from '../../services/save/notice';
 import { useAuthStore } from '../../stores/auth';
 
 const request = vi.hoisted(() => vi.fn());
@@ -14,15 +16,17 @@ const row: ArchivedProposal = {
   changes: [{ old: 'Old.', new: 'New text.', decision: 'kept', note: 'Short.' }],
   note: 'Draft note.',
 };
+const rows = (count: number) =>
+  Array.from({ length: count }, (_, at) => ({ ...row, hash: at + 1 }));
 const originalAuth = useAuthStore.getState();
-
-const settle = async () => {
-  for (let index = 0; index < 4; index++) await Promise.resolve();
-};
+const stored = () => Response.json({ stored: true }, { status: 201 });
+const sentHashes = () =>
+  request.mock.calls.map(([, init]) => (JSON.parse(String(init.body)) as ArchivedProposal).hash);
 
 beforeEach(() => {
   request.mockReset();
-  request.mockResolvedValue(Response.json({ stored: true }, { status: 201 }));
+  request.mockImplementation(async () => stored());
+  useSaveNotice.getState().dismiss();
   useAuthStore.setState({
     ...originalAuth,
     user: {
@@ -34,33 +38,76 @@ beforeEach(() => {
     },
   });
 });
-afterEach(() => useAuthStore.setState(originalAuth));
+afterEach(async () => {
+  // Nothing is left for the next test.
+  request.mockImplementation(async () => stored());
+  await sendArchivedProposals();
+  await sendArchivedProposals();
+  useAuthStore.setState(originalAuth);
+});
 
 describe('proposal archive post', () => {
   it('posts the row once to /ai/proposals as JSON', async () => {
     postArchivedProposal(row);
-    await settle();
-    expect(request).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
     const [path, init] = request.mock.calls[0]!;
     expect(path).toBe('/ai/proposals');
     expect(init).toMatchObject({ method: 'POST', headers: { 'content-type': 'application/json' } });
     expect(JSON.parse(String(init.body))).toEqual(row);
+    await sendArchivedProposals();
+    await sendArchivedProposals();
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it('retries exactly once after a failure', async () => {
-    request
-      .mockResolvedValueOnce(new Response('busy', { status: 503 }))
-      .mockResolvedValueOnce(Response.json({ stored: true }, { status: 201 }));
-    postArchivedProposal(row);
-    await settle();
-    expect(request).toHaveBeenCalledTimes(2);
+  it('sends many rows a few at a time, each once', async () => {
+    let open = 0;
+    let most = 0;
+    request.mockImplementation(async () => {
+      most = Math.max(most, ++open);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      open--;
+      return stored();
+    });
+    rows(60).forEach(postArchivedProposal);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(60));
+    expect(most).toBe(3);
+    expect(sentHashes().sort((a, b) => a - b)).toEqual(rows(60).map(({ hash }) => hash));
   });
 
-  it('never rejects into the caller when both attempts fail', async () => {
-    request.mockRejectedValue(new TypeError('offline'));
-    expect(() => postArchivedProposal(row)).not.toThrow();
-    await settle();
-    expect(request).toHaveBeenCalledTimes(2);
+  it.each([
+    ['the daily limit', async () => Response.json({ error: 'too many' }, { status: 429 })],
+    ['a fault', async () => new Response('busy', { status: 503 })],
+    ['no connection', () => Promise.reject(new TypeError('offline'))],
+  ])('keeps every row after %s and sends it later', async (_what, answer) => {
+    request.mockImplementation(answer);
+    expect(() => rows(10).forEach(postArchivedProposal)).not.toThrow();
+    await vi.waitFor(() => expect(request).toHaveBeenCalled());
+    await sendArchivedProposals();
+    // It stops at once instead of asking for every row.
+    expect(request.mock.calls.length).toBeLessThanOrEqual(6);
+    request.mockReset();
+    request.mockImplementation(async () => stored());
+    await sendArchivedProposals();
+    await sendArchivedProposals();
+    expect(sentHashes().sort((a, b) => a - b)).toEqual(rows(10).map(({ hash }) => hash));
+    expect(useSaveNotice.getState().notice).toBeNull();
+  });
+
+  it('names a row that is refused for good, beside what Save said, and sends the others', async () => {
+    useSaveNotice.getState().show('Saved 3 tooltips.');
+    request.mockImplementation(async (_path, init) =>
+      JSON.parse(init.body).hash === 2
+        ? Response.json({ error: 'The draft is over 8 KB' }, { status: 413 })
+        : stored(),
+    );
+    rows(3).forEach(postArchivedProposal);
+    await vi.waitFor(() =>
+      expect(useSaveNotice.getState().notice).toBe(
+        'Saved 3 tooltips. The AI archive refused the record of 2 (The draft is over 8 KB). The saved text is not affected.',
+      ),
+    );
+    await sendArchivedProposals();
+    expect(request).toHaveBeenCalledTimes(3);
   });
 
   it('posts nothing for anyone but the owner', async () => {
@@ -69,7 +116,8 @@ describe('proposal archive post', () => {
       user: { id: 2, login: 'bob', role: 'maintainer', ai: 'own-key' },
     });
     postArchivedProposal(row);
-    await settle();
+    await sendArchivedProposals();
+    await new Promise((resolve) => setTimeout(resolve, 10));
     expect(request).not.toHaveBeenCalled();
   });
 });

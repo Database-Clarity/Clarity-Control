@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiUrl } from '../../services/api';
@@ -19,6 +18,7 @@ import { useDraftStore } from '../../stores/drafts';
 import { savedGlobalsAhead } from '../../stores/savedOverlay';
 import { workspaceShortcutsBlocked } from '../../ui/interaction';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
+import { LoadBoundary } from '../../ui/LoadBoundary';
 import { useAdvanceSetting } from '../compendium/advanceSetting';
 import { useRawDiff } from '../history/diffPreference';
 import { RawSwitch } from '../history/DiffView';
@@ -43,6 +43,7 @@ import {
   laneEntries,
   type LaneEntry,
 } from './lanes';
+import { More } from './More';
 import { neededGlobals, rowIdentity } from './globalsPending';
 import {
   classifyRows,
@@ -61,10 +62,12 @@ import {
   publishSidebar,
   type PendingTooltip,
 } from './model';
-import { loadPublished, publishedFor, publishedRows, usePublished } from './published';
+import { askFirst, loadPublished, publishedFor, publishedRows, usePublished } from './published';
 import { followRefusals, newerSavesText, showChanged, useNewerSaves } from './newerSave';
 import { PublishActivity } from './PublishActivity';
 import {
+  ChangesNeeded,
+  includeText,
   planReviewedPublish,
   inspectReviewedPublish,
   queuePublish,
@@ -74,8 +77,14 @@ import {
 } from './publishAction';
 import { usePublishState } from './publishDriver';
 import { publishDriver } from './publisher';
-import { completePairSelection, reviewEnhancedPairs, reviewPairCandidates } from './publishPairs';
+import {
+  completePairSelection,
+  neededTexts,
+  reviewEnhancedPairs,
+  reviewPairCandidates,
+} from './publishPairs';
 import { PushConfirm } from './PushConfirm';
+import { useSavedFromDrafts } from './savedFromDrafts';
 import { matchesFilter, queueView, stepRow, type RowKinds } from './queueModel';
 import { useReviewQueue } from './queueStore';
 import { ReviewDetail, RestoreLive } from './ReviewDetail';
@@ -91,53 +100,16 @@ import {
 import {
   BatchesHeader,
   BatchesMain,
-  SubviewSwitch,
-  canReadBatches,
-  preloadBatches,
+  DraftsHeader,
+  DraftsMain,
+  preloadSubviews,
   reviewSubview,
 } from './subview';
+import { SubviewSwitch } from './SubviewSwitch';
 import styles from './Review.module.scss';
 
 const count = new Intl.NumberFormat('en');
 const noEntries: PendingTooltip[] = [];
-
-/** The phone bar's "…" menu; it closes on Escape (focus back on "…"), a press outside, or use. */
-function More({ children }: { children: ReactNode }) {
-  const menu = useRef<HTMLDetailsElement>(null);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const close = (refocus: boolean) => {
-      if (!menu.current?.open) return;
-      menu.current.open = false;
-      if (refocus) menu.current.querySelector('summary')?.focus();
-    };
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      close(true);
-    };
-    const pointerdown = (event: PointerEvent) => {
-      if (!(event.target instanceof Node) || !menu.current?.contains(event.target)) close(false);
-    };
-    document.addEventListener('keydown', keydown);
-    document.addEventListener('pointerdown', pointerdown, true);
-    return () => {
-      document.removeEventListener('keydown', keydown);
-      document.removeEventListener('pointerdown', pointerdown, true);
-    };
-  }, [open]);
-  return (
-    <details
-      ref={menu}
-      className={styles.more}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary aria-label="More actions">…</summary>
-      <div className={styles.moreMenu}>{children}</div>
-    </details>
-  );
-}
 
 export function ReviewPage() {
   useLeftQueue();
@@ -156,14 +128,15 @@ export function ReviewPage() {
       selectionIntent.current = undefined;
   }, [searchParams, routeLocation.key]);
   const data = useDataStore((state) => state.data);
+  const copies = useDataStore((state) => state.copies);
   const reloading = useDataStore((state) => state.refreshing);
   const load = useDataStore((state) => state.load);
   const user = useAuthStore((state) => state.user);
-  // Saved | Batches (scheduled changes; build switch OFF or no batch role: always Saved).
+  // Saved | Drafts | Batches; a view that this account cannot open is Saved.
   const subview = reviewSubview(searchParams, user);
-  const batchesView = useRef(subview === 'batches');
-  batchesView.current = subview === 'batches';
-  useEffect(() => preloadBatches(user), [user]);
+  const otherView = useRef(subview !== 'saved');
+  otherView.current = subview !== 'saved';
+  useEffect(() => preloadSubviews(user), [user]);
   const drafts = useDraftStore((state) => Object.keys(state.drafts).length);
   const {
     pushing,
@@ -264,6 +237,15 @@ export function ReviewPage() {
     };
   }, []);
   const [error, setError] = useState<string>();
+  // A refused publish that needs other changes: what was chosen then, and what it still needs.
+  const [refused, setRefused] = useState<{
+    data: EditorData;
+    chosen: PendingTooltip[];
+    reason: ChangesNeeded;
+    standing: string;
+  }>();
+  // After its button: says which included rows the search or the filters hide.
+  const [tellHidden, setTellHidden] = useState(false);
   useEffect(() => {
     let active = true;
     if (!data || translator) return;
@@ -314,35 +296,27 @@ export function ReviewPage() {
   const classified = useKinds((state) => state.byHash);
   useEffect(() => {
     // A new snapshot (Refresh) also asks again for rows whose last request failed.
-    if (entries && liveAvailable) {
-      const wanted = publishedRows(entries);
-      void loadPublished(
-        [
-          ...wanted,
-          ...pairCandidates.filter(({ hash }) => !wanted.some((row) => row.hash === hash)),
-        ],
-        true,
-      );
-    }
+    if (entries && liveAvailable) void loadPublished(neededTexts(entries, pairCandidates), true);
   }, [entries, liveAvailable, pairCandidates, user]);
   const comparedEntries = compared?.entries;
   useEffect(() => {
     if (!comparedEntries) return;
     let active = true;
-    void settleFolds(comparedEntries, published).then((changed) => {
-      if (active && changed) setFolded((count) => count + 1);
+    // Reading ahead can settle the same list meanwhile, so what counts is the list shown here.
+    void settleFolds(comparedEntries, published).then(() => {
+      if (active && settledFolds(comparedEntries) !== entries) setFolded((count) => count + 1);
     });
     return () => {
       active = false;
     };
-  }, [comparedEntries, published]);
+  }, [comparedEntries, entries, published]);
   useEffect(() => {
     if (!entries || !data) return;
     classifyRows(
       rows.map((entry) => ({ entry, published: publishedOf(entry, published) })),
       data,
     );
-  }, [entries, rows, published, data]);
+  }, [entries, rows, published, data, copies]);
   const kinds = useRowKinds(rows);
   const view = useMemo(
     () => queueView(rows, query, kindFilter, collapsed, leftovers, kinds, translations),
@@ -364,11 +338,12 @@ export function ReviewPage() {
     // Without a connection nothing loads, so nothing gets checked.
     if (!version && !liveAvailable) return undefined;
     if (version && ['error', 'missing', 'changed'].includes(version.status)) return undefined;
-    // Checked without a result: the check failed.
+    // Checked without a result: the check failed, unless it still waits for the Compendium copy.
     const done = classified[rowKey(row)];
     return version?.status === 'ready' &&
       done?.published === version.tooltip &&
-      done.saved === row.tooltip
+      done.saved === row.tooltip &&
+      !done.awaitsCopy
       ? undefined
       : row;
   }, [routedHash, rows, query, published, liveAvailable, kindFilter, kinds, classified]);
@@ -376,6 +351,12 @@ export function ReviewPage() {
   // Without a route, open the first change; leftovers open only when named or picked.
   const index = routedIndex >= 0 ? routedIndex : !waiting && view.contentCount ? 0 : -1;
   const current = waiting ? waitingRow : index < 0 ? undefined : ordered[index];
+  const following = index < 0 ? undefined : ordered[stepRow(view, index, 1)];
+  useEffect(() => {
+    const open = [current, following].filter((row) => row !== undefined);
+    askFirst(publishedRows(open).map(({ hash }) => hash));
+    return () => askFirst([]);
+  }, [current, following]);
   const selectRow = useCallback(
     (key: RowKey | undefined) => {
       if (key === undefined) return;
@@ -406,7 +387,7 @@ export function ReviewPage() {
     if (entries) publishSidebar(entries);
   }, [entries]);
   useEffect(() => {
-    if (subview === 'batches' || !entries || selectionIntent.current || waitingRow) return;
+    if (subview !== 'saved' || !entries || selectionIntent.current || waitingRow) return;
     const params = new URLSearchParams(searchParams);
     if (!current) {
       if (!params.has('hash')) return;
@@ -445,6 +426,63 @@ export function ReviewPage() {
       ),
     [selected, versions, list, inFlight, pairs],
   );
+  const chosenHashes = useMemo(() => new Set(chosen.map(({ tooltip }) => tooltip.hash)), [chosen]);
+  /** Which of these rows are listed, and which of those are being published. */
+  const standingOf = (hashes: readonly number[]) => {
+    const listed = new Set(list.map(({ tooltip }) => tooltip.hash));
+    return hashes.map((hash) => (listed.has(hash) ? inFlight.has(hash) : 'gone')).join();
+  };
+  // It holds while all of those stay chosen and no row it names is published or starts to be. One
+  // that is included by hand leaves the message.
+  const asked =
+    refused?.data === data &&
+    refused?.chosen.every(({ tooltip }) => chosenHashes.has(tooltip.hash)) &&
+    refused.standing === standingOf(refused.reason.rows)
+      ? refused.reason
+      : undefined;
+  const needed = asked?.needed.filter(({ hash }) => !chosenHashes.has(hash)) ?? [];
+  const lacking = needed.length > 0 || !!asked?.held.length;
+  useEffect(() => {
+    // It never comes back by itself: only Publish asks again.
+    if (refused && !lacking) setRefused(undefined);
+  }, [refused, lacking]);
+  const hidden = useMemo(() => {
+    const none = { rows: noEntries, by: '' };
+    if (!tellHidden || !(query || kindFilter)) return none;
+    const missed = chosen.map((entry) => ({
+      entry,
+      search: !matchesFilter(entry, query, ''),
+      // A kind filter never lists folded rows.
+      filters: !!kindFilter && (isFolded(entry) || !matchesFilter(entry, '', kindFilter, kinds)),
+    }));
+    const by = (['search', 'filters'] as const).filter((why) => missed.some((row) => row[why]));
+    return {
+      rows: missed.filter(({ search, filters }) => search || filters).map(({ entry }) => entry),
+      by: by.join(' and '),
+    };
+  }, [tellHidden, chosen, query, kindFilter, kinds]);
+  useEffect(() => {
+    if (tellHidden && !hidden.rows.length) setTellHidden(false);
+  }, [tellHidden, hidden]);
+  // Its button goes away with a message: the next step is Publish.
+  const focusPublish = () =>
+    article.current?.querySelector<HTMLButtonElement>('[data-review-publish]')?.focus();
+  const includeNeeded = () => {
+    const hashes = needed.map(({ hash }) => hash);
+    useReviewQueue.getState().includeAll(hashes);
+    useReviewQueue.getState().reveal(hashes);
+    setTellHidden(true);
+    focusPublish();
+  };
+  const clearFilters = () =>
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params);
+        next.delete('lang');
+        return filterParams(next, list, kinds, '', '');
+      },
+      { replace: true },
+    );
   const previewSelection = useMemo(() => {
     if (!current || current.part || current.lane || !data?.bundle.globalsPending || !entries)
       return undefined;
@@ -557,6 +595,8 @@ export function ReviewPage() {
       return;
     if (!chosen.length) return;
     setError(undefined);
+    setRefused(undefined);
+    setTellHidden(false);
     if (translator) {
       const reason = unreadyComparison(chosen);
       if (reason) {
@@ -569,10 +609,12 @@ export function ReviewPage() {
     }
     try {
       const { picked, needed } = withNeededGlobals(chosen, entries, inFlight, data);
-      const inputs = publisher ? planReviewedPublish(picked, entries, data) : undefined;
+      const inputs = publisher ? planReviewedPublish(picked, entries, data, inFlight) : undefined;
       setConfirming({ entries: picked, data, account, inputs, needed });
     } catch (reason) {
-      setError(errorMessage(reason));
+      if (reason instanceof ChangesNeeded)
+        setRefused({ data, chosen, reason, standing: standingOf(reason.rows) });
+      else setError(errorMessage(reason));
     }
   }
   // A confirmation belongs to the saved snapshot and account that opened it.
@@ -708,8 +750,8 @@ export function ReviewPage() {
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || workspaceShortcutsBlocked(event)) return;
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || pushing) return;
-      // The Saved list's keys never act on it while Batches is shown.
-      if (batchesView.current) return;
+      // The Saved list's keys never act on it while another view is shown.
+      if (otherView.current) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       const control = !!target?.closest(
@@ -843,31 +885,78 @@ export function ReviewPage() {
   }, [current, list]);
   const refreshing = reloading || comparing;
   const unread = [...newerSaves].filter(([hash]) => !selected.has(hash)).map(([, name]) => name);
+  const savedFromDrafts = useSavedFromDrafts(subview === 'saved' ? list : noEntries).filter(
+    ({ tooltip, unpublishable, savedVersion }) =>
+      !unpublishable && savedVersion !== undefined && !inFlight.has(tooltip.hash),
+  );
+  // Half of a base/enhanced pair is included with the other half or not at all.
+  const waitingPairs = pairs.filter(({ base, enhanced }) => {
+    const waits = (hash: number) => list.some((row) => rowKey(row) === hash);
+    const saved = (hash: number) => savedFromDrafts.some(({ tooltip }) => tooltip.hash === hash);
+    return waits(base) !== waits(enhanced) && (saved(base) || saved(enhanced));
+  });
+  const fromDrafts = savedFromDrafts.filter(
+    ({ tooltip: { hash } }) =>
+      !waitingPairs.some(({ base, enhanced }) => hash === base || hash === enhanced),
+  );
+  const allIncluded = fromDrafts.every((row) => chosen.includes(row));
   const globalsAhead = useMemo(
     () => !!data?.bundle.globalsPending && savedGlobalsAhead(data).size > 0,
     [data],
   );
 
-  const switcher =
-    SubviewSwitch && canReadBatches(user) ? (
-      <Suspense fallback={null}>
-        <SubviewSwitch />
-      </Suspense>
-    ) : null;
+  const switcher = <SubviewSwitch />;
+  if (subview === 'drafts')
+    return (
+      <LoadBoundary what="drafts">
+        <article className={styles.page} data-subview="drafts">
+          <header className={styles.summary}>
+            <h1 className={styles.readyStatus}>Review changes: drafts</h1>
+            {switcher}
+            <Suspense
+              fallback={
+                // Keeps the line's place on a phone until the counts are there.
+                <span className={styles.summaryEnd}>
+                  <button type="button" disabled>
+                    Refresh
+                  </button>
+                </span>
+              }
+            >
+              <DraftsHeader phone={phone} />
+            </Suspense>
+          </header>
+          <Suspense fallback={<p className={styles.note}>Loading drafts…</p>}>
+            <DraftsMain phone={phone} />
+          </Suspense>
+        </article>
+      </LoadBoundary>
+    );
   if (subview === 'batches' && BatchesMain && BatchesHeader)
     return (
-      <article className={styles.page} data-subview="batches">
-        <header className={styles.summary}>
-          <h1 className={styles.readyStatus}>Review changes: batches</h1>
-          {switcher}
-          <Suspense fallback={null}>
-            <BatchesHeader />
+      <LoadBoundary what="batches">
+        <article className={styles.page} data-subview="batches">
+          <header className={styles.summary}>
+            <h1 className={styles.readyStatus}>Review changes: batches</h1>
+            {switcher}
+            <Suspense
+              fallback={
+                // Keeps the line's place on a phone until the counts are there.
+                <span className={styles.summaryEnd}>
+                  <button type="button" disabled>
+                    Refresh
+                  </button>
+                </span>
+              }
+            >
+              <BatchesHeader />
+            </Suspense>
+          </header>
+          <Suspense fallback={<p className={styles.note}>Loading batches…</p>}>
+            <BatchesMain phone={phone} />
           </Suspense>
-        </header>
-        <Suspense fallback={<p className={styles.note}>Loading batches…</p>}>
-          <BatchesMain phone={phone} />
-        </Suspense>
-      </article>
+        </article>
+      </LoadBoundary>
     );
 
   // A global's earlier text is restored from its own page's History.
@@ -942,9 +1031,70 @@ export function ReviewPage() {
         />
       )}
       {error && <p role="alert">{error}</p>}
+      {(lacking || hidden.rows.length > 0) && (
+        <p className={styles.needed}>
+          {lacking && (
+            <span role="alert">
+              {includeText(needed)}{' '}
+              {needed.length > 0 && (
+                <button
+                  type="button"
+                  className={styles.textButton}
+                  data-review-include-needed
+                  disabled={pushing || refreshing}
+                  onClick={includeNeeded}
+                >
+                  {needed.length === 1
+                    ? 'Include it'
+                    : `Include all ${count.format(needed.length)}`}
+                </button>
+              )}{' '}
+              {asked?.held.join(' ')}{' '}
+            </span>
+          )}
+          {hidden.rows.length > 0 && (
+            <span role="status">
+              {count.format(hidden.rows.length)} included{' '}
+              {hidden.rows.length === 1 ? 'change is' : 'changes are'} hidden by your {hidden.by}.{' '}
+              <button
+                type="button"
+                className={styles.textButton}
+                disabled={refreshing}
+                onClick={() => {
+                  useReviewQueue.getState().reveal(hidden.rows.map(({ tooltip }) => tooltip.hash));
+                  clearFilters();
+                  focusPublish();
+                }}
+              >
+                Clear filters
+              </button>
+            </span>
+          )}
+        </p>
+      )}
       {pushError && <p role="alert">{pushError}</p>}
       {notice && <p role="status">{notice}</p>}
       {unread.length > 0 && <p role="status">{newerSavesText(unread)}</p>}
+      {savedFromDrafts.length > 0 && mayPublish && (
+        <p role="note">
+          {count.format(savedFromDrafts.length)} saved from Drafts.{' '}
+          <button
+            type="button"
+            className={styles.textButton}
+            disabled={pushing || refreshing || allIncluded}
+            onClick={() => {
+              const hashes = fromDrafts.map(({ tooltip }) => tooltip.hash);
+              useReviewQueue.getState().includeAll(hashes);
+              useReviewQueue.getState().reveal(hashes);
+              setTellHidden(true);
+              focusPublish();
+            }}
+          >
+            {allIncluded ? 'All included' : `Include all ${count.format(fromDrafts.length)}`}
+          </button>
+          {waitingPairs.map((pair) => ` ${enhancedPairPublishMessage(pair)}`)}
+        </p>
+      )}
       {globalsAhead && (
         <p role="status">A global you saved is not in this list yet. Refresh to check again.</p>
       )}
@@ -980,16 +1130,7 @@ export function ReviewPage() {
             type="button"
             className={styles.textButton}
             data-perf-navigation="true"
-            onClick={() =>
-              setSearchParams(
-                (params) => {
-                  const next = new URLSearchParams(params);
-                  next.delete('lang');
-                  return filterParams(next, list, kinds, '', '');
-                },
-                { replace: true },
-              )
-            }
+            onClick={clearFilters}
           >
             Clear filters
           </button>

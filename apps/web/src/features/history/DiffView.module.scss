@@ -1,32 +1,11 @@
 @use '../../ui/controls';
+@use '../../ui/diff/marks';
 @use '../../ui/diff/wrappedInsertion';
 
 // The one diff (R1128 diff design). Marks: removed text keeps a readable red ink on a faint red
 // wash with a dotted underline; added text keeps its colour on a faint green wash with a thin
 // underline. Pairs: the old line (red edge and tint) and the new line (green) side by side when the
 // diff is at least 34rem wide, old directly above new when narrower. Never a strikethrough.
-@mixin del-mark {
-  color: var(--del-ink);
-  background: var(--del-wash);
-  text-decoration: underline dotted var(--del-line);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-  border-radius: 2px;
-  padding: 0 1px;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-}
-@mixin ins-mark {
-  color: inherit;
-  background: var(--ins-wash);
-  text-decoration: underline solid var(--ins-line);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-  border-radius: 2px;
-  padding: 0 1px;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-}
 
 .view {
   container-type: inline-size;
@@ -51,11 +30,11 @@
   line-height: 1.4;
 }
 .oldLabel {
-  @include del-mark;
+  @include marks.del-mark;
   padding: 0 0.25rem;
 }
 .newLabel {
-  @include ins-mark;
+  @include marks.ins-mark;
   color: var(--text);
   padding: 0 0.25rem;
 }
@@ -88,10 +67,10 @@
   min-width: 0;
   border-radius: 3px;
   del {
-    @include del-mark;
+    @include marks.del-mark;
   }
   ins {
-    @include ins-mark;
+    @include marks.ins-mark;
 
     &[data-continues-before],
     &[data-continues-after],

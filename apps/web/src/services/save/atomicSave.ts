@@ -3,6 +3,7 @@ import { tooltipSchema, type Tooltip } from '@clarity/core';
 import { readSaveResult, throwRefusal, type Change, type SaveResult } from '../api';
 import { apiRequest, failure, UnauthorizedError } from '../apiAuth';
 import { assertNoGlobalAggregates } from '../globalsFlag';
+import { postSave } from './notedSave';
 
 const planSchema = z.object({ proof: z.string(), payload: z.string() });
 const filesSchema = z.object({ files: z.array(z.object({ raw: z.string() })) });
@@ -14,6 +15,7 @@ export async function atomicSave(
   noTranslationImpact: boolean,
   beforeWrite: () => void,
   beforeLand: (tooltips: Tooltip[]) => Promise<void>,
+  onSafe: (safe: boolean) => void,
 ): Promise<SaveResult> {
   const hashes = parts.flatMap((changes) => changes.map(({ hash }) => hash));
   assertNoGlobalAggregates(hashes);
@@ -22,18 +24,18 @@ export async function atomicSave(
     .replaceAll('+', '-')
     .replaceAll('/', '_')
     .replace(/=+$/, '');
-  const post = (phase: 'plan' | 'land', input: object) =>
-    apiRequest(`/save?phase=${phase}`, {
+  const postPlan = (input: object) =>
+    apiRequest('/save?phase=plan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phase, ...input }),
+      body: JSON.stringify({ phase: 'plan', ...input }),
     });
   for (let i = 0; i < 3; i++) {
     const attempt = crypto.randomUUID();
     beforeWrite();
     const plans = await Promise.all(
       parts.map(async (changes) => {
-        const response = await post('plan', {
+        const response = await postPlan({
           changes,
           message,
           noTranslationImpact,
@@ -72,7 +74,9 @@ export async function atomicSave(
     beforeWrite();
     await beforeLand(tooltips);
     beforeWrite();
-    const result = await readSaveResult(await post('land', { parts: plans }));
+    const land = JSON.stringify({ phase: 'land', parts: plans });
+    // Only this last request writes anything, so only now the page may close.
+    const result = await readSaveResult(await postSave('/save?phase=land', land, hashes, onSafe));
     if (result.kind !== 'retry' || result.error !== 'Save inputs moved; prepare the save again')
       return result;
   }

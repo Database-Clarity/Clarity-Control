@@ -1,6 +1,7 @@
 import {
   buildLegacy,
   deployedLegacyPresets,
+  legacyPresets,
   type LegacyInput,
   type LegacyPreset,
 } from '../../packages/export/src/legacy.js';
@@ -42,6 +43,7 @@ import {
   missingEnhancedOriginEngineCapability,
   usesEnhancedOriginVariant,
   publishHoldsRelease,
+  usesElementTags,
   type PublishImpact,
   type PublishImpactDisposition,
   parsePublishRequestPayload,
@@ -131,7 +133,7 @@ import {
 } from '@clarity/core/schedule';
 import { stampUploads } from '../../apps/worker/src/stamp.js';
 import { splitCompendiumCopies } from './compendiumCopies.js';
-import { bundleGlobalUsages } from '../../apps/web/src/features/globals/usages.js';
+import { usageCensus } from './usageCensus.js';
 import { reportItemFiles } from '../../apps/web/src/features/reports/reportItems.js';
 import {
   globalUsagesFile,
@@ -178,6 +180,7 @@ import {
   proveRewrittenEnhancedPairOutputs,
   projectedAssociations,
   requireDormantAssociationsEngine,
+  requireElementTagsEngine,
   requireEnhancedEngine,
   sameAssociations,
   setProjectedAssociations,
@@ -375,10 +378,17 @@ export class ConsumerOutputRejected extends Error {
 }
 /** Only conversion of the merged proposal can attribute an output fault to that proposal. */
 export class ProposalOutputRejected extends ConsumerOutputRejected {}
-class MissingEnhancedOriginEngine extends ConsumerOutputRejected {}
+class MissingEngine extends ConsumerOutputRejected {}
 class ImpactCheckpointFailure extends Error {}
+/** When this run's comparison started, and the consumers compared since its last checkpoint. */
+interface UnsavedImpact {
+  started: number;
+  consumers: { base: string; result: ConsumerImpact }[];
+}
 const impactPageCheckpointSize = 32;
 const impactComparisonChunkSize = 512;
+/** A comparison shorter than this stores no progress: each save costs a push. */
+const impactFirstCheckpointMs = 10_000;
 const impactWorkPrefix = (opId: string) => `publish/impact-work/${publishMonth(opId)}/${opId}/`;
 class EnhancedPairRefusal extends ConsumerOutputRejected {
   constructor(readonly pair: NonNullable<ReturnType<typeof splitEnhancedPair>>) {
@@ -1602,13 +1612,14 @@ export class Publisher {
       const scope = sha256(
         stableStringify([r.requestBlob, this.impactScope(payload, r, bytes, [])]),
       );
+      const unsaved: UnsavedImpact = { started: this.options.now(), consumers: [] };
       for (const row of comparePublishImpact(
         engine.buildLegacy,
         before,
         after,
         new Set(r.entries.map(({ hash }) => hash)),
         (preset, compare, previouslyCompared) =>
-          this.impactConsumer(r, checkpoints, scope, preset, compare, previouslyCompared),
+          this.impactConsumer(r, checkpoints, scope, unsaved, preset, compare, previouslyCompared),
       ))
         rows.push(row);
     }
@@ -1637,6 +1648,7 @@ export class Publisher {
     r: Receipt,
     checkpoints: Tree,
     scope: string,
+    unsaved: UnsavedImpact,
     preset: LegacyPreset,
     compare: () => ConsumerImpact,
     previouslyCompared: number,
@@ -1669,18 +1681,27 @@ export class Publisher {
     }
 
     const result = compare();
+    unsaved.consumers.push({ base: prefix, result });
+    const due = this.options.now() - unsaved.started >= impactFirstCheckpointMs;
+    if (!due && preset !== legacyPresets.at(-1)) return result;
     try {
       this.writeImpactCheckpoint(r.opId, r.requestBlob, (tree, path) => {
+        // A short comparison ends with the request check alone.
+        if (!due) return;
         const next = { ...tree };
-        const blobs: string[] = [];
-        for (let start = 0; start < result.rows.length; start += impactComparisonChunkSize) {
-          const blob = this.git.writeBlob(
-            json(result.rows.slice(start, start + impactComparisonChunkSize)),
+        for (const { base, result: consumer } of unsaved.consumers) {
+          const blobs: string[] = [];
+          for (let start = 0; start < consumer.rows.length; start += impactComparisonChunkSize) {
+            const blob = this.git.writeBlob(
+              json(consumer.rows.slice(start, start + impactComparisonChunkSize)),
+            );
+            next[base + '-' + blobs.length + '.json'] = blob;
+            blobs.push(blob);
+          }
+          next[base + '.json'] = this.git.writeBlob(
+            json({ scope, compared: consumer.compared, blobs }),
           );
-          next[prefix + '-' + blobs.length + '.json'] = blob;
-          blobs.push(blob);
         }
-        next[manifest] = this.git.writeBlob(json({ scope, compared: result.compared, blobs }));
         next[path] = this.git.writeBlob(
           json({
             scope,
@@ -1698,6 +1719,7 @@ export class Publisher {
         cause,
       });
     }
+    unsaved.consumers = [];
     return result;
   }
 
@@ -1888,6 +1910,12 @@ export class Publisher {
     )
       requireEnhancedEngine(this.git, tree);
     if (usesEnhancedOriginVariant(perks)) this.requireEnhancedOriginEngine(tree);
+    if (usesElementTags(perks))
+      try {
+        requireElementTagsEngine(this.git, tree);
+      } catch (error) {
+        throw new MissingEngine(error instanceof Error ? error.message : String(error));
+      }
     if (
       bytes.includes('{{') &&
       Object.values(perks as LegacyInput['perks']).some(
@@ -1925,10 +1953,10 @@ export class Publisher {
         candidate?.commit === parent && candidate.pin === pin ? candidate.after : undefined;
       const after = new Map<LegacyPreset, Set<string>>();
       for (const preset of presets) {
-        const emptyRows = (input: unknown) => {
+        const emptyRows = (input: unknown, identical?: string[]) => {
           try {
             const rows = JSON.parse(
-              new TextDecoder().decode(buildLegacy(input as LegacyInput, preset)),
+              new TextDecoder().decode(buildLegacy(input as LegacyInput, preset, { identical })),
             ) as Record<string, { descriptions?: Record<string, unknown>; aliasOf?: number }>;
             return new Set(
               Object.entries(rows).flatMap(([hash, row]) =>
@@ -1941,13 +1969,28 @@ export class Publisher {
             throw new ConsumerOutputRejected(`${preset} conversion failed: ${String(error)}`);
           }
         };
-        const beforeEmpty = before?.get(preset) ?? emptyRows(live);
         let afterEmpty: Set<string>;
         try {
           afterEmpty = emptyRows(merged);
         } catch (error) {
+          // The live file may already have this error: then no proposal caused it.
+          if (!before?.has(preset)) emptyRows(live);
           throw new ProposalOutputRejected(error instanceof Error ? error.message : String(error));
         }
+        // Of the old file, only the rows that are empty now matter, and what a pointer shows.
+        const rows = (live as LegacyInput).perks;
+        const needed = new Set(
+          [...afterEmpty].flatMap((hash) => [
+            hash,
+            String((rows[hash] as { aliasOf?: number })?.aliasOf),
+          ]),
+        );
+        const beforeEmpty =
+          before?.get(preset) ??
+          emptyRows(
+            live,
+            Object.keys(rows).filter((hash) => !needed.has(hash)),
+          );
         for (const hash of afterEmpty) {
           if (!beforeEmpty.has(hash))
             throw new TextlessConsumerOutput(
@@ -2002,7 +2045,7 @@ export class Publisher {
         tree[exportEnginePinPath],
       )
     )
-      throw new MissingEnhancedOriginEngine(missingEnhancedOriginEngineCapability);
+      throw new MissingEngine(missingEnhancedOriginEngineCapability);
   }
 
   private verifyEnhancedOriginCandidate(receipt: Receipt, candidate: string) {
@@ -2079,6 +2122,56 @@ export class Publisher {
       }
       return peerWrites.has(path) && peerWrites.get(path) === (tree[path] ?? null);
     };
+    // The Worker takes back the waiting request of a scheduled batch in two ways only:
+    // 1. Unschedule, Cancel, and a new time (apps/worker/src/schedule/lifecycle.ts and admission.ts)
+    //    record it as cancelled in the same commit.
+    // 2. A save into the batch (admission.ts) writes no log. It keeps the operation, and moves the
+    //    signed request unchanged into the batch's folder.
+    // A missing or unreadable file fits neither: it refuses this publish. Only this check is that
+    // lenient: invalid JSON in a batch file still fails the run in the steps that read every batch.
+    const withdrawnBatch = (path: string) => {
+      const id = /^publish\/requests\/([^/]+)\.json$/.exec(path)?.[1];
+      if (!id || id === opId || tree[path] || !publishOpIdSchema.safeParse(id).success)
+        return false;
+      const parsed = (text: string | undefined): unknown => {
+        try {
+          return JSON.parse(text ?? '');
+        } catch {
+          return undefined;
+        }
+      };
+      const file = (from: Tree, name: string) =>
+        parsed(from[name] ? this.git.blob(from[name]) : undefined);
+      const request = file(reviewed, path) as { payload?: string } | undefined;
+      const intent = batchPublishPayloadSchema.safeParse(parsed(request?.payload)).data;
+      if (intent?.opId !== id) return false;
+      const same = (value: unknown) =>
+        value !== undefined && stableStringify(value) === stableStringify(request);
+      const { log } = paths(id);
+      if (reviewed[log]) return false;
+      if (tree[log]) {
+        const record = file(tree, log) as
+          | {
+              request?: unknown;
+              candidateCommit?: string | null;
+              liveCommit?: string | null;
+              result?: { status?: string };
+            }
+          | undefined;
+        return (
+          record?.result?.status === 'cancelled' &&
+          !record.candidateCommit &&
+          !record.liveCommit &&
+          same(record.request)
+        );
+      }
+      const kept = batchSchema.safeParse(file(tree, schedulePaths.batch(intent.batchId))).data;
+      return (
+        kept?.opId === id &&
+        ['preparing', 'needs_attention'].includes(kept.status) &&
+        same(file(tree, scheduleIntentPaths.publication(intent.batchId)))
+      );
+    };
     let rebuild = false;
     const acceptChange = (path: string) => {
       if (
@@ -2125,7 +2218,7 @@ export class Publisher {
         rebuild = true;
         return true;
       }
-      if (scopedRecord(path)) {
+      if (scopedRecord(path) || withdrawnBatch(path)) {
         rebuild = true;
         return true;
       }
@@ -2903,7 +2996,9 @@ export class Publisher {
             if (advance === 'blocked' && signed.kind === 'batch')
               throw new RefRace('Claimed batch source no longer matches its publication fence');
             if (advance === 'blocked')
-              throw new ConsumerOutputRejected('Global receipt identity mismatch');
+              throw new ConsumerOutputRejected(
+                'Something else changed while this publish was being built. Nothing went live. Publish again.',
+              );
             if (advance === 'rebuild' || liveMoved)
               throw new SourceAdvanced(
                 atomicLive.candidate,
@@ -3623,7 +3718,7 @@ export class Publisher {
                 if (
                   error instanceof RefRace ||
                   error instanceof SourceAdvanced ||
-                  error instanceof MissingEnhancedOriginEngine ||
+                  error instanceof MissingEngine ||
                   error instanceof ImpactCheckpointFailure
                 )
                   throw error;
@@ -3856,9 +3951,9 @@ export class Publisher {
         proposalRejected: true,
       };
     }
-    // Fail closed: exportLegacy lowers element-tagged text to today's `<solar/>Scorch`, and
-    // `#{d}` and `<enhanced/>` to `#d` and `#e`. An export that still holds a tagged span, a
-    // preview marker, `#{`, or `<enhanced/>` would make apps drop text or print the markup.
+    // Fail closed: exportLegacy keeps an element tag only when the export engine lowers it to
+    // today's `<solar/>Scorch`, and lowers `#{d}`. An export that holds a tag the engine cannot
+    // lower, a preview marker, or `#{` would make apps drop text or print the markup.
     const unlowered = unloweredEntry(exported);
     if (unlowered !== undefined)
       return {
@@ -4796,9 +4891,10 @@ export class Publisher {
               itemsHash: createHash('sha256').update(items).digest('hex'),
               aliasesHash: createHash('sha256').update(importAliases).digest('hex'),
             },
-            usages: bundleGlobalUsages(
+            usages: usageCensus(
               { bundle, aliases, items: aliasFacts.items },
               catalog.entries,
+              Object.entries(t).filter(([path]) => path.startsWith('tooltips/')),
             ),
           }),
         );

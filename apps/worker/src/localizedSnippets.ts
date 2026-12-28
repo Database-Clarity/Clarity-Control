@@ -17,7 +17,8 @@ import {
 } from '../../../packages/core/src/customSnippets.js';
 import { RefRace, type GitHub } from './github.js';
 import { body, HttpError, json } from './http.js';
-import { managedLanguages, permissions, requireAccess } from './permissions.js';
+import { currentPermissions } from './access.js';
+import { managedLanguages, requireAccess } from './permissions.js';
 import type { Identity } from './types.js';
 
 export async function localizedSnippetsRoute(
@@ -37,23 +38,18 @@ export async function localizedSnippetsRoute(
     request.method === 'GET' && new URL(request.url).searchParams.get('view') === 'translations';
   let change: SnippetTranslationChange | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const head = await github.head();
-    const access = requireAccess(await permissions(github, head), user, [
-      'maintainer',
-      'editor',
-      'trial',
-      'translator',
-    ]);
+    const {
+      head,
+      config,
+      files: [file, teamFile],
+    } = await currentPermissions(github, [path, ...(management ? [] : [snippetsPath])]);
+    const access = requireAccess(config, user, ['maintainer', 'editor', 'trial', 'translator']);
     const canManage = access.role === 'maintainer' || managedLanguages(access).includes(lang);
     if ((write || management) && !canManage)
       throw new HttpError(
         403,
         'Only this language’s translation managers and maintainers may edit its snippets',
       );
-    const [file, teamFile] = await Promise.all([
-      github.file(path, head, write),
-      management ? Promise.resolve(null) : github.file(snippetsPath, head, write),
-    ]);
     const stored = snippetTranslationsSchema.safeParse(file?.value ?? {});
     const team = teamSnippetsSchema.safeParse(teamFile?.value ?? emptyTeamSnippets());
     if (!stored.success || !team.success) throw new HttpError(502, 'Invalid stored snippets');

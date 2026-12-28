@@ -6,7 +6,6 @@ import { loadManifestFacts } from '../compendium/manifestFacts';
 import triage from '../compendium/owner-triage.json';
 
 const facts = loadManifestFacts();
-export const archiveManifestVersion = facts.source.manifestVersion;
 export function archiveIdentity(tooltip: Tooltip, data: EditorData) {
   const member = triage.members.find((entry) => entry.hash === tooltip.hash);
   return (
@@ -20,7 +19,7 @@ export function archiveIdentity(tooltip: Tooltip, data: EditorData) {
         data.items[tooltip.hash]?.categoryId ??
         member?.categoryId.replace(/^catalog:/, '') ??
         'unknown',
-      manifestVersion: archiveManifestVersion,
+      manifestVersion: facts.source.manifestVersion,
     }
   );
 }

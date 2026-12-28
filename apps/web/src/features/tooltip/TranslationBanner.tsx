@@ -78,7 +78,7 @@ export function TranslationBannerView({
       data-action={Boolean(onConfirm || onUndo || gaps) || undefined}
       data-lines={Boolean(update?.gaps) || undefined}
     >
-      <p role="status" className={styles.message} title={full}>
+      <p role="status" className={styles.message} title={full} data-entry-text>
         <span className={styles.full}>{full}</span>
         <span className={styles.short}>{short}</span>
         <span className={styles.narrow}>

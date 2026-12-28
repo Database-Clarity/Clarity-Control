@@ -1,0 +1,179 @@
+/**
+ * Review's Drafts view: which agent-written drafts wait, in which group each one is, and what this
+ * browser holds of it already. The group comes from the texts and the note, never from a label.
+ */
+import { showcaseTooltipHash, type Tooltip } from '@clarity/core';
+import {
+  inSlices,
+  isDraftUpdate,
+  type EditorDraft,
+  type EditorDraftUpdate,
+} from '../../../services/editorDrafts';
+import { sameContent } from '../../../services/sameContent';
+import { combinedDraftBase } from '../../../services/save/openReview';
+import type { Drafts } from '../../../services/draftStorage';
+import type { EditorData } from '../../../stores/data';
+import { draftReferenceAdds } from '../../associations/associations';
+import { editorName, itemFor } from '../../navigation/catalog';
+import { tooltipFor } from '../../navigation/catalogItem';
+import { draftGroups, savedItems, worklistAvailable } from '../../queue/savedSources';
+import { draftSize } from './size';
+
+/** In list order. */
+export const draftGroupIds = ['numbers', 'small', 'large', 'call', 'new'] as const;
+export type DraftGroupId = (typeof draftGroupIds)[number];
+export const groupLabels: Record<DraftGroupId, string> = {
+  numbers: 'Numbers only',
+  small: 'Small edits',
+  large: 'Larger edits',
+  call: 'Needs your call',
+  new: 'New texts',
+};
+/** Rows that show their whole change in the list. */
+export const isTrivial = (group: DraftGroupId) => group === 'numbers' || group === 'small';
+
+export interface DraftRow {
+  hash: number;
+  name: string;
+  category: { id: string; label: string };
+  /** Its page in the editor. */
+  path: string;
+  draft: EditorDraft;
+  group: DraftGroupId;
+}
+
+/** What deciding a row, and undoing that, needs of it. */
+export type DecidedDraft = Pick<DraftRow, 'hash' | 'name' | 'draft'>;
+
+const groups = new WeakMap<EditorDraft, DraftGroupId>();
+function groupOf(draft: EditorDraft): DraftGroupId {
+  let group = groups.get(draft);
+  if (!group) {
+    group = !isDraftUpdate(draft)
+      ? 'new'
+      : // The writer asks the owner to decide something.
+        /\bowner:/i.test(draft.mismatchNote)
+        ? 'call'
+        : draftSize(draft.basedOn, draft.english);
+    groups.set(draft, group);
+  }
+  return group;
+}
+/** Compares every draft's texts ahead, in slices: the rows are then ready at once. */
+export const prepareGroups = (drafts: Iterable<EditorDraft>) => inSlices(drafts, groupOf);
+
+const savedEnglish = (hash: number, data: EditorData) =>
+  data.bundle.tooltips[hash]?.text.en?.text ?? '';
+
+/** A draft counts for the saved text it was written for only, and an empty tooltip has none. */
+const fits = (draft: EditorDraft, saved: string) =>
+  isDraftUpdate(draft) ? draft.basedOn === saved : !/\S/.test(saved);
+
+/** The saved text is still the one this draft was written for. */
+export const fitsSaved = (draft: EditorDraft, data: EditorData) =>
+  fits(draft, savedEnglish(draft.hash, data));
+
+/** Every draft that can be decided now: by group, and in a group by category in finder order. */
+export function waitingDrafts(
+  data: EditorData,
+  drafts: ReadonlyMap<number, EditorDraft>,
+  rejected: Readonly<Record<string, string>>,
+): DraftRow[] {
+  const waiting = [...drafts.values()].filter(
+    (draft) =>
+      draft.hash > 3 &&
+      draft.hash !== showcaseTooltipHash &&
+      rejected[draft.hash] !== draft.createdAt &&
+      fitsSaved(draft, data) &&
+      worklistAvailable(draft.hash, data) &&
+      combinedDraftBase(draft.hash, data) === undefined,
+  );
+  const items = savedItems(
+    waiting.map(({ hash }) => ({ hash, name: editorName(itemFor(hash, data)!) })),
+    data,
+  );
+  const rows = draftGroups(items, data).flatMap(({ id, label, items }) =>
+    items.map(({ hash, name, path }): DraftRow => {
+      const draft = drafts.get(hash)!;
+      return {
+        hash,
+        name,
+        path: path!,
+        category: { id, label },
+        draft,
+        group: groupOf(draft),
+      };
+    }),
+  );
+  return draftGroupIds.flatMap((group) => rows.filter((row) => row.group === group));
+}
+
+export interface DraftFilter {
+  query: string;
+  group: string;
+  category: string;
+}
+export function matchesDraft(row: DraftRow, { query, group, category }: DraftFilter): boolean {
+  if ((group && row.group !== group) || (category && row.category.id !== category)) return false;
+  const words = query.trim().toLowerCase();
+  if (!words) return true;
+  const note = isDraftUpdate(row.draft) ? row.draft.mismatchNote : '';
+  return `${row.name} ${row.category.label} ${row.hash} ${note}`.toLowerCase().includes(words);
+}
+
+/** The associations accepting a draft adds, as loading it in the editor does. */
+export const addedReferences = (draft: EditorDraft, base: Tooltip, data: EditorData) =>
+  draft.references?.length
+    ? draftReferenceAdds(data, draft.hash, base.associated, draft.references)
+    : [];
+
+/** The tooltip as accepting the draft leaves it, for the comparison beside the list. */
+export function withDraft(
+  draft: EditorDraft,
+  data: EditorData,
+): { before: Tooltip; after: Tooltip } {
+  const before = tooltipFor(draft.hash, data);
+  return {
+    before,
+    after: {
+      ...before,
+      associated: [...before.associated, ...addedReferences(draft, before, data)],
+    },
+  };
+}
+
+/** `accepted`: this browser's unsaved edit is this draft and nothing else. `own`: any other edit. */
+export type DraftState = 'waiting' | 'accepted' | 'own';
+const states = new WeakMap<
+  Drafts[string],
+  { draft: EditorDraft; data: EditorData; own: boolean }
+>();
+export function draftState(
+  row: DecidedDraft,
+  local: Drafts[string] | undefined,
+  data: EditorData,
+): DraftState {
+  if (!local) return 'waiting';
+  let known = states.get(local);
+  if (known?.draft !== row.draft || known.data !== data) {
+    const { base, next } = local;
+    known = {
+      draft: row.draft,
+      data,
+      own: !(
+        next.text.en?.text === row.draft.english &&
+        fits(row.draft, base.text.en?.text ?? '') &&
+        !local.translationRevisions &&
+        sameContent(next, {
+          ...base,
+          associated: [...base.associated, ...addedReferences(row.draft, base, data)],
+          text: { ...base.text, en: next.text.en },
+        })
+      ),
+    };
+    states.set(local, known);
+  }
+  return known.own ? 'own' : 'accepted';
+}
+
+export { isDraftUpdate, type EditorDraftUpdate };

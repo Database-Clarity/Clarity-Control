@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { parseMarkup, type Lang, type MarkupGlobals } from '@clarity/core';
 import { Popover } from '../../ui/Popover';
+import { When } from '../../ui/When';
 import { TooltipPreview } from '../preview';
 import { compareRenders } from '../preview/compare';
-import { CompareLines } from '../preview/PreviewColumn';
+import { CompareLines } from '../preview/CompareLines';
 import { SourceRef } from '../compendium/SourceRef';
 import { sourceHref } from '../compendium/sourceLocation';
 import { useCompendiumStore } from '../compendium/store';
@@ -14,6 +15,7 @@ import {
   useSandboxPerkText,
 } from '../manifest/manifestText';
 import { itemFor } from '../navigation/catalog';
+import { useSteppingActivity } from '../navigation/steppingActivity';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
@@ -21,6 +23,7 @@ import {
   editorDraft,
   editorDraftIndex,
   isDraftUpdate,
+  knownDraft,
   knownDraftIndex,
   knownDraftUpdates,
   manifestSourceChanged,
@@ -199,8 +202,9 @@ export type DraftOffer =
 
 /**
  * Asks for the session's index once, then, only while `settled` (not stepping), for the draft of a
- * tooltip that stays open. `draft` is undefined until it arrives and null when it failed or was
- * written for another text than `saved`. An update holds a hidden slot until that is known.
+ * tooltip that stays open; one that arrived before shows at once. `draft` is undefined until it
+ * arrives and null when it failed or was written for another text than `saved`. An update holds a
+ * hidden slot until that is known.
  */
 export function useEditorDraft(
   hash: number,
@@ -219,7 +223,8 @@ export function useEditorDraft(
     knew = knownDraftIndex() !== undefined;
     setOpened({ hash, knew });
   }
-  const fetching = enabled && settled;
+  const arrived = knownDraft(hash);
+  const fetching = enabled && settled && !arrived;
   useEffect(() => {
     if (!fetching) return;
     let live = true;
@@ -240,7 +245,7 @@ export function useEditorDraft(
       clearTimeout(timer);
     };
   }, [hash, fetching, written]);
-  const draft = found?.hash === hash ? found.draft : undefined;
+  const draft = arrived ?? (found?.hash === hash ? found.draft : undefined);
   const phone = useMedia(phoneQuery);
   const loaded = useDraftStore(
     (state) => !!draft && state.drafts[hash]?.next.text.en?.text === draft.english,
@@ -264,7 +269,7 @@ export function WithEditorDraft({
   hash,
   enabled,
   place,
-  settled,
+  steps,
   saved,
   children,
 }: {
@@ -275,10 +280,11 @@ export function WithEditorDraft({
   place: boolean;
   /** Its saved English. */
   saved: string;
-  /** Not stepping: only then is the draft itself requested. */
-  settled: boolean;
+  /** The page steps through entries: the draft itself is requested once that rests. */
+  steps: boolean;
   children(offer: DraftOffer): ReactNode;
 }) {
+  const settled = useSteppingActivity((state) => !steps || !state.documentStepping);
   return children(useEditorDraft(hash, enabled, settled, saved, place));
 }
 
@@ -308,8 +314,12 @@ export function DraftSlot({ hash }: { hash: number }) {
  * previewed in a popover with its source; Load puts it in the editor as an ordinary unsaved edit
  * (undo, Discard, and Save work as for typed text; nothing is saved here). A draft for a tooltip
  * with text loads as changes to keep or reject, whose own header control then takes over.
+ *
+ * The button stays from entry to entry, so a step leaves the keyboard focus on it; its popover
+ * belongs to the entry it was opened for.
  */
 export function DraftLoader({
+  hash,
   draft,
   name,
   categoryLabel,
@@ -317,6 +327,7 @@ export function DraftLoader({
   enhancedGlobals,
   onLoad,
 }: {
+  hash: number;
   /** Undefined while it loads. */
   draft: EditorDraft | undefined;
   name: string;
@@ -327,12 +338,16 @@ export function DraftLoader({
   /** False when the editor could not take the draft. */
   onLoad(draft: EditorDraft): boolean;
 }) {
-  if (useAiHunks((state) => (draft ? (state.counts[draft.hash] ?? 0) : 0)))
-    return <DraftSlot hash={draft!.hash} />;
+  const undecided = useAiHunks((state) => (draft ? (state.counts[draft.hash] ?? 0) : 0));
+  const [openFor, setOpenFor] = useState<number | null>(null);
+  if (openFor !== null && (openFor !== hash || undecided)) setOpenFor(null);
+  if (undecided) return <DraftSlot hash={draft!.hash} />;
   return (
     <Popover
       label="Draft for this tooltip"
-      className={pageStyles.ghost}
+      open={openFor === hash}
+      onOpenChange={(open) => setOpenFor(open ? hash : null)}
+      className={`${pageStyles.ghost} ${pageStyles.entryControl}`}
       trigger="Load draft…"
       triggerTitle={`Preview the draft written from this tooltip's ${
         draft && manifestSourced(draft) ? 'in-game description' : 'Compendium entry'
@@ -415,7 +430,7 @@ function DraftSummary({
       <div className={styles.side}>
         <div className={styles.source}>
           {manifest ? (
-            <span className={styles.from}>Written from the in-game description</span>
+            <span className={styles.from}>From the in-game description</span>
           ) : (
             <>
               <span className={styles.from}>From</span>
@@ -430,6 +445,9 @@ function DraftSummary({
               />
             </>
           )}
+          <span className={styles.from}>
+            Written <When value={draft.createdAt} nowrap />
+          </span>
         </div>
         {update && (
           <section aria-label="Why the text changed">
@@ -439,7 +457,8 @@ function DraftSummary({
         )}
         {changed && (
           <p className={styles.changed} role="status">
-            Source changed since this draft
+            {manifest ? 'The in-game description' : 'The Compendium cell'} changed after this draft
+            was written.
           </p>
         )}
         <button type="button" className={styles.load} onClick={() => setFailed(!onLoad())}>

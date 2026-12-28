@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
+import type { User } from '../../../services/api';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -32,6 +33,13 @@ const globalsFile = { text: { en: { text: '' } } };
 
 const mount = vi.fn();
 vi.mock('./turnstile', () => ({ mountHumanCheck: (...args: unknown[]) => mount(...args) }));
+const symbolsAsked = vi.hoisted(() => vi.fn());
+vi.mock('../../preview/symbolPictures', () => ({
+  get symbolPictures() {
+    symbolsAsked();
+    return { arc: 'data:image/webp;base64,AA' };
+  },
+}));
 
 let root: Root;
 let host: HTMLElement;
@@ -91,9 +99,9 @@ function stubFetch(
   return fetch;
 }
 
-async function renderForm(entry: string) {
+async function renderForm(entry: string, user: User | null = null) {
   const { useAuthStore } = await import('../../../stores/auth');
-  useAuthStore.setState({ user: null, loading: false });
+  useAuthStore.setState({ user, loading: false });
   const { ReportForm } = await import('./ReportForm');
   const router = createMemoryRouter(
     [
@@ -110,8 +118,8 @@ async function renderForm(entry: string) {
 
 const draftOf = () => JSON.parse(sessionStorage.getItem('clarity-report-draft:100') ?? 'null');
 
-async function typeInto(field: HTMLTextAreaElement, text: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+async function typeInto(field: HTMLTextAreaElement | HTMLInputElement, text: string) {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!;
   await act(async () => {
     setter.call(field, text);
     field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -132,6 +140,39 @@ async function writeOverallNote(text: string) {
 }
 
 describe('report form states', () => {
+  it('draws text symbols from our own file, and leaves it out for a text without any', async () => {
+    const drawn = () => document.documentElement.style.getPropertyValue('--symbol-arc');
+    const phone = { matches: false };
+    vi.stubGlobal('matchMedia', () => ({
+      ...phone,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    const open = async (text: string) => {
+      vi.resetModules();
+      document.documentElement.removeAttribute('style');
+      symbolsAsked.mockReset();
+      act(() => root.unmount());
+      root = createRoot(host);
+      stubFetch(() => json({}, 404), { catalog, tooltip: { text: { en: { text } } } } as never);
+      await renderForm('/report/100?lang=en');
+      // Longer than the form's own "it has painted".
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
+    };
+    await open('Grants 5% damage.');
+    expect(symbolsAsked).not.toHaveBeenCalled();
+    await open('Grants <arc/>5% damage.');
+    expect(drawn()).toContain('data:image/webp');
+
+    // A phone gets them after the text, and a later visit at its start, whatever its text.
+    localStorage.removeItem('clarity-symbols-cached');
+    phone.matches = true;
+    await open('Grants <arc/>5% damage.');
+    expect(drawn()).toContain('data:image/webp');
+    await open('Grants 5% damage.');
+    expect(drawn()).toContain('data:image/webp');
+    document.documentElement.removeAttribute('style');
+  });
   it('marks both renditions in one Compare view and sends each note with its own rendition', async () => {
     vi.stubEnv('VITE_API_URL', 'https://worker.example');
     mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
@@ -251,6 +292,44 @@ describe('report form states', () => {
     expect(reads()).toBe(1);
     expect(tooltipShown()).toBe(true);
     expect(draftOf().notes).toHaveLength(1);
+  });
+
+  it('signs in from the form and still has everything the reporter wrote afterwards', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://worker.example');
+    mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });
+    stubFetch(() => json({}));
+    const field = (selector: string) =>
+      host.querySelector<HTMLTextAreaElement | HTMLInputElement>(selector)!;
+    const signIn = () =>
+      [...host.querySelectorAll('button')].find((button) => button.textContent === 'Sign in');
+    const written = {
+      '[id^="note-"] textarea': 'It is 20 now.',
+      'textarea[id$="-overall"]': 'Checked in the Tower.',
+      'input[id$="-link-0"]': 'https://youtu.be/abc',
+      'input[id$="-source"]': 'https://example.com/patch',
+    };
+    await renderForm('/report/100?lang=en');
+    await markFirstLine();
+    for (const [selector, text] of Object.entries(written)) await typeInto(field(selector), text);
+    await act(async () => signIn()!.click());
+    const link = () => document.querySelector<HTMLAnchorElement>('[role="dialog"] a[data-primary]');
+    await until(() => link() !== null, 'the account sheet');
+    expect(link()!.href).toContain('https://worker.example/auth/login');
+    // Everything but the navigation itself, which jsdom does not have.
+    document.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    await act(async () => link()!.click());
+    expect(sessionStorage.getItem('clarity-editor-return-path')).toBe('/report/100?lang=en');
+
+    // Back from GitHub: a new page load in the same tab, now signed in.
+    act(() => root.unmount());
+    vi.resetModules();
+    root = createRoot(host);
+    await renderForm('/report/100?lang=en', { id: 1, login: 'reporter', role: null } as User);
+    for (const [selector, text] of Object.entries(written))
+      expect(field(selector).value).toBe(text);
+    expect(draftOf().notes[0].mark).toEqual({ start: 0, end: 16 });
+    expect(host.textContent).toContain('Sending as reporter.');
+    expect(signIn()).toBeUndefined();
   });
 
   it('offers only published languages and sends an ordinary English report from an unavailable locale URL', async () => {
@@ -712,6 +791,94 @@ describe('report form states', () => {
   });
 });
 
+it('takes the reader to the first wrong field, and opens a closed source link', async () => {
+  stubFetch(() => json({}, 404));
+  await renderForm('/report/100?lang=en');
+  const send = () =>
+    act(async () => {
+      host
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+  const source = host.querySelector<HTMLInputElement>('input[id$="-source"]')!;
+  await writeOverallNote('Wrong.');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(source, 'foo');
+    source.dispatchEvent(new Event('input', { bubbles: true }));
+    source.closest('details')!.open = false;
+  });
+  await send();
+  expect(source.closest('details')!.open).toBe(true);
+  expect(document.activeElement).toBe(source);
+
+  await markFirstLine();
+  await send();
+  expect(document.activeElement).toBe(host.querySelector('textarea[id^="field-"]'));
+});
+
+it('puts an open item’s finder in the header on wide windows and keeps its text in both places', async () => {
+  let compact = false;
+  const listeners = new Set<() => void>();
+  const { compactQuery } = await import('../../../ui/useMedia');
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    get matches() {
+      return query === compactQuery && compact;
+    },
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  }));
+  stubFetch((url) => new Response(`Unexpected ${url}`, { status: 404 }));
+  const [{ ReportPublicPage }, { ReportBase, feedbackPath }] = await Promise.all([
+    import('./ReportPublicPage'),
+    import('./feedbackRoutes'),
+  ]);
+  const page = (
+    <ReportBase.Provider value={feedbackPath}>
+      <ReportPublicPage />
+    </ReportBase.Provider>
+  );
+  const router = createMemoryRouter([{ path: '/feedback/*', element: page }], {
+    initialEntries: ['/feedback/100?lang=en&category=exotic-weapons'],
+  });
+  await act(async () => root.render(<RouterProvider router={router} />));
+  const field = () => host.querySelector<HTMLInputElement>('input[aria-label="Tooltip"]');
+  await until(() => field() !== null, 'the Finder');
+  expect(field()!.closest('header')).not.toBeNull();
+  await until(() => field()!.disabled === false, 'the loaded Finder');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), 'chi');
+    field()!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => {
+    compact = true;
+    for (const listener of listeners) listener();
+  });
+  await until(() => field()?.closest('header') === null, 'the Finder above the form');
+  expect(host.querySelectorAll('input[aria-label="Tooltip"]')).toHaveLength(1);
+  expect(field()!.value).toBe('chi');
+});
+
+it('holds the second dropdown’s row before the finder’s list is here', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => new Promise(() => {})),
+  );
+  const { ReportPicker } = await import('./ReportPicker');
+  const show = async (category: string) => {
+    act(() => root.unmount());
+    root = createRoot(host);
+    const router = createMemoryRouter([{ path: '/feedback', element: <ReportPicker embedded /> }], {
+      initialEntries: [`/feedback?category=${category}`],
+    });
+    await act(async () => root.render(<RouterProvider router={router} />));
+    return host.querySelector('[role="combobox"][aria-label="Weapon"]');
+  };
+  expect((await show('exotic-weapons'))?.textContent).toBe('All exotic weapons');
+  expect((await show('exotic-weapons&group=1'))?.textContent).toBe('');
+  expect(await show('weapon-trait')).toBeNull();
+});
+
 describe('editor report routes', () => {
   it('links to Feedback home or the exact item and encoded anchor as the route changes', async () => {
     const { ReportPublicPage } = await import('./ReportPublicPage');
@@ -869,4 +1036,41 @@ it('hides the Showcase in Feedback with a stale public catalog and refuses direc
   expect(host.textContent).toContain('No tooltips match');
   await search('Base Perk');
   expect(host.querySelector('[role="option"]')?.textContent).toContain('Base Perk');
+});
+
+it('looks in every category when the chosen one has no match, and keeps the choice', async () => {
+  const base = catalog.items['100'];
+  const heavy = { ...base, owner: 200, name: 'Heavy Mod', category: 'armor-mod-general' };
+  const items = { 100: base, 200: heavy };
+  stubFetch((url) => new Response(`Unexpected ${url}`, { status: 404 }), {
+    catalog: { ...catalog, items },
+    tooltip,
+  });
+  const { ReportPicker } = await import('./ReportPicker');
+  const router = createMemoryRouter([{ path: '/feedback', element: <ReportPicker /> }], {
+    initialEntries: ['/feedback?category=armor-mod-general'],
+  });
+  await act(async () => root.render(<RouterProvider router={router} />));
+  const field = () => host.querySelector<HTMLInputElement>('input[placeholder="Find a tooltip"]')!;
+  await until(() => field()?.disabled === false, 'the Finder');
+  const search = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        field(),
+        value,
+      );
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const rows = () => [...host.querySelectorAll('[role="option"]')].map((row) => row.textContent);
+  const note = () => host.querySelector('[role="listbox"]')!.parentElement!.querySelector('p');
+  await search('base');
+  expect(rows()).toEqual([expect.stringMatching(/^Base Perk.*Traits/)]);
+  expect(note()!.textContent).toMatch(/^Nothing in .*Mod.*\. From all categories:$/);
+  expect(router.state.location.search).toContain('category=armor-mod-general');
+  await search('heavy');
+  expect(rows()).toEqual(['Heavy Mod']);
+  expect(note()).toBeNull();
+  await search('zzz');
+  expect(rows()).toEqual([]);
+  expect(note()!.textContent).toBe('No tooltips match “zzz”.');
 });

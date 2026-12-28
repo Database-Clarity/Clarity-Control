@@ -29,6 +29,7 @@ import { When } from '../../ui/When';
 import { revertDraft } from '../history/revert';
 import { CompendiumChanges, FieldChanges } from '../history/TooltipDiff';
 import { itemFor, listName } from '../navigation/catalog';
+import { TooltipCompendiumCause } from './CompendiumCause';
 import { globalKey, publishedCell, type PendingGlobal } from './globalsPending';
 import {
   classifyTooltip,
@@ -706,6 +707,15 @@ function WholeDetail({
     // Unknown (loading, failed, signed out): the saved text renders plain so it can be judged.
     if (kind || published?.status !== 'loading') evidence = savedText(entry.tooltip);
   }
+  // English text that changed, or is new to players, shows with the Compendium cell behind it, once
+  // it is known whether the published version holds a copy.
+  const unrecorded = published?.status === 'missing';
+  const showsCause =
+    !part &&
+    (live !== undefined || unrecorded) &&
+    (kind === 'Text changed'
+      ? !!classification?.languages?.includes('en')
+      : kind === 'New' || kind === 'Restored' || kind === 'On hold' || (!kind && unrecorded));
   return (
     <section aria-label="Selected change" className={styles.detail}>
       {!showKindInDiff && (
@@ -747,6 +757,7 @@ function WholeDetail({
             afterLabel={pending ? 'Saved' : savedLabel}
           />
         )}
+        {showsCause && <TooltipCompendiumCause before={live} current={entry.tooltip} />}
       </div>
       {raw && sourceReady && !rawLanguages.length && (
         <p className={styles.note}>Markup unchanged.</p>

@@ -1,7 +1,7 @@
 import { legacyPresets, newStyleFile, styles, styleShapes } from '@clarity/export';
 import { configSchema, type ExportConfig, immutableChanges, migrateConfig, type StyleFile, symbolIds } from '@clarity/export/config';
 import { describe, expect, it, test } from 'vitest';
-import { addFile, changedRows, fileKey, fromConfig, isDirty, type ProjectState, rebase, removeFile, renameFile, resetRow, resetRows, rowChanged, rowValue, ruleForMode, setArrowFallback, setData, setPreset, setRow, setShape, toConfig, toggleData } from './configModel';
+import { addFile, changedRows, everyCategory, fileKey, fromConfig, isDirty, type ProjectState, rebase, removeFile, renameFile, resetRow, resetRows, rowChanged, rowValue, ruleForMode, setArrowFallback, setData, setPreset, setRow, setShape, toConfig, toggleData } from './configModel';
 import { randomFiles } from './testConfigs';
 import { compile } from 'sass';
 import { fileURLToPath } from 'node:url';
@@ -219,6 +219,72 @@ describe('G-ROUNDTRIP', () => {
     expect(configSchema.safeParse(state.config).success).toBe(true);
   });
 
+  it('a new file is the approved default: the file DIM had before the partner files were deleted', () => {
+    // Live-Clarity-Database 9c3f6238, exports/projects/dim.json, without its uid.
+    const sandboxPerks = [
+      'exotic-armor', 'exotic-class-item', 'armor-mod', 'armor-set-bonus', 'activity-mod',
+      'artifact-perk', 'weapon-part', 'exotic-weapon-part', 'weapon-trait', 'exotic-weapon-trait',
+      'origin-trait', 'enhanced-weapon-trait', 'weapon-frame', 'exotic-frame', 'enhanced-frame',
+      'exotic-catalyst', 'weapon-mod', 'enhanced-weapon-part', 'enhanced-origin-trait',
+      'enhanced-weapon-mod', 'fragment', 'aspect', 'super', 'grenade-ability', 'melee-ability',
+      'class-ability', 'ghost-mod',
+    ];
+    const itemCategories = [
+      ...sandboxPerks.filter((id) => id !== 'armor-set-bonus' && id !== 'ghost-mod'),
+      'movement-ability', 'keyword', 'ghost-mod',
+    ];
+    const keep = { mode: 'keep' };
+    const dim = {
+      id: 'descriptions',
+      formatVersion: 2,
+      preset: 'structured',
+      shape: 'lines',
+      data: {
+        categories: itemCategories,
+        sandboxPerks,
+        languages: ['en'],
+        languageFiles: 'combined',
+        keys: ['name', 'edited'],
+        bungieIdentical: false,
+      },
+      format: {
+        symbols: Object.fromEntries(
+          [
+            'kinetic', 'arc', 'solar', 'stasis', 'void', 'strand', 'prismatic', 'heavy', 'primary',
+            'special', 'barrier', 'overload', 'unstoppable', 'hunter', 'titan', 'warlock', 'arrow',
+            'enhancedArrow', 'bold', 'exotic', 'pve', 'pvp', 'elementText',
+          ].map((symbol) => [symbol, keep]),
+        ),
+        titles: keep,
+        links: keep,
+        elementTags: true,
+        spacer: 'keep',
+      },
+    };
+    // The generator's category order, with what each category has in the published build.
+    const options = [
+      ...sandboxPerks.slice(0, -1), 'movement-ability', 'keyword', 'ghost-mod',
+    ].map((id) => ({
+      id,
+      inventoryItems: id !== 'armor-set-bonus',
+      sandboxPerks: id !== 'movement-ability' && id !== 'keyword',
+      empty: false,
+    }));
+    const project = configSchema.parse({ schema: 1, id: 'dim', name: 'DIM', files: [] });
+    const lists = everyCategory(options);
+    const state = addFile(fromConfig(project, 'a'.repeat(40)), 'structured', lists);
+    expect(JSON.stringify(state.config.files)).toBe(JSON.stringify([dim]));
+    expect(configSchema.safeParse(state.config).success).toBe(true);
+  });
+
+  it('without the engine list a new file takes every catalog category, by its current name', () => {
+    const ids = ['weapon-trait-exotic', 'armor-mod-combat', 'ghost-mod'].map((id) => ({ id }));
+    expect(everyCategory(null, ids)).toEqual({
+      categories: ['exotic-weapon-trait', 'ghost-mod'],
+      sandboxPerks: ['exotic-weapon-trait', 'ghost-mod'],
+    });
+  });
+
   it('adds up to three files with free ids and removes them', () => {
     let state = fromConfig(
       configSchema.parse({ schema: 1, id: 'empty', name: 'Empty', files: [] }),
@@ -375,23 +441,6 @@ describe('element tags default', () => {
     expect(JSON.stringify(toConfig(state))).toBe(JSON.stringify(config));
     expect(rowChanged(state.config.files[0] as StyleFile, 'elementTags')).toBe(true);
   });
-
-  it('element symbols are on without a key; only off is written, and reset removes it', () => {
-    const file = { ...newStyleFile('symbols', 'structured'), uid: uid(1) };
-    const config: ExportConfig = { ...empty, files: [file] };
-    const state = fromConfig(config, 'revision');
-    const key = fileKey(file);
-    expect(rowValue(file.format, 'elementSymbols')).toBe(true);
-    expect(rowChanged(file, 'elementSymbols')).toBe(false);
-    const off = setRow(state, key, 'elementSymbols', false);
-    const offFile = off.config.files[0] as StyleFile;
-    expect(offFile.format.elementSymbols).toBe(false);
-    expect(rowChanged(offFile, 'elementSymbols')).toBe(true);
-    expect(configSchema.safeParse(toConfig(off)).success).toBe(true);
-    const back = resetRow(off, key, 'elementSymbols');
-    expect(JSON.stringify(toConfig(back))).toBe(JSON.stringify(config));
-    expect(isDirty(back)).toBe(false);
-  });
 });
 });
 
@@ -424,7 +473,7 @@ test('format v2 lines map to the class names the tooltip renderer draws', () => 
     renderLine({
       style: ['bold'],
       parts: [
-        { icon: 'arc' },
+        { icon: 'solar' },
         { text: 'Jolt', element: 'arc' },
         { text: '30%', style: ['pve'] },
         { text: 'Docs', link: 'https://d2clarity.com' },
@@ -434,6 +483,8 @@ test('format v2 lines map to the class names the tooltip renderer draws', () => 
   ).toEqual({
     classNames: ['bold'],
     linesContent: [
+      { classNames: ['solar'] },
+      // The file only names the element: its symbol is drawn before the word.
       { classNames: ['arc'] },
       { text: 'Jolt', classNames: ['elementText', 'arc'] },
       { text: '30%', classNames: ['pve'] },

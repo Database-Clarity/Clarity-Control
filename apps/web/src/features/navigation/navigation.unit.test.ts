@@ -6,9 +6,8 @@ import { activityDisplay } from '../../services/activityLabels';
 import { categoryDisplay } from '../../services/categoryLabels';
 import { categorySchema, type Category } from '../../services/generatorSchema';
 import { classifiedCategory, exoticWeaponsCategory, finderCategoryId, groupedSection, itemFor, navigationGroups } from './catalog';
-import { groupIcon } from './groupIcons';
 import { links, visibleLinks, workspaceMenu, workspacePath } from './links';
-import { warmStepIcons } from './stepIcons';
+import { stepIcons } from './stepIcons';
 import { createStepping, createWheelStepper, type Entry, parseScope, resolvePlace, scopeValue, stepTarget, tooltipPath, wheelStep } from './stepping';
 import { SWIPE_DISTANCE, SWIPE_DURATION, SWIPE_EDGE, SWIPE_RATIO, swipeStep } from './swipeStep';
 
@@ -57,11 +56,15 @@ const items = {
   100: item(100, 'Dead Frame', 'weapon-frame-exotic', dead),
   103: item(103, 'Light Frame', 'weapon-frame-exotic', hard),
   105: item(105, 'Worm Perk B', 'weapon-trait-exotic', whisper),
-  104: item(104, 'Worm Perk A', 'weapon-trait-exotic', whisper),
+  104: item(104, 'Worm Perk A', 'weapon-trait-exotic', {
+    ...whisper,
+    ownerIcons: { 1003: '/common/whisper.jpg' },
+  }),
   // A second definition of Whisper (same name): one weapon, not two groups.
   106: item(106, 'Worm Catalyst', 'weapon-catalyst-exotic', {
     itemHash: 1004,
     itemName: 'Whisper of the Worm',
+    ownerIcons: { 1004: '/common/reissue.jpg' },
     owners: [1004],
     ownerNames: { 1004: 'Whisper of the Worm' },
   }),
@@ -130,6 +133,39 @@ it('gives maintainers one final showcase category and keeps the ordinary Finder 
 });
 
 
+it('searches by filtering the open list: the same rows, in its order', () => {
+  const source = {
+    ...data,
+    categories: [
+      ...categories,
+      { id: 'armor-trait-exotic', label: 'Exotic Armor', group: 'Armor', order: 200 },
+    ],
+    items: {
+      ...data.items,
+      201: item(201, 'Biotic Enhancements', 'armor-trait-exotic', weapon(1010, 'Synthoceps')),
+    },
+  };
+  const rows = (query: string) =>
+    navigationGroups(source, query, []).flatMap((group) => group.sections.flatMap((s) => s.items));
+  const open = rows('');
+  for (const [query, hashes] of [
+    ['WORM', [104, 105, 106]],
+    ['oracle', [518521232]],
+    ['1001', [100, 101, 102, 107]],
+    // Exotic armour is listed as its piece, and found by its own name too.
+    ['biotic', [201]],
+    ['synthoceps', [201]],
+    ['nothing like this', []],
+  ] as const) {
+    const found = rows(query);
+    expect(names(found).sort((a, b) => a - b)).toEqual(hashes);
+    // The very objects of the open list: nothing was classified, named, or sorted again.
+    expect(found).toEqual(open.filter((row) => found.includes(row)));
+  }
+  expect(rows('')).toEqual(open);
+});
+
+
 describe('Exotic Weapons category', () => {
   it('replaces the four kind categories in the first dropdown with one', () => {
     const ids = navigationGroups(data, '').flatMap((group) => group.sections.map((s) => s.id));
@@ -168,7 +204,11 @@ describe('Exotic Weapons category', () => {
 
   it('treats two definitions of one weapon name as one group, identified by its lowest hash', () => {
     const grouped = groupedSection(section(exoticWeaponsCategory)!, data)!;
-    expect(grouped.byId.get('1003')?.label).toBe('Whisper of the Worm');
+    expect(grouped.byId.get('1003')).toMatchObject({
+      label: 'Whisper of the Worm',
+      // The icon of the definition that names the group, not of the reissue.
+      icon: '/common/whisper.jpg',
+    });
     expect(grouped.byId.has('1004')).toBe(false);
     expect(grouped.firstGroup.get(106)).toBe('1003');
   });
@@ -374,9 +414,9 @@ describe('Artifact Perks', () => {
     );
     expect(grouped.groups[0]!.label).toBe('Invented Artifact');
     expect(names(grouped.groups[0]!.entries)).toEqual([2903198437, 4217417021]);
-    expect(groupIcon(grouped, '4000000001')).toBe(invented.icon);
-    expect(groupIcon(grouped, '1014202826')).toBe(disk.icon);
-    expect(groupIcon(grouped, '3518286241')).toBeUndefined();
+    expect(grouped.byId.get('4000000001')!.icon).toBe(invented.icon);
+    expect(grouped.byId.get('1014202826')!.icon).toBe(disk.icon);
+    expect(grouped.byId.get('3518286241')!.icon).toBeUndefined();
   });
 
   it('lists every perk under "No current artifact" while the catalog has no artifact list', () => {
@@ -522,95 +562,21 @@ describe('workspacePath', () => {
 });
 });
 
-describe("stepIcons", () => {
-const item = (hash: number, icon: string) => ({
-  hash,
-  name: `Item ${hash}`,
-  icon,
-  categoryId: 'armor-mod-general',
-  inGameDescription: '',
-});
-
-const data = (items: EditorData['items'], aliases: EditorData['aliases'] = {}) =>
-  ({ items, aliases, bundle: { tooltips: {} } }) as EditorData;
-
-const warm = (catalog: EditorData, hash: number) =>
-  warmStepIcons(
-    catalog,
-    [
-      { hash: 0, group: '' },
-      { hash, group: '' },
-    ],
-    0,
-    undefined,
-    '',
-  );
-
-
-function captureImages(decode = vi.fn().mockResolvedValue(undefined)) {
-  const requested: string[] = [];
-  vi.stubGlobal(
-    'Image',
-    class {
-      set src(url: string) {
-        requested.push(url);
-      }
-      decode = decode;
-    },
-  );
-  return requested;
-}
-
-
-afterEach(() => vi.unstubAllGlobals());
-
-
-it('warms both the finder alias and its canonical preview icon', () => {
-  const requested = captureImages();
-  const catalog = data(
-    { 10: item(10, '/common/step-alias.png'), 11: item(11, '/common/step-canonical.png') },
-    { 10: { to: 11, kind: 'name' } },
-  );
-  warm(catalog, 10);
-  expect(requested).toEqual([
-    'https://www.bungie.net/common/step-alias.png',
-    'https://www.bungie.net/common/step-canonical.png',
-  ]);
-});
-
-
-it('handles a speculative decode rejection alongside other icons', async () => {
-  const decode = vi
-    .fn()
-    .mockRejectedValueOnce(new Error('Unavailable'))
-    .mockResolvedValue(undefined);
-  const requested = captureImages(decode);
-  const catalog = data({
-    21: item(21, '/common/step-rejected.png'),
-    22: item(22, '/common/step-decodes.png'),
+it('names the icons a step shows: the row, and the entry that an alias opens in the preview', () => {
+  const mod = (hash: number, icon: string) => ({
+    hash,
+    name: `Item ${hash}`,
+    icon,
+    categoryId: 'armor-mod-general',
+    inGameDescription: '',
   });
-  warm(catalog, 21);
-  await Promise.resolve();
-  warm(catalog, 22);
-  expect(decode).toHaveBeenCalledTimes(2);
-  expect(requested).toHaveLength(2);
-});
-
-
-it('releases the oldest image after warming more than 64 URLs', () => {
-  const requested = captureImages();
-  const catalog = data(
-    Object.fromEntries(
-      Array.from({ length: 65 }, (_, i) => [i + 1, item(i + 1, `/common/step-evict-${i}.png`)]),
-    ),
-  );
-  for (let hash = 1; hash <= 65; hash += 1) warm(catalog, hash);
-  warm(catalog, 65);
-  expect(requested).toHaveLength(65);
-  warm(catalog, 1);
-  expect(requested).toHaveLength(66);
-  expect(requested.at(-1)).toBe(requested[0]);
-});
+  const data = {
+    items: { 10: mod(10, '/alias.png'), 11: mod(11, '/canonical.png') },
+    aliases: { 10: { to: 11, kind: 'name' } },
+    bundle: { tooltips: {} },
+  } as unknown as EditorData;
+  const entries = [0, 10].map((hash) => ({ hash, group: '' }));
+  expect(stepIcons(data, entries, 0, undefined, '')).toEqual(['/alias.png', '/canonical.png']);
 });
 
 describe("stepping.frames", () => {
@@ -631,6 +597,8 @@ it('cancels a queued step when an overlay opens before paint, retaining the last
     allow: () => allowed,
   };
   const stepping = createStepping(navigate, frames);
+  // The page opens the route a frame shows, and asks then whether it replaces the gesture's entry.
+  navigate.mockImplementation(() => void stepping.replaces());
   stepping.step('/t/10', '/t/11');
   paint!();
   stepping.step('/t/11', '/t/12');
@@ -639,10 +607,7 @@ it('cancels a queued step when an overlay opens before paint, retaining the last
   expect(stepping.target).toBe('/t/11');
   expect(navigate.mock.calls).toEqual([['/t/11', { replace: true, flushSync: true }]]);
   vi.advanceTimersByTime(1000);
-  expect(navigate.mock.calls.slice(1)).toEqual([
-    ['/t/10', { replace: true }],
-    ['/t/11', { replace: false }],
-  ]);
+  expect(navigate.mock.calls.slice(1)).toEqual([['/t/11', { replace: true }]]);
 });
 
 
@@ -658,16 +623,16 @@ it('lands only the final wheel target in a frame and preserves the gesture back 
     cancel: vi.fn(),
   };
   const stepping = createStepping(navigate, frames);
+  const replaced: boolean[] = [];
+  navigate.mockImplementation(() => void replaced.push(stepping.replaces()));
   for (let hash = 10; hash < 310; hash++) stepping.step(`/t/${hash}`, `/t/${hash + 1}`);
   expect(navigate).not.toHaveBeenCalled();
   expect(stepping.target).toBe('/t/310');
   paint!();
   expect(navigate.mock.calls).toEqual([['/t/310', { replace: true, flushSync: true }]]);
   vi.advanceTimersByTime(1000);
-  expect(navigate.mock.calls.slice(1)).toEqual([
-    ['/t/10', { replace: true }],
-    ['/t/310', { replace: false }],
-  ]);
+  expect(navigate.mock.calls.slice(1)).toEqual([['/t/310', { replace: true }]]);
+  expect(replaced).toEqual([false, true]);
 });
 
 

@@ -6,7 +6,8 @@ import { savedGlobals, withSavedGlobals } from '../services/globalDrafts';
  * Tab memory of tooltips this tab saved. bundle.json is rebuilt by CI and cached by the CDN, so a
  * reload shortly after a save/push can return pre-save text. load() applies this overlay on top
  * of the fetched bundle until the fetched copy has caught up (identical or demonstrably newer) or the entry is older
- * than the TTL, so newer edits by other people still show up. A full page reload clears it.
+ * than the TTL, so newer edits by other people still show up. A full page reload clears it, and
+ * services/save/recovery.ts fills it again from the receipts on this device.
  */
 export const overlayTtlMs = 15 * 60 * 1000;
 // With no server time, preserve the legacy browser-clock fallback and its five-minute margin.
@@ -17,7 +18,7 @@ export const overlayClockSkewMs = 5 * 60 * 1000;
 export const overlayServerSkewMs = overlayClockSkewMs;
 type Entry = { at: number; serverAt?: number; tooltip: Tooltip | null }; // null = deleted
 const entries = new Map<number, Entry>();
-const tooltipCommits = new WeakMap<Tooltip, string>();
+const tooltipSaves = new WeakMap<Tooltip, { commit?: string; serverAt?: number }>();
 let version = 0;
 
 type SavedRows = { tooltips: Tooltip[]; deleted: number[] } | { global: GlobalRecord };
@@ -29,7 +30,12 @@ export function subscribeSavedRows(listener: (rows: SavedRows) => void) {
 }
 
 export function savedTooltipCommit(tooltip: Tooltip): string | undefined {
-  return tooltipCommits.get(tooltip);
+  return tooltipSaves.get(tooltip)?.commit;
+}
+
+/** When the server saved it, by the server's clock, where that is known. */
+export function savedTooltipAt(tooltip: Tooltip): number | undefined {
+  return tooltipSaves.get(tooltip)?.serverAt;
 }
 
 /** Changes whenever a save is remembered or the overlay is cleared (see load() in data.ts). */
@@ -71,7 +77,7 @@ function recordSaved(
       : undefined;
   for (const tooltip of tooltips) {
     entries.set(tooltip.hash, { at: now, serverAt, tooltip });
-    if (commit) tooltipCommits.set(tooltip, commit);
+    if (commit) tooltipSaves.set(tooltip, { commit, serverAt });
   }
   for (const hash of deleted) entries.set(hash, { at: now, serverAt, tooltip: null });
   version++;
@@ -182,15 +188,15 @@ function aheadGlobals(
 export function applySavedOverlay(
   bundle: Bundle,
   now = Date.now(),
-  fetched: Pick<Bundle, 'sourceCommit' | 'globals'> = bundle,
+  fetched: Pick<Bundle, 'sourceCommit' | 'tooltips' | 'globals' | 'aliasGroups'> = bundle,
 ): Bundle {
   const generatedAt = Date.parse(bundle.generatedAt);
   let tooltips = bundle.tooltips;
   for (const [hash, entry] of [...entries]) {
-    const fetched = bundle.tooltips[hash];
+    const current = fetched.tooltips[hash];
     const caughtUp = entry.tooltip
-      ? fetched !== undefined && stableStringify(fetched) === stableStringify(entry.tooltip)
-      : fetched === undefined;
+      ? current !== undefined && stableStringify(current) === stableStringify(entry.tooltip)
+      : current === undefined;
     if (retired(entry, generatedAt, caughtUp, now)) {
       entries.delete(hash);
       continue;
@@ -201,9 +207,9 @@ export function applySavedOverlay(
   }
   if (groups) {
     const caughtUp =
-      bundle.sourceCommit === groups.head ||
+      fetched.sourceCommit === groups.head ||
       groups.members.every(
-        (member) => placeOf(bundle.aliasGroups, member) === placeOf(groups!.config, member),
+        (member) => placeOf(fetched.aliasGroups, member) === placeOf(groups!.config, member),
       );
     if (retired(groups, generatedAt, caughtUp, now)) groups = undefined;
   }

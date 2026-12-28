@@ -494,10 +494,14 @@ function DataSection({
       title="Data"
       about="Which perks the file holds, and what each one carries. A category added later stays out until you tick it."
       aside={
-        <span className={styles.meta}>
-          {chosen} {chosen === 1 ? 'category' : 'categories'}, {sandboxSelections.length} with
-          sandbox perks
-        </span>
+        chosen || sandboxSelections.length || file.data.includeShowcase ? (
+          <span className={styles.meta}>
+            {chosen} {chosen === 1 ? 'category' : 'categories'}, {sandboxSelections.length} with
+            sandbox perks
+          </span>
+        ) : (
+          <span className={styles.warnText}>No categories ticked: this file will be empty.</span>
+        )
       }
     >
       <SkeletonBoundary
@@ -867,7 +871,6 @@ const symbolLabels: Record<string, string> = {
   titles: 'Notes',
   links: 'Links',
   elementTags: 'Element tags',
-  elementSymbols: 'Tag symbols',
   spacer: 'Spacer lines',
 };
 
@@ -879,15 +882,7 @@ function Glyph({ row }: { row: FormatRow }) {
   if ((ruleRows as readonly string[]).includes(row))
     return (
       <span className={styles.glyphText} aria-hidden="true">
-        {
-          {
-            titles: 'N',
-            links: '↗',
-            elementTags: '‹›',
-            elementSymbols: '◆',
-            spacer: '¶',
-          }[row as RuleRow]
-        }
+        {{ titles: 'N', links: '↗', elementTags: '‹›', spacer: '¶' }[row as RuleRow]}
       </span>
     );
   return <span className={classNames([row])} />;
@@ -1034,7 +1029,6 @@ function FormatSection({
               shape={file.shape}
               advanced={advanced}
               restoreReplacement={false}
-              inactive={row === 'elementSymbols' && !file.format.elementTags}
               markdown={markdown}
               changed={rowChanged(file, row)}
               onSet={onSet}
@@ -1109,12 +1103,8 @@ const ruleAbout: Record<RuleRow, Record<string, string>> = {
     replace: 'Text and address wrapped in your text, such as [text](<url>).',
   },
   elementTags: {
-    off: 'Words tagged with an element export as its symbol and plain text.',
+    off: 'Words tagged with an element export as plain text.',
     on: 'Tagged words carry an element, such as "element":"arc", as set in Element text.',
-  },
-  elementSymbols: {
-    on: 'Tagged words keep their element symbol before them, as the symbol row sets it.',
-    off: 'Tinted words lose their element symbol. Standalone symbols stay.',
   },
   spacer: {
     keep: 'A blank line between paragraphs stays, as a spacer line.',
@@ -1142,7 +1132,7 @@ function modesOf(row: FormatRow, shape: StyleFile['shape'], advanced: boolean): 
   const keep = { value: 'keep', label: 'Keep', disabled: shape === 'text' };
   if (row === 'titles')
     return [keep, { value: 'drop', label: 'Drop' }, { value: 'inline', label: 'Inline' }];
-  if (row === 'elementTags' || row === 'elementSymbols')
+  if (row === 'elementTags')
     // The default (on) comes first, as in every other row.
     return [
       { value: 'on', label: 'On' },
@@ -1161,7 +1151,7 @@ function modesOf(row: FormatRow, shape: StyleFile['shape'], advanced: boolean): 
 }
 
 function currentMode(row: FormatRow, rule: unknown): string {
-  if (row === 'elementTags' || row === 'elementSymbols') return rule ? 'on' : 'off';
+  if (row === 'elementTags') return rule ? 'on' : 'off';
   if (row === 'spacer') return String(rule);
   return (rule as { mode?: string } | undefined)?.mode ?? 'unset';
 }
@@ -1172,7 +1162,6 @@ const FormatRowView = memo(function FormatRowView({
   shape,
   advanced,
   restoreReplacement,
-  inactive = false,
   markdown,
   changed,
   onSet,
@@ -1184,8 +1173,6 @@ const FormatRowView = memo(function FormatRowView({
   shape: StyleFile['shape'];
   advanced: boolean;
   restoreReplacement: boolean;
-  /** Greyed: the row only matters while another row is on (Tag symbols needs Element tags). */
-  inactive?: boolean;
   markdown: boolean;
   changed: boolean;
   onSet(row: FormatRow, mode: string): void;
@@ -1200,15 +1187,11 @@ const FormatRowView = memo(function FormatRowView({
     about = 'Not chosen yet: the file drops it, keeps the text, and adds a notice.';
   else if (markdown && row === 'elementText')
     about = 'Wrap element-tagged words in Markdown. The preset uses italics.';
-  else if (markdown && row === 'elementTags')
-    about =
-      mode === 'on'
-        ? 'Apply the Element text wrapper to tagged words.'
-        : 'Export element symbols with plain words.';
-  else if (inactive) about = 'Applies while Element tags is on.';
+  else if (shape === 'text' && row === 'elementTags' && mode === 'on')
+    about = 'Tagged words export as set in Element text.';
   else if ((ruleRows as readonly string[]).includes(row)) about = ruleAbout[row as RuleRow][mode];
   const choose = (value: string) => {
-    if (row === 'elementTags' || row === 'elementSymbols') onValue(row, value === 'on');
+    if (row === 'elementTags') onValue(row, value === 'on');
     else if (row === 'spacer') onValue(row, value);
     else onSet(row, value);
   };
@@ -1268,9 +1251,7 @@ const FormatRowView = memo(function FormatRowView({
         <Segmented
           label={`${label} mode`}
           value={mode === 'unset' ? 'drop' : mode}
-          options={modesOf(row, shape, advanced || mode === 'replace' || restoreReplacement).map(
-            (option) => (inactive ? { ...option, disabled: true } : option),
-          )}
+          options={modesOf(row, shape, advanced || mode === 'replace' || restoreReplacement)}
           onChange={choose}
         />
       </span>

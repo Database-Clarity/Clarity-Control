@@ -16,6 +16,8 @@ export interface SaveProgress {
   done: number;
   total: number;
   failed: string | null;
+  /** The server has the whole save and a note of it: the page may close. */
+  safe?: boolean;
   /** Rows confirmed saved so far in this review (the Save popover ticks them). */
   confirmed?: readonly DraftKey[];
   /** While `waiting`: when the hourly limit lets this save continue by itself. */

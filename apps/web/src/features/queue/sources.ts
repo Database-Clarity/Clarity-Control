@@ -329,7 +329,7 @@ export const draftsSource: QueueSource = {
   },
   async rebuild(queue, { data, rejectedDrafts = {} }) {
     const { category, updates } = queue.origin.restore as DraftsRestore;
-    const items = updates ? await draftUpdateItems(data, rejectedDrafts) : await draftItems(data);
+    const items = await (updates ? draftUpdateItems : draftItems)(data, rejectedDrafts);
     // A category's Drafts worklist rebuilds to that category only.
     if (category === undefined) return items;
     return draftGroups(items, data).find((group) => group.id === category)?.items ?? [];

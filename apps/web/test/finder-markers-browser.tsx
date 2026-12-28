@@ -8,6 +8,9 @@ import { upcomingStore } from '../src/features/tooltip/UpcomingSwitch.store';
 import type { EditorData } from '../src/stores/data';
 import '../src/ui/global.scss';
 import { appliedUiScale } from '../src/ui/uiScale';
+import { manifestFactsLoaded } from '../src/features/compendium/manifestFacts';
+
+await manifestFactsLoaded(); // This page brings its own data, so nothing else waits for them.
 Object.assign(window, {
   applyFinderScale(theme: string, requested: number) {
     const applied = appliedUiScale(requested, innerWidth);

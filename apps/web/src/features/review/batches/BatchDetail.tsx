@@ -33,6 +33,7 @@ import { canPushLive } from '../../auth/permissions';
 import { stampEnglish } from '../../../services/save/enrichers/metadata';
 import { itemFor } from '../../navigation/catalog';
 import { TooltipDiff } from '../../history/TooltipDiff';
+import { TooltipCompendiumCause } from '../CompendiumCause';
 import { RawSwitch } from '../../history/DiffView';
 import {
   actor,
@@ -1305,6 +1306,15 @@ const MemberRow = memo(function MemberRow({
             beforeLabel="Current"
             afterLabel={`Upcoming · ${batch.name}`}
             toggle={false}
+            compendium={
+              view.upcoming.compendium && current?.text.en?.text !== view.upcoming.text.en?.text ? (
+                <TooltipCompendiumCause
+                  before={current}
+                  current={view.upcoming}
+                  beforeName="the current version"
+                />
+              ) : undefined
+            }
           />
         </div>
       )}

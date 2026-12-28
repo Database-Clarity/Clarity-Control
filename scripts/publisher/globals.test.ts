@@ -14,6 +14,7 @@ import {
   exportEnginePath,
   exportEnginePinPath,
   legacyEnhancedArrowGlobalId,
+  lowerElementTags,
   stableStringify,
   translationBeforeDigest,
   translationEnglishDigest,
@@ -1639,6 +1640,71 @@ describe('in-place shared text publication', () => {
     },
   );
 
+  it.each([
+    ['a tag in a shared variable', 'Beta', 'Applies #Beta now.', '<arc Jolt />', 'arc', 'Jolt'],
+    ['a tag in a shared note', 'Help', 'See <title Help [Help] />', '<arc Jolt />s.', 'arc', 'Jolt'],
+    [
+      'a tag around a shared variable',
+      'Beta',
+      'Gives <solar #{Beta} Scorch />.',
+      '60',
+      'solar',
+      '60 Scorch',
+    ],
+  ])('publishes and refills %s', async (_, name, text, body, element, words) => {
+    for (const lowered of [false, true]) {
+      const f = await inPlaceFixture('title Help (\nOld #Alpha\n)');
+      const commitLive = (change: (input: LegacyInput) => void, extra: Record<string, string>) => {
+        const head = f.git.head(L)!;
+        const input = live(f);
+        change(input);
+        f.git.refs.set(
+          L,
+          f.git.commit(head, {
+            ...f.git.tree(head),
+            ...extra,
+            'liveDescriptions.json': f.git.writeBlob(encode(input)),
+          }),
+        );
+      };
+      const engineOid = f.git.writeBlob('export const engine = true;');
+      const pinOid = f.git.writeBlob('a'.repeat(40));
+      commitLive(() => {}, {
+        [exportEnginePath]: engineOid,
+        [exportEnginePinPath]: pinOid,
+        [exportEngineCapabilitiesPath]: f.git.writeBlob(
+          encode({ version: 1, elementTags: true, engineOid, pinOid }),
+        ),
+      });
+      f.change({ 'tooltips/142.json': tooltip(142, text) });
+      await f.request([142]);
+      await f.pub.run(false);
+      expect(f.read(paths(A).log).result.status).toBe('done');
+      // A row published before tags were kept holds their lowered form.
+      if (lowered)
+        commitLive((input) => {
+          const row = input.perks[142]!;
+          if (!('editor' in row)) throw new Error('Missing test tooltip');
+          for (const cell of Object.values(row.editor))
+            cell.main = cell.secondary = lowerElementTags(cell.main);
+        }, {});
+      const entry = structuredClone(f.published.entries.find((entry) => entry.name === name)!);
+      entry.revision = `${name}Tag`;
+      Object.assign(entry.definitions.en!, { body, revision: entry.revision });
+      f.change({ [`globals/entries/${entry.id}.json`]: entry });
+      const row = pending(f).find(({ id }) => id === entry.id)!;
+      expect(row.refusal).toBeUndefined();
+      const next = A.replace(/1$/, '2');
+      await f.request([], next, selection(row));
+      await f.pub.run(false);
+      expect(f.read(paths(next).log).result.status).toBe('done');
+      expect(formatV2Text(live(f), 142, 'en')).toContain(
+        JSON.stringify({ text: words, element }),
+      );
+      expect(Buffer.from(buildLegacy(live(f), 'clarity')).toString()).toContain(words);
+    }
+  });
+
   it('waits while an independent historical secondary uses the selected global', async () => {
     const f = await inPlaceFixture('', false, 'Older #Beta');
     const blocked = pending(f).find(({ id }) => id === f.entry.id)!;
@@ -2536,7 +2602,7 @@ describe('in-place atomic landing fences', () => {
     await f.pub.operation(A);
     expect(f.read(paths(A).log).result).toMatchObject({
       status: 'rejected',
-      error: expect.stringContaining('Global receipt identity mismatch'),
+      error: expect.stringContaining('Something else changed while this publish was being built.'),
     });
     expect(f.git.head(L)).toBe(live);
     expect(f.read('live/tooltips/142.json')).toEqual(tooltip(142, 'unrelated'));
@@ -2560,7 +2626,7 @@ describe('in-place atomic landing fences', () => {
     await f.pub.operation(A);
     expect(f.read(paths(A).log).result).toMatchObject({
       status: 'rejected',
-      error: expect.stringContaining('Global receipt identity mismatch'),
+      error: expect.stringContaining('Something else changed while this publish was being built.'),
     });
     expect(f.git.head(L)).toBe(live);
   });

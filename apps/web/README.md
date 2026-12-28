@@ -104,8 +104,8 @@ undo from restoring a different tooltip or language.
 Agents write first drafts for empty tooltips from their Compendium matches, in the owner's
 style. When an empty English tooltip has one, editors and maintainers (not trial editors or
 translators) see **Load draft…** in the editor's pane header. Its popover renders the draft
-like the preview, links its Compendium source, and says "Source changed since this draft"
-when the source text now reads differently. **Load draft** puts the text and any new references
+like the preview, links its Compendium source, says when the draft was written, and says when
+the source text changed after that. **Load draft** puts the text and any new references
 in the editor as one undoable edit. Discard, the leave guard, and Save work as usual.
 The control hides once the tooltip has text.
 
@@ -117,16 +117,31 @@ draft added (ones edited since stay) and takes the entry off this account's work
 device: the browser keeps the list (`clarity-rejected-drafts:v1:<user id>` in localStorage, so it
 works offline and signed out) and exchanges single additions and removals with the Worker
 (`/worklists/rejected-drafts`) on load, on focus, and after each change. Decisions and notes go to
-the AI proposal archive. The worklists show these entries as "Draft updates · <category>".
+the AI proposal archive; the browser keeps them (IndexedDB, `ai-archive:user:<id>:…`) until the
+Worker has them. The worklists show these entries as "Draft updates · <category>".
+
+**Review changes → Drafts** (editors and maintainers) lists every draft at once: Numbers only, Small
+edits (up to six changed words or signs), Larger edits, Needs your call (the note says "Owner:"), and
+New texts. The group comes from the draft's two texts each time, never from a stored label. **Accept**
+leaves the same local draft as loading it in the editor and keeping every change, and **Reject** does
+what rejecting every change does; a rejected first draft goes on the same list. A draft whose saved
+text changed since leaves the list, and one with an own unsaved edit opens in the editor. **Save N**
+opens the normal save window, and Saved then offers to include the ones that were saved.
 
 Drafts live on the `editor-drafts` branch of `Database-Clarity/Live-Clarity-Database` (no
 workflow runs there), read from raw.githubusercontent.com:
 
-- `index.json`: `{ "schemaVersion": 1, "hashes": [<tooltip hash>, ...], "updates": [...] }`.
+- `index.json`: `{ "schemaVersion": 1, "hashes": [<tooltip hash>, ...], "updates": [...], "dates": {...} }`.
   `hashes` are the empty tooltips that have a draft. `updates` (optional) are the tooltips with
   text that have one: `{ hash, basedOnSha, createdAt }`, with the git blob SHA-1 of the draft's
-  `basedOn` (UTF-8) and the draft's own `createdAt`. A tooltip is in one list only. Read once per
-  session, 1.5 s after a draftable tooltip opens.
+  `basedOn` (UTF-8) and the draft's own `createdAt`. A tooltip is in one list only. `dates`
+  (optional) has the `createdAt` of each first draft by hash. Read once per session, 1.5 s after a
+  draftable tooltip opens.
+- `all.json`: `{ "schemaVersion": 1, "drafts": [...] }`, a copy of every single file for Review.
+  Each entry is checked against the index; where it differs or is missing, Review reads the single
+  file. **After every change of a single file, run `node scripts/drafting/combine.mjs <checkout>`**
+  and commit `all.json` and `index.json` with it: without that, Review makes one request per changed
+  draft.
 - `drafts/<hash>.json`, one per tooltip, read only when that tooltip stays open 250 ms:
 
   | Field | Meaning |

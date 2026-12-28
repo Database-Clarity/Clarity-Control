@@ -3,10 +3,11 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { languageLabel } from '../../../languageLabels';
 import { myReports, type MyReport } from '../../../services/reportAccount';
-import { ReportApiError } from '../../../services/reports';
 import { useAuthStore } from '../../../stores/auth';
 import { When } from '../../../ui/When';
-import { statusLabel } from './ReportReceipt';
+import { IdentityStatus } from '../../auth/AuthStatus';
+import account from '../../navigation/IdentityMenu.module.scss';
+import { closedText, statusLabel } from './ReportReceipt';
 import { reportCatalog } from './catalogCache';
 import { changedSince, markSeen } from './seen';
 import styles from './ReportPage.module.scss';
@@ -25,6 +26,7 @@ export function MyReports() {
   const [names, setNames] = useState<Record<string, string>>({});
   const [changed, setChanged] = useState<Set<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!user) return;
@@ -38,12 +40,10 @@ export function MyReports() {
       },
       (error: unknown) =>
         !controller.signal.aborted &&
-        setProblem(
-          error instanceof ReportApiError ? error.message : 'Your feedback could not load.',
-        ),
+        setProblem(error instanceof TypeError ? 'Check your connection.' : plainError(error)),
     );
     return () => controller.abort();
-  }, [user]);
+  }, [user, attempt]);
 
   useEffect(() => {
     if (!rows?.length) return;
@@ -74,28 +74,42 @@ export function MyReports() {
   if (!user)
     return (
       <div className={`${styles.page} ${styles.receipt}`}>
-        <h1 className={styles.receiptTitle}>{heading}</h1>
-        <p className={styles.muted}>
+        <h1 className={styles.pageTitle}>{heading}</h1>
+        <p>
           Sign in to see feedback you sent under your name. Use receipt links to find feedback you
           sent anonymously.
         </p>
+        {standalone && (
+          <div className={`${account.menu} ${styles.signIn}`}>
+            <IdentityStatus feedback />
+          </div>
+        )}
       </div>
     );
   return (
     <div className={`${styles.page} ${styles.mine}`}>
       <div className={styles.mineHead}>
-        <h1 className={styles.visuallyHidden}>{heading}</h1>
+        <h1 className={standalone ? styles.pageTitle : styles.visuallyHidden}>{heading}</h1>
         {standalone ? (
-          <Link className={`${styles.linkButton} ${styles.flush}`} to={base}>
+          <Link className={styles.button} to={base}>
             Send feedback
           </Link>
         ) : (
-          <a className={`${styles.linkButton} ${styles.flush}`} href={feedbackUrl()}>
+          <a className={styles.button} href={feedbackUrl()}>
             Send feedback
           </a>
         )}
       </div>
-      {problem && <InlineAlert>{plainError(problem)}</InlineAlert>}
+      {problem && (
+        <InlineAlert
+          onRetry={() => {
+            setProblem(null);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          Your feedback could not load. {problem}
+        </InlineAlert>
+      )}
       <SkeletonBoundary
         pending={!rows}
         error={!!problem}
@@ -104,7 +118,7 @@ export function MyReports() {
       >
         {rows?.length === 0 && <p className={styles.muted}>You have not sent feedback yet.</p>}
         {rows && rows.length > 0 && (
-          <ul className={styles.mineList}>
+          <ul className={styles.rows}>
             {rows.map((row) => (
               <li key={row.id}>
                 <Link className={styles.mineRow} to={`${base}/r/${row.id}`}>
@@ -119,12 +133,14 @@ export function MyReports() {
                     {names[row.owner_hash] ?? `Tooltip ${row.owner_hash}`}
                   </span>
                   <span className={styles.mineMeta}>
-                    {row.id} · {languageLabel(row.lang)} · <When value={row.created_at * 1000} />
+                    <When value={row.created_at * 1000} /> · {languageLabel(row.lang)} · {row.id}
                   </span>
                   <span className={styles.status} data-status={statusLabel(row.status)}>
                     {statusLabel(row.status)}
                   </span>
-                  {row.closed_note && <span className={styles.mineNote}>{row.closed_note}</span>}
+                  {row.closed_note && (
+                    <span className={styles.mineNote}>{closedText(row.closed_note)}</span>
+                  )}
                 </Link>
               </li>
             ))}

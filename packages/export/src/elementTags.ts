@@ -7,9 +7,9 @@ import type { LegacyInput } from './legacy.js';
 
 /**
  * Element-tagged text (`<solar Scorch />`) in the published input becomes today's format
- * (`<solar/>Scorch`, core's lowerElementTags) before any file is built, so every legacy file and
- * every default configured file is byte for byte what the lowered form, written by hand, builds.
- * Custom files can opt into elementTags, retaining authored tags for the parser's tint metadata.
+ * (`<solar/>Scorch`, core's lowerElementTags) before any file is built, so every legacy file is
+ * byte for byte what the lowered form, written by hand, builds. Configurable files keep the
+ * authored tags (`elementTags`): the parser tells their words from a symbol the author typed.
  * Delimited variables (`#{d}`) lower the same way (core braces.ts). The enhanced arrow marker
  * is kept through variant selection and rendered as a glyph by the converter.
  * Unresolved number tokens fail closed: only core exportLegacy has their English slot map.

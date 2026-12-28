@@ -29,7 +29,7 @@ export function renderLine(line: PreviewLine): MarkupLine {
   if ('spacer' in line) return { classNames: ['spacer'] };
   return {
     ...(line.style ? { classNames: line.style } : {}),
-    linesContent: line.parts.map((part): MarkupSpan => {
+    linesContent: line.parts.flatMap((part): MarkupSpan[] => {
       const symbol = part.symbol ?? part.icon;
       const classNames = [
         ...(symbol ? [symbol] : []),
@@ -38,12 +38,14 @@ export function renderLine(line: PreviewLine): MarkupLine {
         ...(part.note ? ['title'] : []),
         ...(part.element ? ['elementText', part.element] : []),
       ];
-      return {
+      const span: MarkupSpan = {
         ...(part.text !== undefined ? { text: part.text } : {}),
         ...(part.link !== undefined ? { link: part.link } : {}),
         ...(part.note ? { title: part.note.map(renderLine) } : {}),
         ...(classNames.length ? { classNames } : {}),
       };
+      // The file names the element; Clarity draws its symbol before the word, as the editor does.
+      return part.element ? [{ classNames: [part.element] }, span] : [span];
     }),
   };
 }

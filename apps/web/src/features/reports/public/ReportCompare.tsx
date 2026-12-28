@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { Lang, MarkupSpan } from '@clarity/core';
 import { languageLabel } from '../../../languageLabels';
-import { CompareLines, type CompareOrigin } from '../../preview/PreviewColumn';
+import { CompareLines, type CompareOrigin } from '../../preview/CompareLines';
 import preview from '../../preview/TooltipPreview.module.scss';
 import type { PublicAnchor, ReportCatalog } from '../../../services/reports';
 import { AnnotatedTooltip, publicAnchorTitle, type LineKey } from './AnnotatedTooltip';

@@ -5,14 +5,24 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tooltip } from '@clarity/core';
 import { TooltipPage } from './TooltipPage';
+import { AttachmentCategoryControl } from './AttachmentCategoryControl';
 import { ClarityEditor, type ClarityEditorProps } from '../editor';
 import { PreviewColumn, type PreviewColumnProps } from '../preview';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { useAuthStore } from '../../stores/auth';
 import { useSaveState } from '../../services/save/state';
-import { useSteppingActivity } from '../navigation/steppingActivity';
+import {
+  beginSteppingFrame,
+  holdSteppingKey,
+  jumpTo,
+  publishSteppingTarget,
+  pulseStepping,
+  useSteppingActivity,
+} from '../navigation/steppingActivity';
 import { useCompendiumStore } from '../compendium/store';
+import { CompendiumPanel } from '../compendium/CompendiumPanel';
+import { ManifestStatsRow } from '../manifest/ManifestStatsRow';
 import { getInactiveMoves, putInactiveMove } from '../../services/inactiveMoves';
 
 vi.mock('../../services/inactiveMoves', () => ({
@@ -46,7 +56,11 @@ vi.mock('../preview', () => ({
     hash,
     onDocumentPaint,
   }: PreviewColumnProps) {
-    useEffect(() => onDocumentPaint?.(hash), [hash, onDocumentPaint]);
+    // As the real column: a task after the next frame.
+    useEffect(() => {
+      const timer = setTimeout(() => onDocumentPaint?.(hash), 17);
+      return () => clearTimeout(timer);
+    }, [hash, onDocumentPaint]);
     return createElement(
       Fragment,
       null,
@@ -59,12 +73,13 @@ vi.mock('../preview', () => ({
   }),
 }));
 vi.mock('../compendium/CompendiumPanel', () => ({
-  CompendiumPanel: ({ base, stepping }: { base: Tooltip; stepping?: boolean }) =>
+  CompendiumPanel: vi.fn(({ base, stepping }: { base: Tooltip; stepping?: boolean }) =>
     createElement(
       'aside',
       { 'data-compendium': base.hash, 'data-stepping': stepping || undefined },
       'Compendium panel',
     ),
+  ),
 }));
 vi.mock('../history/HistoryPanel', () => ({
   HistoryPanel: ({
@@ -82,6 +97,9 @@ vi.mock('../history/HistoryPanel', () => ({
       attribution,
     ),
 }));
+// Drawn by the page itself with every render, so its calls count them.
+vi.mock('../manifest/ManifestStatsRow', () => ({ ManifestStatsRow: vi.fn(() => null) }));
+vi.mock('./AttachmentCategoryControl', () => ({ AttachmentCategoryControl: vi.fn(() => null) }));
 vi.mock('../associations/AssociationsPanel', () => ({
   AssociationsPanel: ({ hash }: { hash: number }) =>
     createElement('div', { 'data-associations': hash }),
@@ -241,7 +259,12 @@ const signIn = (role: 'maintainer' | 'editor' | 'translator' | null) =>
   });
 
 beforeEach(() => {
-  useSteppingActivity.setState({ active: false, deferWorkspace: false, target: undefined });
+  useSteppingActivity.setState({
+    active: false,
+    deferWorkspace: false,
+    documentStepping: false,
+    target: undefined,
+  });
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   phone = false;
   Object.defineProperty(window, 'matchMedia', {
@@ -270,7 +293,12 @@ afterEach(async () => {
   useAuthStore.setState(originals.auth);
   useSaveState.setState(originals.save);
   vi.mocked(ClarityEditor).mockClear();
-  useSteppingActivity.setState({ active: false, deferWorkspace: false, target: undefined });
+  useSteppingActivity.setState({
+    active: false,
+    deferWorkspace: false,
+    documentStepping: false,
+    target: undefined,
+  });
   vi.useRealTimers();
 });
 
@@ -316,12 +344,15 @@ it('retains skipped content, paints the latest admitted document, and completes 
   await render();
   const editor = editors()[0];
   const pane = host.querySelector('[data-compendium]');
+  const pageRenders = vi.mocked(AttachmentCategoryControl).mock;
+  pageRenders.calls.length = 0;
   await act(async () =>
     useSteppingActivity.setState({ active: true, deferWorkspace: true, target: '/t/20' }),
   );
   expect(host.querySelector('[data-compendium]')).toBe(pane);
   expect(pane?.getAttribute('data-stepping')).toBe('true');
-  expect(host.querySelector('[data-history]')?.getAttribute('data-suspended')).toBe('true');
+  // The other panels still show their own entry: they pause with the document.
+  expect(host.querySelector('[data-history]')?.hasAttribute('data-suspended')).toBe(false);
   vi.mocked(ClarityEditor).mockClear();
   vi.mocked(PreviewColumn).mockClear();
   await act(async () => navigateRoute('/t/20'));
@@ -332,7 +363,11 @@ it('retains skipped content, paints the latest admitted document, and completes 
   expect(host.querySelector('[data-preview]')?.textContent).toBe(BASE);
   expect(currentLocation.pathname).toBe('/t/20');
   expect(host.querySelector('article[aria-busy=true]')).not.toBeNull();
-  await act(async () => useSteppingActivity.setState({ deferWorkspace: false }));
+  expect(pageRenders.calls).toHaveLength(0);
+  await act(async () =>
+    useSteppingActivity.setState({ deferWorkspace: false, documentStepping: true }),
+  );
+  expect(host.querySelector('[data-history]')?.getAttribute('data-suspended')).toBe('true');
   expect(editors()[0]).toBe(editor);
   expect(editor.dataset.editor).toBe('20');
   expect(editor.textContent).toBe('Next text');
@@ -342,13 +377,152 @@ it('retains skipped content, paints the latest admitted document, and completes 
   expect(pane?.getAttribute('data-compendium')).toBe('10');
   await act(async () => vi.advanceTimersByTimeAsync(20));
   expect(pane?.getAttribute('data-compendium')).toBe('20');
-  await act(async () => useSteppingActivity.setState({ active: false }));
+  await act(async () => useSteppingActivity.setState({ active: false, documentStepping: false }));
+  expect(host.querySelector('[data-history]')?.hasAttribute('data-suspended')).toBe(false);
+  // Start, document, painted preview, pane, end: the page itself renders for the document only.
+  expect(pageRenders.calls).toHaveLength(1);
   expect(editors()[0]).toBe(editor);
   expect(editors()[0].textContent).toBe('Next text');
   expect(host.querySelector('[data-history]')?.getAttribute('data-history')).toBe('20');
   expect(host.querySelector('[data-compendium]')).toBe(pane);
   expect(pane?.hasAttribute('data-stepping')).toBe(false);
   expect(host.querySelector('article[aria-busy=true]')).toBeNull();
+});
+
+it('shows the text of a jump right after its name has painted, with one render of the page', async () => {
+  vi.useFakeTimers();
+  useDataStore.setState({
+    data: {
+      ...data,
+      items: { ...data.items, 20: item(20, 'Next perk', 'trait') },
+      bundle: { ...data.bundle, tooltips: { ...data.bundle.tooltips, 20: tip(20, 'Next text') } },
+    },
+  });
+  await render();
+  const pageRenders = vi.mocked(AttachmentCategoryControl).mock;
+  pageRenders.calls.length = 0;
+  await act(async () => jumpTo('/t/20', () => navigateRoute('/t/20', { flushSync: true })));
+  // The address and the name (the target) are there at once. The page still holds the old text,
+  // marked busy, and its pane has let go of it.
+  expect(currentLocation.pathname).toBe('/t/20');
+  expect(useSteppingActivity.getState().target).toBe('/t/20');
+  expect(host.querySelector('article[aria-busy=true]')).not.toBeNull();
+  expect(host.querySelector('[data-compendium]')?.getAttribute('data-stepping')).toBe('true');
+  expect(pageRenders.calls).toHaveLength(0);
+  // The first frame paints the name; the text comes right after that paint.
+  await act(async () => vi.advanceTimersToNextFrame());
+  expect(editors()[0].textContent).toBe(BASE);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(editors()[0].textContent).toBe('Next text');
+  expect(host.querySelector('article[aria-busy=true]')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(200));
+  expect(useSteppingActivity.getState()).toMatchObject({ active: false, target: undefined });
+  expect(host.querySelector('[data-compendium]')?.getAttribute('data-compendium')).toBe('20');
+  expect(pageRenders.calls).toHaveLength(1);
+});
+
+it('shows the Compendium after the preview of a step that follows a rest, and at the end of any other gesture', async () => {
+  vi.useFakeTimers();
+  useDataStore.setState({
+    data: {
+      ...data,
+      items: { ...data.items, 20: item(20, 'Next perk', 'trait') },
+      bundle: { ...data.bundle, tooltips: { ...data.bundle.tooltips, 20: tip(20, 'Next text') } },
+    },
+  });
+  await render();
+  const pane = host.querySelector('[data-compendium]')!;
+  const state = () => [pane.getAttribute('data-compendium'), pane.hasAttribute('data-stepping')];
+  const step = async (path: string) => {
+    await act(async () => {
+      pulseStepping();
+      publishSteppingTarget(path, () => {});
+      beginSteppingFrame()();
+    });
+    expect(state()[1]).toBe(true);
+    await act(async () => navigateRoute(path));
+    // The document's frame, then the preview's paint, all before the 40 ms of quiet are over.
+    for (let ms = 0; ms < 38; ms++) await act(async () => vi.advanceTimersByTimeAsync(1));
+  };
+  const release = holdSteppingKey('ArrowDown');
+  await step('/t/20');
+  expect(useSteppingActivity.getState().active).toBe(true);
+  expect(state()).toEqual(['20', true]);
+  await act(async () => release());
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(state()).toEqual(['20', false]);
+
+  // Steady turning, each notch a gesture of its own: the pane waits for the quiet.
+  await act(async () => void vi.advanceTimersToNextFrame());
+  await step('/t/10');
+  expect(state()[1]).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  await step('/t/20');
+  expect(state()[1]).toBe(true);
+  // A notch after a rest.
+  await act(async () => vi.advanceTimersByTimeAsync(300));
+  await act(async () => void vi.advanceTimersToNextFrame());
+  await step('/t/10');
+  expect(useSteppingActivity.getState().active).toBe(true);
+  expect(state()).toEqual(['10', false]);
+  // The next notch comes before the quiet is over.
+  await step('/t/20');
+  expect(state()[1]).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(state()).toEqual(['20', false]);
+});
+
+it("hides the page's own text from the frame that names another entry until its document is there", async () => {
+  useDataStore.setState({
+    data: {
+      ...data,
+      items: { ...data.items, 20: item(20, 'Next perk', 'trait') },
+      bundle: { ...data.bundle, tooltips: { ...data.bundle.tooltips, 20: tip(20, 'Next text') } },
+      aliases: { 11: { to: 10, kind: 'frame' } },
+    },
+  });
+  await render();
+  const hidden = () => host.querySelector('article')!.hasAttribute('data-other-entry');
+  const name = (target: string | undefined, deferWorkspace = true) =>
+    act(async () => useSteppingActivity.setState({ active: true, deferWorkspace, target }));
+  expect(hidden()).toBe(false);
+  // The same entry under another of its hashes.
+  await name('/t/11?lang=en');
+  expect(hidden()).toBe(false);
+  await name('/t/20?lang=en');
+  expect(hidden()).toBe(true);
+  await act(async () => navigateRoute('/t/20'));
+  expect(editors()[0].textContent).toBe(BASE);
+  expect(hidden()).toBe(true);
+  await name('/t/20', false);
+  expect(editors()[0].textContent).toBe('Next text');
+  expect(hidden()).toBe(false);
+  // A step onto a global.
+  await name('/globals/g_other');
+  expect(hidden()).toBe(true);
+  await name(undefined);
+  expect(hidden()).toBe(false);
+  // A step that is taken back shows the page again.
+  await name('/t/10');
+  expect(hidden()).toBe(true);
+  await name(undefined);
+  expect(hidden()).toBe(false);
+});
+
+it('leaves the Compendium pane and the manifest text alone while the text is typed', async () => {
+  await render();
+  vi.mocked(CompendiumPanel).mockClear();
+  const manifest = vi.mocked(ManifestStatsRow).mockClear();
+  const base = data.bundle.tooltips[10];
+  for (const text of ['Typed', 'Typed more'])
+    await act(async () =>
+      useDraftStore.setState({
+        drafts: { 10: { base, next: tip(10, text), changedAt: stamp.updatedAt } },
+      }),
+    );
+  expect(editors()[0].textContent).toBe('Typed more');
+  expect(CompendiumPanel).not.toHaveBeenCalled();
+  expect(manifest).not.toHaveBeenCalled();
 });
 
 describe('inline conflicts on the page', () => {

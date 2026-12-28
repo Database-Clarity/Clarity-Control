@@ -12,6 +12,7 @@ vi.mock('../../services/api', () => ({ apiUrl: 'https://api.invalid' }));
 vi.mock('../../services/session', () => ({ sessionToken: () => session.token }));
 
 const { useAuthStore } = await import('../../stores/auth');
+const { useLateSaves } = await import('../../services/save/lateSaves');
 const { attentionTarget, attentionText, usePublishAttention } = await import('./publishAttention');
 
 const entry = (opId: string, held = 1) => ({
@@ -107,4 +108,31 @@ it('acknowledges what it showed when dismissed, and hides acknowledged publishes
   usePublishAttention.getState().dismiss();
   expect(api.acknowledgePublish).toHaveBeenCalledWith('A');
   expect(usePublishAttention.getState().entries).toEqual([]);
+});
+
+it('hands over the saves that failed after their page closed, for the account that asked only', async () => {
+  const late = {
+    id: 'a',
+    at: 1,
+    keys: ['123'],
+    more: 0,
+    browser: 'elsewhere',
+    ended: 'changed' as const,
+    reason: null,
+  };
+  signIn(1, 'token-a');
+  api.getAccountPublishes.mockResolvedValue({ entries: [], acknowledged: [], saves: [late] });
+  await usePublishAttention.getState().load();
+  await vi.waitFor(() => expect(useLateSaves.getState().saves).toEqual([late]));
+  // An older Worker sends none, and another account starts without the first one's.
+  signIn(2, 'token-b');
+  api.getAccountPublishes.mockResolvedValue({ entries: [], acknowledged: [] });
+  const read = usePublishAttention.getState().load();
+  expect(useLateSaves.getState().saves).toEqual([]);
+  await read;
+  expect(useLateSaves.getState().saves).toEqual([]);
+  useLateSaves.setState({ saves: [late] });
+  useAuthStore.setState({ user: null, token: null });
+  await usePublishAttention.getState().load();
+  expect(useLateSaves.getState().saves).toEqual([]);
 });

@@ -122,6 +122,34 @@ afterEach(async () => {
 describe('SaveController save submission', () => {
   const render = () => act(async () => root.render(createElement(SaveController)));
 
+  it('says "Saving, safe to close" only while the server has the save and may still land it', async () => {
+    let onSafe!: (safe: boolean) => void;
+    let answer!: (value: unknown) => void;
+    mocks.save.mockImplementation((_changes, _message, _impact, safe) => {
+      onSafe = safe;
+      return new Promise((resolve) => (answer = resolve));
+    });
+    await render();
+    await openAndSave();
+    const primary = () => host.querySelector<HTMLButtonElement>('[data-save-primary]')!;
+    const spoken = () => host.querySelector('.sr-only[role="status"]')!.textContent;
+    expect([primary().textContent, spoken()]).toEqual(['Saving…', '']);
+    await act(async () => onSafe(true));
+    expect([primary().textContent, spoken()]).toEqual([
+      'Saving, safe to close',
+      'Saving, safe to close',
+    ]);
+    expect(primary().disabled).toBe(true);
+    await act(async () => onSafe(false));
+    expect([primary().textContent, spoken()]).toEqual(['Saving…', '']);
+    await act(async () => onSafe(true));
+    await act(async () => answer({ kind: 'retry', error: 'try later' }));
+    expect([primary().textContent, spoken()]).toEqual(['Retry', '']);
+    // The words of an attempt that is over do not reach the next one.
+    await act(async () => primary().click());
+    expect(primary().textContent).toBe('Saving…');
+  });
+
   it('reviews association edits before sending the first save and Retry', async () => {
     const next: Tooltip = {
       ...edited,
@@ -153,7 +181,7 @@ describe('SaveController save submission', () => {
       visitSaveTooltip();
     });
     await click('section[aria-label="Associations for 123"] button[aria-expanded]');
-    await click('[aria-label="Remove 9"]');
+    await click('[aria-label="Remove Tooltip 9"]');
     expect(review().changes[0].next.associated).toEqual(next.associated);
     await click('[data-drafts-review]');
     expect(review().changes[0].next.associated).toEqual(next.associated.slice(1));
@@ -165,7 +193,7 @@ describe('SaveController save submission', () => {
     expect(primary().textContent).toBe('Retry');
 
     await act(async () => visitSaveTooltip());
-    await click('[aria-label="Remove 10"]');
+    await click('[aria-label="Remove Tooltip 10"]');
     expect(mocks.save).toHaveBeenCalledTimes(1);
     await click('[data-drafts-review]');
     expect(review().changes[0].next.associated).toEqual([]);
@@ -251,6 +279,15 @@ describe('SaveController save submission', () => {
     expect(message().value).not.toBe('Review note');
   });
 
+  it('keeps what was typed when the open review is replaced by a copy of itself', async () => {
+    await render();
+    await open();
+    await typeMessage('Review note');
+    const { review } = useSaveState.getState();
+    await act(async () => useSaveState.setState({ review: structuredClone(review) }));
+    expect(message().value).toBe('Review note');
+  });
+
   it.each([null, { id: 2, login: 'bob', role: 'editor' as const }])(
     'clears the previous account message when auth changes before the draft owner (%j)',
     async (user) => {
@@ -283,7 +320,10 @@ describe('SaveController save submission', () => {
     expect(useSaveNotice.getState().notice).toContain('Loading the saved Compendium copies');
     await act(async () => useAuthStore.setState({ user: { id: 2, login: 'bob', role: 'editor' } }));
     expect(useSaveNotice.getState().notice).toBeNull();
-    change.base.compendium.snapshot = change.next.compendium.snapshot = { plain: '', runs: [] } as never;
+    change.base.compendium.snapshot = change.next.compendium.snapshot = {
+      plain: '',
+      runs: [],
+    } as never;
     await act(async () => useDataStore.setState({ copies: 'ready' }));
     expect(useSaveState.getState().review).toBeNull();
   });
@@ -402,7 +442,9 @@ describe('SaveController save submission', () => {
       ...extra,
     });
     const base = withText('top\nshared\nbottom');
-    const head = withText('top\ntheirs\nbottom', { associated: [{ hash: 7, kind: 'related' as const }] });
+    const head = withText('top\ntheirs\nbottom', {
+      associated: [{ hash: 7, kind: 'related' as const }],
+    });
     const mine = withText('top\nmine\nbottom');
 
     beforeEach(() => {
@@ -486,7 +528,9 @@ describe('SaveController save submission', () => {
       // The user resolves the block (in the editor this is an ordinary edit of the draft).
       const resolved = {
         ...useDraftStore.getState().drafts[123]!,
-        next: withText('top\nmine and theirs\nbottom', { associated: [{ hash: 7, kind: 'related' as const }] }),
+        next: withText('top\nmine and theirs\nbottom', {
+          associated: [{ hash: 7, kind: 'related' as const }],
+        }),
       };
       await act(async () => useDraftStore.setState({ drafts: { 123: resolved } }));
       expect(useConflictStore.getState().open()).toEqual([]);

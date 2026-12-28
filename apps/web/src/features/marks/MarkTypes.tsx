@@ -104,6 +104,10 @@ function ScopeOptions<T extends string>({
   );
 }
 
+/** What a type's form can change. */
+const fieldsOf = ({ label, colour, scope }: MarkType) => ({ label, colour, scope: scope ?? {} });
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 /** A type and its marks: what an open form was filled in from, and a removal is confirmed for. */
 const typeContent = (marks: MarksView, id: string) =>
   markTarget(marks, { action: 'remove-type', id, force: true });
@@ -130,14 +134,14 @@ export function MarkTypes({
   const [removing, setRemoving] = useState(false);
   const opened = useRef<string | undefined>(undefined);
   /** The fields as the form opened, to tell whether anything was changed. */
-  const [untouched, setUntouched] = useState('');
-  const fields = JSON.stringify({ label, colour, scope });
-  const edited = marks.types.find((type) => type.id === editing);
+  const [untouched, setUntouched] = useState<ReturnType<typeof fieldsOf> | null>(null);
+  /** The type of the open form was removed elsewhere. */
+  const gone = !!editing && editing !== 'new' && !marks.types.some((type) => type.id === editing);
   const { ask, dialog } = useUnsavedForm(
-    editing && fields !== untouched
-      ? edited
-        ? `unsaved changes to the mark type “${edited.label}”`
-        : 'unsaved changes to a new mark type'
+    editing && !same({ label, colour, scope }, untouched)
+      ? editing === 'new'
+        ? 'unsaved changes to a new mark type'
+        : `unsaved changes to the mark type “${untouched?.label}”`
       : null,
     onUnsaved,
   );
@@ -145,7 +149,7 @@ export function MarkTypes({
   useLayoutEffect(() => {
     if (editing) focusOnOpen(nameField.current, nameField.current?.form);
   }, [editing]);
-  /** The type whose form closed because the type or its marks changed elsewhere. */
+  /** What changed elsewhere under the open form, in words. */
   const [changed, setChanged] = useState<string | null>(null);
   const allowed = user?.role === 'maintainer';
   const close = () => {
@@ -155,18 +159,39 @@ export function MarkTypes({
     setScope({});
     setRemoving(false);
   };
-  // Saving a form compares with the marks as they are now, so one opened on older ones must go.
+  // Saving a form compares with the marks as they are now, so it never holds an older colour or
+  // scope: who gets the notes is always the newer version. Only a typed name stays.
   useEffect(() => {
-    if (!editing || editing === 'new' || typeContent(marks, editing) === opened.current) return;
-    close();
-    setChanged(editing);
-  }, [marks, editing]);
+    if (!editing || editing === 'new') return;
+    const content = typeContent(marks, editing);
+    if (content === opened.current) return;
+    opened.current = content;
+    setRemoving(false);
+    const type = marks.types.find((item) => item.id === editing);
+    if (!type) return;
+    const now = fieldsOf(type);
+    if (same(now, untouched)) {
+      if (removing)
+        setChanged('The marks of this type changed elsewhere. Confirm the removal again.');
+      return;
+    }
+    const typed = label !== untouched?.label;
+    if (!typed) setLabel(now.label);
+    setColour(now.colour);
+    setScope(now.scope);
+    setUntouched(now);
+    setChanged(
+      typed
+        ? 'This mark type changed elsewhere. The name you typed is still here. Colour, roles, and languages are now the newer version, so check them before you save.'
+        : 'This mark type changed elsewhere. The form now shows the newer version, so check it before you save.',
+    );
+  }, [marks, editing, removing, untouched, label]);
   useEffect(() => {
     close();
     setChanged(null);
   }, [allowed, user, token]);
   function save(change: MarkEdit) {
-    if (!allowed || !writable) return;
+    if (!allowed || !writable || saving) return;
     useMarksStore.getState().edit(change);
     close();
   }
@@ -186,15 +211,15 @@ export function MarkTypes({
     const start =
       type === 'new'
         ? { label: '', colour: 'neutral' as const, scope: newMarkScope() }
-        : { label: type.label, colour: type.colour, scope: type.scope ?? {} };
+        : fieldsOf(type);
     setLabel(start.label);
     setColour(start.colour);
     setScope(start.scope);
-    setUntouched(JSON.stringify(start));
+    setUntouched(start);
     setRemoving(false);
   };
 
-  const form = (type: MarkType | undefined) => (
+  const form = (type: Pick<MarkType, 'id' | 'label' | 'scope'> | undefined) => (
     <form
       className={styles.band}
       tabIndex={-1}
@@ -262,13 +287,14 @@ export function MarkTypes({
           grid
         />
         <div className={styles.bandActions}>
-          <button type="submit" data-primary disabled={!label.trim()}>
+          <button type="submit" data-primary disabled={saving || gone || !label.trim()}>
             {type ? 'Save type' : 'Create type'}
           </button>
           <button type="button" onClick={close}>
             Cancel
           </button>
           {type &&
+            !gone &&
             (removing ? (
               <span className={styles.confirm} role="group" aria-label="Confirm mark type removal">
                 <span>
@@ -278,6 +304,7 @@ export function MarkTypes({
                 <button
                   type="button"
                   data-danger
+                  disabled={saving}
                   onClick={() => save({ action: 'remove-type', id: type.id, force: true })}
                 >
                   Remove type and marks
@@ -316,9 +343,6 @@ export function MarkTypes({
           </InlineAlert>
         ))}
       <MarkSyncFailure />
-      {changed && !marks.types.some((type) => type.id === changed) && (
-        <InlineAlert>This mark type was removed elsewhere.</InlineAlert>
-      )}
       <div className={styles.typesTools}>
         <button
           type="button"
@@ -330,6 +354,15 @@ export function MarkTypes({
         <p>Marks are sent only to the roles they are shown to. Languages only filter the view.</p>
       </div>
       {editing === 'new' && form(undefined)}
+      {gone && untouched && (
+        <>
+          <InlineAlert>
+            This mark type was removed elsewhere, so it cannot be saved. What you typed is still in
+            the form. Copy what you need before you close it.
+          </InlineAlert>
+          {form({ id: editing, label: untouched.label })}
+        </>
+      )}
       {!ready && !error && <p role="status">Loading mark types…</p>}
       {!marks.types.length && ready && editing !== 'new' && <p>No mark types yet.</p>}
       {marks.types.length > 0 && (
@@ -370,14 +403,12 @@ export function MarkTypes({
                   </button>
                 </span>
               </div>
-              {editing === type.id && form(type)}
-              {changed === type.id && (
+              {editing === type.id && changed && (
                 <div className={styles.band}>
-                  <InlineAlert>
-                    This mark type changed elsewhere. Open it again to edit.
-                  </InlineAlert>
+                  <InlineAlert>{changed}</InlineAlert>
                 </div>
               )}
+              {editing === type.id && form(type)}
             </Fragment>
           ))}
         </div>

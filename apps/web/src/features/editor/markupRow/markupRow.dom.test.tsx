@@ -18,6 +18,7 @@ import { leadEntries, type MarkupEntry, rowEntries, rowOrder, rowSeparator } fro
 import { markupEntries, seedMigratedSnippets } from '../suggest/snippetTestSupport';
 import { followKeyboard, useKeyboardFollow, useKeyboardInset } from '../../../ui/useKeyboardInset';
 import { useMarkupRow } from './useMarkupRow';
+import { useSteppingActivity } from '../../navigation/steppingActivity';
 import { useSnippetCatalogue } from '../suggest/custom';
 
 describe("chips", () => {
@@ -175,6 +176,11 @@ describe('suggestion chips for a typed tag word', () => {
     expect(chipNode()).not.toBeNull();
     expect(chipNode()!.textContent).toContain('<kinetic/>');
     expect(chipNode()!.parentElement).toBe(document.body); // outside the text, never in its flow
+    // So the page cannot hide it: it hides itself from the first frame that names another entry.
+    expect(chipNode()!.style.visibility).toBe('visible');
+    act(() => useSteppingActivity.setState({ active: true }));
+    expect(chipNode()!.style.visibility).toBe('hidden');
+    act(() => useSteppingActivity.setState({ active: false }));
     // Offering it changed nothing.
     expect(view.state.doc.toString()).toBe('Deals Kinetic');
     expect(press(view, 'Enter')).toBe(true);
@@ -1247,6 +1253,35 @@ it('keeps the row, disabled, while the text is paused read-only (the text never 
 });
 
 
+it('inserts with the newest imports, and lists a changed definition, while the row stays open', () => {
+  const doc = 'import main from 42\nplain';
+  const render = (next: MarkupGlobals) =>
+    act(() =>
+      root.render(
+        <ClarityEditor value={doc} lang="en" globals={next} markupRow onChange={() => {}} />,
+      ),
+    );
+  render({ ...globals, imports: { 42: '/*' } });
+  const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!;
+  act(() => view.dispatch({ selection: { anchor: doc.length } }));
+  // The imported text opens a comment, so nothing may be inserted after it.
+  click(entryButton('icon:arc'));
+  expect(view.state.doc.toString()).toBe(doc);
+  // Another draft's text changes: the same definitions, so the row does not render for it.
+  render({ ...globals, imports: { 42: 'Imported text' } });
+  click(entryButton('icon:arc'));
+  expect(view.state.doc.toString()).toBe(`${doc}<arc/>`);
+  click(host.querySelector<HTMLButtonElement>('[title^="Every markup option"]')!);
+  const listed = (name: string) =>
+    [...document.querySelectorAll('[data-all-button]')].some(
+      (button) => button.getAttribute('aria-label') === name,
+    );
+  expect([listed('#damage'), listed('#fresh')]).toEqual([true, false]);
+  render({ ...globals, variables: 'var fresh = 1', imports: { 42: 'Imported text' } });
+  expect([listed('#damage'), listed('#fresh')]).toEqual([false, true]);
+});
+
+
 describe('the retired markup options', () => {
   const retired = [
     'inline:center',
@@ -1565,6 +1600,65 @@ describe('the markup row', () => {
     expect(view.state.doc.toString()).toBe(`Gain ${tag} now`);
   });
 
+  it.each(['[', ']', '[['])('Undo and Redo after PvP twice keep a lone selected %s selected', (words) => {
+    const view = mount(`Gain ${words} now`);
+    const to = 5 + words.length;
+    act(() => view.dispatch({ selection: { anchor: 5, head: to } }));
+    click(entryButton('pvp'));
+    expect(view.state.doc.toString()).toBe(`Gain <pvp [${words}] /> now`);
+    click(entryButton('pvp'));
+    act(() => void undo(view));
+    act(() => void redo(view));
+    expect(view.state.doc.toString()).toBe(`Gain ${words} now`);
+    expect(view.state.selection.main).toMatchObject({ from: 5, to });
+  });
+
+  it('a press while a phone keyboard composes a word ends the word and inserts', () => {
+    const view = mount('Gain ');
+    let composing = true;
+    vi.spyOn(view, 'compositionStarted', 'get').mockImplementation(() => composing);
+    vi.spyOn(view, 'composing', 'get').mockImplementation(() => composing);
+    const start = () => {
+      composing = true;
+      act(() =>
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: 'Gain Scor' },
+          selection: { anchor: 9 },
+          userEvent: 'input.type.compose',
+        }),
+      );
+    };
+    // Without an EditContext the word cannot be ended here, so the text stays as it is.
+    start();
+    click(entryButton('icon:solar'));
+    expect(view.state.doc.toString()).toBe('Gain Scor');
+    expect(host.querySelector('[data-row-note]')!.textContent).toMatch(/Finish composing/);
+    let context: unknown = {};
+    Object.defineProperty(view.contentDOM, 'editContext', {
+      configurable: true,
+      get: () => context,
+      set: (value) => {
+        context = value;
+        if (!value) composing = false; // Chrome sends compositionend when it is detached.
+      },
+    });
+    for (const [id, text] of [
+      ['icon:solar', 'Gain Scor<solar/>'],
+      ['inline:bold', 'Gain Scor<bold Text />'],
+      ['pve', 'Gain Scor<pve value />'],
+    ] as const) {
+      start();
+      click(entryButton(id));
+      expect(view.state.doc.toString()).toBe(text);
+      expect(context).not.toBeNull();
+      // Pressed again in a new word: the tag goes, and the word stays.
+      if (id === 'icon:solar') continue;
+      composing = true;
+      click(entryButton(id));
+      expect(view.state.doc.toString()).toBe('Gain Scor');
+    }
+  });
+
   it('takes back a tag that took in the icon before it, and one made without a selection', () => {
     const view = mount('Gain <solar/>Scorch');
     act(() => view.dispatch({ selection: { anchor: 13, head: 19 } }));
@@ -1815,6 +1909,32 @@ describe('the All popover', () => {
     );
     expect(filtered).not.toContain('Markup tools');
     expect(filtered).toContain('Symbols');
+  });
+
+  it('stays open on a step and lists the variables of the entry that is showing', () => {
+    mount('var pulse = 1\nDeals {#{pulse}} <bold damage/>', true);
+    const popover = openAll();
+    const option = (name: string) =>
+      popover.querySelector<HTMLElement>(`[data-all-button][aria-label="${name}"]`);
+    act(() => option('#pulse')!.focus());
+    expect(popover.querySelector('code')?.textContent).toContain('pulse');
+    act(() =>
+      root.render(
+        <ClarityEditor
+          value={'var surge = 2\nDeals {#{surge}} damage'}
+          lang="en"
+          tooltipHash={2}
+          globals={globals}
+          markupRow
+          onChange={() => {}}
+        />,
+      ),
+    );
+    expect(document.body.querySelector('[data-all-popover]')).toBe(popover);
+    expect(option('#surge')).not.toBeNull();
+    expect(option('#pulse')).toBeNull();
+    // The footer does not go on describing an option that is gone.
+    expect(popover.querySelector('code')).toBeNull();
   });
 
   it('Enter takes the option named as typed before one that only contains the word', () => {

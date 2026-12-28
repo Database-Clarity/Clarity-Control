@@ -4,7 +4,7 @@ import { GitHub, blobContent } from '../src/github.js';
 import { localizedSnippetsRoute } from '../src/localizedSnippets.js';
 import { snippetEnglishHash } from '../../../packages/core/src/localizedSnippets.js';
 import { snippetsPath } from '../../../packages/core/src/customSnippets.js';
-import { config } from './fixture.js';
+import { config, stubSnapshot } from './fixture.js';
 import type { Env } from '../src/types.js';
 
 it('measures localized routes at the full team cap with current translations, excluding network I/O', async () => {
@@ -27,12 +27,7 @@ it('measures localized routes at the full team cap with current translations, ex
   };
   const translations = Object.fromEntries(team.snippets.map((s) => [s.id, entry]));
   const github = new GitHub({ DATA_BRANCH: 'editor-data' } as Env);
-  vi.spyOn(github, 'head').mockResolvedValue('a'.repeat(40));
-  vi.spyOn(github, 'requiredFile').mockResolvedValue({
-    sha: 'b'.repeat(40),
-    value: config,
-    size: 0,
-  });
+  stubSnapshot(github, config);
   vi.spyOn(github, 'file').mockImplementation(async (path) => ({
     sha: 'c'.repeat(40),
     value: JSON.parse(blobContent(path === snippetsPath ? team : translations)),

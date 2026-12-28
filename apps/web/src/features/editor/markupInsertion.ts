@@ -13,11 +13,13 @@ import {
   markupInlineRanges,
   markupLineClasses,
   markupRetired,
+  scanBaseEnhanced,
   variableReferences,
   type MarkupGlobals,
 } from '@clarity/core';
 import { isElementName, tryWrapTransaction } from './elementTags';
 import { openLinkEffect } from './linkFields';
+import { endComposition } from './selectedText';
 import type { TagOracleRefusal } from './tagOracle';
 
 type MarkupKind = 'inline' | 'icon' | 'line' | 'link' | 'title';
@@ -373,7 +375,7 @@ interface InsertionOptions {
   link?: boolean;
   lineStyle?: string;
   elementIcon?: boolean;
-  /** The whole new text: a base and enhanced pair it adds cannot go into or around another pair. */
+  /** The whole new text: a pair in it cannot go into or around another pair, or break it. */
   insert?: string;
 }
 
@@ -415,17 +417,23 @@ function createChecker(state: EditorState, globals: MarkupGlobals): InsertionChe
     const to = options.typed ? range.from : range.to;
     if (options.elementIcon && tagSourceBlock(probe, range.from, to)) return 'context';
     const selected = options.typed ? '' : probe.sliceDoc(range.from, to);
-    // The new text holds the selected text too, whose own pairs a tag may go around.
-    const opens = (text = '') => text.split('{{').length;
-    if (opens(options.insert) > opens(selected)) {
+    const insert = options.insert ?? '';
+    if (insert.includes('{{')) {
       const { from } = probe.doc.lineAt(range.from);
-      const pairs = baseEnhancedPairs(probe.sliceDoc(from, probe.doc.lineAt(to).to));
-      if (
-        pairs.some((pair) =>
-          intersects(range.from, to, { from: from + pair.from, to: from + pair.to }),
-        )
-      )
-        return 'context';
+      // A half that is empty, or held only the typed word, still makes a pair.
+      const touched = scanBaseEnhanced(
+        probe.sliceDoc(from, probe.doc.lineAt(to).to),
+        true,
+      ).pairs.filter((pair) =>
+        intersects(range.from, to, { from: from + pair.from, to: from + pair.to }),
+      );
+      // The new text holds the selected text too, whose own pairs a tag may go around.
+      const adds = insert.split('{{').length > selected.split('{{').length;
+      const cuts = touched.some((pair) => range.from > from + pair.from || to < from + pair.to);
+      const breaks =
+        scanBaseEnhanced(insert, true).issues.length > 0 &&
+        (adds || !scanBaseEnhanced(selected, true).issues.length);
+      if (touched.length && (cuts ? adds : breaks)) return 'context';
     }
     if (!analysis) return 'expansion';
     if (options.link && analysis.preparedTables.some((table) => intersects(range.from, to, table)))
@@ -555,6 +563,7 @@ export function insertMarkup(
   globals: MarkupGlobals = { variables: '', titles: '' },
 ): 'inserted' | 'read-only' | 'composing' | Rejection {
   if (view.state.readOnly) return 'read-only';
+  endComposition(view);
   if (view.compositionStarted || view.composing) return 'composing';
   const result = createMarkupTransaction(view.state, option, globals);
   if (result.rejection) return result.rejection;

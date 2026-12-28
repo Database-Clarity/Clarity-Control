@@ -2,8 +2,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ListRow, QueueList } from './QueueList';
+import { settleMs } from './useChangeSizes';
 import type { Tooltip } from '@clarity/core';
 import { ChangeCount, TranslationsPage } from './TranslationsPage';
 import type { ChangeSize } from './changeSize';
@@ -13,6 +14,116 @@ import { type EditorData, useDataStore } from '../../stores/data';
 import type { User } from '../../services/api';
 
 describe("QueueList", () => {
+it('reports the rows in view once it rests, and draws only the rows a scroll brings in', async () => {
+  vi.useFakeTimers();
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const rows = Array.from({ length: 1000 }, (_, i) => ({ hash: i, key: String(i), name: `Row ${i}` }));
+  const seen: string[][] = [];
+  const onVisible = (visible: readonly ListRow[]) => void seen.push(visible.map(({ key }) => key));
+  const linkTo = (row: ListRow) => ({ to: `/t/${row.hash}`, state: null });
+  let drawn = 0;
+  const secondary = () => {
+    drawn++;
+    return '';
+  };
+  const rowState = () => ({ text: '', state: '' });
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <QueueList {...{ rows, linkTo, onVisible, secondary, rowState }} signature="s" label="Rows" />
+      </MemoryRouter>,
+    ),
+  );
+  const list = host.querySelector<HTMLElement>('ul')!.parentElement!;
+  const mounted = host.querySelectorAll('li').length;
+  drawn = 0;
+  for (let row = 1; row <= 40; row++)
+    await act(async () => {
+      list.scrollTop = row * 32;
+      list.dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(16);
+    });
+  // Forty rows came in at the bottom (each asks for its second column twice), and none was redrawn.
+  expect(drawn / 2).toBeLessThanOrEqual(40 + 8 + 4);
+  expect(host.querySelectorAll('li').length).toBeLessThanOrEqual(mounted + 24);
+  expect(seen).toEqual([]);
+  await act(async () => vi.advanceTimersByTime(settleMs));
+  expect(seen).toHaveLength(1);
+  expect(seen[0]![0]).toBe('40');
+  // Away and back before it rests: the same rows are not reported again.
+  for (const row of [42, 40])
+    await act(async () => {
+      list.scrollTop = row * 32;
+      list.dispatchEvent(new Event('scroll'));
+    });
+  await act(async () => vi.advanceTimersByTime(settleMs));
+  expect(seen).toHaveLength(1);
+  await act(async () => root.unmount());
+  expect(seen.at(-1)).toEqual([]);
+  host.remove();
+  vi.useRealTimers();
+});
+
+it('keeps every row in view when the window gets lower after a scroll', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const watchers: { callback: ResizeObserverCallback; targets: Element[] }[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      targets: Element[] = [];
+      constructor(callback: ResizeObserverCallback) {
+        watchers.push({ callback, targets: this.targets });
+      }
+      observe(target: Element) {
+        this.targets.push(target);
+      }
+      disconnect() {}
+    },
+  );
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const rows = Array.from({ length: 36 }, (_, i) => ({ hash: i, key: String(i), name: `Row ${i}` }));
+  await act(async () =>
+    root.render(
+      <MemoryRouter>
+        <QueueList<ListRow>
+          rows={rows}
+          linkTo={(row) => ({ to: `/t/${row.hash}`, state: null })}
+          secondary={null}
+          rowState={() => ({ text: '', state: '' })}
+          signature="lower"
+          label="Rows"
+        />
+      </MemoryRouter>,
+    ),
+  );
+  const list = host.querySelector<HTMLElement>('ul')!.parentElement!;
+  const resize = (height: number) =>
+    act(async () => {
+      for (const { callback, targets } of watchers)
+        callback(
+          targets.map((target) => ({ target, contentRect: { height: target === list ? height : 32 } })) as never,
+          null as never,
+        );
+    });
+  await resize(25 * 32);
+  await act(async () => {
+    list.scrollTop = 11 * 32;
+    list.dispatchEvent(new Event('scroll'));
+  });
+  await resize(16 * 32);
+  const mounted = [...host.querySelectorAll<HTMLElement>('li')].map((row) => Number(row.dataset.index));
+  for (let row = 11; row < 27; row++) expect(mounted).toContain(row);
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+
 it('keeps the selection on the same id after live shrink and reorder (F5)', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement('div');

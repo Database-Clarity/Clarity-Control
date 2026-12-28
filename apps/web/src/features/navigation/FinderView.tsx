@@ -4,6 +4,7 @@ import {
   useState,
   type ComponentPropsWithoutRef,
   type CSSProperties,
+  type KeyboardEventHandler,
   type MutableRefObject,
   type ReactNode,
   type Ref,
@@ -17,10 +18,12 @@ export function FinderFrame({
   variant,
   children,
   feedback,
+  onKeyDown,
 }: {
   variant: 'bar' | 'sheet' | 'selection';
   children: ReactNode;
   feedback?: boolean;
+  onKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
   return (
     <section
@@ -28,6 +31,7 @@ export function FinderFrame({
       className={styles.finder}
       data-variant={variant}
       data-feedback={feedback || undefined}
+      onKeyDown={onKeyDown}
     >
       {children}
     </section>
@@ -65,6 +69,22 @@ export function FinderField({
       />
       {indicator}
     </div>
+  );
+}
+
+/** The arrow at the end of a field whose list does not open by itself. */
+export function FinderListButton({ open, onToggle }: { open: boolean; onToggle(): void }) {
+  const label = open ? 'Hide the list' : 'Show the list';
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={styles.listButton}
+      aria-label={label}
+      title={label}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onToggle}
+    />
   );
 }
 

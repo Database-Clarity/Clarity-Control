@@ -68,6 +68,35 @@ export interface ValidationReads {
   variables: ReadonlySet<string>;
 }
 
+/** The import catalogue, and what is read from it. */
+function observeImports(globals: MarkupGlobals, aliases: Aliases) {
+  const reads = new Map<string, number>();
+  const catalog = new Proxy(globals.imports ?? {}, {
+    get(target, key, receiver) {
+      const value: unknown = Reflect.get(target, key, receiver);
+      if (typeof key === 'string') {
+        const hash = key === 'global' ? 1 : Number(key);
+        if (Number.isInteger(hash)) reads.set(key, resolveAlias(hash, aliases));
+      }
+      return value;
+    },
+  });
+  return { catalog, reads };
+}
+
+/** The imports `validateTextWithReads` reads, from the same two steps, without its warnings. */
+export function markupImportReads(
+  text: string,
+  globals: MarkupGlobals,
+  aliases: Aliases,
+): ValidationReads['imports'] {
+  const { catalog, reads } = observeImports(globals, aliases);
+  const observed = { ...globals, imports: catalog };
+  parseMarkup(text, observed);
+  prepareMarkup(text, observed, []);
+  return reads;
+}
+
 /** Observe the real validator, including title preparation and mid-line import splices. */
 export function validateTextWithReads(
   text: string,
@@ -77,18 +106,8 @@ export function validateTextWithReads(
   selfHash: number,
   aliases: Aliases,
 ): { issues: ValidationIssue[]; reads: ValidationReads } {
-  const imports = new Map<string, number>();
   const variables = new Set<string>();
-  const catalog = new Proxy(globals.imports ?? {}, {
-    get(target, key, receiver) {
-      const value: unknown = Reflect.get(target, key, receiver);
-      if (typeof key === 'string') {
-        const hash = key === 'global' ? 1 : Number(key);
-        if (Number.isInteger(hash)) imports.set(key, resolveAlias(hash, aliases));
-      }
-      return value;
-    },
-  });
+  const { catalog, reads: imports } = observeImports(globals, aliases);
   const issues = validateText(
     text,
     lang,

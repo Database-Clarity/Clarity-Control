@@ -14,6 +14,12 @@ export function finderRowsWidth<T>(
   return widest * 0.55 + 8.5;
 }
 
+const measureAnchor = (combo: HTMLElement) => ({
+  rem: parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
+  anchor: combo.getBoundingClientRect(),
+  viewport: viewportWidth(),
+});
+
 /** Keep the Finder popup's border box in the usable viewport across scope and layout changes. */
 export function useFinderPopupWidth(
   root: RefObject<HTMLDivElement>,
@@ -24,6 +30,12 @@ export function useFinderPopupWidth(
   const currentEstimate = useRef(estimate);
   currentEstimate.current = estimate;
   const widest = useRef(0);
+  // Read before the popup is in the page: the same read after that lays the whole list out, and
+  // the width set from it does so again. The observers below check it before the first picture.
+  const beforeOpening = useRef<ReturnType<typeof measureAnchor>>();
+  if (!open) beforeOpening.current = undefined;
+  else if (!beforeOpening.current && root.current)
+    beforeOpening.current = measureAnchor(root.current);
   const positionPopup = useRef<(() => void) | undefined>(undefined);
   // Seed the opening estimate before placement. Scope changes only need placement when it grows.
   useLayoutEffect(() => {
@@ -45,10 +57,7 @@ export function useFinderPopupWidth(
     const html = document.documentElement;
     let movement: IntersectionObserver | undefined;
     let closed = false;
-    const place = () => {
-      const rem = parseFloat(getComputedStyle(html).fontSize) || 16;
-      const anchor = combo.getBoundingClientRect();
-      const viewport = viewportWidth();
+    const place = ({ rem, anchor, viewport } = measureAnchor(combo)) => {
       const edge = 0.5 * rem;
       const width = Math.min(
         Math.max(anchor.width, 30 * rem, widest.current * rem),
@@ -73,9 +82,10 @@ export function useFinderPopupWidth(
         movement.observe(combo);
       }
     };
-    positionPopup.current = place;
-    place();
-    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(place);
+    positionPopup.current = () => place();
+    place(beforeOpening.current);
+    const resize =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => place());
     resize?.observe(html);
     resize?.observe(combo);
     return () => {

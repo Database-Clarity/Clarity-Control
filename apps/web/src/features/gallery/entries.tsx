@@ -2,6 +2,7 @@ import { lazy, useState, type ComponentProps, type ComponentType, type ReactNode
 import type { MarkupGlobals } from '@clarity/core';
 import { Dialog } from '../../ui/Dialog';
 import { InlineAlert } from '../../ui/InlineAlert';
+import { ErrorAlert, PartFailed } from '../../ui/LoadBoundary';
 import { plainError } from '../../services/httpError';
 import { EnhancedArrow, WithArrows, ENHANCED_ARROW_CHAR } from '../../ui/EnhancedArrow';
 import { PaneDivider } from '../../ui/PaneDivider';
@@ -31,6 +32,7 @@ import { TranslationBannerView } from '../tooltip/TranslationBanner';
 import bannerStyles from '../tooltip/TranslationBanner.module.scss';
 import { FinderMarkers } from '../navigation/FinderMarkers';
 import { GearIcon } from '../navigation/SettingsButton';
+import { PersonIcon } from '../navigation/WorkspaceTabs';
 import { BrandMark } from '../navigation/Brand';
 import { ArchiveIcon } from '../archive/ArchiveIcon';
 import { MarkupSnippet } from '../preview/TooltipPreview';
@@ -1048,7 +1050,7 @@ export const entries: readonly GalleryEntry[] = [
     title: 'Inline alert and status',
     from: 'ui/InlineAlert (status: plain <p role="status">)',
     note: 'The one error notice: what happened in plain words, then Retry when trying again can help. Request errors go through plainError (services/httpError), so no HTTP body or JSON shows. Status lines confirm in the past tense.',
-    covers: ['InlineAlert'],
+    covers: ['InlineAlert', 'ErrorAlert', 'LoadBoundary', 'PartFailed'],
     states: [
       s('Alert with retry', () => (
         <InlineAlert onRetry={() => undefined}>
@@ -1062,6 +1064,13 @@ export const entries: readonly GalleryEntry[] = [
         <InlineAlert onRetry={() => undefined}>
           {plainError('Permissions HTTP 404: {"error":"Endpoint not found"}')}
         </InlineAlert>
+      )),
+      // LoadBoundary draws the same.
+      s('Page or panel whose file did not load', () => (
+        <ErrorAlert error="Importing a module script failed." />
+      )),
+      s('Part of a page that crashed', () => (
+        <PartFailed error={new Error('Crashed')} what="the comparison" />
       )),
       s('Long localized text', () => (
         <div className={styles.wide}>
@@ -1240,10 +1249,11 @@ export const entries: readonly GalleryEntry[] = [
     id: 'icons',
     group: 'Icons',
     title: 'Icons',
-    from: 'features/navigation (GearIcon, BrandMark), features/archive (ArchiveIcon)',
-    note: 'Inline SVG; the gear takes currentColor from its button’s class (fill: currentColor). The brand mark has a light and a dark drawing.',
+    from: 'features/navigation (GearIcon, PersonIcon, BrandMark), features/archive (ArchiveIcon)',
+    note: 'Inline SVG; the gear and the person take currentColor from their class (fill: currentColor). The brand mark has a light and a dark drawing.',
     states: [
       s('Gear', () => <GearIcon className={styles.icon} />),
+      s('Person', () => <PersonIcon className={styles.icon} />),
       s('Brand mark', () => <BrandMark />),
       s('Archive icon missing', () => <ArchiveIcon />),
       s('Enhanced arrow', () => <EnhancedArrow size={16} />),

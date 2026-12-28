@@ -11,7 +11,7 @@ import {
 } from '../../../services/reportAccount';
 import { ReportApiError } from '../../../services/reports';
 import { useAuthStore } from '../../../stores/auth';
-import { Dialog } from '../../../ui/Dialog';
+import { Popover } from '../../../ui/Popover';
 import { rememberSecret, storedSecret } from './draft';
 import type { ReceiptState } from './ReportForm';
 import { reportCatalog } from './catalogCache';
@@ -24,18 +24,26 @@ import { ReportScreenshots } from '../ReportScreenshots';
 import { categoryLabels } from './draft';
 import { feedbackPath, feedbackUrl, useReportBase } from './feedbackRoutes';
 
+/** What the status means, after its word. */
 export const statusText: Record<string, string> = {
   open: 'Editors see it the next time they work on this tooltip.',
   triaged: 'An editor has looked at it and will work on it.',
-  fixed: 'Fixed: the corrected text goes live with the next publish.',
-  closed: 'Closed.',
+  fixed: 'The corrected text goes live with the next publish.',
+  closed: '',
   rejected: 'Closed without a change.',
   duplicate: 'Closed because someone already sent the same feedback.',
-  spam: 'Closed.',
-  withdrawn: 'Withdrawn: its text, links, and screenshots were deleted.',
+  spam: '',
+  withdrawn: 'Its text, links, and screenshots were deleted.',
 };
-/** What the reporter sees as the status word (spam reads as closed). */
-export const statusLabel = (status: string) => (status === 'spam' ? 'closed' : status);
+/** The editors' closing reason in words; their own text stays as written. */
+export const closedText = (note: string) =>
+  Object.hasOwn(reportRejectReasons, note)
+    ? reportRejectReasons[note as keyof typeof reportRejectReasons]
+    : note;
+
+/** What the reporter sees as the status word; the stored values stay as they are. */
+export const statusLabel = (status: string) =>
+  status === 'spam' ? 'closed' : status === 'triaged' ? 'seen' : status;
 export const withdrawable = (status: string) => status === 'open' || status === 'triaged';
 
 /** The canonical receipt link: the only key to an anonymous report. */
@@ -67,6 +75,7 @@ export function ReportReceipt() {
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
 
   // After sending, the button that had the focus is gone with the form: the receipt takes it.
   const heading = useRef<HTMLHeadingElement>(null);
@@ -128,7 +137,9 @@ export function ReportReceipt() {
   const status = detail?.status ?? receipt?.status;
   const own = Boolean(detail);
   const withdraw = async () => {
+    if (withdrawing) return;
     setWithdrawing(true);
+    setRefused(null);
     try {
       const result = await withdrawReport(id, secret);
       setReceipt({ status: result.status, closed_note: null });
@@ -150,11 +161,14 @@ export function ReportReceipt() {
           : current,
       );
       setConfirming(false);
+      // Its button goes with the report.
+      heading.current?.focus();
     } catch (error) {
-      setProblem(
+      // Said where the button is; the popover stays for another try.
+      setRefused(
         error instanceof ReportApiError ? error.message : 'Feedback could not be withdrawn.',
       );
-      setConfirming(false);
+      setConfirming(true);
     } finally {
       setWithdrawing(false);
     }
@@ -173,34 +187,38 @@ export function ReportReceipt() {
     overall && 'Overall note',
   ].filter(Boolean);
   const closedNote = detail?.closed_note ?? receipt?.closed_note;
-  const verdict =
-    closedNote && Object.hasOwn(reportRejectReasons, closedNote)
-      ? reportRejectReasons[closedNote as keyof typeof reportRejectReasons]
-      : closedNote;
+  const verdict = closedNote && closedText(closedNote);
   const response = detail?.response;
   const showSubmission = detail && detail.status !== 'withdrawn';
 
   return (
     <div className={`${styles.page} ${styles.receipt}`}>
-      <h1 className={styles.receiptTitle} ref={heading} tabIndex={-1}>
-        Feedback {id}
-        {sent && status !== 'withdrawn' ? ' sent' : ''}
-      </h1>
-      {(meta.length > 0 || status) && (
-        <p className={styles.receiptMeta}>
-          {meta.join(' · ')}
-          {status && (
-            <>
-              {meta.length > 0 && ' · '}
-              <span className={styles.status} data-status={statusLabel(status)}>
-                {statusLabel(status)}
-              </span>
-            </>
-          )}
-        </p>
-      )}
+      <div>
+        <h1 className={styles.pageTitle} ref={heading} tabIndex={-1}>
+          {sent && status !== 'withdrawn' ? 'Feedback sent' : `Feedback ${id}`}
+        </h1>
+        {meta.length > 0 && (
+          <p className={styles.lead}>
+            {meta.join(' · ')}
+            {/* The title names it everywhere else. */}
+            {sent && status !== 'withdrawn' && (
+              <>
+                {' · '}
+                <span className={styles.reportId}>{id}</span>
+              </>
+            )}
+          </p>
+        )}
+      </div>
       <SkeletonBoundary pending={!status} error={!!problem} identity={id} label="Loading feedback…">
-        {status && <p className={styles.muted}>{statusText[status]}</p>}
+        {status && (
+          <p>
+            <span className={styles.status} data-status={statusLabel(status)}>
+              {statusLabel(status)}
+            </span>
+            . {statusText[status]}
+          </p>
+        )}
         {detail?.reopened_at && status && withdrawable(status) && (
           <p className={styles.muted}>
             Reopened for review
@@ -223,6 +241,53 @@ export function ReportReceipt() {
         )}
       </SkeletonBoundary>
       {problem && <InlineAlert>{plainError(problem)}</InlineAlert>}
+      {sent && sent.uploads.length > 0 && (
+        <InlineAlert>
+          {sent.uploads.map((line) => (
+            <span key={line} className={styles.alertLine}>
+              {line}
+            </span>
+          ))}
+        </InlineAlert>
+      )}
+      {link && (
+        <section className={styles.keep}>
+          <label className={styles.label} htmlFor="receipt-link">
+            {sent && status !== 'withdrawn'
+              ? 'Check its status any time at this link:'
+              : 'Receipt link'}
+          </label>
+          <div className={styles.keepRow}>
+            <textarea
+              id="receipt-link"
+              className={styles.receiptLink}
+              readOnly
+              rows={2}
+              value={link}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <button
+              type="button"
+              className={styles.button}
+              onClick={() =>
+                void navigator.clipboard?.writeText(link).then(
+                  () => setCopied(true),
+                  () => setCopied(false),
+                )
+              }
+            >
+              {copied ? 'Copied' : 'Copy link'}
+            </button>
+          </div>
+          {status !== 'withdrawn' && (
+            <p className={styles.muted}>
+              {user
+                ? 'Use this link or My feedback to check the status or withdraw your feedback.'
+                : 'Keep this link. It is the only way to check or withdraw anonymous feedback.'}
+            </p>
+          )}
+        </section>
+      )}
       {showSubmission && (
         <section className={styles.submitted} aria-label="Submitted report">
           <h2 className={styles.heading}>Submitted report</h2>
@@ -231,7 +296,9 @@ export function ReportReceipt() {
               Reported for {languageLabel(detail.seen_lang)} · {languageLabel(detail.lang)} fallback
             </p>
           )}
-          <p className={styles.label}>{categoryLabels[detail.category]}</p>
+          {detail.notes.length === 0 && (
+            <p className={styles.label}>{categoryLabels[detail.category]}</p>
+          )}
           {detail.notes.length > 0 && (
             <ol>
               {detail.notes.map((note) => (
@@ -264,54 +331,7 @@ export function ReportReceipt() {
           {detail.files_count > 0 && <ReportScreenshots id={id} count={detail.files_count} />}
         </section>
       )}
-      {sent && sent.uploads.length > 0 && (
-        <InlineAlert>
-          {sent.uploads.map((line) => (
-            <span key={line} className={styles.alertLine}>
-              {line}
-            </span>
-          ))}
-        </InlineAlert>
-      )}
-      {link && (
-        <>
-          <label className={styles.label} htmlFor="receipt-link">
-            {sent && status !== 'withdrawn'
-              ? 'Check its status any time at this link:'
-              : 'Receipt link'}
-          </label>
-          <textarea
-            id="receipt-link"
-            className={styles.receiptLink}
-            readOnly
-            rows={2}
-            value={link}
-            onFocus={(event) => event.currentTarget.select()}
-          />
-          {status !== 'withdrawn' && (
-            <p className={styles.muted}>
-              {user
-                ? 'Use this link or My feedback to check the status or withdraw your feedback.'
-                : 'Keep this link. It is the only way to check or withdraw anonymous feedback.'}
-            </p>
-          )}
-        </>
-      )}
       <div className={styles.actions}>
-        {link && (
-          <button
-            type="button"
-            className={styles.button}
-            onClick={() =>
-              void navigator.clipboard?.writeText(link).then(
-                () => setCopied(true),
-                () => setCopied(false),
-              )
-            }
-          >
-            {copied ? 'Copied' : 'Copy link'}
-          </button>
-        )}
         {owner !== undefined &&
           (standalone ? (
             <Link
@@ -326,9 +346,47 @@ export function ReportReceipt() {
             </Link>
           ))}
         {own && status && withdrawable(status) && (
-          <button type="button" className={styles.dangerText} onClick={() => setConfirming(true)}>
-            Withdraw…
-          </button>
+          <Popover
+            label={`Withdraw feedback ${id}`}
+            trigger="Withdraw…"
+            className={styles.dangerText}
+            align="start"
+            width={320}
+            contain
+            busy={withdrawing}
+            open={confirming}
+            onOpenChange={(open) => {
+              setConfirming(open);
+              setRefused(null);
+            }}
+            contentKey={refused}
+          >
+            {(close) => (
+              <div className={styles.confirm}>
+                <p>Its text, links, and screenshots are deleted now. This cannot be undone.</p>
+                {refused && <InlineAlert>{plainError(refused)}</InlineAlert>}
+                <div className={styles.confirmActions}>
+                  <button
+                    type="button"
+                    data-autofocus
+                    className={styles.button}
+                    aria-disabled={withdrawing || undefined}
+                    onClick={() => close()}
+                  >
+                    Keep it
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.danger}
+                    onClick={() => void withdraw()}
+                    aria-disabled={withdrawing || undefined}
+                  >
+                    {withdrawing ? 'Withdrawing…' : 'Withdraw feedback'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </Popover>
         )}
       </div>
       <p className={styles.muted} hidden={!user && status === 'withdrawn'}>
@@ -342,38 +400,13 @@ export function ReportReceipt() {
         )}
       </p>
       {standalone ? (
-        <Link className={`${styles.button} ${styles.another}`} to={base}>
+        <Link className={styles.button} to={base}>
           Send more feedback
         </Link>
       ) : (
-        <a className={`${styles.button} ${styles.another}`} href={feedbackUrl()}>
+        <a className={styles.button} href={feedbackUrl()}>
           Send more feedback
         </a>
-      )}
-      {confirming && (
-        <Dialog
-          title={`Withdraw feedback ${id}?`}
-          compact
-          busy={withdrawing}
-          onClose={() => setConfirming(false)}
-          footer={
-            <>
-              <button
-                type="button"
-                className={styles.danger}
-                onClick={() => void withdraw()}
-                disabled={withdrawing}
-              >
-                {withdrawing ? 'Withdrawing…' : 'Withdraw feedback'}
-              </button>
-              <button type="button" className={styles.button} onClick={() => setConfirming(false)}>
-                Keep it
-              </button>
-            </>
-          }
-        >
-          <p>Its text, links, and screenshots are deleted now. This cannot be undone.</p>
-        </Dialog>
       )}
     </div>
   );

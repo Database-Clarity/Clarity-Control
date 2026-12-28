@@ -1,4 +1,5 @@
 import { LoadingSkeleton, useSkeletonVisible } from '../../ui/Skeleton';
+import { LoadBoundary } from '../../ui/LoadBoundary';
 import { offersBaseEnhanced, type ScopedMarkupGlobals } from './markupScope';
 import { listDot } from './listDot';
 import {
@@ -85,11 +86,13 @@ import { setTermUsage } from '../terms/usage';
 import { RetiredPanel, retiredIn } from './RetiredPanel';
 import { createCursorPosition } from './cursorPosition';
 import { createTagSelectionStore, tagSelection } from './elementTags';
+import { EditorText } from './markupRow/AllPopover';
 import { MarkupRow } from './markupRow/MarkupRow';
 import { SuggestChip } from './markupRow/SuggestChip';
 import { linkFieldsExtension, type OpenLink } from './linkFields';
 import { LinkPopover } from './LinkPopover';
 import { chipHost, chipsExtension, type Chip } from './markupRow/chips';
+import { useSteppingActivity } from '../navigation/steppingActivity';
 import { useDataStore } from '../../stores/data';
 import { useSettingsStore, type SuggestAccept } from '../../stores/settings';
 import {
@@ -284,6 +287,13 @@ type EditorReferences = Omit<ReferenceHost, 'lang' | 'globals'> & {
   sourceNumbers(): NumberMap | undefined;
 };
 
+/** The same markup to offer and draw; the texts other drafts lend to imports may differ. */
+const sameDefinitions = (a: MarkupGlobals, b: MarkupGlobals) =>
+  a.variables === b.variables &&
+  a.titles === b.titles &&
+  a.type === b.type &&
+  offersBaseEnhanced(a) === offersBaseEnhanced(b);
+
 function configuration(
   lang: Lang,
   globals: MarkupGlobals,
@@ -402,9 +412,12 @@ export function ClarityEditor({
   // The help's sheet, built hidden once the editor is input-quiet (see parkHelpWhenQuiet).
   const [helpParked, setHelpParked] = useState(false);
   const parkedHere = useRef(false);
-  // Read only by Insert: a change of globals while typing never re-renders the hidden sheet.
-  const helpGlobals = useRef(globals);
-  helpGlobals.current = globals;
+  // Read only by Insert: a change of globals while typing never re-renders the hidden sheet, nor
+  // the markup row, whose buttons follow the definitions alone.
+  const liveGlobals = useRef(globals);
+  liveGlobals.current = globals;
+  const rowGlobals = useRef(globals);
+  if (!sameDefinitions(rowGlobals.current, globals)) rowGlobals.current = globals;
   useEffect(() => {
     if (helpParked || suspended) return;
     return parkHelpWhenQuiet(
@@ -746,26 +759,12 @@ export function ClarityEditor({
     callback.current = onChange;
     resolveDraftReferences.current = draftReferencesFor;
   }, [onChange, draftReferencesFor]);
+  // Stepping to another entry closes the Changes view at the first step, so it never shows the
+  // previous entry's changes beside a new entry's name. `stepping` comes later, with the document.
+  const leavingDiff = useSteppingActivity((state) => state.active && panel === 'diff');
   useLayoutEffect(() => {
-    // Stepping to another entry closes the Changes view at the first step, so it never shows
-    // the previous entry's changes beside a new entry's name. Closed, this does nothing.
-    if (stepping && diffLive.current.panel === 'diff') setPanel(null);
-  }, [stepping]);
-  useLayoutEffect(() => {
-    const editor = view.current;
-    if (!editor) return;
-    if (stepping) {
-      const selection = editor.dom.ownerDocument.getSelection();
-      // Retire an old DOM range only when another control owns focus. A focused
-      // editor must keep receiving native text/composition input during a burst.
-      if (
-        !editor.hasFocus &&
-        selection?.anchorNode &&
-        editor.contentDOM.contains(selection.anchorNode)
-      )
-        selection.removeAllRanges();
-    }
-  }, [stepping]);
+    if (leavingDiff) setPanel(null);
+  }, [leavingDiff]);
   useLayoutEffect(() => {
     const editor = view.current;
     const container = host.current;
@@ -1059,6 +1058,22 @@ export function ClarityEditor({
     historyUsed.current = false;
     editor.dom.dataset.tooltipHash = String(tooltipHash ?? '');
   }, [value, lang, globals, readOnly, requireEnglish, tooltipHash, suspended, stepping, cursor]);
+  // After the document swap: reading the selection before it would lay the page out twice.
+  useLayoutEffect(() => {
+    const editor = view.current;
+    if (!editor) return;
+    if (stepping) {
+      const selection = editor.dom.ownerDocument.getSelection();
+      // Retire an old DOM range only when another control owns focus. A focused
+      // editor must keep receiving native text/composition input during a burst.
+      if (
+        !editor.hasFocus &&
+        selection?.anchorNode &&
+        editor.contentDOM.contains(selection.anchorNode)
+      )
+        selection.removeAllRanges();
+    }
+  }, [stepping]);
 
   useLayoutEffect(() => {
     view.current?.dispatch({
@@ -1082,15 +1097,11 @@ export function ClarityEditor({
     // A draft edit changes the imports snapshot even when this document does not import
     // anything. Keep its facets/decorations intact in that case. The live reference source
     // still updates, and typing an import immediately installs the latest snapshot.
-    const sameDefinitions =
-      previous.globals.variables === globals.variables &&
-      previous.globals.titles === globals.titles &&
-      previous.globals.type === globals.type &&
-      offersBaseEnhanced(previous.globals) === offersBaseEnhanced(globals);
     const importFree = !hasImportDependencies(value, globals);
     if (
       previous.lang === lang &&
-      (previous.globals === globals || (sameDefinitions && importFree)) &&
+      (previous.globals === globals ||
+        (sameDefinitions(previous.globals, globals) && importFree)) &&
       previous.readOnly === readOnly &&
       previous.requireEnglish === requireEnglish
     )
@@ -1199,22 +1210,25 @@ export function ClarityEditor({
       data-validation-pending={diagnostics.pending || undefined}
     >
       {rowShown && (
-        <MarkupRow
-          key={lang}
-          lang={lang}
-          view={view}
-          globals={globals}
-          usage={usage}
-          rawView={symbols && !docked && !rawControlRef ? rawView : undefined}
-          onRawView={flipRawView}
-          docked={docked}
-          disabled={readOnly && !pending}
-          onSuggest={docked ? suggestHere : undefined}
-          sourceText={lang === 'en' ? undefined : sourceText}
-          tagSelection={tagMode}
-          numbers={numberData ? numberStore : undefined}
-          onNumbers={numberLive.current.openPanel}
-        />
+        <EditorText.Provider value={value}>
+          <MarkupRow
+            key={lang}
+            lang={lang}
+            view={view}
+            globals={rowGlobals.current}
+            liveGlobals={liveGlobals}
+            usage={usage}
+            rawView={symbols && !docked && !rawControlRef ? rawView : undefined}
+            onRawView={flipRawView}
+            docked={docked}
+            disabled={readOnly && !pending}
+            onSuggest={docked ? suggestHere : undefined}
+            sourceText={lang === 'en' ? undefined : sourceText}
+            tagSelection={tagMode}
+            numbers={numberData ? numberStore : undefined}
+            onNumbers={numberLive.current.openPanel}
+          />
+        </EditorText.Provider>
       )}
       <div ref={textArea} className={styles.textArea}>
         <div ref={host} className={styles.host} />
@@ -1270,16 +1284,18 @@ export function ClarityEditor({
           />
         )}
         {(open === 'help' || helpParked) && (
-          <Suspense fallback={null}>
-            <MarkupHelp
-              open={open === 'help'}
-              view={view}
-              globals={helpGlobals}
-              readOnly={readOnly}
-              start={helpStart}
-              onClose={closePanel.current}
-            />
-          </Suspense>
+          <LoadBoundary what="markup help" quiet={open !== 'help'}>
+            <Suspense fallback={null}>
+              <MarkupHelp
+                open={open === 'help'}
+                view={view}
+                globals={liveGlobals}
+                readOnly={readOnly}
+                start={helpStart}
+                onClose={closePanel.current}
+              />
+            </Suspense>
+          </LoadBoundary>
         )}
         {open === 'diff' && workingDiff && (
           <WorkingDiffPanel

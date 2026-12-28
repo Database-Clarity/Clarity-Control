@@ -1990,6 +1990,46 @@ describe('reports local D1', () => {
     expect(after.status).toBe(200);
     expect(await after.json()).toMatchObject({ open: { 123: { en: 1 } } });
   });
+  it('reads the marker revision once for a first index, and ahead only to compare an ETag', async () => {
+    let reads = 0;
+    let moves = false;
+    fixture.env.REPORTS_DB = {
+      prepare(sql) {
+        if (sql.includes("key='marker_rev'")) reads++;
+        return db.prepare(sql);
+      },
+      async batch(statements) {
+        if (moves) await db.prepare("UPDATE meta SET value=value+1 WHERE key='marker_rev'").run();
+        return db.batch(statements);
+      },
+      exec: (sql) => db.exec(sql),
+    };
+    const index = async (etag?: string) => {
+      reads = 0;
+      const headers = etag ? { 'If-None-Match': etag } : undefined;
+      const response = await call('/reports/index', 'GET', undefined, 1, '192.0.2.1', headers);
+      return { status: response.status, etag: response.headers.get('ETag')!, reads };
+    };
+    const first = await index();
+    expect(first).toEqual({ status: 200, etag: expect.stringMatching(/^"[^"]+"$/), reads: 1 });
+    expect(await index(first.etag)).toEqual({ status: 304, etag: first.etag, reads: 1 });
+    expect(await index('"old"')).toEqual({ status: 200, etag: first.etag, reads: 2 });
+    // A report that lands between the two reads: the answer carries the revision of its counts.
+    moves = true;
+    const moved = await index('"old"');
+    moves = false;
+    expect(moved.etag).not.toBe(first.etag);
+    expect(await index(moved.etag)).toMatchObject({ status: 304 });
+  });
+  it('lets a reviewer in who was added right after sending a report', async () => {
+    expect((await call('/reports', 'POST', payload(), 5)).status).toBe(201);
+    expect((await call('/reports/index', 'GET', undefined, 5)).status).toBe(403);
+    expect((await call('/reports', 'POST', payload(), 5)).status).toBe(201);
+    fixture.moveData({
+      'config/permissions.json': { users: { '5': { login: 'user5', role: 'maintainer' } } },
+    });
+    expect((await call('/reports/index', 'GET', undefined, 5)).status).toBe(200);
+  });
   it('withdraws, redacts selectors, bumps marker revision, and leaves a tombstone on purge', async () => {
     const input = payload(),
       sent = await call('/reports', 'POST', input),

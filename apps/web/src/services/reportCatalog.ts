@@ -1,8 +1,7 @@
 import * as z from 'zod/mini';
 import { showcaseTooltipHash } from '@clarity/core/markup/showcase';
 
-export const reportCatalogUrl =
-  'https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database/editor-data-bundle/report-items.json';
+export { reportCatalogUrl } from './reportCatalogRequest';
 
 const catalogItemSchema = z.object({
   owner: z.int().check(z.nonnegative()),

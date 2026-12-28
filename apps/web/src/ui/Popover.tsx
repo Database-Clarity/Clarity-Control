@@ -81,6 +81,8 @@ export function Popover({
   bodyClassName,
   contain = false,
   gap = 4,
+  busy = false,
+  align,
   clearTop,
   open: controlledOpen,
   onOpenChange,
@@ -114,6 +116,10 @@ export function Popover({
   contain?: boolean;
   /** Space between the trigger and the surface (0: flush on a bar). */
   gap?: number;
+  /** Work that cannot be stopped is running: it stays open, with the focus where it is. */
+  busy?: boolean;
+  /** Which edge of the trigger it lines up with; `end` (the right edges) unless named. */
+  align?: 'start' | 'end';
   /**
    * Phones: the lowest y the surface may reach up to (the sticky header's lower edge), read on each
    * placement; the surface then never covers that chrome.
@@ -141,8 +147,8 @@ export function Popover({
 }) {
   const [internalOpen, setOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
-  const external = useRef({ controlledOpen, onOpenChange, onClose, anchorElement });
-  external.current = { controlledOpen, onOpenChange, onClose, anchorElement };
+  const external = useRef({ controlledOpen, onOpenChange, onClose, anchorElement, busy });
+  external.current = { controlledOpen, onOpenChange, onClose, anchorElement, busy };
   const button = useRef<HTMLButtonElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -199,6 +205,7 @@ export function Popover({
   );
   useWorkspaceShortcutOwner(surface, open && contain);
   const close = useCallback((restoreFocus: boolean) => {
+    if (external.current.busy) return;
     clearTimeout(hoverClose.current);
     returnFocus.current = false;
     pointer.current = undefined;
@@ -247,6 +254,7 @@ export function Popover({
         area,
         width: anchorElement ? rect.width : phone ? Infinity : width,
         gap,
+        align,
         hover: openOnHover,
       };
       // Below first, at the final width, so the content's height is measured as it will wrap.
@@ -271,7 +279,7 @@ export function Popover({
     };
     place();
     return followPlacement(() => surface.current, place);
-  }, [open, gap, anchorElement, width, openOnHover, contentKey]);
+  }, [open, gap, align, anchorElement, width, openOnHover, contentKey]);
   useEffect(() => {
     if (!open || contain || anchorElement) return;
     // Preserve the trigger's place in sequential keyboard navigation across the portal.
@@ -426,6 +434,7 @@ export function Popover({
           }
           onBlur={openOnHover ? leave : undefined}
           onClick={() => {
+            if (busy) return;
             clearTimeout(hoverClose.current);
             returnFocus.current = true;
             if (controlledOpen === undefined) setOpen((value) => openOnHover || !value);

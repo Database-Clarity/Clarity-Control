@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { source } from './catalog.js';
 import type { GitHub } from './github.js';
 import { HttpError, json, upstreamJson } from './http.js';
-import { permissions, requireAccess } from './permissions.js';
+import { currentPermissions } from './access.js';
+import { requireAccess } from './permissions.js';
 import type { Env, Identity } from './types.js';
 import { isActive, runSchema, workflowClient } from './workflowRuns.js';
 
@@ -14,6 +15,15 @@ const retryHours = [1, 3, 6];
 const slackMs = 5 * 60_000;
 /** For each request: one that never ends would also keep that hour's Compendium import waiting. */
 const timeoutMs = 10_000;
+
+/**
+ * Wednesday, 04:00 UTC: the hourly check then starts the generator for an unchanged version too.
+ * Bungie can replace an icon without a new version, and each run asks for all of them.
+ */
+const isIconCheck = (time: number) => {
+  const date = new Date(time);
+  return date.getUTCDay() === 3 && date.getUTCHours() === 4;
+};
 
 const manifestSchema = z.object({ Response: z.object({ version: z.string().min(1) }) });
 const coverageSchema = z.object({ manifestVersion: z.string().min(1) });
@@ -51,7 +61,8 @@ async function liveVersion() {
 /**
  * Compares Bungie's live version with the one the item list was built from, and starts the
  * generator when they differ and no run is active. The tries are the starts GitHub lists for the
- * last 24 hours, whatever version they were for, so nothing is stored.
+ * last 24 hours, whatever version they were for, so nothing is stored. The weekly icon check is
+ * none of them: when it fails, no game update is missing.
  * `start`: 'due' follows the retry times, 'now' ignores them, false only reports.
  */
 async function checkItemList(
@@ -66,7 +77,8 @@ async function checkItemList(
     }).then(async (response) => coverageSchema.parse(await upstreamJson(response))),
   ]);
   if (!live) return { state: 'bungie-unavailable' };
-  if (live === built.manifestVersion) return { state: 'current' };
+  const isCurrent = live === built.manifestVersion;
+  if (isCurrent && !(start === 'due' && isIconCheck(Date.now()))) return { state: 'current' };
 
   const generator = workflowClient(
     env,
@@ -85,10 +97,11 @@ async function checkItemList(
   if (start !== 'due' && (await running())) return { state: 'running' };
   const now = Date.now();
 
-  if (start !== 'now') {
+  if (start !== 'now' && !isCurrent) {
     const tries = runsSchema
-      .parse(await generator.runs('event=workflow_dispatch&per_page=4'))
-      .filter((run) => now - Date.parse(run.created_at) < day);
+      .parse(await generator.runs('event=workflow_dispatch&per_page=5'))
+      .filter(({ created_at }) => now - Date.parse(created_at) < day)
+      .filter(({ created_at }) => !isIconCheck(Date.parse(created_at)));
     const [last, , , fourth] = tries;
     if (last) {
       const due = Math.max(
@@ -140,7 +153,7 @@ export async function itemListRoute(
   github: GitHub,
   user: Identity,
 ): Promise<Response> {
-  requireAccess(await permissions(github, await github.head()), user, ['maintainer']);
+  requireAccess((await currentPermissions(github)).config, user, ['maintainer']);
   // Pinned: the branch address may serve the previous list for five minutes after a run.
   const revision = await github.generatorRevision();
   const result = await checkItemList(github.env, request.method === 'POST' && 'now', revision);

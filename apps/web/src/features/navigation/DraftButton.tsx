@@ -8,12 +8,15 @@ import { SavePanel } from '../../services/save/SavePanel';
 import { combinedDraftBase } from '../../services/save/openReview';
 import { useSaveState } from '../../services/save/state';
 import { useDataStore, type EditorData } from '../../stores/data';
+import { useAuthStore } from '../../stores/auth';
 import { useDraftStore } from '../../stores/drafts';
+import { signedInWithoutRole } from '../auth/permissions';
 import { useOpenConflicts } from '../../stores/conflicts';
 import { Dialog } from '../../ui/Dialog';
 import { itemFor } from './catalog';
 import { DraftList, draftRows } from './DraftList';
 import { ShellOverlay } from './ShellOverlay';
+import { endStep } from './steppingActivity';
 import { changeKey, isGlobalKey, type DraftKey } from '../../services/draftKeys';
 import { rowPath } from '../../services/save/saveGroups';
 import styles from './DraftButton.module.scss';
@@ -125,8 +128,7 @@ export function DraftsContent({ onClose }: { onClose(): void }) {
     [stale, data, drafts],
   );
   const conflictsOf = useCallback(
-    (key: DraftKey) =>
-      openConflicts.find((conflict) => changeKey(conflict) === key)?.total ?? 0,
+    (key: DraftKey) => openConflicts.find((conflict) => changeKey(conflict) === key)?.total ?? 0,
     [openConflicts],
   );
   const isStale = useCallback((key: DraftKey) => stale.has(String(key)), [stale]);
@@ -134,6 +136,7 @@ export function DraftsContent({ onClose }: { onClose(): void }) {
     (key: DraftKey) => {
       // Close first, then go: the leave guard may answer with its own prompt, which then owns focus.
       onClose();
+      endStep();
       if (data)
         navigate(rowPath(isGlobalKey(key) ? key : resolveAlias(Number(key), data.aliases), data));
       else navigate(isGlobalKey(key) ? `/globals/${key}` : `/t/${key}`);
@@ -226,6 +229,9 @@ export function DraftButton({ iconOnly = false }: { iconOnly?: boolean }) {
   useEffect(() => {
     if (reviewing) setOpen(false);
   }, [reviewing]);
+  // An export partner cannot write drafts; ones left from an earlier role stay in reach.
+  const unused = useAuthStore((state) => signedInWithoutRole(state.user)) && !count && !attention;
+  if (unused) return null;
   const label = `Drafts: ${count} local draft${count === 1 ? '' : 's'}${attention ? ', needs attention' : ''}`;
   return (
     <>

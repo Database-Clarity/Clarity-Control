@@ -3,13 +3,14 @@ import { act, createElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider, useSearchParams } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Tooltip } from '@clarity/core';
+import type { CompendiumLink, Tooltip } from '@clarity/core';
 import { savedChangesApprovalDigest } from '@clarity/core/schedule';
 import {
   createBatchFixture,
   type BatchFixture,
   type FixtureRole,
 } from '../../../services/scheduled/fixtureWorker.testSupport';
+import { pendingCell } from '../../../services/pendingCopy';
 
 vi.mock('../../../ui/Dialog', () => ({
   Dialog: ({
@@ -198,7 +199,8 @@ async function mount(
   schedulePreparation = false,
 ) {
   fixture.setUser({ id: 1, login: 'mia', role, languages: ['de'] });
-  const { BatchesList, BatchesMain, BatchesHeader, SubviewSwitch } = await import('./BatchesPane');
+  const { BatchesList, BatchesMain, BatchesHeader } = await import('./BatchesPane');
+  const { SubviewSwitch } = await import('../SubviewSwitch');
   const { phoneQuery, useMedia } = await import('../../../ui/useMedia');
   const { resetBatches } = await import('./store');
   const { useAuthStore } = await import('../../../stores/auth');
@@ -440,6 +442,40 @@ describe('Review → Batches', () => {
     expect(view.host.querySelectorAll('[data-diff]')).toHaveLength(2);
     expect(view.button('Schedule…')?.disabled).toBe(false);
     await view.unmount();
+  });
+
+  it('waits for the saved Compendium copies before it compares a member with them', async () => {
+    const snapshot = { plain: 'Copy', runs: [{ text: 'Copy' }] };
+    const link: CompendiumLink = {
+      gid: '1',
+      rowKey: 'Rampage',
+      snapshot,
+      snapshotAt: stamp.updatedAt,
+    };
+    const base = { ...current[10]!, compendium: link };
+    fixture.setCurrent(10, structuredClone(base));
+    const { batch } = await call('/batches', { name: 'December patch' });
+    await call(`/batches/${batch.id}/save`, {
+      revision: batch.revision,
+      changes: [{ hash: 10, base, next: { ...tooltip(10, 'Ten, upcoming'), compendium: link } }],
+    });
+    const { useDataStore } = await import('../../../stores/data');
+    current[10]!.compendium = { ...link, snapshot: pendingCell('copy') };
+    useDataStore.setState({ copies: 'loading' });
+    try {
+      const view = await mount('maintainer');
+      await view.settle();
+      expect(view.text()).toContain('Loading December patch…');
+      useDataStore.getState().data!.bundle.tooltips[10]!.compendium = link;
+      await act(async () => useDataStore.setState({ copies: 'ready' }));
+      await view.settle(() => Boolean(view.host.querySelector('[data-member="10"]')));
+      expect(view.host.querySelector('[data-stale-block]')).toBeNull();
+      expect(view.button('Schedule…')?.disabled).toBe(false);
+      await view.unmount();
+    } finally {
+      delete current[10]!.compendium;
+      useDataStore.setState({ copies: 'ready' });
+    }
   });
 
   it('marks stale members, blocks scheduling, and rebases with a choice per field', async () => {
@@ -1218,7 +1254,7 @@ describe('Batches subview gate', () => {
       const subview = await import('../subview');
       const user = { id: 1, login: 'mia', role: 'maintainer' as const };
       expect(subview.reviewSubview(new URLSearchParams('view=batches'), user)).toBe('saved');
-      expect(subview.SubviewSwitch).toBeNull();
+      expect(subview.canReadBatches(user)).toBe(false);
       expect(subview.BatchesMain).toBeNull();
       expect(subview.BatchesList).toBeNull();
     } finally {

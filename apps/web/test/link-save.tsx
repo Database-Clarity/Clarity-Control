@@ -11,6 +11,9 @@ import { watchSystemTheme } from '../src/ui/theme';
 import { useSettingsStore } from '../src/stores/settings';
 import '../src/ui/global.scss';
 import { guidedFixture } from './guided-fixture';
+import { manifestFactsLoaded } from '../src/features/compendium/manifestFacts';
+
+await manifestFactsLoaded(); // This page brings its own data, so nothing else waits for them.
 
 // The real app in a production build with the Compendium proposals stubbed in by the build and a
 // fake API: tooltips 100-105 are saved with no English text (Compendium entries), 120 exports a block that
@@ -123,7 +126,12 @@ window.linkSave = {
   /** 121 gets a link-only draft; 120 drops the block 121 imports (a sibling change in one batch). */
   draftBatchRemovingImport(donorOnly = false) {
     if (!donorOnly)
-      useDraftStore.getState().updateDraft(user, (next) => ({ ...next, associated: [{ hash: 30, kind: 'related' as const }] }));
+      useDraftStore
+        .getState()
+        .updateDraft(user, (next) => ({
+          ...next,
+          associated: [{ hash: 30, kind: 'related' as const }],
+        }));
     useDraftStore.getState().updateDraft(donor, (next) => ({
       ...next,
       text: text('No export any more'),
@@ -133,7 +141,12 @@ window.linkSave = {
   staleBaseDraft() {
     const empty: Tooltip = { hash: 102, text: {}, associated: [] };
     useDraftStore.setState({
-      drafts: { 102: { base: empty, next: { ...empty, associated: [{ hash: 30, kind: 'related' as const }] } } },
+      drafts: {
+        102: {
+          base: empty,
+          next: { ...empty, associated: [{ hash: 30, kind: 'related' as const }] },
+        },
+      },
     });
   },
 };

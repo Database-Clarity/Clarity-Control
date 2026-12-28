@@ -336,6 +336,22 @@ it('uses the same Upcoming showcase source for Base, Enhanced, and Compare', asy
   }
 });
 
+it.each(['abc', '12abc', '-5', '1.5'])(
+  'says that the address /t/%s is no tooltip',
+  async (address) => {
+    const page = await mount('maintainer', `/t/${address}`);
+    const { useDataStore } = await import('../../stores/data');
+    try {
+      expect(page.host.querySelector('h1')?.textContent).toBe('Invalid tooltip hash');
+      // Opened directly, the address is read before the data is there.
+      await act(async () => useDataStore.setState({ status: 'loading', data: null }));
+      expect(page.host.querySelector('h1')?.textContent).toBe('Invalid tooltip hash');
+    } finally {
+      await page.dispose();
+    }
+  },
+);
+
 it('closes the reserved editor route when the session loses maintainer access', async () => {
   vi.stubEnv('VITE_SCHEDULED_ENABLED', '1');
   const { useAuthStore } = await import('../../stores/auth');
@@ -364,6 +380,11 @@ it('switches the preview between current and the batch future state', async () =
     expect(page.button('Current')?.getAttribute('aria-pressed')).toBe('true');
     expect(page.host.textContent).toContain('Batch: December patch');
     expect(page.line()).toBe('December patch · Draft · No time set');
+    // All three go with the entry's text while a step already names another one.
+    const badge = page.host.querySelector('[title^="In the open batch"]')!;
+    const line = [...page.host.querySelectorAll('[data-upcoming] p')][0]!;
+    for (const own of [page.button('Current')!, line, badge])
+      expect(own.closest('[data-entry-text]')).not.toBeNull();
     expect(page.preview().dataset.text).toBe('English 10 import 13 from tooltip');
     expect(page.preview().dataset.import).toBe('English 13');
     // Upcoming: members are read once, then the page renders the future state (base, enhanced,

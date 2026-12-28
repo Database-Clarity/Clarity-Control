@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { Association } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
 import { navigationGroups, prepareNavigationGroups } from '../navigation/catalog';
-import { associationTargetItems, moveAssociation } from './associations';
+import { associationTargetItems, associationStep, placeAssociation } from './associations';
 
 const item = (hash: number, name: string) => ({
   hash,
@@ -71,8 +72,8 @@ describe('association picker', () => {
 
   it('finds canonical targets by alias names and hashes through Finder search', () => {
     const find = (query: string) =>
-      navigationGroups(data, query, [], false, false, associationTargetItems(data)).flatMap((group) =>
-        group.sections.flatMap(({ items }) => items.map(({ hash }) => hash)),
+      navigationGroups(data, query, [], false, false, associationTargetItems(data)).flatMap(
+        (group) => group.sections.flatMap(({ items }) => items.map(({ hash }) => hash)),
       );
     expect(find('ALIAS')).toEqual([20]);
     expect(find(' 100 ')).toEqual([20]);
@@ -82,12 +83,48 @@ describe('association picker', () => {
     expect(find('41')).toEqual([]);
     expect(find('42')).toEqual([42]);
   });
+});
 
-  it('reorders without mutating input and leaves boundary moves unchanged', () => {
-    const source = [20, 30, 40];
-    expect(moveAssociation(source, 1, -1)).toEqual([30, 20, 40]);
-    expect(moveAssociation(source, 1, 1)).toEqual([20, 40, 30]);
-    expect(moveAssociation(source, 0, -1)).toEqual(source);
-    expect(source).toEqual([20, 30, 40]);
+describe('stored order', () => {
+  /** 'a' and so on as hashes; an upper-case letter builds on, a lower-case one is a reference. */
+  const list = (text: string): Association[] =>
+    [...text].map((letter) => ({
+      hash: letter.toLowerCase().charCodeAt(0),
+      kind: letter === letter.toLowerCase() ? 'related' : 'key-context',
+    }));
+  const text = (entries: readonly Association[]) =>
+    entries
+      .map(({ hash, kind }) =>
+        kind === 'related' ? String.fromCharCode(hash) : String.fromCharCode(hash).toUpperCase(),
+      )
+      .join('');
+  const hash = (letter: string) => letter.charCodeAt(0);
+
+  it.each([
+    // Inside a group: only that group's places change hands.
+    ['aBcDe', 'e', 'related', 0, 'eBaDc'],
+    ['aBcDe', 'd', 'key-context', 0, 'aDcBe'],
+    ['aBcDe', 'c', 'related', 1, 'aBcDe'],
+    // To the other group: between its new neighbours, as near to the old place as they allow.
+    ['aBcDe', 'c', 'key-context', 1, 'aBCDe'],
+    ['aBcDe', 'c', 'key-context', 0, 'aCBDe'],
+    ['aBcDe', 'c', 'key-context', 2, 'aBDCe'],
+    ['aBcDe', 'b', 'related', 3, 'acDeb'],
+    ['abc', 'b', 'key-context', 0, 'aBc'],
+    ['aB', 'a', 'key-context', 9, 'BA'],
+    ['aB', 'z', 'related', 0, 'aB'],
+  ] as const)('%s: %s to %s %i is %s', (before, moved, kind, index, after) => {
+    const entries = list(before);
+    expect(text(placeAssociation(entries, hash(moved), { kind, index }))).toBe(after);
+    expect(text(entries)).toBe(before);
+  });
+
+  it('steps through the shown list, over the border between the groups', () => {
+    const entries = list('aBcD');
+    expect(associationStep(entries, hash('b'), -1)).toBeUndefined();
+    expect(associationStep(entries, hash('b'), 1)).toEqual({ kind: 'key-context', index: 1 });
+    expect(associationStep(entries, hash('d'), 1)).toEqual({ kind: 'related', index: 0 });
+    expect(associationStep(entries, hash('a'), -1)).toEqual({ kind: 'key-context', index: 2 });
+    expect(associationStep(entries, hash('c'), 1)).toBeUndefined();
   });
 });

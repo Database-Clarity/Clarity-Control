@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import armourIcons from './exotic-armor-icons.json';
 import { act, createContext, createElement, Profiler, useContext, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,7 +21,7 @@ import { setUnsavedWork } from '../../stores/leaveGuard';
 import { ShellOverlay } from './ShellOverlay';
 import { ShellSlot, ShellSlotHost, ShellSlotsProvider } from './ShellSlots';
 import { picker } from './finderPicker.testUtils';
-import { beginSteppingFrame, disposeSteppingActivity, holdSteppingKey, publishSteppingTarget, pulseStepping, recordSteppingWorkspaceWork, useSteppingActivity } from './steppingActivity';
+import { beginSteppingFrame, disposeSteppingActivity, holdSteppingKey, jumpTo, mayRestOn, publishSteppingTarget, pulseStepping, recordSteppingWorkspaceWork, settleStepping, useSteppingActivity } from './steppingActivity';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TooltipPreview } from '../preview/TooltipPreview';
 import { editorName, exoticPiece, listName, navigationGroups, sharesAllOwners } from './catalog';
@@ -30,6 +29,7 @@ import { presentCategories } from '../../services/categoryLabels';
 import { TooltipNavigation } from './TooltipNavigation';
 import { exoticArmourRowIcon, previewPieceIcon } from './groupIcons';
 import { useConflictStore } from '../../stores/conflicts';
+import { useLateSaves } from '../../services/save/lateSaves';
 import { useShellNotices } from './useShellNotices';
 
 /** Icons that wait for the paint show in one go: this ends with them, however late the frame is. */
@@ -1364,6 +1364,8 @@ const perk = (hash: number, name: string, extra = {}) => ({
   ...extra,
 });
 
+const contraverse = '/common/destiny2_content/icons/contraverse.jpg';
+
 const aeonOwners = {
   owners: [796577360, 859709617, 1654461647, 2615220262],
   ownerNames: {
@@ -1386,6 +1388,7 @@ const data = {
       itemName: 'Contraverse Hold',
       owners: [1906093346, 3261527845],
       ownerNames: { 1906093346: 'Contraverse Hold', 3261527845: 'Contraverse Hold' },
+      ownerIcons: { 3261527845: '/common/reissue.jpg', 1906093346: contraverse },
     }),
     // Owner-less in the data: only itemHash/itemName name the piece.
     102: perk(102, 'Praxic Lift', { itemHash: 77, itemName: 'Praxic Vestment' }),
@@ -1455,9 +1458,7 @@ describe('exotic armour in the list', () => {
 
 
 describe('exotic armour row icons', () => {
-  const contraverse = `${armourIcons.source.prefix}${(armourIcons.icons as Record<string, string>)['1906093346']}`;
   it('shows the piece icon for one piece and the perk icon for several', () => {
-    expect(contraverse).toMatch(/^\/common\/destiny2_content\/icons\/\w+\.jpg$/);
     expect(exoticArmourRowIcon(data.items[101])).toBe(contraverse);
     expect(exoticArmourRowIcon(data.items[103])).toBe(
       '/common/destiny2_content/icons/perk-103.png',
@@ -1465,7 +1466,13 @@ describe('exotic armour row icons', () => {
     // Owner-less in the data (itemHash only): an unknown piece keeps an empty box.
     expect(exoticArmourRowIcon(data.items[102])).toBe('');
     expect(
-      exoticArmourRowIcon(perk(7, 'Lone', { icon: '/p.png', itemHash: 1906093346 }) as never),
+      exoticArmourRowIcon(
+        perk(7, 'Lone', {
+          icon: '/p.png',
+          itemHash: 1906093346,
+          ownerIcons: { 1906093346: contraverse },
+        }) as never,
+      ),
     ).toBe(contraverse);
     // Other categories keep the row's own icon.
     expect(exoticArmourRowIcon(data.items[20])).toBeUndefined();
@@ -1476,9 +1483,9 @@ describe('exotic armour row icons', () => {
       icon: '/common/destiny2_content/icons/ae8c3388b411cf880f9dd76de7e79072.png',
       itemHash: 3481695565,
       itemName: 'Eunoia',
+      ownerIcons: { 3481695565: '/common/eunoia.jpg' },
     });
-    const icon = `${armourIcons.source.prefix}${armourIcons.icons['3481695565']}`;
-    expect(icon).toBe('/common/destiny2_content/icons/2964b23eaa7ace60ac320c51dc500198.jpg');
+    const icon = '/common/eunoia.jpg';
     for (const owners of [undefined, []]) {
       const item = { ...eunoia, owners };
       expect(exoticArmourRowIcon(item as never)).toBe(icon);
@@ -1489,7 +1496,7 @@ describe('exotic armour row icons', () => {
     expect(exoticArmourRowIcon(perk(9, 'Unknown', { icon: '/perk.png' }) as never)).toBe('');
   });
 
-  it('leaves the box empty for a piece missing from the icon file, never another icon', () => {
+  it('leaves the box empty for a piece without an icon, never another icon', () => {
     const missing = perk(8, 'Unknown Perk', {
       icon: '/common/destiny2_content/icons/perk-8.png',
       owners: [11, 12],
@@ -1620,7 +1627,6 @@ describe('exotic armour in the editor headings', () => {
   });
 
   it('gives the header the piece icon only for a named single piece', () => {
-    const contraverse = `${armourIcons.source.prefix}${(armourIcons.icons as Record<string, string>)['1906093346']}`;
     expect(previewPieceIcon(data.items[101])).toBe(contraverse);
     // Aeon (several pieces) and other categories: no piece icon; unknown pieces: empty box.
     expect(previewPieceIcon(data.items[103])).toBeUndefined();
@@ -1631,9 +1637,10 @@ describe('exotic armour in the editor headings', () => {
       itemName: 'Blastwave Striders',
       owners: [1188437342],
       ownerNames: { 1188437342: 'Blastwave Striders' },
+      ownerIcons: { 1188437342: '/common/striders.jpg' },
     });
     // A perk named after its piece shows the piece row, so it gets the piece icon too.
-    expect(previewPieceIcon(striders as never)).toMatch(/^\/common\//);
+    expect(previewPieceIcon(striders as never)).toBe('/common/striders.jpg');
   });
 });
 
@@ -1696,7 +1703,7 @@ describe('exotic armour in the finder', () => {
         .querySelector('img')
         ?.getAttribute('src');
     expect(icon('Contraverse Hold')).toBe(
-      `https://www.bungie.net${armourIcons.source.prefix}${(armourIcons.icons as Record<string, string>)['1906093346']}`,
+      `https://www.bungie.net${contraverse}`,
     );
     expect(icon('Sect of Force')).toBe(
       'https://www.bungie.net/common/destiny2_content/icons/perk-103.png',
@@ -1912,6 +1919,31 @@ describe('physical navigation key holds', () => {
 });
 
 
+it('pauses the panels with the first document of a gesture, until the gesture ends', () => {
+  vi.useFakeTimers();
+  const paused = () => useSteppingActivity.getState().documentStepping;
+  try {
+    pulseStepping();
+    const finish = beginSteppingFrame();
+    // The header's frame: the panels still belong to the entry they show.
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
+    expect(paused()).toBe(false);
+    finish();
+    vi.advanceTimersByTime(39);
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
+    expect(paused()).toBe(true);
+    // A next notch whose document waits again does not wake them in between.
+    pulseStepping();
+    useSteppingActivity.setState({ deferWorkspace: true });
+    beginSteppingFrame()();
+    expect(paused()).toBe(true);
+    settleStepping();
+    expect(paused()).toBe(false);
+  } finally {
+    disposeSteppingActivity();
+    vi.useRealTimers();
+  }
+});
 it.each([false, true])('disposes pending activity and quiet work (held: %s)', (held) => {
   vi.useFakeTimers();
   const land = vi.fn();
@@ -1926,6 +1958,7 @@ it.each([false, true])('disposes pending activity and quiet work (held: %s)', (h
   expect(useSteppingActivity.getState()).toEqual({
     active: false,
     deferWorkspace: false,
+    documentStepping: false,
     target: undefined,
   });
   window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowDown' }));
@@ -1991,6 +2024,182 @@ describe('a first frame that overran a frame', () => {
     expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
   });
 
+  it('holds after a cheap first frame when the last document took longer than two frames', () => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    // The first gesture's document takes 40 ms.
+    const slow = useSteppingActivity.subscribe((state, before) => {
+      if (before.deferWorkspace && !state.deferWorkspace && state.active)
+        vi.advanceTimersByTime(40);
+    });
+    pulseStepping();
+    beginSteppingFrame()();
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    slow();
+    settleStepping();
+    // The next gesture's header is cheap, but its document will not be.
+    pulseStepping();
+    beginSteppingFrame()();
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
+  });
+
+  it.each([
+    ['lets the pane follow a single step after a rest', 5, true],
+    ['keeps the pane waiting when the document took longer than a frame', 20, false],
+  ])('%s', (_, cost, follows) => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const work = useSteppingActivity.subscribe((state, before) => {
+      if (before.deferWorkspace && !state.deferWorkspace && state.active)
+        vi.advanceTimersByTime(cost);
+    });
+    vi.advanceTimersByTime(300);
+    pulseStepping();
+    beginSteppingFrame()();
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    work();
+    const state = useSteppingActivity.getState();
+    expect(state).toMatchObject({ active: true, deferWorkspace: false });
+    expect(mayRestOn(state, 20)).toBe(follows);
+  });
+
+  it.each([
+    ['shows the document in the first frame when the last name and document fit into one', 3, 10, false],
+    ['still does when both together took a little longer than a frame', 8, 14, false],
+    ['shows the name alone when both together took much longer than a frame', 8, 20, true],
+  ])('%s', (_, name, document, alone) => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const work = useSteppingActivity.subscribe((state, before) => {
+      if (before.deferWorkspace && !state.deferWorkspace && state.active)
+        vi.advanceTimersByTime(document);
+    });
+    // Nothing is known before the first gesture, so its name goes first.
+    pulseStepping();
+    const finish = beginSteppingFrame();
+    vi.advanceTimersByTime(name);
+    finish();
+    expect(useSteppingActivity.getState().deferWorkspace).toBe(true);
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    work();
+    settleStepping();
+    vi.advanceTimersByTime(60);
+    pulseStepping();
+    beginSteppingFrame();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: alone });
+  });
+
+  it('shows a jump with its text in one update once a step has shown that both fit', () => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const landed = () => {
+      const { deferWorkspace, target } = useSteppingActivity.getState();
+      return [deferWorkspace, target];
+    };
+    const navigate = vi.fn();
+    // Nothing is known yet: the name goes first, its text right after the paint.
+    jumpTo('/t/20', navigate);
+    expect(landed()).toEqual([true, '/t/20']);
+    expect(navigate).toHaveBeenCalledOnce();
+    nextFrame();
+    vi.advanceTimersByTime(1);
+    expect(landed()).toEqual([false, undefined]);
+    const work = useSteppingActivity.subscribe((state, before) => {
+      if (before.deferWorkspace && !state.deferWorkspace && state.active)
+        vi.advanceTimersByTime(5);
+    });
+    vi.advanceTimersByTime(300);
+    pulseStepping();
+    const finish = beginSteppingFrame();
+    vi.advanceTimersByTime(3);
+    finish();
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    work();
+    settleStepping();
+    jumpTo('/t/30', navigate);
+    expect(landed()).toEqual([false, '/t/30']);
+    nextFrame();
+    vi.advanceTimersByTime(1);
+    expect(useSteppingActivity.getState()).toMatchObject({ active: false, target: undefined });
+  });
+
+  it('shows the text of a jump while a stepping key is still held', () => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const release = holdSteppingKey('ArrowDown');
+    settleStepping();
+    jumpTo('/t/20', vi.fn());
+    expect(useSteppingActivity.getState().deferWorkspace).toBe(true);
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: false });
+    release();
+    vi.advanceTimersByTime(40);
+    expect(useSteppingActivity.getState()).toMatchObject({ active: false, target: undefined });
+  });
+
+  it.each([
+    ['settled', settleStepping],
+    ['disposed', disposeSteppingActivity],
+  ])('leaves nothing behind when a jump is %s before its text', (_, end) => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const removed = vi.spyOn(window, 'removeEventListener');
+    const added = vi.spyOn(window, 'addEventListener');
+    jumpTo('/t/20', vi.fn());
+    nextFrame();
+    const listeners = added.mock.calls.length;
+    end();
+    expect(useSteppingActivity.getState()).toMatchObject({
+      active: false,
+      deferWorkspace: false,
+      target: undefined,
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(listeners).toBeGreaterThan(0);
+    for (const [type, listener] of added.mock.calls)
+      expect(removed.mock.calls.some((call) => call[0] === type && call[1] === listener)).toBe(true);
+  });
+
+  it('goes back to the name alone once a shared first frame overran', () => {
+    vi.useFakeTimers();
+    const nextFrame = frames();
+    const work = useSteppingActivity.subscribe((state, before) => {
+      if (before.deferWorkspace && !state.deferWorkspace && state.active)
+        vi.advanceTimersByTime(10);
+    });
+    const rest = () => {
+      settleStepping();
+      vi.advanceTimersByTime(60);
+      pulseStepping();
+    };
+    pulseStepping();
+    const alone = beginSteppingFrame();
+    vi.advanceTimersByTime(3);
+    alone();
+    vi.advanceTimersByTime(16);
+    nextFrame();
+    work();
+    // Both fitted last time, so this frame shows both, but its document is a long one.
+    rest();
+    const shared = beginSteppingFrame();
+    expect(useSteppingActivity.getState().deferWorkspace).toBe(false);
+    vi.advanceTimersByTime(40);
+    shared();
+    rest();
+    beginSteppingFrame();
+    expect(useSteppingActivity.getState()).toMatchObject({ active: true, deferWorkspace: true });
+  });
+
   it('does not hold after a cheap first frame', () => {
     vi.useFakeTimers();
     const nextFrame = frames();
@@ -2024,7 +2233,7 @@ const marked = '<<<<<<< mine\nm\n=======\nt\n>>>>>>> theirs';
 
 function Probe() {
   renders++;
-  const notices = useShellNotices();
+  const notices = (shell = useShellNotices());
   return createElement(
     'ul',
     null,
@@ -2041,6 +2250,8 @@ function Probe() {
   );
 }
 
+
+let shell: ReturnType<typeof useShellNotices> = [];
 
 let host: HTMLDivElement;
 
@@ -2078,6 +2289,26 @@ afterEach(() => {
 describe('data file notices', () => {
   const data = useDataStore.getState();
   afterEach(() => useDataStore.setState(data, true));
+  it('shows one notice for all saves that failed after their page had closed', () => {
+    const late = { at: 1, keys: ['10'], more: 0, browser: 'elsewhere', reason: null };
+    useDataStore.setState({
+      data: { bundle: { tooltips: {} }, items: { 10: { name: 'Rampage' } } } as never,
+    });
+    render();
+    act(() =>
+      useLateSaves.setState({
+        saves: [
+          { ...late, id: 'a', ended: 'changed' },
+          { ...late, id: 'b', ended: 'lost' },
+        ],
+      }),
+    );
+    expect(ids()).toEqual(['late-saves']);
+    expect(host.textContent).toContain('Not saved: Rampage (somebody else changed it first).');
+    act(() => shell[0]!.onDismiss!());
+    expect(useLateSaves.getState().saves).toEqual([]);
+    expect(ids()).toEqual([]);
+  });
   it('says when the copies did not load, with Retry, and lists unreadable tooltips', () => {
     render();
     const bundle = { unreadable: [10, 11] };

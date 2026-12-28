@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { validateText, validateTextWithReads, validateTooltip } from './index.js';
+import {
+  markupImportReads,
+  validateText,
+  validateTextWithReads,
+  validateTooltip,
+} from './index.js';
 import { reservedMarkerMessage } from '../markup/parse.js';
 import { gluedNumberIssues, gluedNumberMessage } from './numbers.js';
 import { tooltipSchema } from '../schemas.js';
@@ -281,6 +286,24 @@ describe('recorded validation reads', () => {
     expect([...recorded.reads.variables]).toContain('foo');
     expect(recorded.reads.imports.has('9')).toBe(true);
     expect(recorded.issues).toEqual(validateText(text, 'en', globals, false, 10));
+  });
+  it.each([
+    'Plain #foo',
+    'import main from 5\nimport main from global\nimport none from 7',
+    'title T (\n#foimport x from 5\nimport x from 5\n)',
+    'var a = 4\nvar b = 2\ntitle T (\nimport main from #a#b\n)',
+    '{{import main from 5}{#foo}}\n<title T [Shared] />',
+    '<solar Text />\nimport hidden from 6',
+  ])('the import reads alone are the reads of the whole validation: %s', (text) => {
+    const globals = {
+      variables: 'var foo = import y from 9',
+      titles: 'title Shared (\nimport main from 8\n)',
+      imports: { 5: 'import main from 6', 6: 'export hidden (\no\n)', 1: 'Global' },
+    };
+    const aliases = { 5: { to: 50, kind: 'frame' as const } };
+    const whole = validateTextWithReads(text, 'en', globals, false, 10, aliases).reads.imports;
+    expect([...markupImportReads(text, globals, aliases)]).toEqual([...whole]);
+    expect(whole.size).toBeGreaterThan(0);
   });
   it('records missing variable names and local declarations even without a reference', () => {
     const recorded = validateTextWithReads(

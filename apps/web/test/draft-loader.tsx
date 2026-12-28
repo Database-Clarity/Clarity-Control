@@ -8,6 +8,9 @@ import { setEditorDraftFetch, type EditorDraft } from '../src/services/editorDra
 import { blobSha } from '../src/features/ai/styleGuide';
 import { useCompendiumStore } from '../src/features/compendium/store';
 import { useDataStore } from '../src/stores/data';
+import { manifestFactsLoaded } from '../src/features/compendium/manifestFacts';
+
+await manifestFactsLoaded(); // This page brings its own data, so nothing else waits for them.
 
 const files: Record<string, unknown> = {
   'index.json': index,

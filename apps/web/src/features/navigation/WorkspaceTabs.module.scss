@@ -58,6 +58,24 @@
   }
 }
 
+// The current tab's bold name lies centred over its regular one, which still sets the width.
+[aria-current='page'] > .label {
+  position: relative;
+
+  &::before {
+    content: attr(data-label);
+    font-weight: 400;
+    visibility: hidden;
+  }
+
+  > span {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: center;
+  }
+}
+
 .caret {
   width: 0;
   height: 0;

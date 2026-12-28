@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { EditorView } from '@codemirror/view';
 import { validateText, type Association, type CompendiumLink } from '@clarity/core';
 import { Popover } from '../../ui/Popover';
+import { When } from '../../ui/When';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore } from '../../stores/data';
 import { setUnsavedWork } from '../../stores/leaveGuard';
@@ -29,7 +30,7 @@ import {
   startProposal,
   useAiHunks,
   useDraftNote,
-  useMismatchNote,
+  useStoredDraft,
 } from './hunkStore';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
 import {
@@ -112,16 +113,31 @@ type Phase =
  * changes are an ordinary unsaved draft.
  */
 export function AiDraft(props: AiDraftProps) {
+  const { hash } = props;
+  // Stepping keeps the button. Once it holds anything of its entry (its form was opened, or changes
+  // wait), the next entry gets a new one: nothing of a run, its notes, or its choices goes along.
+  const [entry, setEntry] = useState({ hash, id: 0, used: false });
+  if (entry.hash !== hash)
+    setEntry({ hash, id: entry.used ? entry.id + 1 : entry.id, used: false });
+  const onUse = useCallback(() => setEntry((now) => ({ ...now, used: true })), []);
+  return <EntryDraft key={entry.id} {...props} onUse={onUse} />;
+}
+
+function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
   const { hash, editor, canDraft = true } = props;
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [notes, setNotes] = useState('');
   const [timing, setTiming] = useState<DraftTimingInfo | null>(null);
   const count = useAiHunks((state) => state.counts[hash] ?? 0);
-  const mismatch = useMismatchNote(hash);
+  const stored = useStoredDraft(hash);
   const { pathname } = useLocation();
   // A phone has a shorter button, and no Next change: each change is decided in its own row.
   const phone = useMedia(phoneQuery);
+
+  useEffect(() => {
+    if (open || count) onUse();
+  }, [open, count, hash, onUse]);
 
   // Leaving the entry waits while changes are undecided (the route blocker shows why).
   useEffect(() => {
@@ -211,10 +227,13 @@ export function AiDraft(props: AiDraftProps) {
                   <AiIcon name="undo" />
                 </button>
               </div>
-              {mismatch && (
+              {stored && (
                 <section aria-label="Why the text changed">
                   <p className={styles.note}>Why the text changed</p>
-                  <p className={styles.notes}>{mismatch}</p>
+                  <p className={styles.notes}>{stored.mismatchNote}</p>
+                  <p className={styles.note}>
+                    Draft written <When value={stored.createdAt} nowrap />
+                  </p>
                 </section>
               )}
               {notes && (

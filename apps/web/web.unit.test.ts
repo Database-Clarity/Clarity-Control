@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { projectFeedbackFinder } from './feedbackFinderProjection';
 import { finderCategoryId } from './src/features/navigation/finderCategories';
 import { finderSections, pickerEntries } from './src/features/reports/public/feedbackFinderCatalog';
+import { generatorSource } from './src/services/generatorSource';
 import { type ReportCatalog, reportCatalogUrl } from './src/services/reportCatalog';
 import { createServer, type Server } from 'node:http';
 import { readdirSync } from 'node:fs';
@@ -89,6 +90,14 @@ it.each(['historical', 'renamed'] as const)(
     const replies = new Map<string, unknown>([
       [reportCatalogUrl, report],
       [root + '/items.json', items],
+      // That revision has no owner icons yet; the newest list does.
+      [
+        generatorSource + '/items.json',
+        {
+          [frame]: { ...items[frame], ownerIcons: { 4129629253: '/khvostov.jpg' } },
+          [armour]: { ...items[armour], ownerIcons: { 1906093346: armourIcon } },
+        },
+      ],
       [root + '/categories.json', categories],
       [root + '/aliases.json', {}],
     ]);
@@ -103,6 +112,7 @@ it.each(['historical', 'renamed'] as const)(
       root + '/categories.json',
       root + '/items.json',
       root + '/aliases.json',
+      generatorSource + '/items.json',
     ]);
     expect(projection).toMatchObject({
       generatorCommit,
@@ -117,6 +127,7 @@ it.each(['historical', 'renamed'] as const)(
             {
               id: '4129629253',
               label: 'Khvostov 7G-0X',
+              icon: '/khvostov.jpg',
               rows: [{ hash: frame, context: 'Frame' }],
             },
           ],

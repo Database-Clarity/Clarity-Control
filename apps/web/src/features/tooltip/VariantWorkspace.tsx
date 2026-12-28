@@ -72,7 +72,7 @@ const reportsLabel = (count: number | null | undefined) =>
   count ? `Reports, ${count} open` : undefined;
 const reportsBadge = (count: number | null | undefined) =>
   count ? (
-    <span className={reportStyles.tabCount} aria-hidden="true">
+    <span className={reportStyles.tabCount} aria-hidden="true" data-entry-text>
       {count}
     </span>
   ) : null;

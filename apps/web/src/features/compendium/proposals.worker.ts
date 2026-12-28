@@ -10,6 +10,7 @@ import type { displayMatches } from './displayMatches';
 import type { DisplayInput } from './matchingSession';
 import type { PriorityReview, prepareMatchingPlan } from './matchingSessionPlanning';
 import { matchingSessionFingerprint } from './matchingSessionFingerprint';
+import { missingCode } from '../../services/httpError';
 import { compactMatch } from './compactMatches';
 import {
   bytesHash,
@@ -68,6 +69,8 @@ let precomputedDisplay: ReturnType<typeof displayMatches> | undefined;
 let initialized = false;
 let modelToken: number | undefined;
 let failedToken: number | undefined;
+const notCompleted = 'Compendium initialization has not completed.';
+let failedReason = notCompleted;
 let priority: (NonNullable<Request['priority']> & { id: number }) | undefined;
 let priorityPlan: { key: string; plan: ReturnType<typeof prepareMatchingPlan> } | undefined;
 const priorityProposals = new Map<number, ReviewProposal>();
@@ -145,10 +148,12 @@ function measured<T>(name: string, compute: () => T): T {
   performance.clearMeasures(`compendium:${name}`);
   return value;
 }
-self.onmessage = ({ data }: MessageEvent<Request>) => {
+// The planning chunks import this file again for its shared code. WebKit then runs it a second time
+// in the same worker. That empty copy must not take the messages from the one that has the source.
+self.onmessage ??= ({ data }: MessageEvent<Request>) => {
   if (data.priority) {
     if (data.priority.token === failedToken) {
-      self.postMessage({ id: data.id, error: 'Compendium initialization has not completed.' });
+      self.postMessage({ id: data.id, error: failedReason });
       return;
     }
     if (priority)
@@ -502,7 +507,7 @@ async function process(data: Request) {
       rememberIdentity();
       initialized = true;
     } else if (data.guide) {
-      if (!initialized) throw new Error('Compendium initialization has not completed.');
+      if (!initialized) throw new Error(failedReason);
       // Coalesce queued navigation/search requests before any expensive planning work.
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (id !== latestGuide) throw new Error('Superseded Compendium planning request.');
@@ -540,7 +545,7 @@ async function process(data: Request) {
         : [];
       await sendWorkerResultYielding(emit, id, groups, undefined, yieldBackgroundReply);
     } else if (data.input) {
-      if (!initialized) throw new Error('Compendium initialization has not completed.');
+      if (!initialized) throw new Error(failedReason);
       if (id !== latestDisplay) throw new Error('Superseded Compendium display request.');
       const { drafts, progress, local } = data.input;
       const pristine =
@@ -596,20 +601,16 @@ async function process(data: Request) {
       void ensureProposals();
     }
   } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
     if (data.initialize || data.load) modelToken = undefined;
     if (data.initialize) {
       failedToken = data.initialize.token;
+      failedReason = missingCode(reason) ? reason : notCompleted;
       if (priority?.token === failedToken) {
-        self.postMessage({
-          id: priority.id,
-          error: 'Compendium initialization has not completed.',
-        });
+        self.postMessage({ id: priority.id, error: failedReason });
         priority = undefined;
       }
     }
-    self.postMessage({
-      id: data.id,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    self.postMessage({ id: data.id, error: reason });
   }
 }

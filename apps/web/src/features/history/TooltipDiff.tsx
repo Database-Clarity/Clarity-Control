@@ -62,6 +62,7 @@ export function TooltipDiff({
   afterLabel = 'After',
   toggle = true,
   renderLanguage,
+  compendium,
 }: {
   before: Tooltip | null;
   current: Tooltip;
@@ -82,6 +83,8 @@ export function TooltipDiff({
     lang: Lang;
     hash: number;
   }) => ReactNode;
+  /** Shown in place of the changed Compendium source and cell. */
+  compendium?: ReactNode;
   working?: boolean;
   raw?: boolean;
 }) {
@@ -142,7 +145,7 @@ export function TooltipDiff({
           </SkeletonBoundary>
         </section>
       ))}
-      <CompendiumChanges before={before} current={current} />
+      {compendium ?? <CompendiumChanges before={before} current={current} />}
       {languages
         .filter(
           (lang) =>
@@ -244,7 +247,7 @@ export function FieldChanges({
 }
 
 /** The same place in the sheet: tab, row, section, anchor, and cells (labels can coincide across tabs). */
-function sameSource(a?: CompendiumLink, b?: CompendiumLink) {
+export function sameSource(a?: CompendiumLink, b?: CompendiumLink) {
   if (!a || !b) return a === b;
   return (
     a.gid === b.gid &&
@@ -257,7 +260,13 @@ function sameSource(a?: CompendiumLink, b?: CompendiumLink) {
 }
 
 /** Where each side's Compendium snapshot came from in the sheet (names from the loaded source only). */
-function CompendiumSources({ before, after }: { before?: CompendiumLink; after?: CompendiumLink }) {
+export function CompendiumSources({
+  before,
+  after,
+}: {
+  before?: CompendiumLink;
+  after?: CompendiumLink;
+}) {
   const source = useCompendiumStore((state) => state.data);
   const from = before && linkLocation(before, source);
   const to = after && linkLocation(after, source);

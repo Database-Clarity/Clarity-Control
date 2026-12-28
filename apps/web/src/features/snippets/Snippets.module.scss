@@ -173,6 +173,12 @@
   white-space: pre-wrap;
 }
 
+.current {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+}
+
 .hintText,
 .muted,
 .scopeNote {

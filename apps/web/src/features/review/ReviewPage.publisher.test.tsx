@@ -18,7 +18,8 @@ import { loadGenerator } from '../../services/generator';
 import { loadBundle, type Bundle } from '../../services/bundle';
 import { useReviewSession } from './session';
 import { publishDriver } from './publisher';
-import { publishTiming } from './publishDriver';
+import { publishTiming, usePublishState } from './publishDriver';
+import type { PublishOp } from '../../services/publisher/opStore';
 import { useReviewQueue } from './queueStore';
 
 vi.mock('../../services/generator', () => ({ loadGenerator: vi.fn() }));
@@ -618,6 +619,248 @@ it('names an unselected pending import before confirmation, then publishes its r
   await waitFor(() => expect(posts()).toHaveLength(1));
   expect((posts()[0]!.body as { hashes: number[] }).hashes.sort()).toEqual([10, 20]);
   expect(useReviewSession.getState().error).toBeUndefined();
+});
+
+/** Waiting changes that each need the next: 10, 20 (another category), and 30 (translations only). */
+async function chain() {
+  const row = (hash: number, text: string, ...links: number[]): Tooltip => ({
+    ...structuredClone(tooltip),
+    hash,
+    text: { en: { ...tooltip.text.en!, text } },
+    associated: links.map((to) => ({ hash: to, kind: 'related' as const })),
+  });
+  bundle.tooltips = {
+    10: row(10, 'Saved', 20),
+    20: row(20, 'Saved', 30),
+    30: row(30, 'Saved'),
+    40: row(40, 'Unrelated'),
+  };
+  bundle.pushed = { 30: await publishableHash(row(30, 'Live')) };
+  bundle.translationPublish = {
+    version: 'translation-publish-v1',
+    liveCommit: 'e'.repeat(40),
+    lanes: {},
+    only: { tooltips: [30], globals: [] },
+  };
+  const category = { 10: 'other', 20: 'none', 30: 'other', 40: 'none' };
+  vi.mocked(loadGenerator).mockResolvedValue({
+    categories: [
+      { id: 'other', label: 'Other', group: 'Other', order: 0 },
+      { id: 'none', label: 'None', group: 'Other', order: 1 },
+    ],
+    items: Object.fromEntries(
+      Object.entries(category).map(([hash, categoryId]) => [
+        hash,
+        {
+          hash: Number(hash),
+          name: `Tooltip ${hash}`,
+          categoryId,
+          icon: '',
+          inGameDescription: '',
+        },
+      ]),
+    ) as never,
+    aliases: {},
+  });
+}
+const tick = (hash: number) =>
+  host.querySelector<HTMLInputElement>(`input[data-review-toggle="${hash}"]`);
+const includeNeeded = () => host.querySelector<HTMLButtonElement>('[data-review-include-needed]');
+async function press(target: HTMLElement) {
+  await act(async () => {
+    target.focus();
+    target.click();
+  });
+  await flush();
+}
+const resetGroups = () =>
+  useReviewQueue.setState({ collapsed: new Set(), leftovers: 'hidden', translations: 'hidden' });
+
+it('includes everything a publish still needs with one press, also closed and folded rows', async () => {
+  resetGroups();
+  await chain();
+  await mount();
+  await waitFor(() => expect(tick(10)).not.toBeNull());
+  await press(tick(10)!);
+  await act(async () => useReviewQueue.getState().setGroupsCollapsed(['none'], true));
+  expect(tick(20)).toBeNull();
+  expect(tick(30)).toBeNull();
+  await openPublish();
+  expect(host.querySelector('dialog[open]')).toBeNull();
+  expect(host.textContent).toContain('Include Tooltip 30 and Tooltip 20 before publishing.');
+  expect(includeNeeded()?.textContent).toBe('Include all 2');
+
+  await press(includeNeeded()!);
+  // Included and in sight; nothing was published, and the next press is Publish.
+  expect([...useReviewQueue.getState().selected].sort()).toEqual([10, 20, 30]);
+  expect(tick(20)?.checked && tick(30)?.checked).toBe(true);
+  expect(tick(40)?.checked).toBe(false);
+  expect(host.textContent).not.toContain('before publishing');
+  expect(host.textContent).not.toContain('hidden by your');
+  expect(document.activeElement).toBe(headPublish());
+  expect(host.querySelector('dialog[open]')).toBeNull();
+  expect(posts()).toHaveLength(0);
+
+  await openPublish();
+  const dialog = host.querySelector('dialog[open]')!;
+  for (const hash of [10, 20, 30]) expect(dialog.textContent).toContain(`Tooltip ${hash}`);
+  await click('Publish 3');
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect((posts()[0]!.body as { hashes: number[] }).hashes.sort()).toEqual([10, 20, 30]);
+  resetGroups();
+});
+
+it('keeps the message in step with what is included by hand', async () => {
+  resetGroups();
+  await chain();
+  await mount();
+  await waitFor(() => expect(tick(10)).not.toBeNull());
+  await press(tick(10)!);
+  await openPublish();
+  await press(tick(20)!);
+  expect(host.textContent).toContain('Include Tooltip 30 before publishing.');
+  expect(includeNeeded()?.textContent).toBe('Include it');
+  // Without the change that needed them, nothing is asked for.
+  await press(tick(10)!);
+  expect(host.textContent).not.toContain('before publishing');
+  expect(includeNeeded()).toBeNull();
+});
+
+it('asks again only after Publish, not when a change is taken out by hand', async () => {
+  resetGroups();
+  await chain();
+  await mount();
+  await waitFor(() => expect(tick(10)).not.toBeNull());
+  await press(tick(10)!);
+  await openPublish();
+  await press(includeNeeded()!);
+  await press(tick(20)!);
+  expect(host.textContent).not.toContain('before publishing');
+  await openPublish();
+  expect(host.textContent).toContain('Include Tooltip 20 before publishing.');
+  await click('Clear');
+  await press(tick(10)!);
+  expect(host.textContent).not.toContain('before publishing');
+  resetGroups();
+});
+
+it('drops the message once a change it names starts to publish, or is live', async () => {
+  resetGroups();
+  await chain();
+  await mount();
+  await waitFor(() => expect(tick(10)).not.toBeNull());
+  const running = (...hashes: number[]) =>
+    act(async () =>
+      usePublishState.setState({
+        ops: hashes.length
+          ? [
+              {
+                opId: 'other',
+                userId: '1',
+                createdAt: Date.now(),
+                status: 'pending',
+                expected: {},
+                hashes,
+              } as never as PublishOp,
+            ]
+          : [],
+      }),
+    );
+  await press(tick(10)!);
+  await openPublish();
+  expect(includeNeeded()?.textContent).toBe('Include all 2');
+  // Another tab publishes one of them.
+  await running(20);
+  expect(host.textContent).not.toContain('before publishing');
+  await openPublish();
+  // The rest of the chain hangs on the running one.
+  expect(host.textContent).toContain(
+    "Tooltip 20 must publish too, but can't be included yet. It is being published.",
+  );
+  expect(includeNeeded()).toBeNull();
+  await act(async () =>
+    useReviewSession.setState({
+      acknowledgments: {
+        20: { digest: await publishableHash(bundle.tooltips[20]!), previous: undefined },
+      },
+    }),
+  );
+  await running();
+  await waitFor(() => expect(tick(20)).toBeNull());
+  expect(host.textContent).not.toContain("can't be included yet");
+  await openPublish();
+  expect(host.querySelector('dialog[open]')?.textContent).toContain('Tooltip 10');
+});
+
+it('includes both halves of a base and enhanced pair with the button', async () => {
+  resetGroups();
+  const { base, enhanced, movedBlock } = enhancedPublishPairs[0];
+  const row = (hash: number, text: string): Tooltip => ({
+    ...structuredClone(tooltip),
+    hash,
+    text: { en: { ...tooltip.text.en!, text } },
+    custom: { name: `Tooltip ${hash}`, categoryId: 'other' },
+  });
+  bundle.tooltips = {
+    10: { ...row(10, 'Saved'), associated: [{ hash: base, kind: 'related' }] },
+    [base]: row(base, `Base\n\n${movedBlock}`),
+    [enhanced]: row(enhanced, `import main from ${base}`),
+  };
+  await mount('/review?hash=10');
+  await waitFor(() => expect(tick(10)).not.toBeNull());
+  await press(tick(10)!);
+  await openPublish();
+  expect(includeNeeded()?.textContent).toBe('Include all 2');
+  await press(includeNeeded()!);
+  expect(tick(base)?.checked && tick(enhanced)?.checked).toBe(true);
+  expect(headPublish()?.textContent).toContain('Publish 3');
+});
+
+it('opens the leftovers and translations only for the rows that are in them', async () => {
+  resetGroups();
+  bundle.tooltips[20] = {
+    ...structuredClone(tooltip),
+    hash: 20,
+    custom: { name: 'Leftover', categoryId: 'other' },
+  };
+  await mount();
+  const { entries, reveal } = useReviewQueue.getState();
+  await act(async () =>
+    useReviewQueue.setState({
+      entries: entries!.map((entry) =>
+        entry.tooltip.hash === 20 ? { ...entry, markerOnly: true } : entry,
+      ),
+    }),
+  );
+  await act(async () => reveal([10]));
+  expect(useReviewQueue.getState()).toMatchObject({ leftovers: 'hidden', translations: 'hidden' });
+  await act(async () => reveal([20]));
+  expect(useReviewQueue.getState()).toMatchObject({ leftovers: 'open', translations: 'hidden' });
+  resetGroups();
+});
+
+it.each([
+  ['query=Tooltip+10', '2 included changes are hidden by your search.'],
+  ['kind=New', '1 included change is hidden by your filters.'],
+  ['kind=New&query=Tooltip+10', '2 included changes are hidden by your search and filters.'],
+])('says that %s hides included rows, only after its button', async (filters, line) => {
+  resetGroups();
+  await chain();
+  await mount(`/review?hash=10&${filters}`);
+  await waitFor(() => expect(tick(10)).not.toBeNull());
+  await press(tick(10)!);
+  await openPublish();
+  expect(host.textContent).not.toContain('hidden by your');
+  await press(includeNeeded()!);
+  expect(useReviewQueue.getState().selected.size).toBe(3);
+  expect(host.textContent).toContain(line);
+  // The filters stay until the person clears them; then every included row shows.
+  expect(tick(30)).toBeNull();
+  await press(button('Clear filters'));
+  await waitFor(() => expect(tick(20)?.checked && tick(30)?.checked).toBe(true));
+  expect(host.textContent).not.toContain('hidden by your');
+  expect(document.activeElement).toBe(headPublish());
+  resetGroups();
 });
 
 it('shows stale and failed outcomes and leaves the tooltips pending', async () => {

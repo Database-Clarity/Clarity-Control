@@ -309,6 +309,103 @@ describe('save permission matrix', () => {
       expect(timing).toContain(`${stage};dur=`);
   });
 
+  describe("the item list's commit, read beside the head and files", () => {
+    const lookup = '/commits/v2';
+    /** Puts `answer` in place of the lookup and records every request in the order it started. */
+    function track(answer?: () => Promise<Response>) {
+      const upstream = globalThis.fetch;
+      const urls: string[] = [];
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+        urls.push(new URL(String(input)).pathname);
+        return answer && String(input).endsWith(lookup) ? answer() : upstream(input, init);
+      });
+      return urls;
+    }
+    const count = (urls: string[], end: string) => urls.filter((url) => url.endsWith(end)).length;
+    beforeEach(() => {
+      fixture.canonicalFacts = { inGameDescription: 'Ordinary in-game description.' };
+      fixture.moveData({ [aliasGroupsPath]: emptyAliasGroups() });
+    });
+
+    it('makes each read once, side by side and with one token', async () => {
+      const urls = track();
+      const tracked = globalThis.fetch;
+      // The head and files are held until the lookup has started: in turn, this save would hang.
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const response = tracked(input, init);
+        if (String(input).endsWith('/graphql'))
+          await vi.waitFor(() => expect(count(urls, lookup)).toBe(1));
+        return response;
+      });
+      const head = fixture.dataHead;
+      expect((await fixture.request('/save', 'POST', change())).status).toBe(200);
+      for (const end of ['/access_tokens', lookup, '/graphql', '/git/trees'])
+        expect(count(urls, end)).toBe(1);
+      expect(fixture.commits[0]).toMatchObject({ parents: [head] });
+    });
+
+    it.each([403, 429, 500])('refuses the save when it fails with %s', async (status) => {
+      const head = fixture.dataHead;
+      track(async () => new Response('{}', { status }));
+      const response = await fixture.request('/save', 'POST', change());
+      expect(response.status).toBe(status === 500 ? 502 : 503);
+      expect(fixture.dataHead).toBe(head);
+      expect(fixture.commits).toHaveLength(0);
+      // The access check still answers first.
+      expect((await fixture.request('/save', 'POST', change(), 5)).status).toBe(403);
+    });
+
+    it('waits for a late answer, and refuses the save if that one fails', async () => {
+      for (const ok of [true, false]) {
+        const head = fixture.dataHead;
+        let answer!: (response: Response) => void;
+        const urls = track(() => new Promise<Response>((done) => (answer = done)));
+        const next = tooltip(ok ? 'mine' : 'mine again', `2026-10-0${ok ? 2 : 3}T00:00:00Z`);
+        const base = fixture.current()['tooltips/123.json'] as Tooltip;
+        const saving = fixture.request('/save', 'POST', change(base, next));
+        await vi.waitFor(() => expect(count(urls, '/graphql')).toBe(1));
+        await new Promise((done) => setTimeout(done, 30));
+        expect(count(urls, '/git/trees')).toBe(0);
+        expect(fixture.dataHead).toBe(head);
+        answer(
+          ok ? Response.json({ sha: fixture.generatorHead }) : new Response('{}', { status: 500 }),
+        );
+        expect((await saving).status).toBe(ok ? 200 : 502);
+        expect(fixture.commits).toHaveLength(1);
+      }
+    });
+
+    it('never lands on a head that moved while the lookup was on its way', async () => {
+      let answer!: (response: Response) => void;
+      const urls = track(() => new Promise<Response>((done) => (answer = done)));
+      const saving = fixture.request('/save', 'POST', change());
+      await vi.waitFor(() => expect(count(urls, '/graphql')).toBe(1));
+      const associated = [{ hash: 456, kind: 'related' as const }];
+      fixture.moveData({ 'tooltips/123.json': { ...tooltip(), associated } });
+      const moved = fixture.dataHead;
+      answer(Response.json({ sha: fixture.generatorHead }));
+      // The first commit is refused by the moved branch; the second attempt reads everything again.
+      await vi.waitFor(() => expect(count(urls, lookup)).toBe(2));
+      answer(Response.json({ sha: fixture.generatorHead }));
+      expect((await saving).status).toBe(200);
+      expect(count(urls, '/graphql')).toBe(2);
+      expect(fixture.commits.at(-1)).toMatchObject({ parents: [moved] });
+      expect(fixture.current()['tooltips/123.json']).toEqual({
+        ...tooltip('mine'),
+        associated,
+      });
+    });
+
+    it('reads head, files, and item list again after a ref race', async () => {
+      const urls = track();
+      fixture.beforePatch = () => fixture.moveData();
+      expect((await fixture.request('/save', 'POST', change())).status).toBe(200);
+      expect(count(urls, lookup)).toBe(2);
+      expect(count(urls, '/graphql')).toBe(2);
+      expect(count(urls, '/access_tokens')).toBe(1);
+    });
+  });
+
   it('falls back to the old reads when a combined snapshot exceeds the response cap', async () => {
     const original = globalThis.fetch;
     let rejected = false;

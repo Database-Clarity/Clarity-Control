@@ -24,6 +24,7 @@ import {
   type DraftGroup,
 } from './savedSources';
 import { startQueue } from './start';
+import { endStep } from '../navigation/steppingActivity';
 import { useRejectedDrafts } from '../ai/rejectedDrafts';
 import type { QueueItem } from './model';
 import type {
@@ -32,11 +33,14 @@ import type {
   WorklistIndexEntry,
 } from '../../../../../packages/core/src/worklists';
 import styles from './WorklistsMenu.module.scss';
-import { canSeeWorklist } from '../auth/permissions';
+import { canSeeWorklist, signedInWithoutRole } from '../auth/permissions';
 import type { TrialGroup } from './trialChanges';
 
 /** `iconOnly`: the phone header, where the tooltip's name needs the room. */
 export function WorklistsMenu({ iconOnly = false }: { iconOnly?: boolean }) {
+  // The Worker keeps worklists for role holders only, so an export partner is not offered them.
+  const refused = useAuthStore((state) => signedInWithoutRole(state.user));
+  if (refused) return null;
   return (
     <Popover
       label="Worklists"
@@ -76,7 +80,7 @@ export function AddToWorklist({
   label?: ReactNode;
 }) {
   const user = useAuthStore((state) => state.user);
-  if (!user || !items.length) return null;
+  if (!user?.role || !items.length) return null;
   return (
     <Popover
       label="Add to worklist"
@@ -298,6 +302,7 @@ export function WorklistsManager({ close = () => {} }: { close?(restoreFocus?: b
       focus: true,
     });
     close(false);
+    endStep();
     navigate(target.to, { state: target.state });
   };
   const update = (id: string, op: WorklistOperation) => {
@@ -513,7 +518,7 @@ export function DraftWorklists({
   useEffect(() => {
     if (!data) return;
     let live = true;
-    void Promise.all([draftItems(data), draftUpdateItems(data, rejected)]).then(
+    void Promise.all([draftItems(data, rejected), draftUpdateItems(data, rejected)]).then(
       ([first, updates]) => {
         if (!live) return;
         setDrafts([

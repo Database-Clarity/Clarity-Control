@@ -6,6 +6,7 @@ import { errorMessage } from '../../services/http';
 import { sameUser, useAuthStore } from '../../stores/auth';
 import { laneFacts, matchesLane, type Lane } from './lanes';
 import type { PendingTooltip } from './model';
+import { together } from './together';
 
 /**
  * The published text of every waiting change, loaded once in the background (spec "Review changes
@@ -76,9 +77,19 @@ export function exportedText(tooltip: Tooltip | null, lang: Lang): string {
     : (tooltip.text[lang]?.text ?? '');
 }
 
-function put(hash: number, entry: Entry) {
-  usePublished.setState((state) => ({ byHash: { ...state.byHash, [hash]: entry } }));
-}
+const answers = together<number, Entry>(
+  (arrived) =>
+    usePublished.setState((state) => {
+      const next = { ...state.byHash };
+      // A newer request for the same row (another marker or facts) has replaced its entry meanwhile.
+      for (const [hash, entry] of arrived)
+        if (next[hash]?.marker === entry.marker && next[hash]?.facts === entry.facts)
+          next[hash] = entry;
+      return { byHash: next };
+    }),
+  // The last request still counts as running while its answer is added.
+  () => running === 1 && !queued.length,
+);
 
 // ---- device cache (optional: blocked storage only means a request per visit) ----
 interface Stored {
@@ -137,13 +148,33 @@ async function writeStored(hash: number, value: Stored) {
 /** Requests at once: enough to finish a typical batch quickly, few enough to stay polite. */
 const parallel = 4;
 const queued: Wanted[] = [];
+/** Asked for before the rest, in this order: the change somebody looks at, and the next one. */
+let first: readonly number[] = [];
 let running = 0;
+/** Texts are still on their way from the server. */
+export const loadingTexts = () => running > 0;
 /** A reset (account change) frees the slots of requests still out; they finish unheard. */
 let generation = 0;
 
+/**
+ * The open change must not wait behind hundreds of others, as one saved a moment ago would: it
+ * joins last. Requests that are out already finish first.
+ */
+export function askFirst(hashes: readonly number[]) {
+  first = hashes;
+}
+
+function nextWanted(): Wanted {
+  for (const hash of first) {
+    const at = queued.findIndex((row) => row.hash === hash);
+    if (at >= 0) return queued.splice(at, 1)[0]!;
+  }
+  return queued.shift()!;
+}
+
 function pump() {
   while (running < parallel && queued.length) {
-    const { hash, marker, matches, facts } = queued.shift()!;
+    const { hash, marker, matches, facts } = nextWanted();
     const wanted = () => {
       const entry = usePublished.getState().byHash[hash];
       return entry?.marker === marker && entry.facts === facts;
@@ -159,8 +190,8 @@ function pump() {
       .then(
         (result) => {
           if (started !== generation || !wanted()) return;
-          if (!result.matched) return put(hash, { status: 'changed', marker, facts });
-          put(hash, { status: 'ready', tooltip: result.tooltip, marker, facts });
+          if (!result.matched) return answers.add(hash, { status: 'changed', marker, facts });
+          answers.add(hash, { status: 'ready', tooltip: result.tooltip, marker, facts });
           // Only the exact pair is immutable; a server marker newer than ours shows once, unstored.
           if (result.pushedHash === marker.split('@')[0] && result.tooltip)
             void writeStored(hash, { marker, tooltip: result.tooltip });
@@ -168,7 +199,7 @@ function pump() {
         (reason: unknown) => {
           if (started !== generation || !wanted()) return;
           const error = errorMessage(reason);
-          put(
+          answers.add(
             hash,
             /^API HTTP 409\b/.test(error)
               ? { status: 'missing', marker, facts }
@@ -278,5 +309,6 @@ export function resetPublished() {
   generation++;
   running = 0;
   queued.length = 0;
+  answers.clear();
   usePublished.setState({ byHash: {} });
 }

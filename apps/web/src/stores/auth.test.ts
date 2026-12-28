@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../services/api';
 import { editorAccess } from '../features/tooltip/access';
 
-const mocks = vi.hoisted(() => ({ getMe: vi.fn(), clearSession: vi.fn(), apiUrl: 'https://example.invalid' as string | undefined }));
+const mocks = vi.hoisted(() => ({ getMe: vi.fn(), clearSession: vi.fn(), sessionToken: vi.fn<() => string | null>(), apiUrl: 'https://example.invalid' as string | undefined }));
 vi.mock('../services/api', () => mocks);
+vi.mock('../services/session', () => ({ sessionToken: mocks.sessionToken }));
 
 const alice: User = { id: 1, login: 'alice', role: 'editor' };
 const bob: User = { id: 2, login: 'bob', role: 'editor' };
@@ -25,6 +26,7 @@ beforeEach(() => {
   vi.resetModules(); // Reset the store and its module-scoped requestId for every test.
   mocks.getMe.mockReset();
   mocks.clearSession.mockReset();
+  mocks.sessionToken.mockReset();
   mocks.apiUrl = 'https://example.invalid';
 });
 
@@ -126,5 +128,107 @@ describe('auth session token binding', () => {
     expect(s.getState().token).toBeNull();
     s.getState().logout();
     expect(s.getState().token).toBeNull();
+  });
+});
+
+describe("the header's first check", () => {
+  const signIn = (token: string | null) => mocks.sessionToken.mockReturnValue(token);
+  async function pending() {
+    const answer = deferred<User | null>();
+    mocks.getMe.mockReturnValueOnce(answer.promise);
+    const s = await store();
+    void s.getState().load();
+    return { s, answer };
+  }
+
+  it('uses the answer of the sign-in page, also one that is still on its way', async () => {
+    signIn('alice');
+    const { s, answer } = await pending();
+    const start = s.getState().start();
+    answer.resolve(alice);
+    await start;
+    expect(mocks.getMe).toHaveBeenCalledTimes(1);
+    expect(state(s)).toEqual({ user: alice, loading: false, error: null });
+    expect(s.getState().token).toBe('alice');
+  });
+
+  it('asks itself when nothing was asked before', async () => {
+    signIn('alice');
+    mocks.getMe.mockResolvedValueOnce(alice);
+    const s = await store();
+    await s.getState().start();
+    expect(mocks.getMe).toHaveBeenCalledTimes(1);
+    expect(s.getState().user).toBe(alice);
+  });
+
+  it('asks again for another person, whose answer wins over the older one', async () => {
+    signIn('alice');
+    const { s, answer } = await pending();
+    signIn('bob');
+    mocks.getMe.mockResolvedValueOnce(bob);
+    await s.getState().start();
+    answer.resolve(alice);
+    await answer.promise;
+    expect(mocks.getMe).toHaveBeenCalledTimes(2);
+    expect(state(s)).toEqual({ user: bob, loading: false, error: null });
+    expect(s.getState().token).toBe('bob');
+  });
+
+  it('stays signed out after a sign-out while the answer is on its way', async () => {
+    signIn('alice');
+    const { s, answer } = await pending();
+    const start = s.getState().start();
+    signIn(null);
+    s.getState().logout();
+    answer.resolve(alice);
+    await start;
+    expect(state(s)).toEqual({ user: null, loading: false, error: null });
+    expect(mocks.getMe).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again when the session expired before the header started', async () => {
+    signIn('alice');
+    const { s, answer } = await pending();
+    answer.resolve(alice);
+    await answer.promise;
+    signIn(null);
+    mocks.getMe.mockResolvedValueOnce(null);
+    await s.getState().start();
+    expect(state(s)).toEqual({ user: null, loading: false, error: null });
+  });
+
+  it('takes a refused session as signed out', async () => {
+    signIn('alice');
+    const { s, answer } = await pending();
+    const start = s.getState().start();
+    answer.resolve(null); // getMe maps HTTP 401 to null.
+    await start;
+    expect(state(s)).toEqual({ user: null, loading: false, error: null });
+  });
+
+  it('asks itself after a failed first answer', async () => {
+    signIn('alice');
+    const { s, answer } = await pending();
+    const start = s.getState().start();
+    mocks.getMe.mockResolvedValueOnce(alice);
+    answer.reject(new Error('offline'));
+    await start;
+    expect(mocks.getMe).toHaveBeenCalledTimes(2);
+    expect(state(s)).toEqual({ user: alice, loading: false, error: null });
+  });
+
+  it('uses that answer once: a header that comes back later sees a changed role', async () => {
+    signIn('alice');
+    const { s, answer } = await pending();
+    answer.resolve(alice);
+    await s.getState().start();
+    mocks.getMe
+      .mockResolvedValueOnce({ ...alice, role: 'trial' })
+      .mockResolvedValueOnce({ ...alice, role: 'translator' });
+    await s.getState().load();
+    expect(s.getState().user?.role).toBe('trial');
+    await s.getState().start();
+    expect(s.getState().user?.role).toBe('translator');
+    expect(mocks.getMe).toHaveBeenCalledTimes(3);
   });
 });

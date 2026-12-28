@@ -148,8 +148,8 @@ function LayoutContent() {
     if (!element || !header) return;
     const measure = () =>
       element.style.setProperty('--header-h', `${header.getBoundingClientRect().height}px`);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
+    if (typeof ResizeObserver === 'undefined') return measure();
+    // It also reports the first height, after the browser's own layout: a read here forces one.
     const observer = new ResizeObserver(measure);
     observer.observe(header);
     return () => observer.disconnect();
