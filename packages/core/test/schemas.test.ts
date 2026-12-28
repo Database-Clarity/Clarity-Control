@@ -21,6 +21,13 @@ test('historical numeric and unkinded entries remain Related and duplicate hashe
     expect(tooltipSchema.safeParse({ ...tooltip(), associated }).success).toBe(false);
   }
 });
+test('only English holds the record of its replaced revisions', () => {
+  const at = '2026-01-01T00:00:00.000Z';
+  const cell = { text: 'Text', updatedAt: at, updatedBy: 'x', replaced: { [at]: at } };
+  const plain = { text: 'Text', updatedAt: at, updatedBy: 'x' };
+  expect(tooltipSchema.safeParse({ ...tooltip(), text: { en: cell, de: plain } }).success).toBe(true);
+  expect(tooltipSchema.safeParse({ ...tooltip(), text: { en: plain, de: cell } }).success).toBe(false);
+});
 test('validates hashes, associations, timestamps, custom names and snapshots', () => {
   for (const patch of [{ hash: -1 }, { hash: 2 ** 32 }, { associated: [3, 3] }]) {
     expect(tooltipSchema.safeParse({ ...tooltip(), ...patch }).success).toBe(false);

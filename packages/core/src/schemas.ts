@@ -90,7 +90,7 @@ export const tooltipSchema = z
   })
   .strict()
   .superRefine((tooltip, ctx) => {
-    for (const [lang, entry] of Object.entries(tooltip.text))
+    for (const [lang, entry] of Object.entries(tooltip.text)) {
       if (
         entry.numbers !== undefined &&
         (lang !== 'en' || (tooltip.hash >= 1 && tooltip.hash <= 3))
@@ -100,6 +100,13 @@ export const tooltipSchema = z
           path: ['text', lang, 'numbers'],
           message: 'Number maps belong only to tooltip English.',
         });
+      if (entry.replaced !== undefined && lang !== 'en')
+        ctx.addIssue({
+          code: 'custom',
+          path: ['text', lang, 'replaced'],
+          message: 'Only English records its replaced revisions.',
+        });
+    }
   });
 const worklistRolesSchema = z
   .array(z.enum(['editor', 'trial', 'translator']))
