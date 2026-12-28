@@ -23435,9 +23435,9 @@ function withoutExport(text, name2) {
     if (exportName(block) !== name2) continue;
     result += text.slice(at, from);
     if (!block.startsWith("export hidden ")) {
-      const words2 = block.split("\n").slice(1, -1).join("\n");
-      result += words2 && text[to] === "\n" ? `${words2}
-` : words2;
+      const words = block.split("\n").slice(1, -1).join("\n");
+      result += words && text[to] === "\n" ? `${words}
+` : words;
     }
     at = text[to] === "\n" ? to + 1 : to;
   }
@@ -29463,29 +29463,31 @@ function lineReaders(view, lines2, langs) {
   }
   return result;
 }
-var words = (text) => text.match(/[A-Za-z0-9]+/g) ?? [];
-var joinsWords = /[^\n]\/\*|[A-Za-z0-9_]#|#\{[A-Za-z0-9]+\}[A-Za-z0-9_#]|^var [^\n]*\{|^import [^\n]*[#{]/m;
-var builtInBrackets = (part) => {
-  const from = part.indexOf("[");
-  const to = part.lastIndexOf("]");
-  return from >= 0 && (to < from || /[[\]<{]/.test(part.slice(from + 1, to)));
-};
-var mayBuildName = (text) => joinsWords.test(text) || text.includes("title") && text.split(/\/>|\n/).some(builtInBrackets);
+var wordsOf = (text) => text.match(/[A-Za-z0-9]+/g) ?? [];
+var joinsWords = /[^\n]\/\*|[\uE000\uE001]|[A-Za-z0-9_]#|#\{[A-Za-z0-9]+\}[A-Za-z0-9_#]|^import [^\n]*[#{]/m;
+var plainTag = /<(?:title|link|pve|pvp) [^[\]<>\n]*\[[^[\]<>#{},\n]+\] \/>/g;
+var mayBeTitle = /<(?:title|\w*(?:[<{}]|\/?#|\/? *$))/m;
+var mayBuildTitle = (text) => (text.includes("var ") ? [text] : text.split("\n")).some(
+  (part) => mayBeTitle.test(part) && part.replace(plainTag, "").includes("[")
+);
 var byWord = /* @__PURE__ */ new WeakMap();
 function linesNamedIn(texts, lines2) {
-  if (texts.some(mayBuildName)) return [...lines2];
+  if (texts.some((text) => joinsWords.test(text))) return [...lines2];
   let index = byWord.get(lines2);
   if (!index) {
     byWord.set(lines2, index = /* @__PURE__ */ new Map());
     for (const [at, { name: name2 }] of lines2.entries()) {
-      const word = words(name2)[0] ?? "";
+      const word = wordsOf(name2)[0] ?? "";
       const same2 = index.get(word);
       if (same2) same2.push(at);
       else index.set(word, [at]);
     }
   }
-  const found = /* @__PURE__ */ new Set(["", ...texts.flatMap(words)]);
-  return [...found].flatMap((word) => index.get(word) ?? []).sort((a, b) => a - b).map((at) => lines2[at]);
+  const words = /* @__PURE__ */ new Set(["", ...texts.flatMap(wordsOf)]);
+  const found = [...words].flatMap((word) => index.get(word) ?? []).sort((a, b) => a - b);
+  if (!texts.some(mayBuildTitle)) return found.map((at) => lines2[at]);
+  const named2 = new Set(found);
+  return lines2.filter(({ kind: kind2 }, at) => kind2 === "titles" || named2.has(at));
 }
 function newLineUses({ hash: hash2, before, after }, lines2, canonical) {
   if (!lines2.length) return [];
@@ -33724,11 +33726,11 @@ function span(input2, context2) {
   if (!format.elementTags && names.includes("elementText")) return [{ text }];
   const tint = names.includes("elementText") ? names.find((name2) => elementTagNames.includes(name2)) : void 0;
   if (tint) {
-    const [, before, words2, after] = /^(\s*)([^]*?)(\s*)$/.exec(text);
+    const [, before, words, after] = /^(\s*)([^]*?)(\s*)$/.exec(text);
     if (before || after)
       return [
         { text: before },
-        ...words2 ? span({ ...input2, text: words2 }, context2) : [],
+        ...words ? span({ ...input2, text: words }, context2) : [],
         { text: after }
       ];
     names.splice(names.indexOf(tint), 1);
