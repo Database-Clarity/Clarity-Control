@@ -37,7 +37,7 @@ const markup = [
   ')',
   `Cloaks you and <title ${words} [Hidden] /> for 5 seconds.`,
   `Cloaks you and ${words} for 5 seconds.`,
-  `Grants <void/><title ${symbolWords} [Rounds] /> for 5 seconds.`,
+  `Grants you and your allies <void/>🡅<title ${symbolWords} [Rounds] /> for 5 seconds.`,
   `${japanese[0]}<void/><title ${japanese[1]} [Rounds] />${japanese[2]}`,
 ].join('\n');
 const lines = [
@@ -51,8 +51,9 @@ const lines = [
   { parts: [{ text: `Cloaks you and ${words} for 5 seconds.` }] },
   {
     parts: [
-      { text: 'Grants ' },
+      { text: 'Grants you and your allies ' },
       { symbol: 'void' },
+      { symbol: 'enhancedArrow' },
       {
         text: symbolWords,
         note: [
@@ -150,6 +151,7 @@ const wrap = (page, selector) =>
         note,
         plain,
         symbol,
+        // Two symbols stand before the note: the arrow has its place between this one and the words.
         gap: start.left - icon.right,
         sameLine: icon.top < start.bottom && start.top < icon.bottom,
         overflow: box.scrollWidth > box.clientWidth + 1,
@@ -164,12 +166,33 @@ async function check(page, label, { box, anchor, note, picture }) {
   for (const at of await wrap(page, box)) {
     const where = `${label} at ${at.width}px`;
     assert.deepEqual(at.note, at.plain, `${where}: the note's words wrap like plain words`);
-    assert.ok(at.sameLine && Math.abs(at.gap) < 6, `${where}: the symbol left its first word`);
+    assert.ok(at.sameLine && Math.abs(at.gap) < 24, `${where}: the symbol left its first word`);
     assert.ok(!at.overflow, `${where}: the text is wider than its box`);
     // One word more on a line would not fit, so the note never moves down as one block.
+    const lineOf = (word) => at.symbol.find(([other]) => other === word)[1];
     if (at.width <= 300)
-      assert.ok(at.symbol.at(-4)[1] > at.symbol[1][1], `${where}: the note with a symbol wraps`);
+      assert.ok(lineOf('weapons') > lineOf('Volatile'), `${where}: the note with a symbol wraps`);
   }
+
+  // The word joiner that keeps symbols beside a note is for display only.
+  const joiners = await page.evaluate((box) => {
+    const element = document.querySelector(box);
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let count = 0;
+    let readOut = 0;
+    while (texts.nextNode())
+      if (texts.currentNode.data.includes('\u2060')) {
+        count++;
+        if (!texts.currentNode.parentElement.closest('[aria-hidden=true]')) readOut++;
+      }
+    window.getSelection().selectAllChildren(element);
+    const copied = window.getSelection().toString().includes('\u2060');
+    window.getSelection().removeAllRanges();
+    return { count, readOut, copied, found: window.find('Volatile Rounds to all') };
+  }, box);
+  await page.evaluate(() => window.getSelection().removeAllRanges());
+  assert.ok(joiners.count > 0, `${label}: the test found no joiner`);
+  assert.deepEqual({ ...joiners, count: 0 }, { count: 0, readOut: 0, copied: false, found: true });
 
   await page.evaluate((box) => {
     document.querySelector(box).style.cssText += '; width: 330px; flex: none;';

@@ -186,6 +186,22 @@ const noteButton = text => {
   result.addEventListener('blur', () => { spaceHeld = false; });
   return result;
 };
+/**
+ * Symbols that stay with the note or link right after them. Safari breaks the line there even where
+ * no break is allowed; an invisible word joiner beside their box stops it. It is never selected,
+ * copied, or read out: the holder is hidden, and one label names the symbols.
+ */
+const heldSymbols = icons => {
+  const result = node('span');
+  result.setAttribute('role', 'img');
+  result.setAttribute('aria-label', icons.map(icon => icon.getAttribute('aria-label')).join(' '));
+  const held = node('span', null, 'clarity-held'), join = node('span', null, 'clarity-join');
+  held.setAttribute('aria-hidden', 'true');
+  join.append(...icons);
+  held.append(join, '\u2060');
+  result.append(held);
+  return result;
+};
 /** Render tooltip content. symbol(id) may replace bundled artwork. */
 export function renderDom(lines, options = {}) {
   const opts = { notes: 'popover', interactive: true, ...options };
@@ -343,7 +359,12 @@ export function renderDom(lines, options = {}) {
           ? 'clarity-glue clarity-glue-wraps' : 'clarity-glue');
         for (const edge of wrapEdges(layout, slices)) {
           const target = edge.glued ? node('span', null, 'clarity-join') : group;
-          target.append(...edge.slices.map(drawSlice));
+          const drawn = edge.slices.map(drawSlice);
+          // The symbols at the start, when a note or link follows them.
+          const symbols = layout[edge.slices.at(-1).index].atomic
+            ? edge.slices.findIndex(slice => !layout[slice.index].symbol) : 0;
+          if (symbols > 0) target.append(heldSymbols(drawn.splice(0, symbols)));
+          target.append(...drawn);
           if (edge.glued) group.append(target);
         }
         row.append(group);

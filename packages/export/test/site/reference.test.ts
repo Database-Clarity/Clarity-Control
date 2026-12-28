@@ -978,6 +978,13 @@ describe('a note opens at its word', () => {
     expect(glue({ note: [{ parts: [{ text: 'x' }] }] }).className).toContain('clarity-glue-wraps');
     expect(glue({ link: 'https://example.com' }).className).toContain('clarity-glue-wraps');
     expect(glue({}).className).toBe('clarity-glue');
+    // The word joiner that keeps them together is only drawn: hidden, and in no text output.
+    const note = { note: [{ parts: [{ text: 'x' }] }] };
+    expect(glue(note).querySelector('[role=img]').getAttribute('aria-label')).toBe('void');
+    expect(glue(note).querySelector('[aria-hidden=true]').textContent).toBe('\u2060');
+    expect(glue({}).textContent).not.toContain('\u2060');
+    const parts = [{ symbol: 'void' }, { text: 'Volatile Rounds', ...note }];
+    expect(renderer.renderText([{ parts }])).not.toContain('\u2060');
   });
 
   test('scrolls inside the larger side when it fits on neither', () => {

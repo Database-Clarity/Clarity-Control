@@ -257,6 +257,27 @@ const normalParts: RenderParts = (parts) =>
 const inertLinkParts: RenderParts = (parts) =>
   parts.map((part, index) => <PreviewSpan key={index} part={part} inertLinks />);
 
+/**
+ * Symbols that stay with the note or link right after them. Safari breaks the line there even where
+ * no break is allowed; an invisible word joiner (U+2060) beside their box stops it. It is never
+ * selected, copied, or read out: the holder is hidden, and `label` says what the symbols mean.
+ */
+function HeldSymbols({ label, children }: { label: string; children: ReactNode }) {
+  const held = (
+    <span className={styles.held} aria-hidden="true">
+      <span className={styles.iconJoin}>{children}</span>
+      {'\u2060'}
+    </span>
+  );
+  return label ? (
+    <span role="img" aria-label={label}>
+      {held}
+    </span>
+  ) : (
+    held
+  );
+}
+
 const hasInlineEnhancedArrow = (part: MarkupSpan) =>
   !part.title &&
   !part.link &&
@@ -314,6 +335,26 @@ export function renderWrappedParts(
       },
     );
   };
+  const join = (slices: (typeof runs)[number]['slices']) => {
+    // The symbols at the start, when a note or link follows them.
+    const symbols = layout[slices[slices.length - 1].index].atomic
+      ? slices.slice(
+          0,
+          slices.findIndex(({ index }) => !layout[index].symbol),
+        )
+      : [];
+    if (!symbols.length) return content(slices, true, true);
+    const label = symbols
+      .map(({ index }) => (layout[index].symbol === 'arrow' ? 'leads to' : parts[index].text))
+      .filter(Boolean)
+      .join(' ');
+    return (
+      <>
+        <HeldSymbols label={label}>{content(symbols, true, true)}</HeldSymbols>
+        {content(slices.slice(symbols.length), true, true)}
+      </>
+    );
+  };
   return runs.map(({ glued, slices }, index) =>
     glued ? (
       <span
@@ -334,7 +375,7 @@ export function renderWrappedParts(
                   : styles.iconJoin
               }
             >
-              {content(edge.slices, true, true)}
+              {join(edge.slices)}
             </span>
           ) : (
             <Fragment key={key}>{content(edge.slices, true)}</Fragment>

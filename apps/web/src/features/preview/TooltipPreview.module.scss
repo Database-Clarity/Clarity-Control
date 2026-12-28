@@ -654,6 +654,15 @@ $symbol: 0.75rem;
     white-space: normal;
   }
 }
+// Only the word joiner is left out of a selection: a drag can still start on a symbol.
+.held {
+  -webkit-user-select: none;
+  user-select: none;
+  > .iconJoin {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
 
 // Keep the touching ends of deleted fragments square at the protected grapheme edge.
 .iconGlue > .iconJoin:has(+ del) > del:last-child,

@@ -702,6 +702,8 @@ it('keeps a note after a symbol in one element that can wrap', async () => {
   const [note, plain] = host.querySelectorAll(`.${styles.iconGlue}`);
   expect(note.classList.contains(styles.glueWraps)).toBe(true);
   expect(note.querySelectorAll('[tabindex]')).toHaveLength(1);
+  expect(note.querySelector('[aria-hidden=true]')!.textContent).toBe('\u2060');
+  expect(plain.textContent).not.toContain('\u2060');
   expect(plain.classList.contains(styles.glueWraps)).toBe(false);
 });
 
