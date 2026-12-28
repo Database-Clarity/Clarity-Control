@@ -1,5 +1,5 @@
 import { currentCategoryKey } from '@clarity/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { projectFeedbackFinder } from './feedbackFinderProjection';
 import { finderCategoryId } from './src/features/navigation/finderCategories';
 import { finderSections, pickerEntries } from './src/features/reports/public/feedbackFinderCatalog';
@@ -179,6 +179,39 @@ it.each(['historical', 'renamed'] as const)(
     ]);
   },
 );
+
+describe('a download that fails', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** The first download gets these answers in turn; the last one repeats. */
+  const run = async (...answers: (number | Error)[]) => {
+    const fetch = vi.fn(async () => {
+      const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
+      if (answer instanceof Error) throw answer;
+      return Response.json({}, { status: answer });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const result = projectFeedbackFinder().catch((error: Error) => error);
+    await vi.runAllTimersAsync();
+    return { calls: fetch.mock.calls.length, error: (await result) as Error };
+  };
+
+  it('is tried again after a 5xx answer or a network error', async () => {
+    // The third answer arrives (and is no report catalog).
+    const { calls, error } = await run(503, new TypeError('fetch failed'), 200);
+    expect(calls).toBe(3);
+    expect(error.message).not.toContain('Feedback Finder input');
+  });
+
+  it('stops after four tries, and at once when the file is missing', async () => {
+    expect(await run(503)).toMatchObject({
+      calls: 4,
+      error: { message: `Feedback Finder input 503: ${reportCatalogUrl}` },
+    });
+    expect((await run(404)).calls).toBe(1);
+  });
+});
 });
 
 describe("reviewGuidanceMiddleware", () => {
