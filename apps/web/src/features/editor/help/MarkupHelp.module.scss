@@ -621,7 +621,7 @@
     }
   }
   &[data-tint='bold'] {
-    @include controls.code-bold;
+    font-weight: 700;
   }
   // As the editor draws a link's and a title's text (ClarityEditor.module.scss .cm-ref).
   &[data-tint='link'] {
