@@ -130,7 +130,7 @@ type Phase =
   | { kind: 'running'; controller: AbortController; progress: DraftProgress; startedAt: number }
   | { kind: 'failed'; failure: DraftFailure }
   /** `notes`: AI notes has what the model said. */
-  | { kind: 'message'; text: string; notes?: true };
+  | { kind: 'message'; text: string; doubts?: number };
 
 /**
  * "Draft with AI" (spec 9.1) or, while the editor holds AI changes, their count, which opens
@@ -264,7 +264,7 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
                   <AiIcon name="undo" />
                 </button>
               </div>
-              {notes && <NotesLine onOpen={then(openNotes)} />}
+              {notes && <NotesLine doubts={notes.doubts.length} onOpen={then(openNotes)} />}
             </div>
           );
         }}
@@ -309,10 +309,15 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
 }
 
 /** The way from the header to what the model said. */
-function NotesLine({ onOpen }: { onOpen(): void }) {
+function NotesLine({ doubts, onOpen }: { doubts: number; onOpen(): void }) {
   return (
-    <button type="button" className={styles.notesLine} onClick={onOpen}>
-      AI notes
+    <button
+      type="button"
+      className={styles.notesLine}
+      data-doubts={doubts > 0 || undefined}
+      onClick={onOpen}
+    >
+      {doubts > 0 ? `⚠ AI notes, ${doubts} ${doubts === 1 ? 'doubt' : 'doubts'}` : 'AI notes'}
     </button>
   );
 }
@@ -601,7 +606,7 @@ function DraftForm({
       return onPhase({
         kind: 'message',
         text: 'The model proposed no changes.',
-        notes: true,
+        doubts: result.proposal.doubts.length,
       });
     }
     onPhase({ kind: 'idle' });
@@ -753,7 +758,9 @@ function DraftForm({
           {phase.text}
         </p>
       )}
-      {phase.kind === 'message' && phase.notes && <NotesLine onOpen={onNotes} />}
+      {phase.kind === 'message' && phase.doubts !== undefined && (
+        <NotesLine doubts={phase.doubts} onOpen={onNotes} />
+      )}
       {phase.kind === 'failed' && <FailureView failure={phase.failure} />}
       <DraftTiming info={timing} />
     </div>

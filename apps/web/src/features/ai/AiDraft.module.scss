@@ -150,6 +150,10 @@
   border-top: 1px solid var(--hair);
   border-radius: 0;
 
+  &[data-doubts] {
+    color: var(--warn);
+  }
+
   @include theme.mobile-or-coarse {
     min-height: var(--tap);
   }

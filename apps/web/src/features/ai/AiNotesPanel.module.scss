@@ -79,8 +79,10 @@
       color: var(--link);
     }
 
-    &:hover:not(:disabled) {
-      background: var(--hover);
+    @media (hover: hover) {
+      &:hover:not(:disabled) {
+        background: var(--hover);
+      }
     }
 
     &:disabled {

@@ -1207,7 +1207,9 @@ export function ClarityEditor({
     // Where the page scrolls and the editor is as tall as its text (a phone), the room would
     // push the bar and the view down the page instead. There the text area grows no taller than
     // it was for as long as the view is open, and the text scrolls inside it. Only a limit, never
-    // a fixed height: a text made shorter still takes the bar and the view up with it.
+    // a fixed height: a text made shorter still takes the bar and the view up with it. The AI notes
+    // stay at the bottom of what is in view, so for them the page has the room and scrolls.
+    const inView = cover.hasAttribute('data-low');
     const height = area.getBoundingClientRect().height;
     let covered: number | undefined;
     /** Brings a place in the text back above the view, where the view covers it. */
@@ -1223,7 +1225,7 @@ export function ClarityEditor({
       const grew = covered !== undefined && cover.offsetHeight > covered;
       covered = cover.offsetHeight;
       area.style.setProperty(roomVar, `${Math.max(covered, left)}px`);
-      if (!area.style.maxHeight && area.getBoundingClientRect().height > height + 0.5)
+      if (!inView && !area.style.maxHeight && area.getBoundingClientRect().height > height + 0.5)
         area.style.maxHeight = `${height}px`;
       editor.requestMeasure();
       // The view grew while open (a longer comparison arrived once typing paused) and may cover the

@@ -227,15 +227,22 @@ const closeNotes = (page) => page.getByRole('button', { name: 'Close AI notes' }
 /** The change that has the caret is above the panel, and the panel is in view. */
 const changeInView = async (page, label) => {
   const at = await page.evaluate(() => {
-    const row = document.querySelector('.cm-ai-current .cm-ai-actions, .cm-ai-actions');
+    const line = document.querySelector('.cm-activeLine').getBoundingClientRect();
+    const row = [...document.querySelectorAll('.cm-ai-actions')]
+      .map((actions) => actions.getBoundingClientRect())
+      .findLast(({ top }) => top < line.top);
     const panel = document.querySelector('#editor-panel-notes').getBoundingClientRect();
-    return { row: row.getBoundingClientRect().bottom, top: panel.top, bottom: panel.bottom };
+    const tabs = document.querySelector('[role="tablist"][aria-label="Tooltip panels"]');
+    const free = Math.max(
+      document.querySelector('.cm-scroller').getBoundingClientRect().top,
+      tabs?.offsetHeight ? tabs.getBoundingClientRect().bottom : 0,
+    );
+    return { free, row: row.top, end: line.bottom, top: panel.top, bottom: panel.bottom };
   });
-  assert.ok(
-    at.row <= at.top + 1,
-    `${label}: the change is above the panel (${JSON.stringify(at)})`,
-  );
-  assert.ok(at.bottom <= page.viewportSize().height, `${label}: the panel is in view`);
+  const seen = `${label}: ${JSON.stringify(at)}`;
+  assert.ok(at.row >= at.free - 1, `the change's row is in view, ${seen}`);
+  assert.ok(at.end <= at.top + 1, `the change is above the panel, ${seen}`);
+  assert.ok(at.bottom <= page.viewportSize().height, `the panel is in view, ${seen}`);
 };
 
 const freeze = async (page, label) => {
@@ -294,7 +301,7 @@ for (const theme of ['light', 'dark']) {
           await still(page, `${label} notes close`, () => closeNotes(page));
           await page.evaluate(() => window.scrollTo(0, 0));
           await changes(page).click();
-          const link = page.getByRole('dialog').getByRole('button', { name: 'AI notes' });
+          const link = page.getByRole('dialog').getByRole('button', { name: /AI notes/ });
           await still(page, `${label} notes from the header`, () => link.click());
           await notesPanel(page).getByRole('button', { name: proposal.reasons[0].why }).click();
           await page.waitForTimeout(150);
@@ -689,6 +696,27 @@ await check('AI notes never cover the caret, and closing them moves no line', as
   }
 });
 
+await check('a reason shows its whole change on a short phone', async () => {
+  const { context, page } = await open('light', 390, { phone: true });
+  try {
+    await page.setViewportSize({ width: 390, height: 560 });
+    await draft(page);
+    await page.locator('.cm-ai-new').first().waitFor();
+    await changes(page).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /AI notes/ })
+      .click();
+    for (const { why } of [...proposal.reasons].reverse()) {
+      await notesPanel(page).getByRole('button', { name: why }).click();
+      await page.waitForTimeout(150);
+      await changeInView(page, why);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 await check("no changes: the model's words are in AI notes", async () => {
   const { context, page } = await open('dark', 390, {
     phone: true,
@@ -697,7 +725,10 @@ await check("no changes: the model's words are in AI notes", async () => {
   try {
     await draft(page);
     await page.getByText('The model proposed no changes.').waitFor();
-    await page.getByRole('dialog').getByRole('button', { name: 'AI notes' }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /AI notes/ })
+      .click();
     await notesPanel(page).getByText('The text already says what the cell says.').waitFor();
     await page.screenshot({ path: `${shots}/notes-no-changes.png` });
   } finally {

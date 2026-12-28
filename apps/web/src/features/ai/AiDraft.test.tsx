@@ -223,7 +223,7 @@ describe('Draft with AI', () => {
     // Notes are plain text too.
     expect(host.querySelector('b')).toBeNull();
     expect(notesPanel()).toBeNull();
-    act(() => button('AI notes')!.click());
+    act(() => button('⚠ AI notes, 1 doubt')!.click());
     const notes = notesPanel()!.textContent;
     for (const words of ['<b>Check</b> it', 'Two durations.', 'From the <b>cell</b>.'])
       expect(notes).toContain(words);
@@ -385,7 +385,7 @@ describe('Draft with AI', () => {
     act(() => button('Run')!.click());
     await settle();
     expect(host.textContent).toContain('The model proposed no changes.');
-    act(() => button('AI notes')!.click());
+    act(() => button('⚠ AI notes, 1 doubt')!.click());
     for (const words of ['It is right.', 'Two durations.', 'Fits the cell.', 'no changes'])
       expect(notesPanel()!.textContent).toContain(words);
     act(() => button('Run')!.click());

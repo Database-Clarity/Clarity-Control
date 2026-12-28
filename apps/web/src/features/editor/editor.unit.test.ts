@@ -279,6 +279,10 @@ describe('editor scroll margins', () => {
     expect(coverMargins(scroller, [overlay])).toEqual({ top: 0, bottom: 108 });
     expect(coverMargins(scroller, [overlay], 0)).toEqual({ top: 0, bottom: 100 });
   });
+  test('takes a panel at the bottom of the text in view for one, even high on a short screen', () => {
+    const panel = { top: 150, bottom: 330, left: 0, right: 600, floor: 400 };
+    expect(coverMargins(scroller, [panel])).toEqual({ top: 0, bottom: 258 });
+  });
   test('keeps the caret clear of a notice hanging over the top', () => {
     const notice = { top: 0, bottom: 130, left: 0, right: 600 };
     expect(coverMargins(scroller, [notice])).toEqual({ top: 38, bottom: 0 });

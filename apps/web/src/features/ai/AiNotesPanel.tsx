@@ -30,13 +30,17 @@ export function AiNotesPanel({
     <Overlay
       id="editor-panel-notes"
       label="AI notes"
-      heading="AI notes"
+      heading={
+        <>
+          AI notes
+          {kept === 'reload' && <span className={styles.quiet}> · From before the reload</span>}
+        </>
+      }
       low
       textFocus={() => view.current?.focus()}
       onClose={onClose}
     >
       <div className={styles.body}>
-        {kept === 'reload' && <h3>From before the reload</h3>}
         {doubts.length > 0 && (
           <>
             <h3>Doubts about the source</h3>

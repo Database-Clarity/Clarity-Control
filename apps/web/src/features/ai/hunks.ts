@@ -1,5 +1,6 @@
 import { invertedEffects, isolateHistory } from '@codemirror/commands';
 import {
+  EditorSelection,
   EditorState,
   Facet,
   Prec,
@@ -273,14 +274,32 @@ export function openNotes(view: EditorView): boolean {
   return true;
 }
 
-/** Makes one hunk the active one, with the caret at its start. */
+/**
+ * Makes one hunk the active one, with the caret at its start, and shows all of it: its row, its old
+ * lines, and its new text. Where that is taller than the free part of the screen, its top wins.
+ */
 function selectHunk(view: EditorView, index: number) {
   const hunk = hunksOf(view.state).hunks[index];
   if (!hunk) return;
+  const start = Math.min(hunk.from + (hunk.lead ? 1 : 0), view.state.doc.length);
   view.dispatch({
-    selection: { anchor: Math.min(hunk.from + (hunk.lead ? 1 : 0), view.state.doc.length) },
+    selection: { anchor: start },
     effects: [setActive.of(index), EditorView.scrollIntoView(hunk.from, { y: 'center' })],
   });
+  // Reading a place draws and scrolls first, so each step sees the one before it: the end of the
+  // change into view, then its start with the row above it. A range that runs backwards keeps its
+  // top in view where not all of it fits.
+  const show = (to: number, yMargin?: number) =>
+    view.dispatch({
+      effects: EditorView.scrollIntoView(
+        EditorSelection.range(Math.min(Math.max(to, start), view.state.doc.length), start),
+        { yMargin },
+      ),
+    });
+  if (!view.coordsAtPos(start, 1)) return;
+  show(hunk.to);
+  const line = view.coordsAtPos(start, 1);
+  if (line) show(start + 1, Math.max(0, line.top - view.documentTop - view.lineBlockAt(start).top));
 }
 
 function atCaret(view: EditorView): Hunk | undefined {

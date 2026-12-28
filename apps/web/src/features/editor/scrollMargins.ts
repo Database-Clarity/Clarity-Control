@@ -12,6 +12,11 @@ interface Box {
   bottom: number;
   left: number;
   right: number;
+  /**
+   * For a panel at the bottom of the text in view: where that view ends. It covers the bottom,
+   * however far up it reaches on a short screen.
+   */
+  floor?: number;
 }
 
 /**
@@ -35,8 +40,8 @@ export function coverMargins(
       cover.bottom > scroller.top &&
       cover.top < scroller.bottom;
     if (!overlaps) continue;
-    if ((cover.top + cover.bottom) / 2 >= middle)
-      bottom = Math.max(bottom, scroller.bottom - cover.top + gap);
+    if (cover.floor !== undefined || (cover.top + cover.bottom) / 2 >= middle)
+      bottom = Math.max(bottom, (cover.floor ?? scroller.bottom) - cover.top + gap);
     else top = Math.max(top, cover.bottom - scroller.top + gap);
   }
   return { top, bottom };
@@ -77,17 +82,21 @@ export function editorScrollMargins() {
       (element) => !element.hasAttribute('data-editor-overlay') || isOver(element, view),
     );
     if (!overlays.length) return dock;
-    const { top: from, bottom: to, left, right } = view.scrollDOM.getBoundingClientRect();
-    // Where the page scrolls, a panel can sit at the bottom of the text in view, not of all of it.
-    const scroller = {
-      top: from,
-      bottom: dock ? Math.min(to, view.dom.ownerDocument.documentElement.clientHeight) : to,
-      left,
-      right,
-    };
+    const scroller = view.scrollDOM.getBoundingClientRect();
+    // Where the page scrolls, the text in view ends with the window.
+    const floor = dock ? view.dom.ownerDocument.documentElement.clientHeight : scroller.bottom;
     const covers = overlays
-      .map((element) => element.getBoundingClientRect())
-      .filter((rect) => rect.width > 0 && rect.height > 0);
+      .map((element) => {
+        const { top, bottom, left, right } = element.getBoundingClientRect();
+        return {
+          top,
+          bottom,
+          left,
+          right,
+          floor: element.hasAttribute('data-low') ? floor : undefined,
+        };
+      })
+      .filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
     const margins = coverMargins(scroller, covers);
     if (dock) {
       margins.top = Math.max(margins.top, dock.top);

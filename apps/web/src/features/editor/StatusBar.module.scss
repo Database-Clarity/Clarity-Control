@@ -436,19 +436,15 @@
     max-height: min(40%, 20rem);
     pointer-events: auto;
 
-    // The page scrolls: the panel stays at the bottom of the text in view, on the docked bar.
+    // The page scrolls: the panel stays at the bottom of the text in view, on the docked bar. It
+    // takes at most half of what the header, the tabs, and the bar leave.
     @include theme.mobile {
       position: sticky;
       bottom: calc(var(--dock-h, 0px) + var(--kb-inset, 0px));
       max-height: min(
-        60%,
         20rem,
         calc(
-          var(--visible-h, 100dvh) - var(--header-h, 3rem) - var(--tap, max(44px, 2.75rem)) - var(
-              --dock-h,
-              0px
-            ) -
-            7.25rem
+          (var(--visible-h, 100dvh) - var(--header-h, 3rem) - var(--tap) - var(--dock-h, 0px)) / 2
         )
       );
     }

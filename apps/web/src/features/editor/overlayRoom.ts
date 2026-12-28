@@ -11,15 +11,17 @@ export const roomVar = '--overlay-room';
  */
 export function easeRoom(area: HTMLElement, editor: EditorView): () => void {
   const win = area.ownerDocument.defaultView ?? window;
-  const page = area.ownerDocument.scrollingElement;
-  const byPage = area.style.maxHeight !== '' && page !== null;
-  if (byPage) {
+  const page = area.ownerDocument.scrollingElement ?? area.ownerDocument.documentElement;
+  const limited = area.style.maxHeight !== '';
+  if (limited) {
     const top = editor.contentDOM.getBoundingClientRect().top;
     area.style.removeProperty('max-height');
     win.scrollBy(0, editor.contentDOM.getBoundingClientRect().top - top);
   }
-  const scroller = byPage ? page : editor.scrollDOM;
-  const events = byPage ? win : scroller;
+  const own = editor.scrollDOM;
+  const byPage = own.scrollHeight <= own.clientHeight;
+  const scroller = byPage ? page : own;
+  const events = byPage ? win : own;
   let written = area.style.getPropertyValue(roomVar);
   const stop = () => events.removeEventListener('scroll', ease);
   function ease() {
