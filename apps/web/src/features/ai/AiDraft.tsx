@@ -447,7 +447,11 @@ function DraftForm({
     const startedAt = performance.now();
     onTiming(null);
     onPhase({ kind: 'running', controller, progress, startedAt });
-    if (compendiumLink) await cellsLoaded();
+    if (compendiumLink)
+      await Promise.race([
+        cellsLoaded(),
+        new Promise((resolve) => controller.signal.addEventListener('abort', resolve)),
+      ]);
     if (controller.signal.aborted) return onPhase({ kind: 'idle' });
     const asked = loadedText(view.state);
     const pack = buildPack(

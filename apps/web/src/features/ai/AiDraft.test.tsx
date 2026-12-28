@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useUnsavedWork } from '../../stores/leaveGuard';
 import { ClarityEditor } from '../editor/ClarityEditor';
+import type { CompendiumLink } from '@clarity/core';
+import { useCompendiumStore } from '../compendium/store';
 import { AiDraft, resetAiDraftSession } from './AiDraft';
 import { clearHunks } from './hunks';
 import { useAiHunks } from './hunkStore';
@@ -46,16 +48,23 @@ vi.mock('../manifest/manifestStats', async (importOriginal) => ({
   loadManifestStats: async () => undefined,
   useManifestStats: () => undefined,
 }));
-vi.mock('../compendium/store', () => ({
-  useCompendiumStore: { getState: () => ({ data: null, load: async () => undefined }) },
-}));
+vi.mock('../compendium/store', async () => {
+  const { create } = await import('zustand');
+  return {
+    useCompendiumStore: create(() => ({
+      data: null,
+      loading: false,
+      load: async () => undefined,
+    })),
+  };
+});
 
 const HASH = 1399216;
 const globals = { variables: '', titles: '' };
 let host: HTMLDivElement;
 let root: Root;
 
-function Harness({ initial }: { initial: string }) {
+function Harness({ initial, link }: { initial: string; link?: CompendiumLink }) {
   const [value, setValue] = useState(initial);
   return (
     <MemoryRouter initialEntries={[`/t/${HASH}`]}>
@@ -63,8 +72,8 @@ function Harness({ initial }: { initial: string }) {
         hash={HASH}
         globals={globals}
         associated={[]}
-        compendiumLink={undefined}
-        savedCompendiumLink={undefined}
+        compendiumLink={link}
+        savedCompendiumLink={link}
         editor={() => {
           const dom = host.querySelector<HTMLElement>('.cm-editor');
           return dom && EditorView.findFromDOM(dom);
@@ -122,8 +131,8 @@ function relay(...replies: (Parameters<typeof anthropicStream>[0] | Response)[])
   });
 }
 
-async function mount(initial = '') {
-  act(() => root.render(<Harness initial={initial} />));
+async function mount(initial = '', link?: CompendiumLink) {
+  act(() => root.render(<Harness initial={initial} link={link} />));
   await settle();
 }
 
@@ -157,6 +166,7 @@ afterEach(() => {
   host.remove();
   setStyleGuideFetcher();
   useAiHunks.setState({ counts: {}, sessions: {} });
+  useCompendiumStore.setState({ data: null, loading: false });
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -260,6 +270,39 @@ describe('Draft with AI', () => {
     act(() => button('Run')!.click());
     await settle();
     expect(sent()[1]).toContain('improve the current text so it explains this entry fully');
+  });
+
+  it('waits for the Compendium, so that the request has the cell now and as last saved', async () => {
+    const cell = (text: string) => ({ plain: text, runs: [{ text }] });
+    relay({ text: proposalJson('Old.') });
+    act(() => useCompendiumStore.setState({ loading: true }));
+    await mount('Old.', {
+      gid: '1',
+      rowKey: 'Whisper',
+      snapshot: cell('Lasts 5 s.'),
+      snapshotAt: '2026-12-01T00:00:00Z',
+    });
+    const sent = () => apiRequest.mock.calls.filter(([path]) => /\/messages(?:\?|$)/.test(path));
+    act(() => button('Run')!.click());
+    await settle();
+    expect(sent()).toHaveLength(0);
+    act(() => button('Cancel')!.click());
+    await settle();
+    act(() => button('Run')!.click());
+    await settle();
+    const row = { name: 'Whisper', nameNorm: 'whisper', rowIndex: 4, cell: cell('Lasts 12 s.') };
+    act(() =>
+      useCompendiumStore.setState({
+        loading: false,
+        data: { fetchedAt: '2026-12-28T00:00:00Z', tabs: [{ gid: '1', name: 'Tab', rows: [row] }] },
+      }),
+    );
+    await settle();
+    expect(sent()).toHaveLength(1);
+    const { messages } = JSON.parse(String(sent()[0]![1]!.body)) as {
+      messages: { content: string }[];
+    };
+    expect(messages[0]!.content).toContain('- Lasts 5 s.\n+ Lasts 12 s.');
   });
 
   it('offers no rewrite of an empty entry', async () => {

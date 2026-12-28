@@ -303,7 +303,7 @@ class ActionsWidget extends WidgetType {
       const why = document.createElement('span');
       why.className = 'cm-ai-reason';
       why.textContent = reason;
-      // Two lines hold any one reason; several on one change can be longer.
+      // Two lines hold the 15 words a reason should have; a longer text is whole in the title.
       why.addEventListener('mouseenter', () => {
         why.title = why.scrollHeight > why.clientHeight ? reason : '';
       });
@@ -683,6 +683,7 @@ const theme = EditorView.baseTheme({
   },
   '.cm-ai-actions-label, .cm-ai-reason': {
     paddingTop: 'calc((var(--ai-row) - 1.35em) / 2)',
+    marginBottom: '0.125rem',
     fontFamily: 'system-ui, sans-serif',
     lineHeight: '1.35',
   },

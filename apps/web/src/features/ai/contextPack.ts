@@ -74,7 +74,7 @@ Output contract:
 Drafting rules that apply on top of the style guide:
 - Explain this perk for the player: clear, concise, and flowing; choose the order and words that read best for this item. The Compendium's sheet layout is not a template.
 - Facts and numbers come only from the current Compendium cell, the in-game description and stats, and the current text. Other tooltips (the base exotic included) give wording, never numbers.
-- <compendium_cell_at_last_save> is the cell as it was when the current text was saved, and <compendium_cell_changes> lists the lines that differ now ("-" then, "+" now). They show what the current text may be missing; never take a fact from the old cell.
+- <compendium_cell_at_last_save> is the cell as it was when the current text was saved, and <compendium_cell_changes> lists the lines that differ now ("-" then, "+" now). They show where the current text is probably out of date. The text can also be wrong where the cell did not change, so always compare all of it with the current cell. Never take a fact from the old cell.
 - Use the site's native markup wherever it applies (see the markup reference); never write out what a markup element expresses.
 - Element keywords are tagged in full (<solar Ember of Torches />); write <void Invisibility />, not "Void Invisibility".
 - Base/enhanced markup and the enhanced arrow exist only in categories with enhanced items; this entry's markup reference lists them only when they apply.

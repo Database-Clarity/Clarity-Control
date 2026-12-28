@@ -4,6 +4,10 @@ import { anthropicStream, chatStream, proposalJson } from './stubProvider.testSu
 import type { CompendiumCell, CompendiumRun } from '@clarity/core';
 import { annotatedCell, cellText, type CellTag } from './cellStyle';
 import { matchReasons } from './result';
+import type { CompendiumData, CompendiumLink } from '@clarity/core';
+import { pendingCell } from '../../services/pendingCopy';
+import type { EditorData } from '../../stores/data';
+import { entryInputs } from './gather';
 import { readFileSync } from 'node:fs';
 import { buildPack, type EntryInputs, repairPack, type StableInputs } from './contextPack';
 import { lineEdits, oldLines } from './lineDiff';
@@ -812,6 +816,61 @@ describe('context pack', () => {
       const pack = buildPack(stable(), entry({ compendium: null })).entry;
       expect(pack).toContain('(no linked Compendium cell)');
       expect(pack).not.toContain('compendium_cell_at_last_save');
+    });
+  });
+
+  describe('the cells of an entry', () => {
+    const cell = (text: string) => ({ plain: text, runs: [{ text }] });
+    const link = (snapshot: CompendiumLink['snapshot'], rowKey = 'Sol'): CompendiumLink => ({
+      gid: '1',
+      rowKey,
+      snapshot,
+      snapshotAt: '2026-12-01T00:00:00Z',
+    });
+    const source: CompendiumData = {
+      fetchedAt: '2026-12-28T00:00:00Z',
+      tabs: [
+        {
+          gid: '1',
+          name: 'Solar',
+          rows: [{ name: 'Sol', nameNorm: 'sol', rowIndex: 4, cell: cell('Now.') }],
+        },
+      ],
+    };
+    const cells = (
+      compendiumLink?: CompendiumLink,
+      savedCompendiumLink?: CompendiumLink,
+      compendium: CompendiumData | null = source,
+    ) =>
+      entryInputs({
+        hash: 10,
+        data: { items: {}, aliases: {}, bundle: { tooltips: {} } } as unknown as EditorData,
+        english: '',
+        associated: [],
+        compendiumLink,
+        savedCompendiumLink,
+        compendium,
+        perks: undefined,
+        manifestStats: undefined,
+        instruction: '',
+      }).compendium;
+
+    it('are the current one and the saved copy, also when the draft was linked again', () => {
+      const saved = link(cell('Then.'));
+      expect(cells(link(cell('Now.')), saved)).toMatchObject({
+        current: { text: 'Now.' },
+        saved: { text: 'Then.' },
+      });
+    });
+
+    it('leave out what is not known', () => {
+      expect(cells(undefined, link(cell('Then.')))).toBeNull();
+      expect(cells(link(cell('Now.')))).toMatchObject({ saved: null });
+      expect(cells(link(pendingCell('x')), link(pendingCell('x')))).toMatchObject({ saved: null });
+      const then = link(cell('Then.'));
+      const lost = { current: null, saved: { text: 'Then.' } };
+      expect(cells(then, then, null)).toMatchObject(lost);
+      expect(cells(link(cell('Then.'), 'Gone'), then)).toMatchObject(lost);
     });
   });
 
