@@ -3587,10 +3587,55 @@ describe('markup insertion', () => {
     // The word that means "nothing" would show once it holds more.
     expect(at('var name = empty\n#name', 'empty')).not.toBeNull();
     expect(at('var d = 5\n\nDeals ${10+#{d}}', 'var d = 5')).toEqual({
-      blocked: '#{d} is used on line 3, where this cannot go.',
+      blocked: 'The variable #d is used on line 3, where this cannot go.',
     });
+    // The use can stand in an import.
+    const host = {
+      ...globals,
+      imports: { '7': 'Deals <pve #{d}% /> damage.', '8': 'Deals #{d} damage.' },
+    };
+    const imported = (source: string) =>
+      insertionRejection(
+        EditorState.create({ doc: `var d = 5\n\nimport main from ${source}` }),
+        { from: 9, to: 9 },
+        host,
+      );
+    expect(imported('7')).toEqual({
+      blocked: 'The variable #d is used by the import on line 3, where this cannot go.',
+    });
+    expect(imported('8')).toBeNull();
+    // A comment in a value ends with the formula that uses it.
+    expect(at('var d = 1 // note\nDeals ${5*#d}% damage', '% damage')).toBeNull();
+    // A comment after the value goes along to the formula; a pair cannot go into a pair.
+    const pair = '{{base}{enhanced}}';
+    expect(at('var d = 1 // check later\nDeals ${5+#d}', 'check ', pair)).not.toBeNull();
+    expect(at('var d = 5\nDeals {{#{d}}{7}}', 'var d = 5', pair)).not.toBeNull();
+    expect(at('var d = 5\nDeals {{#{d}}{7}}', 'var d = 5')).toBeNull();
     expect(at('var d = 5\nvar more = <bold #d />\n#more', 'var d = 5')).not.toBeNull();
     expect(at('var d = 5\n<bold/><bold/>#d', 'var d = 5', '<bold/>')).toBe('line-style');
+  });
+
+  test('an arrow goes into the words of a colour tag, and nothing else', () => {
+    const doc = 'Deals <pve 20%25% /> damage';
+    const state = EditorState.create({ doc, selection: { anchor: doc.indexOf('25%') } });
+    const next = insert(state, option('icon:arrow')).doc.toString();
+    expect(
+      parseMarkup(next)
+        .lines[0].linesContent?.map((part) => part.text ?? '→')
+        .join(''),
+    ).toBe('Deals 20%→25% damage');
+    for (const id of ['icon:solar', 'inline:bold', 'link', 'line:bold'])
+      expect(markupTransaction(state, option(id)), id).toBeNull();
+    const before = state.update({ selection: { anchor: doc.indexOf('pve') } }).state;
+    expect(markupTransaction(before, option('icon:arrow'))).toBeNull();
+  });
+
+  test('says when a table row cannot have a style', () => {
+    const doc = '< table wide >\n| word\n<$>';
+    const range = { from: doc.indexOf('rd'), to: doc.indexOf('rd') };
+    expect(
+      insertionRejection(EditorState.create({ doc }), range, globals, { lineStyle: 'exotic' }),
+    ).toEqual({ blocked: 'A table row cannot have this style.' });
   });
 
   test('refuses the first enhanced section only where it would break a variable', () => {
@@ -3610,6 +3655,9 @@ describe('markup insertion', () => {
         'An enhanced section would break the variable #element, because its name starts with “e”.',
     });
     expect(at(`${doc}${insert}\n\n`)).toBeNull();
+    expect(at('var element = Solar\nText // uses #element\n\n')).toBeNull();
+    const host = { ...globals, imports: { '7': 'After #element:' } };
+    expect(at('import main from 7\n\nvar element = Solar\n\n', host)).not.toBeNull();
     // The old spelling of the arrow, which the base text is meant to lose.
     expect(at('#e10% more\n\n')).toBeNull();
     expect(at('<enhanced/>10% more #damage\n\n')).toBeNull();
@@ -3643,6 +3691,28 @@ describe('markup insertion', () => {
     expect(allows(block, 1)).toBe(false);
     expect(allows(block, block.indexOf('two'))).toBe(true);
     expect(allows(block, block.indexOf('three'))).toBe(true);
+    // The comment takes its line break along, so what stands before it would join the next line.
+    for (const next of [
+      'enhanced (\nMore\n)',
+      'title Name (\nMore\n)',
+      'var d = 5',
+      '< table wide >\n| a\n<$>',
+    ])
+      expect(allows(`/* old */\n${next}`, 0), next).toBe(false);
+    const closed = 'Base\nenhanced (\nMore /* new */\n)';
+    expect(allows(closed, closed.length)).toBe(false);
+    expect(allows(closed, closed.length - 1)).toBe(false);
+    expect(allows('Base /* new */\nenhanced (\nMore\n)', 'Base /* new */\n'.length)).toBe(false);
+    expect(allows('Base /* new */\nMore', 'Base /* new */\n'.length)).toBe(true);
+    const wrapped = 'Words // see <bold old /> text';
+    const inComment = EditorState.create({
+      doc: wrapped,
+      selection: { anchor: wrapped.indexOf('<'), head: wrapped.indexOf(' text') },
+    });
+    expect(markupTransaction(inComment, option('inline:pve'))).not.toBeNull();
+    // An empty half is still a half.
+    const pair = 'var d = empty\nDeals {{#{d}}{7}} damage';
+    expect(allows(pair, pair.indexOf('}{') + 1)).toBe(false);
     // Characters of two units before the place do not shift it.
     expect(allows('🡅🡅 <bold ab /> cd', '🡅🡅 <bold ab /> c'.length)).toBe(true);
     expect(allows('🡅🡅 <bold ab /> cd', '🡅🡅 <bold a'.length)).toBe(false);

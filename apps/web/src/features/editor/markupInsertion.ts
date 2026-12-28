@@ -4,7 +4,6 @@ import type { EditorView } from '@codemirror/view';
 import {
   extractBlocks,
   extractVariables,
-  baseEnhancedPairs,
   markupColors,
   markupCommentContext,
   markupEmpty,
@@ -16,7 +15,6 @@ import {
   scanBaseEnhanced,
   variableReferences,
   type MarkupGlobals,
-  type VariableReference,
 } from '@clarity/core';
 import {
   markupConditionMatches,
@@ -78,6 +76,8 @@ interface ProtectedRange {
   protectEnd?: boolean;
   /** A selection that holds all of this holds the token whole, and may be wrapped. */
   whole?: { from: number; to: number };
+  /** The words of a colour tag, which can also hold an arrow. */
+  words?: { from: number; to: number };
   /** The variable or import line whose value starts this token. */
   value?: string;
 }
@@ -97,9 +97,6 @@ interface Rendered {
   from: number[];
   to: number[];
 }
-
-/** `names` are the variables that the text and its imports refer to. */
-type Filled = Rendered & { names: string[] };
 
 function rewrite(
   source: Rendered,
@@ -133,9 +130,9 @@ const own = (record: Record<string, string>, key: string) =>
 /**
  * Imports and variables filled in, in the renderer's order (prepareMarkup). An unknown variable
  * stays as written, and an unknown import leaves nothing. With a `type`, the sections of other
- * tooltip types go, as they do for that type.
+ * tooltip types go, as they do for that type. References to `keep` stay as written.
  */
-function fillIn(text: string, globals: MarkupGlobals, type?: string): Filled {
+function fillIn(text: string, globals: MarkupGlobals, type?: string, keep?: string): Rendered {
   let read: Rendered = {
     text,
     from: Array.from({ length: text.length }, (_, index) => index),
@@ -169,8 +166,8 @@ function fillIn(text: string, globals: MarkupGlobals, type?: string): Filled {
   let variables: Record<string, string> | undefined;
   // `#name` and `#{name}` (braces.ts), each spelling replaced everywhere, like the renderer does.
   const written = read.text;
-  const references = variableReferences(written);
-  for (const { name, from, to } of references) {
+  for (const { name, from, to } of variableReferences(written)) {
+    if (name === keep) continue;
     const reference = written.slice(from, to);
     variables ??= { ...extractVariables(read.text), ...shared };
     const value = own(variables, name);
@@ -183,27 +180,51 @@ function fillIn(text: string, globals: MarkupGlobals, type?: string): Filled {
     read = rewrite(read, cuts);
     variables = undefined;
   }
-  return { ...read, names: references.map(({ name }) => name) };
+  // Formulas are worked out before comments go, so what looks like a comment in one is none.
+  read.text = read.text.replace(/\$\{[^}\n]+\}/g, (formula) =>
+    formula.replace(/\/\/|\/\*|\*\//g, '--'),
+  );
+  return read;
 }
+
+const colourTag = new RegExp(`^(<(?:${[...markupColors, 'background'].join('|')}) ).* />$`);
+
+/** The arrows are the only tags that show inside a colour tag. */
+const fitsColour = (insert: string) => ['<arrow/>', '<enhanced/>'].includes(insert);
+
+const declarationLine =
+  /^(?:(?:title |export |var |import |enhanced \(|catalyst \(|exotic perk \().*|\) *)$/gm;
+
+/** The lines that define something, and those that open and close a block. */
+const declarations = (text: string): ProtectedRange[] =>
+  Array.from(text.matchAll(declarationLine), ({ 0: line, index }) => ({
+    from: index,
+    to: index + line.length,
+    protectStart: true,
+    protectEnd: true,
+    kind: 'declaration',
+  }));
 
 /** Every token of `text` that new markup may not go into, line by line. */
 function protectedRanges(text: string, tagging = false): ProtectedRange[] {
-  const tokens: ProtectedRange[] = [];
+  const tokens = declarations(text);
   let inTable = false;
   let start = 0;
   for (const line of text.split('\n')) {
     const from = start;
     const to = from + line.length;
     start = to + 1;
-    if (
-      /^(?:title |export |var |import |enhanced \(|catalyst \(|exotic perk \()/.test(line) ||
-      /^\) *$/.test(line)
-    )
-      tokens.push({ from, to, protectStart: true, protectEnd: true, kind: 'declaration' });
-    for (const range of markupInlineRanges(line))
-      tokens.push({ from: from + range.from, to: from + range.to });
+    const ranges = markupInlineRanges(line);
+    for (const range of ranges) {
+      const [, head] = colourTag.exec(line.slice(range.from, range.to)) ?? [];
+      tokens.push({
+        from: from + range.from,
+        to: from + range.to,
+        ...(head && { words: { from: from + range.from + head.length, to: from + range.to - 3 } }),
+      });
+    }
     if (line.includes('{{')) {
-      for (const pair of baseEnhancedPairs(line)) {
+      for (const pair of scanBaseEnhanced(line, true).pairs) {
         const whole = { from: from + pair.from, to: from + pair.to };
         if (tagging) tokens.push({ ...whole, kind: 'formula' });
         // Markup may go into either half or around the pair, never between its braces.
@@ -213,6 +234,8 @@ function protectedRanges(text: string, tagging = false): ProtectedRange[] {
       }
     }
     for (const match of line.matchAll(/<[^>\n]*(?:>|$)/g)) {
+      const end = match.index + match[0].length;
+      if (ranges.some((range) => range.from <= match.index && end <= range.to)) continue;
       const table = match[0].startsWith('< table ') || match[0] === '<$>';
       tokens.push({
         from: from + match.index,
@@ -304,6 +327,15 @@ export function tagSourceBlock(state: EditorState, from: number, to: number): Ta
   return tagBlock(tokens, from, to);
 }
 
+/** A place where a variable's value shows, in the text with only that variable not filled in. */
+interface Use {
+  text: string;
+  at: number;
+  /** The same place in the edited text: a reference, or an import line. */
+  source: number;
+  refuses: (insert: string) => boolean;
+}
+
 interface Analysis {
   tokens: ProtectedRange[];
   /** Text in the author's own comments is never shown, so an insertion there breaks nothing. */
@@ -311,9 +343,9 @@ interface Analysis {
   /** Titles, exports, and sections: a block put into one would end it early. */
   blocks: ProtectedRange[];
   tables: ProtectedRange[];
-  /** The values of the author's variables, which show at every reference to them. */
+  /** The values of the author's variables, and every place where one shows. */
   values: { from: number; to: number; name: string }[];
-  references: VariableReference[];
+  usesOf: (name: string) => Use[];
   /** A variable that a first enhanced section would break (below). */
   arrowName?: string;
   /** The text with every section kept and comments gone, as the renderer splits it into lines. */
@@ -323,19 +355,67 @@ interface Analysis {
 /** What the renderer makes of the text, in places of the edited text. */
 function analyse(text: string, globals: MarkupGlobals): Analysis {
   const filled = fillIn(text, globals);
-  const types = markupConditions.filter(
+  const sections = markupConditions.filter(
     ([keyword]) => markupConditionMatches(filled.text, keyword).length,
   );
-  const analysis = readTokens(text, filled);
-  // With a section, the renderer takes every `#e` out of the base text, also from longer names.
-  if (!types.some(([keyword]) => keyword === 'enhanced'))
-    analysis.arrowName = filled.names.find((name) => /^e[a-zA-Z]/.test(name));
-  for (const type of types.length ? ['', ...types.map(([, type]) => type)] : [])
+  const types = sections.length ? ['', ...sections.map(([, type]) => type)] : [];
+  const known = new Map<string, Use[]>();
+  const usesOf = (name: string) => {
+    let uses = known.get(name);
+    if (!uses) {
+      uses = [undefined, ...types].flatMap((type) =>
+        findUses(fillIn(text, globals, type, name), name),
+      );
+      known.set(name, uses);
+    }
+    return uses;
+  };
+  const analysis: Analysis = { ...readTokens(text, filled), usesOf };
+  for (const type of types)
     analysis.tokens.push(...readTokens(text, fillIn(text, globals, type)).tokens);
+  // With a section, the renderer takes every `#e` out of the base text, also from longer names.
+  if (!sections.some(([keyword]) => keyword === 'enhanced'))
+    analysis.arrowName = Object.keys({
+      ...extractVariables(filled.text),
+      ...extractVariables(globals.variables),
+    }).find((name) => /^e[a-zA-Z]/.test(name) && usesOf(name).length);
   return analysis;
 }
 
-function readTokens(source: string, filled: Rendered): Analysis {
+/** Whether a token stands in the way of `insert`. */
+const stops = (token: ProtectedRange, from: number, to: number, insert: string) =>
+  intersects(from, to, token) &&
+  !(
+    from === to &&
+    token.words &&
+    from >= token.words.from &&
+    to <= token.words.to &&
+    fitsColour(insert)
+  );
+
+function findUses(filled: Rendered, name: string): Use[] {
+  const { text, offsets } = markupCommentContext(filled.text);
+  const tokens = protectedRanges(text);
+  return variableReferences(text).flatMap(({ name: found, from, to }) => {
+    const start = text.lastIndexOf('\n', from) + 1;
+    // In another variable's value it shows where that one does, which is filled in here.
+    if (found !== name || text.startsWith('var ', start)) return [];
+    const inPair = scanBaseEnhanced(text.slice(start).split('\n', 1)[0], true).pairs.some(
+      (pair) => from > start + pair.from && to < start + pair.to,
+    );
+    return {
+      text,
+      at: from,
+      source: filled.from[offsets[from]],
+      refuses: (insert) =>
+        insert.includes('\n') ||
+        (inPair && insert.includes('{{')) ||
+        [from, to].some((at) => tokens.some((token) => stops(token, at, at, insert))),
+    };
+  });
+}
+
+function readTokens(source: string, filled: Rendered): Omit<Analysis, 'usesOf'> {
   const prepared = markupCommentContext(filled.text);
   const lines = {
     text: prepared.text,
@@ -358,12 +438,14 @@ function readTokens(source: string, filled: Rendered): Analysis {
       from,
       to,
       ...(token.whole && { whole: place(read, token.whole) }),
+      ...(token.words && {
+        words: { from: read.from[token.words.from], to: read.from[token.words.to] },
+      }),
       ...(value !== undefined && { value }),
     };
   };
   // A reference and an import line are one token each, whatever their value holds.
-  const references = variableReferences(source);
-  const tokens: ProtectedRange[] = references.map(({ from, to }) => ({
+  const tokens: ProtectedRange[] = variableReferences(source).map(({ from, to }) => ({
     from,
     to,
     kind: 'variable',
@@ -383,8 +465,18 @@ function readTokens(source: string, filled: Rendered): Analysis {
       return { from: index + head.length, to: end < 0 ? source.length : end, name };
     },
   );
-  for (const token of protectedRanges(lines.text)) {
-    const placed = place(lines, token);
+  const block = prepared.comments.find(({ from }) => filled.text.startsWith('/*', from));
+  // Sections are read before comments go, and everything else after.
+  for (const placed of [
+    ...declarations(filled.text).map((token) => place(filled, token)),
+    ...protectedRanges(lines.text).map((token) => {
+      const placed = place(lines, token);
+      // A block comment takes its line break along: what stands before it joins the next line.
+      if (token.protectStart && block && prepared.offsets[token.from] === block.to)
+        placed.from = filled.from[block.from];
+      return placed;
+    }),
+  ]) {
     const value = placed.kind === 'declaration' && values.find(({ to }) => to === placed.to);
     tokens.push(value ? { ...placed, to: value.from, protectEnd: false } : placed);
   }
@@ -429,7 +521,7 @@ function readTokens(source: string, filled: Rendered): Analysis {
       protectEnd: true,
     }),
   );
-  return { tokens, comments, blocks, tables, values, references, lines };
+  return { tokens, comments, blocks, tables, values, lines };
 }
 
 /** The text of `from`..`to` on one short line, for a message. */
@@ -469,29 +561,21 @@ function blockedBy(doc: Text, at: number, token: ProtectedRange): Blocked {
 
 /**
  * A line style (`<center/>`, `<background/>`, …) may appear only as often as the line can show it,
- * and never on a table's header lines. `places` are the insertion points, in document positions.
+ * and never on a table's header lines. `points` are the insertion points in `text`.
  */
-function lineStyleRejection(
-  analysis: Analysis,
-  places: readonly number[],
-  name: string,
-): Rejection | null {
-  const { lines, tables } = analysis;
-  const heads = places.flatMap((place) => [
-    place,
-    ...shownAt(analysis, place, place).map(({ from }) => from),
-  ]);
+function lineStyleRejection(text: string, points: number[], name: string): Rejection | null {
+  const tables = [...text.matchAll(/< table [^]+?\n<\$>/g)];
   const pending = new Map<number, number>();
-  for (const head of heads) {
-    const position = lines.from.findIndex((offset) => offset >= head);
-    const point = position < 0 ? lines.text.length : position;
-    const start = point === 0 ? 0 : lines.text.lastIndexOf('\n', point - 1) + 1;
-    const end = lines.text.indexOf('\n', point);
-    const line = lines.text.slice(start, end < 0 ? undefined : end);
-    const inTable = tables.some((table) => head >= table.from && head <= table.to);
+  for (const point of points) {
+    const start = point === 0 ? 0 : text.lastIndexOf('\n', point - 1) + 1;
+    const line = text.slice(start).split('\n', 1)[0];
+    const inTable = tables.some(
+      ({ index, 0: table }) => point >= index && point <= index + table.length,
+    );
     if (inTable && (line.startsWith('< table ') || line === '<$>')) return 'context';
     const allowed = inTable ? markupEmpty : markupLineClasses;
     const capacity = allowed.filter((entry) => entry === name).length;
+    if (!capacity) return { blocked: 'A table row cannot have this style.' };
     const existing = line.split(`<${name}/>`).length - 1;
     const additions = (pending.get(start) ?? 0) + 1;
     if (existing + additions > capacity) return 'line-style';
@@ -499,6 +583,36 @@ function lineStyleRejection(
   }
   return null;
 }
+
+/** The same for places in the edited text, and for every use of a value that they stand in. */
+function lineStyleRejectionAt(
+  { lines, values, usesOf }: Analysis,
+  places: readonly number[],
+  style: string,
+): Rejection | null {
+  // Two tooltip types can read the same text: each point counts once.
+  const points = new Map<string, Set<number>>();
+  const add = (text: string, point: number) =>
+    points.set(text, (points.get(text) ?? new Set()).add(point));
+  for (const place of places) {
+    add(lines.text, pointIn(lines, place));
+    const name = valueAt(values, place, place);
+    if (name !== undefined) for (const { text, at } of usesOf(name)) add(text, at);
+  }
+  for (const [text, found] of points) {
+    const rejection = lineStyleRejection(text, [...found], style);
+    if (rejection) return rejection;
+  }
+  return null;
+}
+
+const pointIn = ({ text, from }: Rendered, place: number) => {
+  const found = from.findIndex((offset) => offset >= place);
+  return found < 0 ? text.length : found;
+};
+
+const valueAt = (values: Analysis['values'], from: number, to: number) =>
+  values.find((value) => from >= value.from && to <= value.to)?.name;
 
 /**
  * Whether `from`..`to` may be replaced by new markup, under the same rules as the markup toolbar.
@@ -581,24 +695,10 @@ function createChecker(state: EditorState, globals: MarkupGlobals): InsertionChe
     const place = placeRejection(probe.doc, analysis, range.from, to, options.link, insert);
     if (place) return place === 'comment' ? null : place;
     if (selected.includes('/>')) return 'context';
-    return options.lineStyle ? lineStyleRejection(analysis, [range.from], options.lineStyle) : null;
+    return options.lineStyle
+      ? lineStyleRejectionAt(analysis, [range.from], options.lineStyle)
+      : null;
   };
-}
-
-/** The references that show a place in a variable's value, also through other variables. */
-function shownAt(
-  analysis: Analysis,
-  from: number,
-  to: number,
-  seen = new Set<string>(),
-): VariableReference[] {
-  const { values, references } = analysis;
-  const value = values.find((found) => from >= found.from && to <= found.to);
-  if (!value || seen.has(value.name)) return [];
-  seen.add(value.name);
-  return references
-    .filter(({ name }) => name === value.name)
-    .flatMap((use) => [use, ...shownAt(analysis, use.from, use.to, seen)]);
 }
 
 /** Why markup cannot go at a place, `comment` where nothing shows and nothing can break, or null. */
@@ -611,22 +711,24 @@ function placeRejection(
   insert = '',
 ): Rejection | 'comment' | null {
   const { tokens, comments, blocks, tables } = analysis;
+  const name = valueAt(analysis.values, from, to);
   const inside = comments.find((comment) => from >= comment.from && to <= comment.to);
-  if (inside)
-    return insert.includes(inside.line ? '\n' : '*/')
-      ? { blocked: 'This would end the comment here. Choose a place outside it.' }
-      : 'comment';
+  // A new line would end a line comment and show the rest of it.
+  if (inside?.line && insert.includes('\n'))
+    return { blocked: 'This would end the comment here. Choose a place outside it.' };
+  // A comment after a variable's value goes along to where the variable is used.
+  if (inside && name === undefined) return 'comment';
   if (link && tables.some((table) => intersects(from, to, table))) return 'table-link';
-  const token = tokens.find((found) => intersects(from, to, found));
+  const token = tokens.find((found) => stops(found, from, to, insert));
   if (token) return blockedBy(doc, from, token);
-  for (const { from: start, to: end } of shownAt(analysis, from, to))
-    if (
-      insert.includes('\n') ||
-      [start, end].some((at) => tokens.some((found) => intersects(at, at, found)))
-    )
-      return {
-        blocked: `${doc.sliceString(start, end)} is used on line ${doc.lineAt(start).number}, where this cannot go.`,
-      };
+  const use =
+    name === undefined ? undefined : analysis.usesOf(name).find((found) => found.refuses(insert));
+  if (use) {
+    const line = doc.lineAt(use.source);
+    return {
+      blocked: `The variable #${name} is used ${line.text.startsWith('import ') ? 'by the import ' : ''}on line ${line.number}, where this cannot go.`,
+    };
+  }
   if (analysis.arrowName && /^\n?enhanced \(/.test(insert))
     return {
       blocked: `An enhanced section would break the variable #${analysis.arrowName}, because its name starts with “e”.`,
@@ -666,12 +768,14 @@ function createMarkupTransaction(
     if (wrap) return wrap;
   }
   const analysis = analyse(state.doc.toString(), globals);
+  const insertAtHead = option.kind === 'icon' || option.kind === 'line';
   for (const range of state.selection.ranges) {
-    const insertAtHead = option.kind === 'icon' || option.kind === 'line';
     const from = insertAtHead ? range.head : range.from;
     const to = insertAtHead ? range.head : range.to;
-    const rejection = placeRejection(state.doc, analysis, from, to, option.kind === 'link');
-    if (rejection && rejection !== 'comment') return { rejection };
+    const insert = insertAtHead ? `<${option.name}/>` : '';
+    const rejection = placeRejection(state.doc, analysis, from, to, option.kind === 'link', insert);
+    if (rejection === 'comment') continue;
+    if (rejection) return { rejection };
     const selected = state.sliceDoc(from, to);
     if (
       selected.includes('/>') ||
@@ -679,13 +783,11 @@ function createMarkupTransaction(
     )
       return { rejection: 'context' };
   }
-
   if (option.kind === 'line') {
-    const rejection = lineStyleRejection(
-      analysis,
-      state.selection.ranges.map((range) => range.head),
-      option.name,
-    );
+    const places = state.selection.ranges
+      .map((range) => range.head)
+      .filter((head) => placeRejection(state.doc, analysis, head, head) !== 'comment');
+    const rejection = lineStyleRejectionAt(analysis, places, option.name);
     if (rejection) return { rejection };
   }
 

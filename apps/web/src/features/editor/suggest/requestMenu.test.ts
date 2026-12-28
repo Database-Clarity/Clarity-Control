@@ -360,22 +360,22 @@ describe('the menu in the editor', () => {
   });
 
   test('the selection starts on the first option that fits; with none, on the first row, where Enter changes nothing', () => {
-    // Inside a tag nothing goes in but the fallbacks a later judge never declines.
-    const inside = judgedAt(inTag, inTag.indexOf('[5]'));
+    // Inside a reference nothing goes in but the fallbacks a later judge never declines.
+    const reference = 'Gains <title More [5] /> speed';
+    const inside = judgedAt(reference, reference.indexOf('[5]'));
     const fits = inside.judged.items.findIndex((item) => !item.unavailable);
     expect(fits).toBeGreaterThan(0);
     expect(inside.judged.index).toBe(fits);
     inside.view.destroy();
-    // Inside a tag with no variables or globals to refer to, nothing can go in: the first row, and
-    // Enter leaves the text alone.
-    const bare = 'Gains <pvp [5] /> speed';
-    const none = judgedAt(bare, bare.indexOf('[5]'), { variables: '', titles: '' });
+    // With no variables or globals to refer to, nothing can go in: the first row, and Enter leaves
+    // the text alone.
+    const none = judgedAt(reference, reference.indexOf('[5]'), { variables: '', titles: '' });
     expect(none.judged.items.length).toBeGreaterThan(0);
     expect(none.judged.items.every((item) => item.unavailable)).toBe(true);
     expect(none.judged.items.some((item) => item.pinned)).toBe(false);
     expect(none.judged.index).toBe(0);
     expect(acceptSuggestion(none.view)).toBe('unavailable');
-    expect(none.view.state.doc.toString()).toBe(bare);
+    expect(none.view.state.doc.toString()).toBe(reference);
     none.view.destroy();
   });
 
