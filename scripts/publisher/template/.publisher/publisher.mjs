@@ -21128,6 +21128,9 @@ function findElementTags(text) {
   }
   return found;
 }
+function hasElementTags(text) {
+  return findElementTags(text).length > 0;
+}
 function lowerElementTags(text) {
   return lower(text, "", "");
 }
@@ -22854,6 +22857,12 @@ function markupFingerprintText(text) {
 function lowerConsumerMarkup(text, arrow) {
   const lowered = lowerDelimitedMarkup(lowerElementTags(lowerExoticMarkup(text)));
   return arrow ? lowered.replaceAll("<arrow/>", arrow === "legacy" ? "\u{1F81A}" : "\u2192") : lowered;
+}
+function publishedMarkup(text) {
+  const lowered = lowerConsumerMarkup(text);
+  if (!hasElementTags(text)) return lowered;
+  const tagged = lowerDelimitedMarkup(lowerExoticMarkup(text));
+  return lowerConsumerMarkup(tagged) === lowered ? tagged : lowered;
 }
 function isMarkupOnly(before, after, values, afterValues = values) {
   const lower2 = (text, map2) => markupFingerprintText(map2 ? resolveNumberTokens(text, map2) : text);
@@ -27492,7 +27501,7 @@ function exportLegacy(tooltips, now, catalog2, aliases = {}, options) {
             throw new Error(`Tooltip ${tooltip.hash} (${language}): ${message2}`, { cause });
           }
         }
-        const text = options?.preserveMarkupForPreview ? source2 : lowerConsumerMarkup(source2);
+        const text = options?.preserveMarkupForPreview ? source2 : options?.lowerElementTags ? lowerConsumerMarkup(source2) : publishedMarkup(source2);
         editor[language] = {
           main: text,
           secondary: text,
@@ -28078,6 +28087,9 @@ function migrateLegacy(intermediate) {
   });
 }
 
+// packages/core/src/exportEngine.ts
+init_elementTags();
+
 // packages/core/src/publisherVersion.ts
 var publisherVersion1Capabilities = [
   "elementTags",
@@ -28137,6 +28149,7 @@ function publishHoldsRelease(pin, repo2, branch) {
 var missingEnhancedEngineCapability = "The target converter is missing the native enhanced symbol engine capability. Install the compatible engine before publishing.";
 var missingDormantAssociationsEngineCapability = "Install the compatible export engine before publishing references.";
 var missingEnhancedOriginEngineCapability = "The target converter is missing enhanced origin variant support. Install the compatible engine before publishing.";
+var missingElementTagsEngineCapability = "The target converter cannot read element tags yet. Install the compatible export engine before publishing.";
 function isRecord2(value2) {
   return typeof value2 === "object" && value2 !== null;
 }
@@ -28150,6 +28163,15 @@ function usesEnhancedOriginVariant(perks) {
       )
     );
   });
+}
+function usesElementTags(perks) {
+  return Object.values(perks).some(
+    (row) => isRecord2(row) && isRecord2(row.editor) && Object.values(row.editor).some(
+      (cell) => isRecord2(cell) && [cell.main, cell.secondary].some(
+        (text) => typeof text === "string" && hasElementTags(text)
+      )
+    )
+  );
 }
 function engineSupportsEnhancedSymbol(record3, engineOid, pinOid) {
   return engineSupports(record3, engineOid, pinOid, "enhancedSymbol");
@@ -28165,6 +28187,9 @@ function engineSupportsEnhancedOriginVariant(record3, engineOid, pinOid) {
 }
 function engineSupportsDormantAssociations(record3, engineOid, pinOid) {
   return engineSupports(record3, engineOid, pinOid, "dormantAssociations");
+}
+function engineSupportsElementTags(record3, engineOid, pinOid) {
+  return engineSupports(record3, engineOid, pinOid, "elementTags");
 }
 function engineSupports(record3, engineOid, pinOid, feature) {
   if (!record3 || record3.length > 1024) return false;
@@ -28387,7 +28412,7 @@ function exportWithInactiveMoves(inputs, now, catalog2, aliases = {}, moves = {}
           );
     }
   }
-  const entries = resolved ?? exportLegacy(kept, now, catalog2, aliases);
+  const entries = resolved ?? exportLegacy(kept, now, catalog2, aliases, options);
   for (const hash2 of Object.keys(moves))
     if (isMovedInactive(Number(hash2), moves)) delete entries[hash2];
   return entries;
@@ -32821,9 +32846,6 @@ var isGlyphSymbol = (name2) => glyphSymbols.includes(name2);
 var isLegacyFile = (file2) => legacyPresets.includes(file2.preset);
 var isPerLanguage = (file2) => !isLegacyFile(file2) && file2.data.languageFiles === "perLanguage";
 
-// packages/export/src/v2/compile.ts
-init_braces();
-
 // packages/export/decoder/decode-v2.mjs
 function validateV2(file2, { source: source2 = "current" } = {}) {
   if (source2 !== "current" && source2 !== "published-legacy" && source2 !== "published-reference")
@@ -33000,8 +33022,18 @@ function span(input2, context2) {
   const { format, shape } = context2;
   const text = input2.text ?? "";
   const names = unique(input2.classNames);
+  if (!format.elementTags && names.includes("elementText")) return [{ text }];
   const tint = names.includes("elementText") ? names.find((name2) => elementTagNames.includes(name2)) : void 0;
-  if (tint) names.splice(names.indexOf(tint), 1);
+  if (tint) {
+    const [, before, words, after] = /^(\s*)([^]*?)(\s*)$/.exec(text);
+    if (before || after)
+      return [
+        { text: before },
+        ...words ? span({ ...input2, text: words }, context2) : [],
+        { text: after }
+      ];
+    names.splice(names.indexOf(tint), 1);
+  }
   for (const arrow of ["enhancedArrow", "arrow"])
     if (names.includes(arrow)) names.unshift(...names.splice(names.indexOf(arrow), 1));
   if (names.includes("link") && input2.link !== void 0) {
@@ -33088,9 +33120,7 @@ function lines(input2, context2) {
       if (context2.format.spacer === "keep") output2.push({ classNames: ["spacer"] });
       continue;
     }
-    let parts = line.linesContent ?? [];
-    if (context2.format.elementTags && context2.format.elementSymbols === false)
-      parts = withoutTagSymbols(parts);
+    let parts = withoutTagSymbols(line.linesContent ?? []);
     const brackets = context2.format.pvpBrackets;
     if (brackets) {
       const wholeLine = names.includes("pvp") ? rebracket(parts, brackets) : void 0;
@@ -33183,7 +33213,7 @@ var compileStages = [
 ];
 var encoder2 = new TextEncoder();
 function compile2(input2, file2, options) {
-  input2 = lowerInput(input2, void 0, !isLegacyFile(file2) && file2.format.elementTags);
+  input2 = lowerInput(input2, void 0, !isLegacyFile(file2));
   if (isLegacyFile(file2)) {
     const bytes = buildLegacy(input2, file2.preset, {
       identical: options.identical,
@@ -33345,10 +33375,10 @@ ${language}`;
   let showcase;
   const sample = showcaseSource(input2);
   if (data.includeShowcase) {
-    const { lines: lines2, diagnostics } = parseMarkup(
-      format.elementTags ? sample.text : lowerConsumerMarkup(sample.text),
-      { ...showcaseGlobals, styleRuns: true }
-    );
+    const { lines: lines2, diagnostics } = parseMarkup(sample.text, {
+      ...showcaseGlobals,
+      styleRuns: true
+    });
     if (diagnostics.length || !lines2.length) throw new Error("Invalid feature showcase markup");
     showcase = transform2(lines2, format, shape, notes);
   }
@@ -33536,7 +33566,7 @@ var categoryValuePrefix = `value ${categoryPath}=`;
 // packages/export/src/provesInPlace.ts
 function readerInputs(input2) {
   const legacy = expandAliases(lowerInput(input2, "legacy").perks);
-  const v2 = expandAliases(lowerInput(input2, void 0, true).perks);
+  const v2 = expandAliases(lowerInput(input2).perks);
   const globals2 = new Map(exportLanguages.map((language) => [language, globalsOf(v2, language)]));
   return { legacy, v2, globals: globals2 };
 }
@@ -33859,9 +33889,18 @@ function requireDormantAssociationsEngine(repo2, tree) {
   ))
     throw new Error(missingDormantAssociationsEngineCapability);
 }
+function requireElementTagsEngine(repo2, tree) {
+  const record3 = tree[exportEngineCapabilitiesPath];
+  if (!engineSupportsElementTags(
+    record3 ? repo2.blob(record3) : void 0,
+    tree[exportEnginePath],
+    tree[exportEnginePinPath]
+  ))
+    throw new Error(missingElementTagsEngineCapability);
+}
 function unloweredEntry(entries) {
   const strings2 = (value2) => typeof value2 === "string" ? [value2] : value2 && typeof value2 === "object" ? Object.values(value2).flatMap(strings2) : [];
-  const unlowered = (text) => /[\uE000\uE001]/.test(text) || findElementTags(text).length > 0 || text.includes("#{");
+  const unlowered = (text) => /[\uE000\uE001]/.test(text) || findElementTags(lowerConsumerMarkup(text)).length > 0 || text.includes("#{");
   for (const [hash2, entry] of Object.entries(entries))
     if (strings2(entry).some(unlowered)) return hash2;
   return void 0;
@@ -34601,7 +34640,9 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
                 testNativeBaseEnhanced
               }
             )[doc.hash];
-            if (!isLegacyAliasStub(filled) && filled.editor[lang]?.main === cell.main) continue;
+            const main2 = isLegacyAliasStub(filled) ? void 0 : filled.editor[lang]?.main;
+            if (main2 !== void 0 && lowerConsumerMarkup(main2) === lowerConsumerMarkup(cell.main))
+              continue;
           } catch {
           }
         }
@@ -35636,8 +35677,8 @@ var GlobalsPublisher = class {
           for (const cell of Object.values(editor)) {
             if (!cell || typeof cell !== "object" || Array.isArray(cell)) continue;
             delete cell.secondary;
-            if (typeof cell.main === "string" && cell.main.includes(enhancedArrowMarkup))
-              cell.main = markupFingerprintText(cell.main);
+            if (typeof cell.main !== "string") continue;
+            cell.main = cell.main.includes(enhancedArrowMarkup) ? markupFingerprintText(cell.main) : lowerConsumerMarkup(cell.main);
           }
       if (stableStringify(expectedEditor) !== stableStringify(actualEditor))
         throw new Error(
@@ -39097,7 +39138,7 @@ var ConsumerOutputRejected = class extends Error {
 };
 var ProposalOutputRejected = class extends ConsumerOutputRejected {
 };
-var MissingEnhancedOriginEngine = class extends ConsumerOutputRejected {
+var MissingEngine = class extends ConsumerOutputRejected {
 };
 var ImpactCheckpointFailure = class extends Error {
 };
@@ -40243,6 +40284,12 @@ var Publisher = class _Publisher {
     if (bytes.includes(enhancedArrowMarkup) && (!merged.showcase?.text.includes(enhancedArrowMarkup) || json6(perks).includes(enhancedArrowMarkup)))
       requireEnhancedEngine(this.git, tree);
     if (usesEnhancedOriginVariant(perks)) this.requireEnhancedOriginEngine(tree);
+    if (usesElementTags(perks))
+      try {
+        requireElementTagsEngine(this.git, tree);
+      } catch (error62) {
+        throw new MissingEngine(error62 instanceof Error ? error62.message : String(error62));
+      }
     if (bytes.includes("{{") && Object.values(perks).some(
       (row) => "editor" in row && Object.values(row.editor).some(
         (cell) => cell?.main.includes("{{") || cell?.secondary.includes("{{")
@@ -40341,7 +40388,7 @@ var Publisher = class _Publisher {
       tree[exportEnginePath],
       tree[exportEnginePinPath]
     ))
-      throw new MissingEnhancedOriginEngine(missingEnhancedOriginEngineCapability);
+      throw new MissingEngine(missingEnhancedOriginEngineCapability);
   }
   verifyEnhancedOriginCandidate(receipt, candidate) {
     const tree = this.git.tree(candidate);
@@ -41621,7 +41668,7 @@ var Publisher = class _Publisher {
                 const bytes2 = r2.entries.length || r2.inPlace?.globals.length ? this.merge(live, r2).bytes : this.git.blob(this.git.tree(live)["liveDescriptions.json"]);
                 projection = await this.inspectPublishImpact(payload, r2, bytes2);
               } catch (error62) {
-                if (error62 instanceof RefRace || error62 instanceof SourceAdvanced || error62 instanceof MissingEnhancedOriginEngine || error62 instanceof ImpactCheckpointFailure)
+                if (error62 instanceof RefRace || error62 instanceof SourceAdvanced || error62 instanceof MissingEngine || error62 instanceof ImpactCheckpointFailure)
                   throw error62;
                 throw new ConsumerOutputRejected(
                   "Generated impact is unavailable for this publish target."
@@ -43168,6 +43215,8 @@ function publicationIdentity(repo2, branch = "converter") {
   const hash2 = (bytes) => createHash10("sha256").update(bytes).digest("hex");
   const input2 = repo2.blob(tree["liveDescriptions.json"]);
   if (input2.includes(enhancedArrowMarkup)) requireEnhancedEngine(repo2, tree);
+  if (usesElementTags(JSON.parse(input2).perks))
+    requireElementTagsEngine(repo2, tree);
   const enginePin = tree[exportEnginePinPath] ? repo2.blob(tree[exportEnginePinPath]).trim() : null;
   if (!/^[a-f0-9]{40}$/.test(receipt.generatorSha) || branch === "converter" && (!enginePin || !/^[a-f0-9]{40}$/.test(enginePin) || !tree[exportEnginePath] || !receipt.verifierSha256 || !/^[a-f0-9]{64}$/.test(receipt.verifierSha256) || !recordTree[".publisher/verify-publication.mjs"] || hash2(repo2.blob(recordTree[".publisher/verify-publication.mjs"])) !== receipt.verifierSha256))
     throw new Error("Invalid immutable publication identity");
