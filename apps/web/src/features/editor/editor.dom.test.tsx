@@ -3611,7 +3611,9 @@ describe('markup insertion', () => {
     expect(at('var d = 1 // check later\nDeals ${5+#d}', 'check ', pair)).not.toBeNull();
     expect(at('var d = 5\nDeals {{#{d}}{7}}', 'var d = 5', pair)).not.toBeNull();
     expect(at('var d = 5\nDeals {{#{d}}{7}}', 'var d = 5')).toBeNull();
-    expect(at('var d = 5\nvar more = <bold #d />\n#more', 'var d = 5')).not.toBeNull();
+    expect(at('var d = 5\nvar more = <bold #d />\n\n#more', 'var d = 5')).toEqual({
+      blocked: 'The variable #d is used by the variable #more on line 4, where this cannot go.',
+    });
     expect(at('var d = 5\n<bold/><bold/>#d', 'var d = 5', '<bold/>')).toBe('line-style');
   });
 
@@ -3628,6 +3630,43 @@ describe('markup insertion', () => {
       expect(markupTransaction(state, option(id)), id).toBeNull();
     const before = state.update({ selection: { anchor: doc.indexOf('pve') } }).state;
     expect(markupTransaction(before, option('icon:arrow'))).toBeNull();
+    // A `>` among the words and another tag break it together.
+    const greater = EditorState.create({
+      doc: 'x <pve 5 > 34 /> y',
+      selection: { anchor: 'x <pve 5 > 3'.length },
+    });
+    expect(markupTransaction(greater, option('icon:arrow'))).toBeNull();
+    // The same beside an arrow that is there already, and never in its own code.
+    for (const arrow of ['<arrow/>', '<enhanced/>']) {
+      const held = `x <pve 20%${arrow}25% /> y`;
+      const at = (point: number, id: string) =>
+        markupTransaction(
+          EditorState.create({ doc: held, selection: { anchor: point } }),
+          option(id),
+        );
+      const start = held.indexOf(arrow);
+      for (const point of [start, start + arrow.length]) {
+        expect(at(point, 'icon:arrow'), held).not.toBeNull();
+        for (const id of ['icon:solar', 'inline:bold', 'link']) expect(at(point, id)).toBeNull();
+      }
+      expect(at(start + 3, 'icon:arrow'), held).toBeNull();
+    }
+  });
+
+  test('a block comment joins what stands before it to the line below it', () => {
+    const doc = 'Text\n\n/* old */\ntitle Name (\nNote\n)';
+    const at = (mark: string) =>
+      insertionRejection(
+        EditorState.create({ doc }),
+        { from: doc.indexOf(mark), to: doc.indexOf(mark) },
+        globals,
+        { insert: '<solar/>' },
+      );
+    expect(at('/* old')).toEqual({
+      blocked: 'The line “title Name (” must stay as it is. Choose another line.',
+    });
+    expect(at('\ntitle')).toBeNull();
+    expect(preview(doc.replace('*/', '*/<solar/>'))).not.toContain('title Name');
   });
 
   test('says when a table row cannot have a style', () => {
@@ -3655,6 +3694,7 @@ describe('markup insertion', () => {
         'An enhanced section would break the variable #element, because its name starts with “e”.',
     });
     expect(at(`${doc}${insert}\n\n`)).toBeNull();
+    expect(at('After #element, which has no value:\n\n')).not.toBeNull();
     expect(at('var element = Solar\nText // uses #element\n\n')).toBeNull();
     const host = { ...globals, imports: { '7': 'After #element:' } };
     expect(at('import main from 7\n\nvar element = Solar\n\n', host)).not.toBeNull();

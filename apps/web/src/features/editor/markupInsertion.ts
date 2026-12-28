@@ -80,6 +80,8 @@ interface ProtectedRange {
   words?: { from: number; to: number };
   /** The variable or import line whose value starts this token. */
   value?: string;
+  /** A place on the line to name in the message, when `from` is on another one. */
+  named?: number;
 }
 
 /** What stands in the way of an insertion, in words for the author. */
@@ -187,7 +189,7 @@ function fillIn(text: string, globals: MarkupGlobals, type?: string, keep?: stri
   return read;
 }
 
-const colourTag = new RegExp(`^(<(?:${[...markupColors, 'background'].join('|')}) ).* />$`);
+const colourTag = new RegExp(`^(<(?:${[...markupColors, 'background'].join('|')}) )[^<>]* />$`);
 
 /** The arrows are the only tags that show inside a colour tag. */
 const fitsColour = (insert: string) => ['<arrow/>', '<enhanced/>'].includes(insert);
@@ -210,10 +212,15 @@ function protectedRanges(text: string, tagging = false): ProtectedRange[] {
   const tokens = declarations(text);
   let inTable = false;
   let start = 0;
-  for (const line of text.split('\n')) {
+  for (const written of text.split('\n')) {
     const from = start;
-    const to = from + line.length;
+    const to = from + written.length;
     start = to + 1;
+    // An arrow is a token of its own, and no more than a character of the tag that holds it.
+    const line = written.replace(/<(?:arrow|enhanced)\/>/g, (arrow, at: number) => {
+      tokens.push({ from: from + at, to: from + at + arrow.length });
+      return '_'.repeat(arrow.length);
+    });
     const ranges = markupInlineRanges(line);
     for (const range of ranges) {
       const [, head] = colourTag.exec(line.slice(range.from, range.to)) ?? [];
@@ -378,6 +385,8 @@ function analyse(text: string, globals: MarkupGlobals): Analysis {
     analysis.arrowName = Object.keys({
       ...extractVariables(filled.text),
       ...extractVariables(globals.variables),
+      // One without a value stays in the text as it is written.
+      ...Object.fromEntries(variableReferences(filled.text).map(({ name }) => [name, ''])),
     }).find((name) => /^e[a-zA-Z]/.test(name) && usesOf(name).length);
   return analysis;
 }
@@ -469,12 +478,13 @@ function readTokens(source: string, filled: Rendered): Omit<Analysis, 'usesOf'> 
   // Sections are read before comments go, and everything else after.
   for (const placed of [
     ...declarations(filled.text).map((token) => place(filled, token)),
-    ...protectedRanges(lines.text).map((token) => {
+    ...protectedRanges(lines.text).flatMap((token) => {
       const placed = place(lines, token);
+      if (!token.protectStart || !block || prepared.offsets[token.from] !== block.to)
+        return [placed];
       // A block comment takes its line break along: what stands before it joins the next line.
-      if (token.protectStart && block && prepared.offsets[token.from] === block.to)
-        placed.from = filled.from[block.from];
-      return placed;
+      const at = filled.from[block.from];
+      return [placed, { ...placed, from: at, to: at, protectEnd: true, named: placed.from }];
     }),
   ]) {
     const value = placed.kind === 'declaration' && values.find(({ to }) => to === placed.to);
@@ -533,7 +543,7 @@ const shorten = (text: string) => {
 /** Says what is in the way of an insertion at `at`, and where. */
 function blockedBy(doc: Text, at: number, token: ProtectedRange): Blocked {
   const { kind, value, incomplete, whole } = token;
-  const line = doc.lineAt(token.from);
+  const line = doc.lineAt(token.named ?? token.from);
   const where = line.number === doc.lineAt(at).number ? '' : ` on line ${line.number}`;
   const code = shorten(doc.sliceString(token.from, token.to));
   const thing = kind === 'formula' || kind === 'comment' ? kind : 'tag';
@@ -725,8 +735,14 @@ function placeRejection(
     name === undefined ? undefined : analysis.usesOf(name).find((found) => found.refuses(insert));
   if (use) {
     const line = doc.lineAt(use.source);
+    const [, other] = /^#\{?(\w+)/.exec(line.text.slice(use.source - line.from)) ?? [];
+    const by = line.text.startsWith('import ')
+      ? 'by the import '
+      : other && other !== name
+        ? `by the variable #${other} `
+        : '';
     return {
-      blocked: `The variable #${name} is used ${line.text.startsWith('import ') ? 'by the import ' : ''}on line ${line.number}, where this cannot go.`,
+      blocked: `The variable #${name} is used ${by}on line ${line.number}, where this cannot go.`,
     };
   }
   if (analysis.arrowName && /^\n?enhanced \(/.test(insert))
