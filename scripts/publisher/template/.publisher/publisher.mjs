@@ -20959,13 +20959,20 @@ var init_schemas3 = __esm({
       }).strict().optional(),
       legacy: legacyMetadataSchema.optional()
     }).strict().superRefine((tooltip, ctx) => {
-      for (const [lang, entry] of Object.entries(tooltip.text))
+      for (const [lang, entry] of Object.entries(tooltip.text)) {
         if (entry.numbers !== void 0 && (lang !== "en" || tooltip.hash >= 1 && tooltip.hash <= 3))
           ctx.addIssue({
             code: "custom",
             path: ["text", lang, "numbers"],
             message: "Number maps belong only to tooltip English."
           });
+        if (entry.replaced !== void 0 && lang !== "en")
+          ctx.addIssue({
+            code: "custom",
+            path: ["text", lang, "replaced"],
+            message: "Only English records its replaced revisions."
+          });
+      }
     });
     worklistRolesSchema = external_exports.array(external_exports.enum(["editor", "trial", "translator"])).refine((roles) => new Set(roles).size === roles.length, "Duplicate role");
     permissionsSchema = external_exports.object({
