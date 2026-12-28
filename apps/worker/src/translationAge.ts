@@ -26,7 +26,7 @@ export interface AgeRule {
 
 /**
  * From the stored switch and the removed lines, both read with the rest of the save. A file that
- * is there but broken stops the save: it cannot say whether the rule is on. No removed lines at all
+ * is broken, or that switches the rule on for another LIVE branch, stops the save. No removed lines at all
  * is normal, because the publisher writes that file only once the first line is removed.
  */
 export function ageRule<T extends AgeRule['saved']>(
@@ -37,8 +37,9 @@ export function ageRule<T extends AgeRule['saved']>(
 ): (AgeRule & { saved: T }) | undefined {
   if (fence === undefined) return undefined;
   const { data } = globalsInPlaceFenceSchema.safeParse(fence);
-  if (!data) throw new HttpError(502, `Invalid repository file: ${globalsInPlacePath}`);
-  if (!data.translationAge || data.destination !== destination) return undefined;
+  if (!data || (data.translationAge && data.destination !== destination))
+    throw new HttpError(502, `Invalid repository file: ${globalsInPlacePath}`);
+  if (!data.translationAge) return undefined;
   if (removed === undefined) return { lines: [], saved };
   const record = removedLinesSchema.safeParse(removed);
   if (!record.success || record.data.destination !== destination)

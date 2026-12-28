@@ -282,6 +282,25 @@ describe('Review save destination (scheduled changes)', () => {
       expect((prepared[4] as { inBatch?: number[] }).inBatch ?? []).toEqual(held);
   });
 
+  it('counts a tooltip as held while the chosen batch is not in the list', async () => {
+    await setup('editor');
+    const { DestinationRow } = await import('../../features/review/batches/Destination');
+    const onHeld = vi.fn();
+    await act(async () =>
+      root.render(
+        createElement(DestinationRow, {
+          value: { kind: 'batch', id: 'gone' },
+          changes: [{ hash: 123, base: tooltip, next: edited }],
+          disabled: false,
+          onChange: vi.fn(),
+          onBlocked: vi.fn(),
+          onHeld,
+        }),
+      ),
+    );
+    expect(onHeld).toHaveBeenLastCalledWith([123]);
+  });
+
   it('names the zoned not-before time of a scheduled batch, and keeps a draft edited during the save', async () => {
     const { batch } = await call('/batches', { name: 'December patch' });
     await call(`/batches/${batch.id}/save`, {

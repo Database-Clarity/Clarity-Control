@@ -631,6 +631,9 @@ export async function planSaveChanges(
         delete next.text.en.numbers;
         if (change.base?.text.en?.numbers) next.text.en.numbers = change.base.text.en.numbers;
       }
+      const stored = head?.text.en;
+      // Taking English out leaves an empty text (below). To take it out again is no change.
+      if (aged && stored && !stored.text.trim() && !next.text.en) next.text.en = stored;
       let merged = next;
       let rebased = false;
       if (head && sides) {
@@ -685,15 +688,12 @@ export async function planSaveChanges(
       }
       // English that is taken out stays as an empty text, as the editor clears it: its record of
       // earlier revisions has to outlast it.
-      const cleared = head?.text.en;
-      if (aged && cleared && !merged.text.en)
-        merged.text.en = cleared.text.trim()
-          ? {
-              text: '',
-              updatedAt: new Date(Math.max(now, Date.parse(cleared.updatedAt) + 1)).toISOString(),
-              updatedBy: revisionHistory?.login ?? cleared.updatedBy,
-            }
-          : cleared;
+      if (aged && stored && !merged.text.en)
+        merged.text.en = {
+          text: '',
+          updatedAt: new Date(Math.max(now, Date.parse(stored.updatedAt) + 1)).toISOString(),
+          updatedBy: revisionHistory?.login ?? stored.updatedBy,
+        };
       merged = withReplacedEnglish(head, merged, aged ? now : undefined);
       // Authorization above covers the submitted edits, before server-owned map changes.
       for (const lang of languages)

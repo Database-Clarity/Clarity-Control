@@ -165,6 +165,10 @@ describe('when English changed', () => {
     else gone.text.en = text('', iso(now));
     const first = await save(base, gone);
     expect(first, JSON.stringify(first)).toMatchObject({ status: 200 });
+    // The reply was lost, and the tab sends the same again.
+    const { dataHead } = f;
+    expect(await save(base, gone)).toMatchObject({ status: 200 });
+    expect(f.dataHead).toBe(dataHead);
     vi.setSystemTime(now + 1000);
     const empty = stored();
     const back = { ...empty, text: { ...empty.text, en: text('New damage.', iso(now + 1000)) } };
@@ -256,13 +260,13 @@ describe('when English changed', () => {
     const day = 24 * 60 * 60_000;
     const [source, changed] = [iso(now - 200 * day), iso(now - 60 * day)];
     const stamp = { body: 'Damage', revision: 'r0', updatedBy: 'alice' };
-    const plan = (stored: GlobalRecord, change: (next: Tooltip) => void, at: number) => {
+    const plan = (stored: GlobalRecord, change: (next: Tooltip) => void, at: number, age = on) => {
       const base = globalDocument(stored);
       const next = structuredClone(base);
       change(next);
       const result = planGlobalChange(
         { id: stored.id, base, next }, stored, { role: 'maintainer', login: 'alice' }, 'alice',
-        iso(at), 'r1', {}, on ? { lines: [] } : undefined,
+        iso(at), 'r1', {}, age ? { lines: [] } : undefined,
       );
       if (!('entry' in result)) throw new Error('conflict');
       return result.entry;
@@ -287,6 +291,12 @@ describe('when English changed', () => {
         : undefined,
     );
     if (!on) expect(gone.removedEnglish).toBeUndefined();
+    // The rule was switched off in between: what was recorded stays.
+    if (on)
+      expect(
+        plan(gone, (next) => (next.text.en = text('New damage', iso(now + 1000))), now + 1000, false)
+          .definitions.en!.replaced,
+      ).toEqual(gone.removedEnglish!.replaced);
     if (on) expect(firstEnglishChange(back.definitions.en, source)).toBe(Date.parse(changed));
   });
 });
@@ -337,6 +347,7 @@ describe('a broken rule file', () => {
   it.each([
     ['with an unknown state', { state: 'on' }],
     ['with another switch', { translationAge: 'yes' }],
+    ['with the rule on for another LIVE branch', { destination: 'other' }],
     ['that is empty', null],
   ])('stops a save: %s', async (_label, broken) => {
     const base = doc('Damage.', 'Schaden.');

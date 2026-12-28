@@ -225,12 +225,10 @@ export function planGlobalChange(
     // Other markup on the same words is no English change: no translation starts to age by it.
     const kept = age && lang === 'en' && old && isMarkupOnly(old.body, body) ? old : undefined;
     const updatedAt = kept?.updatedAt ?? at;
-    const replaced =
-      lang !== 'en'
-        ? undefined
-        : age
-          ? replacedEnglish(old ?? entry.removedEnglish, { updatedAt }, Date.parse(at))
-          : old?.replaced;
+    const earlier = lang === 'en' ? (old ?? entry.removedEnglish) : undefined;
+    const replaced = age
+      ? replacedEnglish(earlier, { updatedAt }, Date.parse(at))
+      : earlier?.replaced;
     if (lang === 'en') delete entry.removedEnglish;
     entry.definitions[lang] = {
       body,

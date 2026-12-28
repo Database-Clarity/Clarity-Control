@@ -162,14 +162,29 @@ export function lineReaders(
 
 type Texts = Partial<Record<Lang, { text: string }>>;
 
-const words = (text: string) => text.match(/[A-Za-z0-9_]+/g) ?? [];
-/** A name that a variable, a comment, or maths can put together: its words are not in the text. */
-const builtName = /^import [^\n]*[#{/]|<title [^\n>]*\[[^\]\n]*[#{/]/m;
+/** Without `_`: it ends the name of a variable. */
+const words = (text: string) => text.match(/[A-Za-z0-9]+/g) ?? [];
+/**
+ * What can put a name together, so that its words are not in the text: a comment within a line, a
+ * variable right beside a word or another one, and a variable or an import with other markup in its
+ * line. Every part of this takes time that only grows with the length of the text.
+ */
+const joinsWords =
+  /[^\n]\/\*|[A-Za-z0-9_]#|#\{[A-Za-z0-9]+\}[A-Za-z0-9_#]|^var [^\n]*\{|^import [^\n]*[#{]/m;
+/** The same for a name in brackets: markup or another bracket inside, or one that does not close. */
+const builtInBrackets = (part: string) => {
+  const from = part.indexOf('[');
+  const to = part.lastIndexOf(']');
+  return from >= 0 && (to < from || /[[\]<{]/.test(part.slice(from + 1, to)));
+};
+const mayBuildName = (text: string) =>
+  joinsWords.test(text) ||
+  (text.includes('title') && text.split(/\/>|\n/).some(builtInBrackets));
 
 /** The lines by the first word of their name, so that a text looks up only what it can use. */
 const byWord = new WeakMap<readonly Line[], Map<string, number[]>>();
 function linesNamedIn<T extends Line>(texts: readonly string[], lines: readonly T[]): T[] {
-  if (texts.some((text) => builtName.test(text))) return [...lines];
+  if (texts.some(mayBuildName)) return [...lines];
   let index = byWord.get(lines);
   if (!index) {
     byWord.set(lines, (index = new Map()));
