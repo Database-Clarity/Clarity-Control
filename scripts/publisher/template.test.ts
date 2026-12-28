@@ -73,8 +73,8 @@ it('ships the reviewed v2 template with a matching integrity pin and documentati
   const root = 'scripts/publisher/template/.publisher';
   const pin = verifyRuntime(root);
   expect(pin).toEqual({
-    sourceSha: 'bc34da8e1972a76eb359133cbe72f3e80f3d69e6',
-    sha256: 'a492d469c91200539ff3c7f0952e4ffffcb00461d102fbadff68adc92a6239ea',
+    sourceSha: 'a1e6f861cfa6f678351ea5e453a62f8d046df21c',
+    sha256: '9e23a28eb6be015ee55cd5b44a46182bea66c60a112fa492602cd911fbc0d25f',
     verifierSha256: 'd960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f',
     publisherVersion: 3,
     capabilities: [
