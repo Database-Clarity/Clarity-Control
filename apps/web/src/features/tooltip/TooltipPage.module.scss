@@ -674,24 +674,19 @@ $queue-needed: 56.9rem;
   z-index: 1;
   flex: none;
   min-width: 0;
-  max-height: 70%;
+  overflow: auto;
   background: var(--col);
   border-top: 1px solid var(--line);
   // The shell column pads its host; the pinned rows run edge to edge of that padding (on the
   // desktop editor the host has none on the divider's side: Layout .leftHost).
   margin-inline: -4px;
   padding-inline: 0.25rem;
-  @include controls.scroller(0.25rem);
-  scrollbar-width: thin;
-  scrollbar-color: var(--pop-edge) transparent;
   :global([data-fixed]) & {
     margin-right: 0;
   }
 }
 .inlinePreview .rows {
   position: static;
-  max-height: none;
-  scrollbar-gutter: auto;
   margin-inline: 0;
   padding-inline: 0;
   background: transparent;
