@@ -833,8 +833,12 @@ describe('storage census', () => {
     'stores/conflicts.ts',
     'stores/settings.ts',
   ];
-  /** Caches, sign-in, what lives in one tab, view state, and requests the server already has. */
+  /**
+   * Caches, sign-in, what lives in one tab, view state, requests the server already has, and what
+   * the AI said about an unsaved draft (the draft itself moves).
+   */
   const left = [
+    'features/ai/notes.ts',
     'features/compendium/workerCache.ts',
     'features/editor/searchMemory.ts',
     'features/exports/PreviewPanel.tsx',
