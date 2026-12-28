@@ -654,13 +654,21 @@ $symbol: 0.75rem;
     white-space: normal;
   }
 }
-// Only the word joiner is left out of a selection: a drag can still start on a symbol.
+// Symbols right before a note, then a word joiner. Safari only heeds the joiner beside a box, and
+// while the joiner's own element has no box and no style; so the holder keeps it out of a selection.
 .held {
   -webkit-user-select: none;
   user-select: none;
-  > .iconJoin {
+  > :first-child {
+    // Only Safari knows this property. In Chrome, a box would end a page search at the symbol.
+    @supports (hanging-punctuation: first) {
+      display: inline-block;
+    }
     -webkit-user-select: text;
     user-select: text;
+  }
+  > :last-child {
+    display: contents;
   }
 }
 

@@ -980,8 +980,10 @@ describe('a note opens at its word', () => {
     expect(glue({}).className).toBe('clarity-glue');
     // The word joiner that keeps them together is only drawn: hidden, and in no text output.
     const note = { note: [{ parts: [{ text: 'x' }] }] };
-    expect(glue(note).querySelector('[role=img]').getAttribute('aria-label')).toBe('void');
-    expect(glue(note).querySelector('[aria-hidden=true]').textContent).toBe('\u2060');
+    const held = glue(note).querySelector('.clarity-held');
+    expect(held.firstChild.querySelector('[role=img]').getAttribute('aria-label')).toBe('void');
+    expect(held.lastChild.textContent).toBe('\u2060');
+    expect(held.lastChild.getAttribute('aria-hidden')).toBe('true');
     expect(glue({}).textContent).not.toContain('\u2060');
     const parts = [{ symbol: 'void' }, { text: 'Volatile Rounds', ...note }];
     expect(renderer.renderText([{ parts }])).not.toContain('\u2060');

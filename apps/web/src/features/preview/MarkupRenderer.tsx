@@ -258,25 +258,16 @@ const inertLinkParts: RenderParts = (parts) =>
   parts.map((part, index) => <PreviewSpan key={index} part={part} inertLinks />);
 
 /**
- * Symbols that stay with the note or link right after them. Safari breaks the line there even where
- * no break is allowed; an invisible word joiner (U+2060) beside their box stops it. It is never
- * selected, copied, or read out: the holder is hidden, and `label` says what the symbols mean.
+ * Symbols at the start of a join that ends in a note or link. Safari breaks the line between the
+ * two even where no break is allowed; an invisible word joiner (U+2060) beside the symbols' box
+ * stops it. It is display only: hidden from screen readers, and never selected or copied.
  */
-function HeldSymbols({ label, children }: { label: string; children: ReactNode }) {
-  const held = (
-    <span className={styles.held} aria-hidden="true">
-      <span className={styles.iconJoin}>{children}</span>
-      {'\u2060'}
-    </span>
-  );
-  return label ? (
-    <span role="img" aria-label={label}>
-      {held}
-    </span>
-  ) : (
-    held
-  );
-}
+const HeldSymbols = ({ children }: { children: ReactNode }) => (
+  <span className={styles.held}>
+    <span>{children}</span>
+    <span aria-hidden="true">{'\u2060'}</span>
+  </span>
+);
 
 const hasInlineEnhancedArrow = (part: MarkupSpan) =>
   !part.title &&
@@ -336,22 +327,14 @@ export function renderWrappedParts(
     );
   };
   const join = (slices: (typeof runs)[number]['slices']) => {
-    // The symbols at the start, when a note or link follows them.
     const symbols = layout[slices[slices.length - 1].index].atomic
-      ? slices.slice(
-          0,
-          slices.findIndex(({ index }) => !layout[index].symbol),
-        )
-      : [];
-    if (!symbols.length) return content(slices, true, true);
-    const label = symbols
-      .map(({ index }) => (layout[index].symbol === 'arrow' ? 'leads to' : parts[index].text))
-      .filter(Boolean)
-      .join(' ');
+      ? slices.findIndex(({ index }) => !layout[index].symbol)
+      : 0;
+    if (!symbols) return content(slices, true, true);
     return (
       <>
-        <HeldSymbols label={label}>{content(symbols, true, true)}</HeldSymbols>
-        {content(slices.slice(symbols.length), true, true)}
+        <HeldSymbols>{content(slices.slice(0, symbols), true, true)}</HeldSymbols>
+        {content(slices.slice(symbols), true, true)}
       </>
     );
   };

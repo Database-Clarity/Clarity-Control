@@ -50,30 +50,37 @@ export function publicAnchorTitle(anchor: PublicAnchor) {
 /** The display offset a DOM point stands for, or undefined outside the text. */
 function offsetOf(node: Node, offset: number): number | undefined {
   const parent = node instanceof Element ? node : node.parentElement;
-  if (parent?.closest('[role="tooltip"]')) return;
-  if (node.nodeType === Node.TEXT_NODE) {
-    const piece = node.parentElement?.closest<HTMLElement>('[data-o]');
-    return piece ? Number(piece.dataset.o) + offset : undefined;
-  }
-  const element = node as Element;
+  if (!parent || parent.closest('[role="tooltip"]')) return;
   const pieces = (from: Element) => [...from.querySelectorAll<HTMLElement>('[data-o]')];
-  const child = element.childNodes[offset];
-  if (child) {
-    const first =
-      child instanceof HTMLElement && child.dataset.o !== undefined
-        ? child
-        : child instanceof Element
-          ? pieces(child)[0]
-          : undefined;
-    if (first) return Number(first.dataset.o);
+  if (node.nodeType === Node.TEXT_NODE) {
+    const piece = parent.closest<HTMLElement>('[data-o]');
+    if (piece) return Number(piece.dataset.o) + offset;
+  } else {
+    const child = parent.childNodes[offset];
+    if (child) {
+      const first =
+        child instanceof HTMLElement && child.dataset.o !== undefined
+          ? child
+          : child instanceof Element
+            ? pieces(child)[0]
+            : undefined;
+      if (first) return Number(first.dataset.o);
+    }
+    const before = [...parent.childNodes].slice(0, offset).reverse();
+    for (const previous of before) {
+      const last = previous instanceof Element ? pieces(previous).at(-1) : undefined;
+      if (last) return Number(last.dataset.o) + (last.textContent?.length ?? 0);
+    }
   }
-  const before = [...element.childNodes].slice(0, offset).reverse();
-  for (const previous of before) {
-    const last = previous instanceof Element ? pieces(previous).at(-1) : undefined;
-    if (last) return Number(last.dataset.o) + (last.textContent?.length ?? 0);
-  }
-  const line = element.closest<HTMLElement>('[data-line]');
-  return line ? Number(line.dataset.start) : undefined;
+  const line = parent.closest<HTMLElement>('[data-line]');
+  if (!line) return;
+  // In a symbol, or in the word joiner beside it, which are not in the text: where the next text starts.
+  const point = document.createRange();
+  point.setStart(node, offset);
+  const next = pieces(line).find(
+    (piece) => !piece.closest('[role="tooltip"]') && point.comparePoint(piece, 0) >= 0,
+  );
+  return Number(next ? next.dataset.o : line.dataset.start);
 }
 
 function caretAt(x: number, y: number): { node: Node; offset: number } | undefined {

@@ -85,7 +85,7 @@ ${Object.keys(themeTokens.dark)
 .clarity-note{overflow-wrap:anywhere;white-space:normal}
 /* A note or link stays one element: its symbol holds on to the first word, and the rest wraps like the sentence.
    Only that join is unbreakable: Japanese and Chinese have no spaces, so the group can hold the whole sentence. */
-.clarity-glue-wraps{display:inline;word-break:normal}.clarity-glue-wraps>.clarity-join{display:inline;white-space:nowrap}.clarity-glue-wraps [data-clarity-detail]{white-space:normal}.clarity-held{-webkit-user-select:none;user-select:none}.clarity-held>.clarity-join{-webkit-user-select:text;user-select:text}
+.clarity-glue-wraps{display:inline;word-break:normal}.clarity-glue-wraps>.clarity-join{display:inline;white-space:nowrap}.clarity-glue-wraps [data-clarity-detail]{white-space:normal}.clarity-held{-webkit-user-select:none;user-select:none}.clarity-held>:first-child{-webkit-user-select:text;user-select:text}.clarity-held>:last-child{display:contents}@supports(hanging-punctuation:first){.clarity-held>:first-child{display:inline-block}}
 .clarity-note{text-decoration-style:dotted}.clarity-tooltip sup{line-height:0;font-size:.75em}
 .clarity-note{cursor:pointer}
 .clarity-note.clarity-note-open,.clarity-note[aria-expanded=true]{text-decoration-style:solid;background:color-mix(in srgb,var(--link) 16%,transparent)}

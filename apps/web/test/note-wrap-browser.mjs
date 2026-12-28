@@ -162,7 +162,7 @@ const wrap = (page, selector) =>
   }, selector);
 
 /** Checks one renderer: `anchor` is a note's words, `note` the open box. */
-async function check(page, label, { box, anchor, note, picture }) {
+async function check(page, label, { box, anchor, note, picture, copies, search }) {
   for (const at of await wrap(page, box)) {
     const where = `${label} at ${at.width}px`;
     assert.deepEqual(at.note, at.plain, `${where}: the note's words wrap like plain words`);
@@ -175,24 +175,33 @@ async function check(page, label, { box, anchor, note, picture }) {
   }
 
   // The word joiner that keeps symbols beside a note is for display only.
-  const joiners = await page.evaluate((box) => {
-    const element = document.querySelector(box);
-    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    let count = 0;
-    let readOut = 0;
-    while (texts.nextNode())
-      if (texts.currentNode.data.includes('\u2060')) {
-        count++;
-        if (!texts.currentNode.parentElement.closest('[aria-hidden=true]')) readOut++;
-      }
-    window.getSelection().selectAllChildren(element);
-    const copied = window.getSelection().toString().includes('\u2060');
-    window.getSelection().removeAllRanges();
-    return { count, readOut, copied, found: window.find('Volatile Rounds to all') };
-  }, box);
+  const joiners = await page.evaluate(
+    ([box, search]) => {
+      const element = document.querySelector(box);
+      const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let count = 0;
+      let readOut = 0;
+      while (texts.nextNode())
+        if (texts.currentNode.data.includes('\u2060')) {
+          count++;
+          if (!texts.currentNode.parentElement.closest('[aria-hidden=true]')) readOut++;
+        }
+      window.getSelection().selectAllChildren(element);
+      const copied = window.getSelection().toString();
+      window.getSelection().removeAllRanges();
+      return { count, readOut, copied, found: window.find(search) };
+    },
+    [box, search],
+  );
   await page.evaluate(() => window.getSelection().removeAllRanges());
   assert.ok(joiners.count > 0, `${label}: the test found no joiner`);
-  assert.deepEqual({ ...joiners, count: 0 }, { count: 0, readOut: 0, copied: false, found: true });
+  assert.equal(joiners.readOut, 0, `${label}: a screen reader gets the joiner`);
+  assert.ok(joiners.found, `${label}: the page search does not find "${search}"`);
+  assert.ok(!joiners.copied.includes('\u2060'), `${label}: the joiner is copied`);
+  assert.ok(
+    joiners.copied.split(/\r?\n/).includes(copies),
+    `${label}: the sentence is not copied as one line: ${JSON.stringify(joiners.copied)}`,
+  );
 
   await page.evaluate((box) => {
     document.querySelector(box).style.cssText += '; width: 330px; flex: none;';
@@ -282,6 +291,9 @@ async function reference(browser, name) {
     anchor: '#popover .clarity-note',
     note: '#popover .clarity-popover',
     picture: `${name}-reference`,
+    copies: `Grants you and your allies ${symbolWords} for 5 seconds.`,
+    // Chrome ends a match at the icons here, which hold artwork, and at a note's hidden body.
+    search: symbolWords,
   });
 
   // The words act as a button for the keyboard and a screen reader.
@@ -333,6 +345,8 @@ async function preview(browser, name) {
     anchor: `${text} [class*=titleAnchor]`,
     note: `${text} [role=tooltip]`,
     picture: `${name}-preview`,
+    copies: `Grants you and your allies 🡅${symbolWords} for 5 seconds.`,
+    search: `allies 🡅${symbolWords}`,
   });
   await page.close();
 }
