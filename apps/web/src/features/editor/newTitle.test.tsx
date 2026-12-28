@@ -190,7 +190,7 @@ describe('from selected words', () => {
     const view = open('A word.\n\ntitle Own (\nx\n)', 'word');
     reference(view);
     press('New title');
-    press('Write in the text');
+    press('Continue in text');
     const written = 'A <title word [word] />.\n\ntitle Own (\nx\n)\n\ntitle word (\n\n)';
     expect(text(view)).toBe(written);
     expect(view.state.selection.main.head).toBe(written.length - 2);

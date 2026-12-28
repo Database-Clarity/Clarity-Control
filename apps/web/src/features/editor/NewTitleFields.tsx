@@ -127,7 +127,6 @@ export function NewTitleFields({
             ref={noteField}
             id={`${id}-note`}
             rows={3}
-            placeholder="Shown on hover or tap"
             value={draft.note}
             aria-invalid={noteReason ? true : undefined}
             aria-describedby={noteReason ? `${id}-note-reason` : undefined}
@@ -155,7 +154,7 @@ export function NewTitleFields({
           title="Creates the title and puts the caret in its note, for symbols, tags, and links"
           onClick={() => create(true)}
         >
-          Write in the text
+          Continue in text
         </button>
         <button type="button" onClick={onBack}>
           Back

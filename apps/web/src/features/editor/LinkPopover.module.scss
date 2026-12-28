@@ -66,12 +66,15 @@
     }
   }
   textarea {
-    max-height: 9rem;
-    padding: 0.25rem 0.5rem;
+    // Its first line stands where a field's does. Three lines or more, and in a popover with
+    // little room (`--room`) as many as leave the buttons in sight, but never less than two.
+    --most: max(calc(1lh + var(--field)), calc(var(--room, 100vh) - 2 * var(--field) - 2.25rem));
+    min-height: min(calc(2lh + var(--field)), var(--most));
+    max-height: min(9rem, var(--most));
+    padding: calc((var(--field) - 1lh) / 2 - 1px) 0.5rem;
     line-height: inherit;
     resize: none;
     field-sizing: content;
-    min-height: calc(3lh + 0.5rem + 2px);
   }
   input {
     &[role='combobox'] {

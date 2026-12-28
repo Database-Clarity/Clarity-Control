@@ -486,12 +486,12 @@ async function newTitle() {
     await choice(page, 'New title').click();
     await field(page, 'Name').fill('Own');
     assert(await dialog(page).getByText('This tooltip already has a title named Own.').isVisible());
-    await button(page, 'Write in the text').click();
+    await button(page, 'Continue in text').click();
     assert(await dialog(page).isVisible());
     await shot(page, 'new-5-refused');
     await field(page, 'Name').fill('Magazine');
     await field(page, 'Note').fill('Holds');
-    await button(page, 'Write in the text').click();
+    await button(page, 'Continue in text').click();
     await dialog(page).waitFor({ state: 'detached' });
     await page.keyboard.type(' bullets.');
     const now = await text(page);
@@ -609,6 +609,22 @@ async function newTitleTouch() {
     assert.equal(await typing(), false);
   });
   await finish(run);
+
+  label = 'new title, touch 390 at 125 %';
+  const large = await open({ width: 390, height: 430, phone: true, scale: 125 });
+  await check('with the keyboard open, a long note leaves the buttons in sight', async () => {
+    await reset(large.page, `Line one.\nLine two.\nTargets are jolted now.`);
+    await titleOn(large.page, 'jolted', 'tap');
+    await choice(large.page, 'New title').tap();
+    await large.page.keyboard.type('A line of the note.\n'.repeat(8));
+    await settle(large.page);
+    await inside(large.page);
+    const area = await dialog(large.page).boundingBox();
+    const box = await button(large.page, 'Back').boundingBox();
+    await shot(large.page, 'new-phone-5-long');
+    assert(box.y + box.height <= area.y + area.height, JSON.stringify([area, box]));
+  });
+  await finish(large);
 }
 
 async function variants() {
