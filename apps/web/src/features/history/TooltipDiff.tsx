@@ -16,7 +16,7 @@ import { useDataStore } from '../../stores/data';
 import { CompendiumDiff } from '../compendium/CompendiumDiff';
 import { CopiesPending } from '../compendium/CopiesPending';
 import { SourceRef } from '../compendium/SourceRef';
-import { linkLocation } from '../compendium/sourceLocation';
+import { linkLocation, sameSource } from '../compendium/sourceLocation';
 import { useCompendiumStore } from '../compendium/store';
 import { DiffView } from './DiffView';
 import {
@@ -244,19 +244,6 @@ export function FieldChanges({
         <p key={line}>{line}</p>
       ))}
     </>
-  );
-}
-
-/** The same place in the sheet: tab, row, section, anchor, and cells (labels can coincide across tabs). */
-export function sameSource(a?: CompendiumLink, b?: CompendiumLink) {
-  if (!a || !b) return a === b;
-  return (
-    a.gid === b.gid &&
-    // Legacy links have no anchor or cells: their row name is their place.
-    a.rowKey === b.rowKey &&
-    a.section === b.section &&
-    JSON.stringify(a.sourceAnchor ?? null) === JSON.stringify(b.sourceAnchor ?? null) &&
-    JSON.stringify(a.cells ?? null) === JSON.stringify(b.cells ?? null)
   );
 }
 

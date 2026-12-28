@@ -7,7 +7,8 @@ import { CompendiumDiff } from '../compendium/CompendiumDiff';
 import { CopiesPending } from '../compendium/CopiesPending';
 import { RichCell } from '../compendium/RichCell';
 import { SheetCell } from '../compendium/sheetSurface';
-import { CompendiumSources, sameSource } from '../history/TooltipDiff';
+import { sameSource } from '../compendium/sourceLocation';
+import { CompendiumSources } from '../history/TooltipDiff';
 import styles from './Review.module.scss';
 
 /**

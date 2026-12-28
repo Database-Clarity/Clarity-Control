@@ -113,7 +113,7 @@ type Phase =
   | { kind: 'idle' }
   | { kind: 'running'; controller: AbortController; progress: DraftProgress; startedAt: number }
   | { kind: 'failed'; failure: DraftFailure }
-  | { kind: 'message'; text: string };
+  | { kind: 'message'; text: string; notes?: ModelNotes };
 
 /**
  * "Draft with AI" (spec 9.1) or, while the editor holds AI changes, their count, which opens
@@ -404,6 +404,21 @@ function DraftForm({
     );
   }, [key, option]);
 
+  // A run reads these after its wait: a reload of the data meanwhile brings new ones.
+  const sources = {
+    hash,
+    enhancedHash,
+    data,
+    associated,
+    compendiumLink,
+    savedCompendiumLink,
+    perks,
+    manifestStats: stats,
+    instruction,
+  };
+  const latest = useRef(sources);
+  latest.current = sources;
+
   const running = phase.kind === 'running';
   const hasText = /\S/.test(editor()?.state.doc.toString() ?? '');
   // A new run waits until the previous run's changes are decided, like Save.
@@ -453,21 +468,17 @@ function DraftForm({
         new Promise((resolve) => controller.signal.addEventListener('abort', resolve)),
       ]);
     if (controller.signal.aborted) return onPhase({ kind: 'idle' });
+    // A stored draft can have come in during the wait.
+    const early = hunksOf(view.state).hunks.length;
+    if (early) return onPhase({ kind: 'message', text: decideFirstMessage(early) });
     const asked = loadedText(view.state);
     const pack = buildPack(
       stableInputs(guide.text, globals, data),
       entryInputs({
-        hash,
-        enhancedHash,
-        data,
+        ...latest.current,
+        data: latest.current.data ?? data,
         english: view.state.doc.toString(),
-        associated,
-        compendiumLink,
-        savedCompendiumLink,
         compendium: useCompendiumStore.getState().data,
-        perks,
-        manifestStats: stats,
-        instruction,
       }),
       rewrite,
     );
@@ -504,6 +515,13 @@ function DraftForm({
       });
     const waiting = hunksOf(live.state).hunks.length;
     if (waiting) return onPhase({ kind: 'message', text: decideFirstMessage(waiting) });
+    const { comment, doubts, associations } = proposal;
+    const notesWith = (otherReasons: ModelNotes['otherReasons']): ModelNotes => ({
+      comment,
+      doubts,
+      otherReasons,
+      associations,
+    });
     if (
       !applyProposal(
         live,
@@ -514,18 +532,17 @@ function DraftForm({
             guideSha: guide.sha,
             proposed: proposal.english,
             changes: hunks.map(({ id, old, next, reason }) => ({ id, old, new: next, reason })),
-            notes: {
-              comment: proposal.comment,
-              doubts: proposal.doubts,
-              otherReasons,
-              associations: proposal.associations,
-            },
+            notes: notesWith(otherReasons),
           }),
         [],
         proposal.reasons,
       )
     )
-      return onPhase({ kind: 'message', text: 'The model proposed no changes.' });
+      return onPhase({
+        kind: 'message',
+        text: 'The model proposed no changes.',
+        notes: notesWith(proposal.reasons),
+      });
     onPhase({ kind: 'idle' });
     onDone();
   }
@@ -675,6 +692,7 @@ function DraftForm({
           {phase.text}
         </p>
       )}
+      {phase.kind === 'message' && phase.notes && <NotesView notes={phase.notes} />}
       {phase.kind === 'failed' && <FailureView failure={phase.failure} />}
       <DraftTiming info={timing} />
     </div>

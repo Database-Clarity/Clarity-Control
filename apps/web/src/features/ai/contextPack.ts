@@ -44,6 +44,8 @@ export interface EntryInputs {
     current: AnnotatedCell | null;
     /** As it was at the tooltip's last save; null when that is not known. */
     saved: AnnotatedCell | null;
+    /** Where `saved` is, when the tooltip was linked to another place then. */
+    savedElsewhere?: string;
   } | null;
   /** The current English text in the editor (may be unsaved, may be empty). */
   english: string;
@@ -133,7 +135,7 @@ function section(name: string, body: string) {
 /** The Compendium cell as it is now, as it was at the last save, and what differs. */
 function cellSections(cell: EntryInputs['compendium']): string[] {
   if (!cell) return [section('compendium_cell', '(no linked Compendium cell)')];
-  const { location, current, saved } = cell;
+  const { location, current, saved, savedElsewhere } = cell;
   const now = section(
     'compendium_cell',
     `Source: ${location}\n${current ? cellText(current).trim() : '(the current cell could not be read)'}`,
@@ -143,6 +145,13 @@ function cellSections(cell: EntryInputs['compendium']): string[] {
   const before = saved.text.trim();
   const after = current?.text.trim();
   if (before === after) return [now, atLastSave('(the same as the current cell)')];
+  if (savedElsewhere !== undefined)
+    return [
+      now,
+      atLastSave(
+        `Source: ${savedElsewhere}\n(The tooltip was linked to this other place in the sheet then. A difference between the two does not mean that the sheet changed.)\n${cellText(saved).trim()}`,
+      ),
+    ];
   const parts = [now, atLastSave(cellText(saved).trim())];
   if (after !== undefined)
     parts.push(

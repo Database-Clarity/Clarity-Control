@@ -8,9 +8,10 @@ import { useDataStore, type EditorData } from '../../stores/data';
 import { useUnsavedWork } from '../../stores/leaveGuard';
 import { ClarityEditor } from '../editor/ClarityEditor';
 import type { CompendiumLink } from '@clarity/core';
+import { pendingCell } from '../../services/pendingCopy';
 import { useCompendiumStore } from '../compendium/store';
 import { AiDraft, resetAiDraftSession } from './AiDraft';
-import { clearHunks } from './hunks';
+import { applyProposal, clearHunks } from './hunks';
 import { useAiHunks } from './hunkStore';
 import { setStyleGuideFetcher } from './styleGuide';
 import { anthropicStream, errorResponse, proposalJson } from './stubProvider.testSupport';
@@ -64,7 +65,15 @@ const globals = { variables: '', titles: '' };
 let host: HTMLDivElement;
 let root: Root;
 
-function Harness({ initial, link }: { initial: string; link?: CompendiumLink }) {
+function Harness({
+  initial,
+  link,
+  saved = link,
+}: {
+  initial: string;
+  link?: CompendiumLink;
+  saved?: CompendiumLink;
+}) {
   const [value, setValue] = useState(initial);
   return (
     <MemoryRouter initialEntries={[`/t/${HASH}`]}>
@@ -73,7 +82,7 @@ function Harness({ initial, link }: { initial: string; link?: CompendiumLink }) 
         globals={globals}
         associated={[]}
         compendiumLink={link}
-        savedCompendiumLink={link}
+        savedCompendiumLink={saved}
         editor={() => {
           const dom = host.querySelector<HTMLElement>('.cm-editor');
           return dom && EditorView.findFromDOM(dom);
@@ -167,6 +176,7 @@ afterEach(() => {
   setStyleGuideFetcher();
   useAiHunks.setState({ counts: {}, sessions: {} });
   useCompendiumStore.setState({ data: null, loading: false });
+  useDataStore.setState({ status: 'idle', copies: 'ready' });
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -303,6 +313,78 @@ describe('Draft with AI', () => {
       messages: { content: string }[];
     };
     expect(messages[0]!.content).toContain('- Lasts 5 s.\n+ Lasts 12 s.');
+  });
+
+  it('waits for the saved copies, and sends the ones that a reload of the data brought', async () => {
+    const link = (snapshot: CompendiumLink['snapshot']): CompendiumLink => ({
+      gid: '1',
+      rowKey: 'Whisper',
+      snapshot,
+      snapshotAt: '2026-12-01T00:00:00Z',
+    });
+    relay({ text: proposalJson('Old.') });
+    act(() => useDataStore.setState({ status: 'ready', copies: 'loading' }));
+    await mount('Old.', link(pendingCell('x')));
+    const sent = () => apiRequest.mock.calls.filter(([path]) => /\/messages(?:\?|$)/.test(path));
+    act(() => button('Run')!.click());
+    await settle();
+    expect(sent()).toHaveLength(0);
+    const loaded = link({ plain: 'Lasts 5 s.', runs: [{ text: 'Lasts 5 s.' }] });
+    act(() => {
+      root.render(<Harness initial="Old." link={loaded} />);
+      useDataStore.setState({ copies: 'ready' });
+    });
+    await settle();
+    expect(sent()).toHaveLength(1);
+    const { messages } = JSON.parse(String(sent()[0]![1]!.body)) as {
+      messages: { content: string }[];
+    };
+    expect(messages[0]!.content).toContain(
+      '<compendium_cell_at_last_save>\nLasts 5 s.\n</compendium_cell_at_last_save>',
+    );
+  });
+
+  it('asks no model when other AI changes came in during the wait', async () => {
+    relay();
+    act(() => useCompendiumStore.setState({ loading: true }));
+    const cell = { plain: 'Cell.', runs: [{ text: 'Cell.' }] };
+    await mount('Old.', {
+      gid: '1',
+      rowKey: 'Whisper',
+      snapshot: cell,
+      snapshotAt: '2026-12-01T00:00:00Z',
+    });
+    act(() => button('Run')!.click());
+    await settle();
+    const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!;
+    act(() => void applyProposal(view, 'New.', () => undefined));
+    act(() => useCompendiumStore.setState({ loading: false }));
+    await settle();
+    expect(apiRequest.mock.calls.some(([path]) => /\/messages(?:\?|$)/.test(path))).toBe(false);
+  });
+
+  it('shows what the model said when it proposed no changes, until the next run', async () => {
+    relay(
+      {
+        text: proposalJson('Old.', {
+          reasons: [{ at: 'Old', why: 'Fits the cell.' }],
+          doubts: ['Two durations.'],
+          comment: 'It is right.',
+        }),
+      },
+      { text: proposalJson('Old.') },
+    );
+    await mount('Old.');
+    act(() => button('Run')!.click());
+    await settle();
+    expect(host.textContent).toContain('The model proposed no changes.');
+    const notes = () => host.querySelector('[aria-label="Notes from the model"]')?.textContent;
+    for (const words of ['It is right.', 'Two durations.', 'Fits the cell.'])
+      expect(notes()).toContain(words);
+    act(() => button('Run')!.click());
+    await settle();
+    expect(host.textContent).toContain('The model proposed no changes.');
+    expect(notes()).toBeUndefined();
   });
 
   it('offers no rewrite of an empty entry', async () => {

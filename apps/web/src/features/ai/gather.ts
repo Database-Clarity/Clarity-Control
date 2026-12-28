@@ -8,7 +8,7 @@ import type { EditorData } from '../../stores/data';
 import { isPendingLink } from '../../services/pendingCopy';
 import { categoryDisplay } from '../../services/categoryLabels';
 import { canonicalHash, itemFor } from '../navigation/catalog';
-import { linkLocation, matchLocation } from '../compendium/sourceLocation';
+import { linkLocation, matchLocation, sameSource } from '../compendium/sourceLocation';
 import { manifestDescription, manifestText, type SandboxPerkText } from '../manifest/manifestText';
 import { compareStats, type ManifestStats } from '../manifest/manifestStats';
 import { referenceMarkupEntries } from '../editor/markupRow/entries';
@@ -67,7 +67,8 @@ function stats(
 
 /**
  * The linked cell as it is now, and as the last save copied it into the tooltip's link: the pair
- * that marks a changed cell in the Compendium pane and in Source changes.
+ * that marks a changed cell in the Compendium pane and in Source changes. A draft that was linked
+ * to another cell since then says where the saved one is.
  */
 function compendiumCell(
   link: CompendiumLink | undefined,
@@ -77,11 +78,16 @@ function compendiumCell(
   if (!link) return null;
   const resolution = source && resolveCompendiumLink(link, source);
   const match = resolution && 'row' in resolution ? resolution : null;
+  const known = saved && !isPendingLink(saved) ? saved : null;
   return {
     location: (match ? matchLocation(match, source) : linkLocation(link, source, { stale: true }))
       .label,
     current: match && annotatedCell(match.row.cell),
-    saved: saved && !isPendingLink(saved) ? annotatedCell(saved.snapshot) : null,
+    saved: known && annotatedCell(known.snapshot),
+    savedElsewhere:
+      known && !sameSource(link, known)
+        ? `${known.rowKey} (${linkLocation(known, source).label})`
+        : undefined,
   };
 }
 

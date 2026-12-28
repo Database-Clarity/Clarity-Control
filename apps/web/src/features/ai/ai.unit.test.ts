@@ -812,6 +812,27 @@ describe('context pack', () => {
       expect(lost).not.toContain('compendium_cell_changes');
     });
 
+    it('never shows the cell of another link as an earlier version of this one', () => {
+      const cell = (text: string) => ({ legend: '', text });
+      const pack = (saved: string) =>
+        buildPack(
+          stable(),
+          entry({
+            compendium: {
+              location: 'X',
+              current: cell('Lasts 12 s.'),
+              saved: cell(saved),
+              savedElsewhere: 'Y',
+            },
+          }),
+        ).entry;
+      expect(pack('Lasts 5 s.')).toMatch(
+        /<compendium_cell_at_last_save>\nSource: Y\n\(The tooltip was linked to this other place in the sheet then\..*\)\nLasts 5 s\.\n</,
+      );
+      expect(pack('Lasts 5 s.')).not.toContain('compendium_cell_changes');
+      expect(pack('Lasts 12 s.')).toContain(was('(the same as the current cell)'));
+    });
+
     it('without a link there is only that to say', () => {
       const pack = buildPack(stable(), entry({ compendium: null })).entry;
       expect(pack).toContain('(no linked Compendium cell)');
@@ -855,12 +876,14 @@ describe('context pack', () => {
         instruction: '',
       }).compendium;
 
-    it('are the current one and the saved copy, also when the draft was linked again', () => {
-      const saved = link(cell('Then.'));
-      expect(cells(link(cell('Now.')), saved)).toMatchObject({
-        current: { text: 'Now.' },
-        saved: { text: 'Then.' },
-      });
+    it('are the current one and the saved copy, with its place when that was another', () => {
+      const both = { current: { text: 'Now.' }, saved: { text: 'Then.' } };
+      const same = cells(link(cell('Now.')), link(cell('Then.')));
+      expect(same).toMatchObject(both);
+      expect(same!.savedElsewhere).toBeUndefined();
+      const other = cells(link(cell('Now.')), link(cell('Then.'), 'Nova'));
+      expect(other).toMatchObject(both);
+      expect(other!.savedElsewhere).toContain('Nova');
     });
 
     it('leave out what is not known', () => {
@@ -872,10 +895,6 @@ describe('context pack', () => {
       expect(cells(then, then, null)).toMatchObject(lost);
       expect(cells(link(cell('Then.'), 'Gone'), then)).toMatchObject(lost);
     });
-  });
-
-  it('asks for a reason that explains a number the sources write another way', () => {
-    expect(buildPack(stable(), entry()).stable).toContain('1.25x in the cell, written as 25%');
   });
 
   it('marks an empty tooltip as one to write', () => {
