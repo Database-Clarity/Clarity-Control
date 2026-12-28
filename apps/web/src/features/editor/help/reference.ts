@@ -321,7 +321,7 @@ export const editorKeys: readonly EditorKey[] = [
     group: 'Keys: view',
     label: 'AI notes',
     keys: 'Ctrl+K A',
-    about: 'Shows or hides what the model said about its draft, while there is one.',
+    about: 'Shows what the model said about its draft, while there is one. Esc closes it.',
     words: 'ai notes model comment doubts reasons draft',
   },
 ];

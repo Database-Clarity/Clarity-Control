@@ -128,7 +128,7 @@ Worker has them. The worklists show these entries as "Draft updates · <category
 doubts, its comment, each reason once with the number of its changes, reasons that fit no change, and
 what the model was given. It is there after a run and after loading a draft update, also for people
 without AI access, until the draft is saved or discarded. While that draft is unsaved, the device
-keeps a record of at most 8 KB (`clarity-ai-notes:v1:<user id>:<draft>` in localStorage), which the
+keeps a record of at most 8 KB (`clarity-ai-notes:v1:<user id>:<hash>` in localStorage), which the
 panel shows under "From before the reload" once the page was loaded again. Drafts accepted in Review
 have no AI notes.
 

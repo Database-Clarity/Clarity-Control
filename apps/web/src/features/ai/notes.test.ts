@@ -21,7 +21,6 @@ const notes = (changes: Partial<AiNotes> = {}): AiNotes => ({
   doubts: ['Two durations.'],
   reasons: [{ why: 'The cell says 12.', count: 2, ids: [1, 3], old: '5\n', next: '12\n' }],
   otherReasons: ['Fits no change.'],
-  draftKey: '7',
   ...changes,
 });
 const shown = (hash = 7) => useAiNotes.getState().byHash[hash];
@@ -57,10 +56,10 @@ describe('AI notes', () => {
   });
 
   it('come back from this device with their lines, but with no change to go to', () => {
-    keepNotes(notes({ written: '2026-12-01T10:00:00Z' }));
-    restoreNotes(8, '8');
+    keepNotes(7, notes({ written: '2026-12-01T10:00:00Z' }));
+    restoreNotes(8);
     expect(shown(8)).toBeUndefined();
-    restoreNotes(7, '7');
+    restoreNotes(7);
     expect(shown()).toMatchObject({
       ...notes({ written: '2026-12-01T10:00:00Z' }),
       reasons: [{ why: 'The cell says 12.', count: 2, ids: [], old: '5\n', next: '12\n' }],
@@ -69,25 +68,25 @@ describe('AI notes', () => {
   });
 
   it('say "before the reload" only for a record that another page wrote', () => {
-    keepNotes(notes());
+    keepNotes(7, notes());
     const [key] = records();
     const record = localStorage.getItem(key!)!;
     drafts('8');
     expect(records()).toEqual([]);
     drafts('7', '8');
     localStorage.setItem(key!, record);
-    restoreNotes(7, '7');
+    restoreNotes(7);
     expect(shown()?.kept).toBe('reload');
   });
 
   it('never replace newer words, and pass over a record that cannot be read', () => {
-    keepNotes(notes());
+    keepNotes(7, notes());
     showNotes(7, notes({ comment: 'Newer.' }));
-    restoreNotes(7, '7');
+    restoreNotes(7);
     expect(shown()?.comment).toBe('Newer.');
     leaveNotes(7);
     localStorage.setItem(records()[0]!, '{"comment":1}');
-    restoreNotes(7, '7');
+    restoreNotes(7);
     expect(shown()).toBeUndefined();
   });
 
@@ -99,19 +98,31 @@ describe('AI notes', () => {
       old: 'x'.repeat(200),
       next: 'y'.repeat(200),
     }));
-    keepNotes(notes({ reasons }));
+    keepNotes(7, notes({ reasons }));
     const size = (key: string) => new TextEncoder().encode(localStorage.getItem(key)!).length;
     expect(size(records()[0]!)).toBeLessThanOrEqual(recordLimit);
-    restoreNotes(7, '7');
+    restoreNotes(7);
     expect(shown()!.comment).toBe('Lasts 12 seconds.');
     expect(shown()!.reasons.length).toBeGreaterThan(20);
     expect(shown()!.reasons[0]!.why).toContain('Reason 0');
   });
 
+  it('leave no older record behind when the storage is full', () => {
+    keepNotes(7, notes());
+    vi.stubGlobal('localStorage', {
+      ...localStorage,
+      setItem: () => {
+        throw new DOMException('full', 'QuotaExceededError');
+      },
+    });
+    keepNotes(7, notes({ comment: 'Newer.' }));
+    expect(records()).toEqual([]);
+  });
+
   it('end with a Save, but not when a newer run came in while it was on its way', () => {
     const run = () => startProposal(7, { model: 'm', guideSha: 'a', proposed: 'x', changes: [] });
     showNotes(7, notes({ run: run() }));
-    keepNotes(notes());
+    keepNotes(7, notes());
     const sent = useAiHunks.getState().sessions;
     showNotes(7, notes({ run: run(), comment: 'Newer.' }));
     archiveSavedProposals(new Map([[7, 'x']]), sent);
@@ -122,14 +133,14 @@ describe('AI notes', () => {
   });
 
   it('are not carried over to another account', () => {
-    keepNotes(notes());
+    keepNotes(7, notes());
     showNotes(7, notes());
     useDraftStore.setState({ owner: 'someone' });
     expect(shown()).toBeUndefined();
-    restoreNotes(7, '7');
+    restoreNotes(7);
     expect(shown()).toBeUndefined();
     useDraftStore.setState({ owner: null });
-    restoreNotes(7, '7');
+    restoreNotes(7);
     expect(shown()).toBeDefined();
   });
 });

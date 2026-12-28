@@ -105,6 +105,7 @@ import { AiDraft, hasAiAccess } from '../ai/AiDraft';
 import { applyProposal, hunksOf } from '../ai/hunks';
 import { startProposal } from '../ai/hunkStore';
 import { noteReasons, showNotes } from '../ai/notes';
+import { EntryNotes } from '../ai/EntryNotes';
 import { useUpcoming } from './UpcomingSwitch';
 import type { BatchDestination } from './batchDestination';
 import batchStyles from './BatchDestination.module.scss';
@@ -1020,9 +1021,6 @@ function TooltipWorkspace({
     !!apiUrl &&
     hasAiAccess(user) &&
     activeHash > 3;
-  const activeDraftKey = batchEditing
-    ? `batch:${batchEditing.destination.batchId}:${activeHash}`
-    : String(activeHash);
   const activeEditor = () => {
     const root = document.querySelector<HTMLElement>(
       `.cm-editor[data-tooltip-hash="${activeHash}"]`,
@@ -1064,7 +1062,6 @@ function TooltipWorkspace({
             reasons: noteReasons(hunks, whys),
             otherReasons: [...new Set(other.map(({ why }) => why))],
             written: createdAt,
-            draftKey: activeDraftKey,
           }),
         [addDraftReferences(references)],
         reasons,
@@ -1193,8 +1190,6 @@ function TooltipWorkspace({
                   <AiDraft
                     canDraft={aiDraftable}
                     hash={activeHash}
-                    draftKey={activeDraftKey}
-                    hasDraft={Boolean(drafts[activeHash])}
                     enhancedHash={
                       activeHash === hash && selectedView && selectedView.hash !== hash
                         ? selectedView.hash
@@ -1370,6 +1365,13 @@ function TooltipWorkspace({
             {rows}
           </LeftStack>
         </ShellSlot>
+      )}
+      {!readOnly && !batchEditing && (
+        <EntryNotes
+          hash={activeHash}
+          saved={loading ? undefined : savedEnglish}
+          hasDraft={activeHash in currentDrafts}
+        />
       )}
     </>
   );

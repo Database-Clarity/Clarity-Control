@@ -31,15 +31,7 @@ import {
   useAiHunks,
   useDraftNote,
 } from './hunkStore';
-import {
-  keepNotes,
-  leaveNotes,
-  noteReasons,
-  restoreNotes,
-  showNotes,
-  useAiNotes,
-  type AiNotes,
-} from './notes';
+import { noteReasons, showNotes, useAiNotes, type AiNotes } from './notes';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
 import { anthropicEffortOf, anthropicEfforts, effortLabels } from '../../services/ai/keys';
 import {
@@ -110,9 +102,6 @@ export interface AiDraftProps {
   /** Without AI access only the changes of a loaded stored draft show. */
   canDraft?: boolean;
   hash: number;
-  /** The unsaved draft this editor writes: the hash, or `batch:<batch>:<hash>`; whether it exists. */
-  draftKey: string;
-  hasDraft: boolean;
   /** The enhanced copy whose manifest text and stats join the context, if any. */
   enhancedHash?: number;
   globals: ScopedMarkupGlobals;
@@ -129,8 +118,7 @@ type Phase =
   | { kind: 'idle' }
   | { kind: 'running'; controller: AbortController; progress: DraftProgress; startedAt: number }
   | { kind: 'failed'; failure: DraftFailure }
-  /** `notes`: AI notes has what the model said. */
-  | { kind: 'message'; text: string; doubts?: number };
+  | { kind: 'message'; text: string };
 
 /**
  * "Draft with AI" (spec 9.1) or, while the editor holds AI changes, their count, which opens
@@ -151,7 +139,7 @@ export function AiDraft(props: AiDraftProps) {
 }
 
 function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
-  const { hash, draftKey, hasDraft, editor, canDraft = true } = props;
+  const { hash, editor, canDraft = true } = props;
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [timing, setTiming] = useState<DraftTimingInfo | null>(null);
@@ -164,20 +152,6 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
   useEffect(() => {
     if (open || count) onUse();
   }, [open, count, hash, onUse]);
-
-  // AI notes end when the entry is left (not for an override opened over undecided changes). Beside
-  // the unsaved draft lies a record of them, which a reload or a later visit shows.
-  useEffect(
-    () => () => {
-      if (!useAiHunks.getState().counts[hash]) leaveNotes(hash);
-    },
-    [hash, draftKey],
-  );
-  useEffect(() => {
-    if (!hasDraft) return;
-    if (!notes) restoreNotes(hash, draftKey);
-    else if (!notes.kept) keepNotes(notes);
-  }, [hash, draftKey, hasDraft, notes]);
 
   // Leaving the entry waits while changes are undecided (the route blocker shows why).
   useEffect(() => {
@@ -324,7 +298,6 @@ function NotesLine({ doubts, onOpen }: { doubts: number; onOpen(): void }) {
 
 function DraftForm({
   hash,
-  draftKey,
   enhancedHash,
   globals,
   associated,
@@ -357,6 +330,7 @@ function DraftForm({
   const [effort, setEffort] = useState('');
   const [rewrite, setRewrite] = useState(false);
   const [instruction, setInstruction] = useState('');
+  const notes = useAiNotes((state) => state.byHash[hash]);
   const input = useRef<HTMLInputElement>(null);
 
   // Opening the popover loads what the run needs; each piece once per session.
@@ -583,7 +557,6 @@ function DraftForm({
           instruction: inputs.instruction.trim(),
           timing: info,
         },
-        draftKey,
       });
     if (
       !applyProposal(
@@ -603,11 +576,7 @@ function DraftForm({
       )
     ) {
       note({ reasons: [], unchanged: true }, reasons);
-      return onPhase({
-        kind: 'message',
-        text: 'The model proposed no changes.',
-        doubts: result.proposal.doubts.length,
-      });
+      return onPhase({ kind: 'message', text: 'The model proposed no changes.' });
     }
     onPhase({ kind: 'idle' });
     onDone();
@@ -758,8 +727,8 @@ function DraftForm({
           {phase.text}
         </p>
       )}
-      {phase.kind === 'message' && phase.doubts !== undefined && (
-        <NotesLine doubts={phase.doubts} onOpen={onNotes} />
+      {phase.kind === 'message' && notes?.unchanged && (
+        <NotesLine doubts={notes.doubts.length} onOpen={onNotes} />
       )}
       {phase.kind === 'failed' && <FailureView failure={phase.failure} />}
       <DraftTiming info={timing} />

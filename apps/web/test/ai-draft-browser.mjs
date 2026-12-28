@@ -684,9 +684,24 @@ await check('AI notes never cover the caret, and closing them moves no line', as
       ]);
       assert.ok(caret <= top + 1, `${label}: caret line ends at ${caret}, panel starts at ${top}`);
     };
-    // Opening moves nothing, so the last line is under the panel until the text has the focus.
+    // Esc from inside closes it and moves nothing, wherever the caret is.
+    await page.mouse.move(640, 300);
+    await page.mouse.wheel(0, -200);
+    await page.waitForTimeout(150);
+    await still(page, 'close from inside', () => page.keyboard.press('Escape'));
+    assert.equal(await notesPanel(page).count(), 0);
+    await changes(page).click();
+    await page.getByRole('button', { name: 'Keep all changes' }).click();
     await page.locator('.cm-content').focus();
-    await caretClear('focus');
+    await page.keyboard.press('Control+End');
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Control+k');
+    await page.keyboard.press('a');
+    await notesPanel(page).waitFor();
+    // Opening moves nothing, so the last line is under the panel until the text has the focus.
+    await page.keyboard.press('Shift+Tab');
+    assert.ok(await page.evaluate(() => document.activeElement.matches('.cm-content')));
+    await caretClear('Shift+Tab');
     await page.keyboard.insertText('\nOne more line.');
     await caretClear('typing');
     await still(page, 'close', () => page.keyboard.press('Escape'));

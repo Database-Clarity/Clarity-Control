@@ -49,8 +49,6 @@ export interface AiNotes {
   given?: GivenToModel;
   /** Read from this device: after a reload, or on a later visit to the tooltip in this tab. */
   kept?: 'reload' | 'visit';
-  /** The unsaved draft it belongs to: the hash, or `batch:<batch>:<hash>`. */
-  draftKey: string;
 }
 
 export const useAiNotes = create<{ byHash: Readonly<Record<number, AiNotes>> }>(() => ({
@@ -69,9 +67,7 @@ export function leaveNotes(hash: number): void {
 
 /** Save or Discard: the words go, also from this device. */
 export function endNotes(hash: number): void {
-  const found = useAiNotes.getState().byHash[hash];
-  if (!found) return;
-  forget(useDraftStore.getState().owner, found.draftKey);
+  forget(useDraftStore.getState().owner, hash);
   leaveNotes(hash);
 }
 
@@ -108,13 +104,13 @@ const recordSchema = z.object({
 /** The most one tooltip's record takes, in bytes. */
 export const recordLimit = 8192;
 
-const recordKey = (owner: string | null, draftKey: string) =>
-  `clarity-ai-notes:v1:${owner ?? ''}:${draftKey}`;
+const recordKey = (owner: string | null, hash: number | string) =>
+  `clarity-ai-notes:v1:${owner ?? ''}:${hash}`;
 /** The records this tab wrote: no reload lies between them and now. */
 const writtenHere = new Set<string>();
 
-function forget(owner: string | null, draftKey: string) {
-  const key = recordKey(owner, draftKey);
+function forget(owner: string | null, hash: number | string) {
+  const key = recordKey(owner, hash);
   writtenHere.delete(key);
   try {
     localStorage.removeItem(key);
@@ -123,8 +119,8 @@ function forget(owner: string | null, draftKey: string) {
   }
 }
 
-/** Writes the record of the unsaved draft that `notes` belongs to. */
-export function keepNotes(notes: AiNotes): void {
+/** Writes the record beside the unsaved draft of this tooltip. */
+export function keepNotes(hash: number, notes: AiNotes): void {
   const reasons = notes.reasons.map(({ why, count, old, next }) => ({ why, count, old, next }));
   const otherReasons = [...notes.otherReasons];
   const { comment, doubts, unchanged, written } = notes;
@@ -135,19 +131,22 @@ export function keepNotes(notes: AiNotes): void {
     reasons[index] = { ...reasons[index]!, old: '', next: '' };
   while (otherReasons.length && tooLong()) otherReasons.pop();
   while (reasons.length && tooLong()) reasons.pop();
-  const key = recordKey(useDraftStore.getState().owner, notes.draftKey);
+  const { owner } = useDraftStore.getState();
+  const key = recordKey(owner, hash);
   try {
     localStorage.setItem(key, JSON.stringify(record));
     writtenHere.add(key);
   } catch {
-    // Storage is full or blocked: a reload loses the words, never the text.
+    // Storage is full or blocked: a reload loses the words, never the text. An older run's words
+    // must not stay in their place.
+    forget(owner, hash);
   }
 }
 
 /** Shows the record of this unsaved draft, if there is one and nothing newer shows. */
-export function restoreNotes(hash: number, draftKey: string): void {
+export function restoreNotes(hash: number): void {
   if (useAiNotes.getState().byHash[hash]) return;
-  const key = recordKey(useDraftStore.getState().owner, draftKey);
+  const key = recordKey(useDraftStore.getState().owner, hash);
   try {
     const found = recordSchema.safeParse(JSON.parse(localStorage.getItem(key) ?? 'null'));
     if (!found.success) return;
@@ -155,33 +154,20 @@ export function restoreNotes(hash: number, draftKey: string): void {
       ...found.data,
       reasons: found.data.reasons.map((reason) => ({ ...reason, ids: [] })),
       kept: writtenHere.has(key) ? 'visit' : 'reload',
-      draftKey,
     });
   } catch {
     // Not readable: as if there were none.
   }
 }
 
-/** The record goes with its draft, wherever that is saved, discarded, or undone. */
-function watch(store: typeof useDraftStore) {
-  store.getState().onDiscard((keys) => {
-    for (const key of keys) {
-      const hash = Number(String(key).split(':').at(-1));
-      if (useAiNotes.getState().byHash[hash]?.draftKey === String(key)) endNotes(hash);
-    }
-  });
-  store.subscribe(({ drafts, owner, hydrated }, previous) => {
-    if (owner !== previous.owner) {
-      useAiNotes.setState({ byHash: {} });
-      return;
-    }
-    if (drafts === previous.drafts || !hydrated) return;
-    for (const key of Object.keys(previous.drafts)) if (!drafts[key]) forget(owner, key);
-  });
-}
-watch(useDraftStore);
-// As in stores/drafts.ts: without scheduled changes the module is not loaded.
-if (import.meta.env.VITE_SCHEDULED_ENABLED === '1')
-  void import('../../services/scheduled/batchDrafts').then(({ useBatchDraftStore }) =>
-    watch(useBatchDraftStore),
-  );
+// The record goes with its draft, wherever that is saved, discarded, or undone. Only Current drafts
+// have AI notes: in a batch, English is read-only.
+useDraftStore.getState().onDiscard((hashes) => hashes.forEach((hash) => endNotes(Number(hash))));
+useDraftStore.subscribe(({ drafts, owner, hydrated }, previous) => {
+  if (owner !== previous.owner) {
+    useAiNotes.setState({ byHash: {} });
+    return;
+  }
+  if (drafts === previous.drafts || !hydrated) return;
+  for (const hash of Object.keys(previous.drafts)) if (!(hash in drafts)) forget(owner, hash);
+});

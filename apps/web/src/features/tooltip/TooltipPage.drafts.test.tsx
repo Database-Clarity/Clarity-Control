@@ -22,6 +22,7 @@ import { setEditorDraftFetch, type EditorDraft } from '../../services/editorDraf
 import { hunksOf, keepHunks, undoHunks } from '../ai/hunks';
 import { useAiHunks } from '../ai/hunkStore';
 import { useAiNotes } from '../ai/notes';
+import { useSaveState } from '../../services/save/state';
 import { rejectedDrafts } from '../ai/rejectedDrafts';
 import type { User } from '../../services/api';
 import { exactDate } from '../../services/format/date';
@@ -829,6 +830,33 @@ describe('a draft for a tooltip that has text', () => {
     page = await mount('/t/10');
     await page.settle();
     expect(page.host.querySelector('[data-status-notes]')).toBeNull();
+    await page.unmount();
+  });
+
+  it('keeps its AI notes as they are through a save review that is cancelled', async () => {
+    serve(update({ reasons: [{ at: '20 damage', why: 'The cell says 20.' }] }));
+    const page = await mount('/t/10');
+    await load(page);
+    await press(page.host, 'AI notes');
+    const panel = page.host.querySelector('#editor-panel-notes');
+    const notes = useAiNotes.getState().byHash[10];
+    expect(notes?.kept).toBeUndefined();
+    await act(async () => useSaveState.setState({ locked: true }));
+    await act(async () => useSaveState.setState({ locked: false }));
+    expect(page.host.querySelector('#editor-panel-notes')).toBe(panel);
+    expect(useAiNotes.getState().byHash[10]).toBe(notes);
+    await page.unmount();
+  });
+
+  it('ends its AI notes when another tab saves a new text, but not for an undo', async () => {
+    const page = await mount('/t/10');
+    await load(page);
+    await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
+    await press(document.body, 'Keep all changes');
+    await act(async () => useDraftStore.setState({ drafts: {} }));
+    expect(useAiNotes.getState().byHash[10]).toBeDefined();
+    await act(async () => setData({ 10: tooltip(10, 'Saved elsewhere.') }));
+    expect(useAiNotes.getState().byHash[10]).toBeUndefined();
     await page.unmount();
   });
 

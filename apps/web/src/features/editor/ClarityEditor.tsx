@@ -1235,13 +1235,14 @@ export function ClarityEditor({
     fit();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
     observer?.observe(cover);
-    // A key brings the focus back to the text (Shift+Tab), to the caret or to a change's buttons:
-    // either may be under the view. A press lands on what is seen.
+    // Tab brings the focus back to the text, to the caret or to a change's buttons: either may be
+    // under the view. A press lands on what is seen, and closing the view moves nothing.
     const text = editor.contentDOM;
-    let pressed = false;
-    const onPress = (event: Event) => (pressed = event.type === 'pointerdown');
+    let tabbed = false;
+    const onPress = (event: Event) =>
+      (tabbed = event instanceof KeyboardEvent && event.key === 'Tab');
     const onFocus = ({ target }: FocusEvent) => {
-      if (pressed) return;
+      if (!tabbed) return;
       if (target === text) uncoverCaret();
       else if (target instanceof HTMLElement)
         uncover(editor.posAtDOM(target), target.getBoundingClientRect().bottom);

@@ -80,8 +80,6 @@ function Harness({
     <MemoryRouter initialEntries={[`/t/${HASH}`]}>
       <AiDraft
         hash={HASH}
-        draftKey={String(HASH)}
-        hasDraft={value !== initial}
         globals={globals}
         associated={[]}
         compendiumLink={link}
