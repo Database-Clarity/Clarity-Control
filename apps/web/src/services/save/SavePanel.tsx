@@ -86,6 +86,7 @@ const destinationChunk = () =>
   import.meta.env.VITE_SCHEDULED_ENABLED === '1'
     ? import('../../features/review/batches/Destination')
     : Promise.reject(new Error('Scheduled changes are off'));
+const noHashes: number[] = [];
 const DestinationRow =
   import.meta.env.VITE_SCHEDULED_ENABLED === '1'
     ? lazy(() => destinationChunk().then((module) => ({ default: module.DestinationRow })))
@@ -447,6 +448,8 @@ function SaveSession({
   };
   // A scheduled-batch refusal the Destination row can foresee.
   const [destinationBlocked, setDestinationBlocked] = useState<string | null>(null);
+  // The tooltips under review that the chosen batch already has.
+  const [heldByBatch, setHeldByBatch] = useState(noHashes);
   // Apart from the above, which the row clears as it goes.
   const [destinationFailed, setDestinationFailed] = useState(false);
   // Maintainers and editors only (root 2026-11-14: translators get no Destination row until the
@@ -478,10 +481,10 @@ function SaveSession({
     changedSource.length > 0 && acknowledged !== sourceKey(changedSource);
   // Clearing a published tooltip's English: editors and maintainers, direct saves only.
   const clearing = batchSaver && !batchTarget;
-  const toBatch = !!batchTarget;
+  const inBatch = batchTarget ? heldByBatch : noHashes;
   const validationKey = useMemo(
-    () => `${JSON.stringify(changes)}\n${JSON.stringify(fallback)}\n${clearing}\n${toBatch}`,
-    [changes, fallback, clearing, toBatch],
+    () => `${JSON.stringify(changes)}\n${JSON.stringify(fallback)}\n${clearing}\n${inBatch.join()}`,
+    [changes, fallback, clearing, inBatch],
   );
   const [validated, setValidated] = useState<{
     data: typeof data;
@@ -506,7 +509,7 @@ function SaveSession({
   useEffect(() => {
     let current = true;
     if (data && !pending) {
-      void requestSaveValidation(changes, data, fallback, clearing, toBatch).then(
+      void requestSaveValidation(changes, data, fallback, clearing, inBatch).then(
         (issues) => {
           if (current) setValidated({ data, key: validationKey, issues, error: null });
         },
@@ -519,7 +522,7 @@ function SaveSession({
     return () => {
       current = false;
     };
-  }, [changes, clearing, data, fallback, pending, toBatch, validationKey]);
+  }, [changes, clearing, data, fallback, pending, inBatch, validationKey]);
   const denied = hasRecoveryOnlyDraft(changes, review.submitted, data)
     ? recoveryOnlySaveMessage
     : permissionError(changes, user);
@@ -625,7 +628,7 @@ function SaveSession({
       const prepared = await prepareChanges(changes, user, data, source, {
         noTranslationImpact,
         clearing,
-        ...(toBatch && { toBatch }),
+        ...(inBatch.length ? { inBatch } : {}),
       });
       if (useDataStore.getState().data !== data || useSaveState.getState().review !== review)
         throw new Error('The save snapshot changed. Review the current validation before saving.');
@@ -675,7 +678,10 @@ function SaveSession({
           commitMessage,
           review.submitted,
           sameSession,
-          (staged) => prepareChanges(staged, user, data, source, { toBatch }),
+          (staged) =>
+            prepareChanges(staged, user, data, source, {
+              inBatch: staged.map(({ hash }) => hash),
+            }),
           (members) => {
             for (const { hash } of members) if (reviewHashes.has(hash)) batchConfirmed.add(hash);
             // A queued batch confirms here when its save actually lands; only those rows post.
@@ -910,6 +916,7 @@ function SaveSession({
                       disabled={pending}
                       onChange={chooseDestination}
                       onBlocked={setDestinationBlocked}
+                      onHeld={setHeldByBatch}
                     />
                   </div>
                 </Suspense>

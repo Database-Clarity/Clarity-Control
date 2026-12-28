@@ -259,21 +259,27 @@ describe('Review save destination (scheduled changes)', () => {
     );
   });
 
-  it('checks and prepares a batch save by the rules of a batch', async () => {
+  it.each([
+    [123, [123]],
+    [200, []],
+  ])('checks a save to a batch that has tooltip %i with these held: %j', async (hash, held) => {
+    const base = hash === 123 ? tooltip : extra(hash);
+    const { batch } = await call('/batches', { name: 'December patch' });
+    await call(`/batches/${batch.id}/save`, {
+      revision: batch.revision,
+      changes: [{ hash, base, next: { ...base, associated: [{ hash: 5, kind: 'related' as const }] } }],
+    });
     const view = await setup('editor');
-    await view.settle(() => Boolean(view.button('New batch…')));
-    expect(mocks.validate.mock.lastCall?.[4]).toBe(false);
-    await view.click('New batch…');
-    await view.settle(() => mocks.validate.mock.lastCall?.[4] === true);
-    expect(mocks.validate.mock.lastCall?.[4]).toBe(true);
-    await type(
-      host.querySelector<HTMLInputElement>('input[aria-label="New batch name"]')!,
-      'January',
-    );
+    await view.settle(() => Boolean(view.button('Batch') && !view.button('Batch')!.disabled));
+    expect(mocks.validate.mock.lastCall?.[4]).toEqual([]);
+    await view.click('Batch');
+    await view.settle(() => String(mocks.validate.mock.lastCall?.[4]) === String(held));
+    expect(mocks.validate.mock.lastCall?.[4]).toEqual(held);
     await view.click('Save to batch');
     await view.settle(() => view.useSaveState.getState().review === null);
     expect(mocks.prepare).toHaveBeenCalled();
-    for (const call of mocks.prepare.mock.calls) expect(call[4]).toMatchObject({ toBatch: true });
+    for (const prepared of mocks.prepare.mock.calls)
+      expect((prepared[4] as { inBatch?: number[] }).inBatch ?? []).toEqual(held);
   });
 
   it('names the zoned not-before time of a scheduled batch, and keeps a draft edited during the save', async () => {

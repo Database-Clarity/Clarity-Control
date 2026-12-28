@@ -296,16 +296,16 @@ describe('beside the save and Upcoming', () => {
     ]);
   });
 
-  it('leaves a conflict to the server, and only warns about a save to a batch', () => {
+  it('leaves a conflict to the server, and only warns where the batch has the tooltip', () => {
     const had = doc(10, `A\n${line('Info')}`, `B\n${line('Info')}`);
     expect(errors(had, german(newer(had, 'A'), 'B anders'), german(had, 'B neu'))).toEqual([]);
     const change = [{ hash: 10, base: had, next: german(had, 'B neu') }];
-    const found = (toBatch: boolean) =>
-      validateChanges(change, data([had]), {}, false, toBatch).filter(({ message }) =>
+    const found = (inBatch: number[]) =>
+      validateChanges(change, data([had]), {}, false, inBatch).filter(({ message }) =>
         message.includes('exported line'),
       );
-    expect(found(false)).toMatchObject([{ severity: 'error' }]);
-    expect(found(true)).toMatchObject([
+    expect(found([])).toMatchObject([{ severity: 'error' }]);
+    expect(found([10])).toMatchObject([
       {
         severity: 'warning',
         lang: 'de',

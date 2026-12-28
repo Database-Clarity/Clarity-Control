@@ -138,8 +138,8 @@ export function validateChanges(
   fallback: LiveFallback = {},
   /** Whether this save may clear the English text of a published tooltip. */
   clearing = false,
-  /** Whether this save goes to a batch: it can have an English of its own, so its server decides. */
-  toBatch = false,
+  /** Tooltips that the batch of this save already has: their English there can be another one. */
+  inBatch: readonly number[] = [],
 ): SaveIssue[] {
   const globals = splitGlobals(changes, data, withoutMarkers);
   const markers = conflictMarkerIssues(changes.filter((change) => change.global));
@@ -201,8 +201,8 @@ export function validateChanges(
       ).map((issue) => ({
         hash: next.hash,
         lang: issue.lang,
-        severity: toBatch ? ('warning' as const) : ('error' as const),
-        message: `${languageLineMessage(issue)}${toBatch ? ` ${batchLineNote}` : ''}`,
+        severity: inBatch.includes(next.hash) ? ('warning' as const) : ('error' as const),
+        message: `${languageLineMessage(issue)}${inBatch.includes(next.hash) ? ` ${batchLineNote}` : ''}`,
         from: 0,
         to: 0,
       })),

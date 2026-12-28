@@ -25,6 +25,7 @@ export function DestinationRow({
   disabled,
   onChange,
   onBlocked,
+  onHeld,
 }: {
   value: Destination;
   /** The changes under review. */
@@ -33,6 +34,8 @@ export function DestinationRow({
   onChange(value: Destination): void;
   /** Why Save to batch is off (a refusal the Worker would give), or null. */
   onBlocked(reason: string | null): void;
+  /** Which of the changed tooltips the chosen batch has, or can have while the list is missing. */
+  onHeld(hashes: number[]): void;
 }) {
   const hashes = useMemo(() => changes.map(({ hash }) => hash), [changes]);
   useEffect(startBatches, []);
@@ -83,6 +86,14 @@ export function DestinationRow({
       return fields.length ? [`${label}: ${fieldList(fields)}`] : [];
     });
   }, [chosen, changes, data]);
+  const held = useMemo(
+    () =>
+      value.kind === 'batch'
+        ? hashes.filter((hash) => !chosen || chosen.hashes.includes(hash))
+        : [],
+    [value.kind, chosen, hashes],
+  );
+  useEffect(() => onHeld(held), [held, onHeld]);
   const blockedBy = refused.length ? 'scheduled' : null;
   useEffect(() => onBlocked(blockedBy), [blockedBy, onBlocked]);
   useEffect(() => () => onBlocked(null), [onBlocked]);
