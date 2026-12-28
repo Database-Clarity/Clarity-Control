@@ -133,8 +133,9 @@ written:
 
 So go back with the publisher first, then the engine, and publish the tooltips with tags again
 before you change a shared text. An older engine also writes the symbol of a tag as a part of its
-own in format v2 again, which changes what apps receive. After the first production publish, keep an
-engine with this attestation and go back with the publisher only.
+own in format v2 again, which changes what apps receive. After the first production publish, only go
+forward: keep an engine with this attestation, and fix the publisher with a newer version. The
+installer refuses a lower one.
 
 ## Enhanced origin variants
 
