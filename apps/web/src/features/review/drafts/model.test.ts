@@ -80,6 +80,12 @@ it('counts a line break that goes, but not a space', () => {
     'small',
   );
   expect(draftSize('Deals 5  damage.', 'Deals 6 damage.')).toBe('numbers');
+  // A tag never goes over a line's end.
+  expect(draftSize('Apply Scorch\nJolt for 5s', 'Apply <solar Scorch\nJolt /> for 6s')).toBe(
+    'small',
+  );
+  const link = (value: number) => `https://a.example/b\n${value} damage`;
+  expect(draftSize(link(5), link(6))).toBe('numbers');
 });
 it('reads a symbol before a long run of amounts in no time', () => {
   const row = `| <arc/>${'12.5%|'.repeat(3000)} |`;

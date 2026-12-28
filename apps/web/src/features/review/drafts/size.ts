@@ -67,7 +67,7 @@ const kept = (before: string, after: string) =>
 
 /** The words with every value replaced: texts that keep them all differ in numbers only. */
 const shape = (text: string) =>
-  tokens(text.replace(pair, '0').replaceAll('\n', '¶')).map((found) =>
+  (withElements(text.replace(pair, '0')).replaceAll('\n', ' ¶ ').match(token) ?? []).map((found) =>
     isNumber.test(found) ? '0' : found,
   );
 
