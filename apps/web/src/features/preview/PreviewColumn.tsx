@@ -62,6 +62,8 @@ export interface PreviewColumnProps {
   archiveIcon?: boolean;
   baseText: string;
   baseGlobals: MarkupGlobals;
+  /** For the associated tooltips, where they differ from the shown text's own (the showcase). */
+  associatedGlobals?: MarkupGlobals;
   enhanced: EnhancedView[];
   /** The view in effect (`effectiveMode`); items without an enhanced version are always Base. */
   mode: PreviewMode;
@@ -152,6 +154,7 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
   archiveIcon,
   baseText,
   baseGlobals,
+  associatedGlobals,
   enhanced,
   mode,
   onMode,
@@ -253,6 +256,7 @@ const PreviewColumnBody = memo(function PreviewColumnBody({
         icon={icon}
         categoryLabel={[categoryLabel, hash].filter(Boolean).join(' · ')}
         globals={shown ? shown.globals : baseGlobals}
+        associatedGlobals={associatedGlobals}
         archiveIcon={archiveIcon}
         tooltipHash={shown ? shown.hash : hash}
         bar={bar}

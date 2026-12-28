@@ -72,6 +72,36 @@ afterEach(async () => {
 });
 
 
+it('opens an associated tooltip with the shared text that the showcase itself does not read', async () => {
+  const linked = {
+    ...data,
+    bundle: {
+      ...data.bundle,
+      tooltips: {
+        [hash]: { ...current, associated: [{ hash: 8, kind: 'related' as const }] },
+        8: { ...tooltip('import main from 9'), hash: 8 },
+      },
+    },
+    items: { ...data.items, 8: { name: 'Cornered', categoryId: 'traits' } },
+  } as unknown as EditorData;
+  await act(async () => useDataStore.setState({ data: linked }));
+  await mount(
+    <TooltipPreview
+      text={showcaseText}
+      lang="en"
+      name="Feature showcase"
+      globals={baseGlobals}
+      associatedGlobals={{ ...baseGlobals, imports: { 9: 'Shared text.' } }}
+      tooltipHash={hash}
+    />,
+  );
+  const list = host.querySelector('[aria-label="Associated tooltip previews"]')!;
+  await act(async () => list.querySelector('button')!.click());
+  expect(list.querySelector('[data-associated="8"]')!.textContent).toContain('Shared text.');
+  expect(list.textContent).not.toContain('markup issue');
+});
+
+
 const mount = (element: ReactNode) =>
   act(async () => root.render(<MemoryRouter>{element}</MemoryRouter>));
 

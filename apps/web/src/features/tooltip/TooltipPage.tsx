@@ -805,6 +805,10 @@ function TooltipWorkspace({
       archiveIcon={readOnly}
       baseText={previewValue}
       baseGlobals={globalsFor(hash, futureGlobals)}
+      // The showcase reads no shared text, but the tooltips in its list do.
+      associatedGlobals={
+        isShowcase ? (futureGlobals ?? typedGlobals)('Weapon Trait', true) : undefined
+      }
       enhanced={previewViews}
       mode={shownMode}
       onMode={setPreviewMode}

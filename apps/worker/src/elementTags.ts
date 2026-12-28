@@ -121,7 +121,7 @@ export function refuseUnlowerable(
     if (tooltip.associated.length && pinVersion(pin?.value) < 3)
       throw new HttpError(
         409,
-        'The Feature showcase can have associated tooltips once the installed publisher is version 3 or later. Your draft is kept: save it again after that update.',
+        'The Feature showcase can have associated tooltips once the installed publisher is version 3 or later. Nothing was changed: try again after that update.',
       );
     refuseReservedMarkers(tooltip);
     refuseReservedNames(tooltip);
