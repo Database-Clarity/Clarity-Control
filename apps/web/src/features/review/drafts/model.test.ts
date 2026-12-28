@@ -38,8 +38,10 @@ it('puts added durations and Prismatic copies in groups of their own, before the
     ...realDrafts,
     durationDraft,
     prismaticCopy,
-    // It asks the owner.
+    // These ask the owner.
     { ...durationDraft, hash: 4102, mismatchNote: 'Added the duration. Owner: 10 or 12?' },
+    { ...durationDraft, hash: 4103, question: 'Is it 10 or 12 seconds?' },
+    { ...prismaticCopy, hash: 4104, question: 'Does it keep the Fragment?' },
     // It changes a word of the original.
     {
       ...prismaticCopy,
@@ -53,7 +55,11 @@ it('puts added durations and Prismatic copies in groups of their own, before the
   expect(groupOf(durationDraft.hash)).toBe('durations');
   expect(groupOf(prismaticCopy.hash)).toBe('copies');
   expect(groupOf(4101)).toBe('new');
-  expect(groupOf(4102)).toBe('call');
+  for (const hash of [4102, 4103, 4104]) expect(groupOf(hash)).toBe('call');
+  const asked = found.filter((row) =>
+    matchesDraft(row, { query: 'keep the fragment', group: '', category: '' }),
+  );
+  expect(asked.map(({ hash }) => hash)).toEqual([4104]);
 });
 it('keeps the order of the finder inside a group', () => {
   const numbers = rows().filter(({ group }) => group === 'numbers');

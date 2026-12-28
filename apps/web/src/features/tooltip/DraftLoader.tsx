@@ -449,6 +449,12 @@ function DraftSummary({
             Written <When value={draft.createdAt} nowrap />
           </span>
         </div>
+        {draft.question && (
+          <section aria-label="Open question">
+            <p className={styles.note}>Open question</p>
+            <p className={styles.why}>{draft.question}</p>
+          </section>
+        )}
         {update && (
           <section aria-label="Why the text changed">
             <p className={styles.note}>Why the text changed</p>

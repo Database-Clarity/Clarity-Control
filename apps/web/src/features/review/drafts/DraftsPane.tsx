@@ -400,7 +400,7 @@ export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: 
 
 function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own: boolean }) {
   const { draft, hash } = row;
-  const original = row.group === 'copies' ? originalName(draft, data) : undefined;
+  const original = originalName(draft, data);
   const manifest = manifestSourced(draft);
   const compendium = useCompendiumStore((state) => state.data);
   const perks = useSandboxPerkText();
@@ -416,11 +416,12 @@ function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own:
   const { before, after } = useMemo(() => withDraft(draft, data), [draft, data]);
   return (
     <section aria-label="Selected draft" className={review.detail}>
+      {draft.question && <p className={review.sentence}>{draft.question}</p>}
       <p className={review.sentence}>
         {isDraftUpdate(draft)
           ? draft.mismatchNote
           : original
-            ? `First text for a Prismatic copy: the text of ${original}, without the parts that do not exist on Prismatic.`
+            ? `First text for a Prismatic copy, compared with the text of ${original}.`
             : 'First text for a tooltip that is still empty.'}
       </p>
       <p className={`${review.note} ${styles.written}`}>

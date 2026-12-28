@@ -2,7 +2,7 @@ import { Fragment, memo } from 'react';
 import type { EditorData } from '../../../stores/data';
 import { diffGlobals } from '../../history/DiffView';
 import { changedBits, changedTags, type ChangedBit } from './changedBits';
-import { textBefore, type EditorDraft } from './model';
+import { isDraftUpdate, textBefore, type EditorDraft } from './model';
 import styles from './Drafts.module.scss';
 
 const noDrafts = {};
@@ -26,7 +26,9 @@ export const Changed = memo(function Changed({
   data: EditorData;
 }) {
   const bits = bitsOf(draft, data);
-  const { added, removed } = changedTags(textBefore(draft), draft.english);
+  const { added, removed: gone } = changedTags(textBefore(draft), draft.english);
+  // A Prismatic copy keeps the tag of every word that stays: the others went with their words.
+  const removed = isDraftUpdate(draft) ? gone : [];
   const tags = added.length + removed.length > 0;
   if (!bits.length && !tags)
     return (

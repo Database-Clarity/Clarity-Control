@@ -43,6 +43,8 @@ export interface StoredDraft {
   createdAt: string;
   /** What was mismatched and why the text changed. */
   mismatchNote: string;
+  /** What its writer asks the owner to decide. */
+  question?: string;
 }
 
 export interface ProposalStarted {

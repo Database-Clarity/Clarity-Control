@@ -54,25 +54,24 @@ const groups = new WeakMap<EditorDraft, DraftGroupId>();
 function groupOf(draft: EditorDraft): DraftGroupId {
   let group = groups.get(draft);
   if (!group) {
-    const { copyOf } = draft;
-    group = !isDraftUpdate(draft)
-      ? copyOf && onlyLeavesOut(copyOf.text, draft.english)
-        ? 'copies'
-        : 'new'
-      : // The writer asks the owner to decide something.
-        /\bowner:/i.test(draft.mismatchNote)
-        ? 'call'
-        : draftSize(draft.basedOn, draft.english);
+    const { copyOf, question, mismatchNote = '' } = draft;
+    // The writer asks the owner to decide something; older drafts ask in their note.
+    if (question || /\bowner:/i.test(mismatchNote)) group = 'call';
+    else if (isDraftUpdate(draft)) group = draftSize(draft.basedOn, draft.english);
+    else group = copyOf && onlyLeavesOut(copyOf.text, draft.english) ? 'copies' : 'new';
     groups.set(draft, group);
   }
   return group;
 }
+/** The normal version a Prismatic copy is compared with. One that adds words is a new text. */
+const originalOf = (draft: EditorDraft) =>
+  !isDraftUpdate(draft) && groupOf(draft) !== 'new' ? draft.copyOf : undefined;
 /** The text a draft changes: the saved one, or the original's for a Prismatic copy. */
-export const textBefore = (draft: EditorDraft) =>
-  draft.basedOn ?? (groupOf(draft) === 'copies' ? draft.copyOf!.text : '');
-/** The normal version that a Prismatic copy shortens. */
-export function originalName({ copyOf }: EditorDraft, data: EditorData): string {
-  const item = copyOf && itemFor(copyOf.hash, data);
+export const textBefore = (draft: EditorDraft) => draft.basedOn ?? originalOf(draft)?.text ?? '';
+export function originalName(draft: EditorDraft, data: EditorData): string | undefined {
+  const original = originalOf(draft);
+  if (!original) return undefined;
+  const item = itemFor(original.hash, data);
   return item ? editorName(item) : 'the normal version';
 }
 /** Compares every draft's texts ahead, in slices: the rows are then ready at once. */
@@ -133,8 +132,10 @@ export function matchesDraft(row: DraftRow, { query, group, category }: DraftFil
   if ((group && row.group !== group) || (category && row.category.id !== category)) return false;
   const words = query.trim().toLowerCase();
   if (!words) return true;
-  const note = isDraftUpdate(row.draft) ? row.draft.mismatchNote : '';
-  return `${row.name} ${row.category.label} ${row.hash} ${note}`.toLowerCase().includes(words);
+  const { question = '', mismatchNote = '' } = row.draft;
+  return `${row.name} ${row.category.label} ${row.hash} ${question} ${mismatchNote}`
+    .toLowerCase()
+    .includes(words);
 }
 
 /** The associations accepting a draft adds, as loading it in the editor does. */

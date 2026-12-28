@@ -326,7 +326,7 @@ it('shows what a Prismatic copy leaves out and of what, and accepts it with the 
   );
   expect(row.querySelector('ins')).toBeNull();
   const detail = host.querySelector('[aria-label="Selected draft"]')!;
-  expect(detail.textContent).toContain(`the text of ${original}, without the parts`);
+  expect(detail.textContent).toContain(`compared with the text of ${original}.`);
   expect(detail.textContent).toContain(`${original} → Draft`);
   await click(/^Accept all 1$/);
   await click(/^Accept 1$/);
@@ -335,4 +335,24 @@ it('shows what a Prismatic copy leaves out and of what, and accepts it with the 
   expect([...group.options].map(({ text }) => text)).toEqual(
     expect.arrayContaining(['Durations only (1)', 'Prismatic copies (1)']),
   );
+});
+it('shows the question of a first draft and its difference from the original, also an added fact', async () => {
+  const asks = {
+    ...prismaticCopy,
+    english: `${prismaticCopy.english} Also cures you.`,
+    question: 'Does it cure you on Prismatic?',
+  };
+  const list = [...realDrafts, asks];
+  data = dataFor(list);
+  useDataStore.setState({ data });
+  await serve(list);
+  await open(`/review?view=drafts&draftSize=call&draft=${asks.hash}`);
+  await settled();
+  const detail = host.querySelector('[aria-label="Selected draft"]')!;
+  expect(detail.querySelector('p')!.textContent).toBe(asks.question);
+  expect(detail.textContent).toContain(`${data.items[asks.copyOf!.hash]!.name} → Draft`);
+  expect(detail.textContent).toContain('(7.5 with Ember of Solace)');
+  expect(detail.textContent).toContain('Also cures you.');
+  expect(host.textContent).not.toContain('Accept all');
+  expect(host.textContent).toContain('3 need your call');
 });

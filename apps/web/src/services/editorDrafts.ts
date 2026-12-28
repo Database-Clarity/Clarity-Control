@@ -67,6 +67,8 @@ const editorDraftFields = z.object({
   styleGuideSha: blobShaSchema.optional(),
   /** A Prismatic copy with a text of its own: the normal version, and its text the draft shortens. */
   copyOf: z.object({ hash: hashSchema, text: z.string().min(1).max(20000) }).optional(),
+  /** What the writer asks the owner to decide, in one plain sentence. On any draft. */
+  question: z.string().trim().min(1).max(1000).optional(),
 });
 export type EditorDraft = z.infer<typeof editorDraftFields>;
 /** A draft for a tooltip that has text: it loads as changes to keep or reject. */

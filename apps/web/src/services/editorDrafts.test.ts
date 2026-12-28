@@ -66,11 +66,11 @@ it('reads the single file where the copy is missing, damaged, older, or for anot
     [update, other, third!, fourth!, first].map(({ hash }) => `drafts/${hash}.json`).sort(),
   );
 });
-it('keeps the original of a Prismatic copy, and drops a field it does not know', async () => {
-  const copy = { ...first, copyOf: prismaticCopy.copyOf };
+it('keeps the original and the question of a first draft, and drops a field it does not know', async () => {
+  const copy = { ...first, copyOf: prismaticCopy.copyOf, question: 'Is it 10 or 12?' };
   await branch([...realDrafts.slice(0, -1), { ...copy, later: 1 } as EditorDraft]);
   const { drafts, unread } = await allEditorDrafts();
-  // A tab from before the field drops it like this one: the draft is a first draft all the same.
+  // A tab from before these two fields drops them like this one, and reads the rest.
   expect(drafts.get(first.hash)).toEqual(copy);
   expect(unread).toEqual([]);
 });

@@ -780,6 +780,19 @@ describe('a draft for a tooltip that has text', () => {
     await page.unmount();
   });
 
+  it('shows the question of its writer before and after loading', async () => {
+    const question = 'Is it 6 or 8 seconds?';
+    serve(update({ question }));
+    const page = await mount('/t/10');
+    await page.settle();
+    const dialog = await page.open();
+    expect(dialog.textContent).toContain(`Open question${question}`);
+    await press(dialog, 'Load draft');
+    await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(question);
+    await page.unmount();
+  });
+
   it('shows base and enhanced when only the enhanced values change', async () => {
     const offer = async (basedOn: string, english: string) => {
       const data = useDataStore.getState().data!;

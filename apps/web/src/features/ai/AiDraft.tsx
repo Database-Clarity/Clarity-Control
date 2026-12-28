@@ -15,14 +15,7 @@ import pageStyles from '../tooltip/TooltipPage.module.scss';
 import { buildPack } from './contextPack';
 import { entryInputs, stableInputs } from './gather';
 import { AiIcon } from './aiIcons';
-import {
-  applyProposal,
-  hunksOf,
-  jumpToHunk,
-  keepHunks,
-  loadedText,
-  undoHunks,
-} from './hunks';
+import { applyProposal, hunksOf, jumpToHunk, keepHunks, loadedText, undoHunks } from './hunks';
 import {
   aiNoteLimit,
   decideFirstMessage,
@@ -33,11 +26,7 @@ import {
   useStoredDraft,
 } from './hunkStore';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
-import {
-  anthropicEffortOf,
-  anthropicEfforts,
-  effortLabels,
-} from '../../services/ai/keys';
+import { anthropicEffortOf, anthropicEfforts, effortLabels } from '../../services/ai/keys';
 import {
   failureMessage,
   needsSettings,
@@ -227,6 +216,12 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
                   <AiIcon name="undo" />
                 </button>
               </div>
+              {stored?.question && (
+                <section aria-label="Open question">
+                  <p className={styles.note}>Open question</p>
+                  <p className={styles.notes}>{stored.question}</p>
+                </section>
+              )}
               {stored && (
                 <section aria-label="Why the text changed">
                   <p className={styles.note}>Why the text changed</p>
