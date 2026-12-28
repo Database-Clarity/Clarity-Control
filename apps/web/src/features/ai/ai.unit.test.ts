@@ -226,7 +226,7 @@ describe('matchReasons', () => {
   });
 
   it('joins several reasons for one change, each once', () => {
-    expect(whys(['Lasts', 'A'], ['12', 'B'], ['seconds.', 'A']).whys[0]).toBe('A; B');
+    expect(whys(['Lasts', 'A.'], ['12', 'B.'], ['seconds.', 'A.']).whys[0]).toBe('A; B.');
   });
 
   it('keeps apart what fits no change', () => {

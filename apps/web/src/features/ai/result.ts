@@ -94,5 +94,10 @@ export function matchReasons(
     if (index < 0) other.push(reason);
     else found[index]!.add(reason.why);
   }
-  return { whys: found.map((whys) => [...whys].join('; ')), other };
+  // Joined sentences lose the full stop before a semicolon.
+  const join = (whys: Set<string>) =>
+    [...whys]
+      .map((why, index) => (index < whys.size - 1 ? why.replace(/\.$/, '') : why))
+      .join('; ');
+  return { whys: found.map(join), other };
 }

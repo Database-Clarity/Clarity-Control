@@ -704,10 +704,7 @@ function NotesView({ notes: { comment, doubts, otherReasons } }: { notes: ModelN
         </>
       )}
       {list('Doubts about the source', doubts)}
-      {list(
-        'Other reasons',
-        otherReasons.map(({ why }) => why),
-      )}
+      {list('Other reasons', [...new Set(otherReasons.map(({ why }) => why))])}
     </section>
   );
 }

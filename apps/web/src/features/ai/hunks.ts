@@ -684,7 +684,7 @@ const theme = EditorView.baseTheme({
   '.cm-ai-actions-label, .cm-ai-reason': {
     paddingTop: 'calc((var(--ai-row) - 1.35em) / 2)',
     marginBottom: '0.125rem',
-    fontFamily: 'system-ui, sans-serif',
+    fontFamily: 'Arial, Helvetica, sans-serif',
     lineHeight: '1.35',
   },
   // The note control's React root takes no box of its own: its button is one of the row's.
@@ -697,7 +697,7 @@ const theme = EditorView.baseTheme({
     fontSize: '0.6875rem',
     color: 'var(--text2)',
   },
-  // Why the change was made: ordinary text, at most two lines.
+  // Why the change was made: ordinary text, at most two lines where a mouse can show the rest.
   '.cm-ai-reason': {
     flex: '1',
     minWidth: '0',
@@ -732,8 +732,9 @@ const theme = EditorView.baseTheme({
   '@media (pointer: coarse), (max-width: 700px)': {
     '.cm-ai-actions': { '--ai-row': 'var(--tap)' },
     '.cm-ai-actions button': { width: 'var(--tap)', height: 'var(--tap)' },
+    '.cm-ai-reason': { display: 'block', overflow: 'visible' },
   },
-  // A phone gives the reason the full width below the caption and the buttons, and never cuts it.
+  // A phone gives the reason the full width below the caption and the buttons.
   '@media (max-width: 700px)': {
     '.cm-ai-actions': { flexWrap: 'wrap' },
     '.cm-ai-reason': {
@@ -742,8 +743,6 @@ const theme = EditorView.baseTheme({
       boxSizing: 'border-box',
       marginInline: '0',
       padding: '0 2px 0.25rem 0',
-      display: 'block',
-      overflow: 'visible',
     },
   },
 });
