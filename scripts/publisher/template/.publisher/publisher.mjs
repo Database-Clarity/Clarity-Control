@@ -29464,9 +29464,9 @@ function lineReaders(view, lines2, langs) {
   return result;
 }
 var wordsOf = (text) => text.match(/[A-Za-z0-9]+/g) ?? [];
-var joinsWords = /[^\n]\/\*|[\uE000\uE001]|[A-Za-z0-9_]#|#\{[A-Za-z0-9]+\}[A-Za-z0-9_#]|^import [^\n]*[#{]/m;
+var joinsWords = /[^\n](?:\/\*|import )|[\uE000\uE001]|[A-Za-z0-9_]#|#\{[A-Za-z0-9]+\}[A-Za-z0-9_#]|^import [^\n]*[#{]/m;
 var plainTag = /<(?:title|link|pve|pvp) [^[\]<>\n]*\[[^[\]<>#{},\n]+\] \/>/g;
-var mayBeTitle = /<(?:title|\w*(?:[<{}]|\/?#|\/? *$))/m;
+var mayBeTitle = /<(?:title|\w*(?:[<{}]|\/?#|\/?\s*(?:$|\/\/)))/m;
 var mayBuildTitle = (text) => (text.includes("var ") ? [text] : text.split("\n")).some(
   (part) => mayBeTitle.test(part) && part.replace(plainTag, "").includes("[")
 );
