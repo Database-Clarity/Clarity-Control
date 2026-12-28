@@ -81,6 +81,7 @@ export function Popover({
   bodyClassName,
   contain = false,
   gap = 4,
+  busy = false,
   align,
   clearTop,
   open: controlledOpen,
@@ -115,6 +116,8 @@ export function Popover({
   contain?: boolean;
   /** Space between the trigger and the surface (0: flush on a bar). */
   gap?: number;
+  /** Work that cannot be stopped is running: it stays open, with the focus where it is. */
+  busy?: boolean;
   /** Which edge of the trigger it lines up with; `end` (the right edges) unless named. */
   align?: 'start' | 'end';
   /**
@@ -144,8 +147,8 @@ export function Popover({
 }) {
   const [internalOpen, setOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
-  const external = useRef({ controlledOpen, onOpenChange, onClose, anchorElement });
-  external.current = { controlledOpen, onOpenChange, onClose, anchorElement };
+  const external = useRef({ controlledOpen, onOpenChange, onClose, anchorElement, busy });
+  external.current = { controlledOpen, onOpenChange, onClose, anchorElement, busy };
   const button = useRef<HTMLButtonElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -202,6 +205,7 @@ export function Popover({
   );
   useWorkspaceShortcutOwner(surface, open && contain);
   const close = useCallback((restoreFocus: boolean) => {
+    if (external.current.busy) return;
     clearTimeout(hoverClose.current);
     returnFocus.current = false;
     pointer.current = undefined;
@@ -430,6 +434,7 @@ export function Popover({
           }
           onBlur={openOnHover ? leave : undefined}
           onClick={() => {
+            if (busy) return;
             clearTimeout(hoverClose.current);
             returnFocus.current = true;
             if (controlledOpen === undefined) setOpen((value) => openOnHover || !value);

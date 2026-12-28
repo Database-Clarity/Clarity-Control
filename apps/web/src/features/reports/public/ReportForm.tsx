@@ -59,6 +59,7 @@ import {
   type ReportDraft,
 } from './draft';
 import { ItemIdentity } from './ItemIdentity';
+import { ReportIdentityButton } from './ReportIdentityMenu';
 import { Dialog } from '../../../ui/Dialog';
 import { mountHumanCheck, type HumanCheck } from './turnstile';
 import { maxScreenshots, prepareScreenshot, ScreenshotError, type Screenshot } from './screenshots';
@@ -211,8 +212,10 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const check = useRef<HumanCheck | null>(null);
   const checkBox = useRef<HTMLDivElement>(null);
   const files = useRef<HTMLInputElement>(null);
-  const [optionalOpen, setOptionalOpen] = useState(
-    () => typeof matchMedia === 'function' && matchMedia('(min-width: 701px)').matches,
+  const [sourceOpen, setSourceOpen] = useState(
+    () =>
+      Boolean(draft.source) ||
+      (typeof matchMedia === 'function' && matchMedia('(min-width: 701px)').matches),
   );
   const formId = useId();
   const loaded = load.kind === 'ready' ? load.render : undefined;
@@ -744,22 +747,24 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const focusError = (found: Record<string, string>) => {
     const order = [
       ...draft.notes.map((note) => `note-${note.id}`),
+      'overall',
       ...screenshots.flatMap((shot) => [`shot-${shot.id}-name`, `shot-${shot.id}-note`]),
       'screenshots',
       ...draft.links.map((_, index) => `link-${index}`),
-      'overall',
       'source',
       'form',
     ];
     const first = order.find((key) => found[key]);
-    if (first === 'overall' || first === 'source') setOptionalOpen(true);
+    if (first === 'source') setSourceOpen(true);
     requestAnimationFrame(() => {
       const target = first?.startsWith('note-')
         ? document.getElementById(`field-${first.slice(5)}`)
         : first
           ? document.getElementById(`${formId}-${first}`)
           : null;
-      target?.focus();
+      // The phone's send bar lies over the page: scroll-margin keeps the field and its error clear.
+      target?.scrollIntoView?.({ block: 'nearest' });
+      target?.focus({ preventScroll: true });
     });
   };
 
@@ -1075,11 +1080,15 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const sendRef = useRef(send);
   sendRef.current = send;
 
-  const hint = useMemo(
-    () =>
+  const [hint, pairHint] = useMemo(
+    () => [
       coarse()
-        ? 'Tap the line that is wrong, then tap a word to narrow it. Dashed text marks feedback still open. Up to 5 notes.'
-        : 'Select the text that is wrong: drag, click a line, or Tab to a line and press Enter (Shift+←/→ narrows). Dashed text marks feedback still open. Up to 5 notes.',
+        ? 'Tap a line, then a word to narrow it. Up to 5 notes.'
+        : 'Click a line, or drag over the exact words. Up to 5 notes. With a keyboard, Tab to a line and press Enter; Shift+←/→ narrows it.',
+      coarse()
+        ? 'Tap the words, or select them exactly. Up to 5 notes.'
+        : 'Click the words, or drag over them exactly. Up to 5 notes. With a keyboard, Tab to the text and press Enter.',
+    ],
     [],
   );
 
@@ -1136,35 +1145,10 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         {/* Frozen while the check, the send, and the uploads run: what is sent is what is shown. */}
         <fieldset className={styles.frozen} disabled={busy}>
           <section className={styles.left} aria-label="Tooltip">
-            <div className={styles.itemRow}>
-              <ItemIdentity item={r.item} category={category} hash={viewed} />
-              <span className={styles.itemControls}>
-                <label className={styles.langField}>
-                  <span className={styles.visuallyHidden}>Language</span>
-                  <select
-                    className={styles.select}
-                    value={hasPublishedLanguage(r) ? r.seenLang : ''}
-                    onChange={(event) => changeLang(event.target.value)}
-                  >
-                    {!hasPublishedLanguage(r) && (
-                      <option value="" hidden>
-                        Choose a language
-                      </option>
-                    )}
-                    {languages
-                      .filter(
-                        (lang) =>
-                          r.item.langs.includes(lang) && (!r.fallback || lang !== r.seenLang),
-                      )
-                      .map((lang) => (
-                        <option key={lang} value={lang}>
-                          {languageLabel(lang)}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-              </span>
-            </div>
+            <p className={styles.hint}>
+              <strong>Mark what is wrong.</strong> {other ? pairHint : hint}
+              {existing.length > 0 && ' Dashed text already has open feedback.'}
+            </p>
             {refreshed && <InlineAlert>{notice}</InlineAlert>}
             {!hasPublishedLanguage(r) && (
               <p className={styles.fallback}>
@@ -1174,35 +1158,61 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                   : 'Choose a language with published text to send a report.'}
               </p>
             )}
-            <p className={styles.hint}>
-              {other
-                ? 'Select or tap the text to mark it. With a keyboard, Tab to the text and press Enter. A mark on a changed section highlights both versions. Up to 5 notes.'
-                : hint}
-            </p>
-            {pair ? (
-              <ReportCompare
-                base={r.item.variant === 'base' ? r : other}
-                enhanced={r.item.variant === 'base' ? other : r}
-                primary={r.viewed}
-                reserved
-                catalog={load.kind === 'ready' ? load.catalog : undefined}
-                counterpartStatus={counterpartLoad?.for === r ? 'unavailable' : 'loading'}
-                notes={draft.notes}
-                existing={existing}
-                onTap={(source, line, at) => onTap(line, at, source)}
-                onSelect={(source, range, extend) => onSelect(range, extend, source)}
-                onLineKey={(source, line, key) => onLineKey(line, key, source)}
-              />
-            ) : (
-              <AnnotatedTooltip
-                render={r}
-                notes={draft.notes.filter((note) => noteRender(note, r) === r)}
-                existing={existing.filter((anchor) => anchor.variant === r.item.variant)}
-                onTap={onTap}
-                onSelect={onSelect}
-                onLineKey={onLineKey}
-              />
-            )}
+            <div className={styles.card}>
+              <div className={styles.cardHead}>
+                <ItemIdentity item={r.item} category={category} hash={viewed} />
+                <span className={styles.itemControls}>
+                  <label className={styles.langField}>
+                    <span className={styles.visuallyHidden}>Language</span>
+                    <select
+                      className={styles.select}
+                      value={hasPublishedLanguage(r) ? r.seenLang : ''}
+                      onChange={(event) => changeLang(event.target.value)}
+                    >
+                      {!hasPublishedLanguage(r) && (
+                        <option value="" hidden>
+                          Choose a language
+                        </option>
+                      )}
+                      {languages
+                        .filter(
+                          (lang) =>
+                            r.item.langs.includes(lang) && (!r.fallback || lang !== r.seenLang),
+                        )
+                        .map((lang) => (
+                          <option key={lang} value={lang}>
+                            {languageLabel(lang)}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </span>
+              </div>
+              {pair ? (
+                <ReportCompare
+                  base={r.item.variant === 'base' ? r : other}
+                  enhanced={r.item.variant === 'base' ? other : r}
+                  primary={r.viewed}
+                  reserved
+                  catalog={load.kind === 'ready' ? load.catalog : undefined}
+                  counterpartStatus={counterpartLoad?.for === r ? 'unavailable' : 'loading'}
+                  notes={draft.notes}
+                  existing={existing}
+                  onTap={(source, line, at) => onTap(line, at, source)}
+                  onSelect={(source, range, extend) => onSelect(range, extend, source)}
+                  onLineKey={(source, line, key) => onLineKey(line, key, source)}
+                />
+              ) : (
+                <AnnotatedTooltip
+                  render={r}
+                  notes={draft.notes.filter((note) => noteRender(note, r) === r)}
+                  existing={existing.filter((anchor) => anchor.variant === r.item.variant)}
+                  onTap={onTap}
+                  onSelect={onSelect}
+                  onLineKey={onLineKey}
+                />
+              )}
+            </div>
             {r.lang !== 'en' && (
               <section className={styles.original} aria-label="Original English">
                 <h2 className={styles.heading}>Original English</h2>
@@ -1234,7 +1244,12 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
           </section>
 
           <section className={styles.right} aria-label="Notes">
-            {draft.notes.length > 0 && <h2 className={styles.heading}>Notes</h2>}
+            <h2 className={styles.heading}>Notes</h2>
+            {!draft.notes.length && (
+              <p className={styles.muted}>
+                Words you mark get a note here. You can also write one about the whole tooltip.
+              </p>
+            )}
             <ol className={styles.notes}>
               {draft.notes.map((note, index) => (
                 <NoteRow
@@ -1263,7 +1278,30 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
               ))}
             </ol>
 
+            <div className={styles.fieldRow}>
+              <label htmlFor={`${formId}-overall`} className={styles.label}>
+                Overall note
+              </label>
+              <textarea
+                id={`${formId}-overall`}
+                className={styles.textarea}
+                rows={2}
+                maxLength={maxOverallLength}
+                value={draft.overall}
+                aria-invalid={Boolean(errors.overall) || undefined}
+                placeholder="What should change, where you saw it"
+                onChange={(event) => {
+                  clearError('overall');
+                  setDraft((current) => ({ ...current, overall: event.target.value }));
+                }}
+              />
+              {errors.overall && <p className={styles.error}>{errors.overall}</p>}
+            </div>
+
             <h2 className={styles.heading}>Evidence</h2>
+            {!user?.role && (
+              <p className={styles.burden}>{user ? burden : `${anonymousWeight} ${burden}`}</p>
+            )}
             <div className={styles.evidence}>
               {user ? (
                 <div className={styles.shots}>
@@ -1383,7 +1421,6 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                   {errors.screenshots}
                 </p>
               )}
-              <p className={styles.muted}>Use links that will still work in a few weeks.</p>
               {draft.links.map((link, index) => (
                 <div key={index} className={styles.fieldRow}>
                   <label htmlFor={`${formId}-link-${index}`} className={styles.label}>
@@ -1413,6 +1450,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                   )}
                 </div>
               ))}
+              <p className={styles.muted}>Use links that will still work in a few weeks.</p>
               {draft.links.length < 2 && draft.links[0]?.trim() && (
                 <button
                   type="button"
@@ -1428,28 +1466,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
 
             <details
               className={styles.optional}
-              open={optionalOpen}
-              onToggle={(event) => setOptionalOpen(event.currentTarget.open)}
+              open={sourceOpen}
+              onToggle={(event) => setSourceOpen(event.currentTarget.open)}
             >
-              <summary>Add an overall note or a source link</summary>
-              <label htmlFor={`${formId}-overall`} className={styles.label}>
-                Overall note
-              </label>
-              <textarea
-                id={`${formId}-overall`}
-                className={styles.textarea}
-                rows={2}
-                maxLength={maxOverallLength}
-                value={draft.overall}
-                aria-invalid={Boolean(errors.overall) || undefined}
-                placeholder="What should change, where you saw it"
-                onChange={(event) => {
-                  clearError('overall');
-                  setDraft((current) => ({ ...current, overall: event.target.value }));
-                }}
-              />
-              {errors.overall && <p className={styles.error}>{errors.overall}</p>}
-              <label htmlFor={`${formId}-source`} className={styles.label}>
+              <summary>Source link</summary>
+              <label htmlFor={`${formId}-source`} className={styles.visuallyHidden}>
                 Source link
               </label>
               <input
@@ -1468,7 +1489,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
               {errors.source && <p className={styles.error}>{errors.source}</p>}
             </details>
 
-            <p className={styles.identity}>
+            <div className={styles.identity}>
               {authLoading ? (
                 'Checking sign-in…'
               ) : user ? (
@@ -1477,14 +1498,14 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                 </>
               ) : (
                 <>
-                  Sending as <strong>Anonymous</strong>. Sign in (top right) to use your name. Your
-                  notes are kept.
+                  <p>
+                    Sending as <strong>Anonymous</strong>. Sign in to use your name. Your notes are
+                    kept.
+                  </p>
+                  {apiUrl && <ReportIdentityButton inForm={styles.formSignIn} />}
                 </>
               )}
-            </p>
-            {!user?.role && (
-              <p className={styles.burden}>{user ? burden : `${anonymousWeight} ${burden}`}</p>
-            )}
+            </div>
             <p className={`${styles.muted} ${styles.privacyNarrow}`}>{privacyLine}</p>
 
             <div className={styles.footer} data-refreshed={refreshed || undefined}>

@@ -82,6 +82,7 @@ if (install) {
       ...(testNative || productionHolds ? { nativeBaseEnhanced: true } : {}),
       ...(productionHolds ? { productionPublishHolds: true } : {}),
       dormantAssociations: true,
+      elementTags: true,
       engineOid: gitOid('engine.mjs'),
       pinOid: gitOid('PIN'),
     }) + '\n',

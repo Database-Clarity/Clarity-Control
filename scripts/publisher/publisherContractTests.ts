@@ -43,6 +43,7 @@ import {
   exportEnginePath,
   exportEnginePinPath,
   exportEngineCapabilitiesPath,
+  missingElementTagsEngineCapability,
   missingEnhancedEngineCapability,
   missingEnhancedOriginEngineCapability,
   translationPublishCapability,
@@ -3899,7 +3900,7 @@ export function registerPublisherContractTests(
           [exportEnginePinPath]: pinOid,
           [exportEnginePath]: engineOid,
           [exportEngineCapabilitiesPath]: f.git.writeBlob(
-            encode({ version: 1, enhancedSymbol: true, engineOid, pinOid }),
+            encode({ version: 1, enhancedSymbol: true, elementTags: true, engineOid, pinOid }),
           ),
         },
         'Install impact fixture converter',
@@ -4109,6 +4110,7 @@ export function registerPublisherContractTests(
           JSON.stringify({
             version: 1,
             dormantAssociations: true,
+            elementTags: true,
             engineOid: live[exportEnginePath],
             pinOid: live[exportEnginePinPath],
           }),
@@ -4187,6 +4189,88 @@ export function registerPublisherContractTests(
         expect(perks[128]).toMatchObject({ ...stamped, associated: [126] });
         for (const hash of [123, 124, 125, 126])
           expect(perks[hash]).not.toHaveProperty('associated');
+      },
+    );
+    it.each([false, true])(
+      'publishes element tags only to an engine that reads them (declared=%s)',
+      async (declared) => {
+        const f = await setup();
+        const saved = structuredClone(f.tooltip);
+        saved.text.en!.text = 'Gain <arc/><arc Jolt /> and <prismatic Transcendence />.';
+        const published = structuredClone(saved);
+        published.text.en!.text = 'Gain <arc/><arc/>Jolt and <prismatic/>Transcendence.';
+        // The published row and its marker are from before tags were kept.
+        const digest = await publishableHash(saved);
+        expect(digest).toBe(await publishableHash(published));
+        const parent = f.git.head(L)!;
+        const live = f.git.tree(parent);
+        live[exportEnginePath] = f.git.writeBlob('fixture converter runtime');
+        live[exportEnginePinPath] = f.git.writeBlob('fixture converter source');
+        live[exportEngineCapabilitiesPath] = f.git.writeBlob(
+          JSON.stringify({
+            version: 1,
+            enhancedSymbol: true,
+            ...(declared ? { elementTags: true } : {}),
+            engineOid: live[exportEnginePath],
+            pinOid: live[exportEnginePinPath],
+          }),
+        );
+        f.git.cas(L, parent, f.git.commit(parent, live, 'Install fixture engine'));
+        const input = () =>
+          f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
+        const historical = {
+          ...published,
+          legacy: { lastUpload: pushTime - 1000, uploadedBy: 'original' },
+        };
+        const baseline = input();
+        f.change(L, {
+          'liveDescriptions.json': {
+            ...baseline,
+            perks: { ...baseline.perks, ...exportLegacy([historical], pushTime, f.options.facts) },
+          },
+        });
+        const pin = f.pub.read<{ capabilities: string[] }>(
+          f.git.tree(f.git.head(D)!),
+          '.publisher/PIN',
+        )!;
+        f.change(D, {
+          '.publisher/PIN': {
+            ...pin,
+            publisherVersion: 1,
+            capabilities: [...pin.capabilities, 'aliasUploadStampV1'],
+          },
+          'tooltips/123.json': saved,
+          'live/tooltips/123.json': published,
+          'live/pushed.json': { 123: digest },
+          [translationRootsPath]: {
+            destination: f.options.liveBranch,
+            liveCommit: f.git.head(L)!,
+            roots: {},
+          },
+        });
+        const files = () =>
+          legacyPresets.map((preset) => Buffer.from(buildLegacy(input(), preset)).toString());
+        const head = f.git.head(L)!;
+        const before = files();
+        await f.request(A, [123], { 123: digest }, { selection: 'whole' });
+        await f.pub.run();
+        const row = input().perks[123] as LegacyEntry;
+        if (declared) {
+          f.assertDone(A);
+          expect(row.editor.en!.main).toBe(saved.text.en!.text);
+        } else {
+          expect(f.pub.read(f.git.tree(f.git.head(D)!), paths(A).log)).toMatchObject({
+            result: {
+              status: 'rejected',
+              error: expect.stringContaining(missingElementTagsEngineCapability),
+            },
+          });
+          expect(f.git.head(L)).toBe(head);
+          expect(row.editor.en!.main).toBe(published.text.en!.text);
+        }
+        // The legacy files and the upload date stay, whichever form the row has.
+        expect(files()).toEqual(before);
+        expect(row).toMatchObject({ lastUpload: pushTime - 1000, uploadedBy: 'original' });
       },
     );
     it('keeps alias-only stamps while previewing and publishing real edits and uncertain history', async () => {
@@ -6820,8 +6904,10 @@ export function registerPublisherContractTests(
     // Re-pinned for a removed member's retained stub: push widens its aliases by the entry the
     // stub shows, not the removal record's group. With no removals in the config, as here, every
     // byte is the same.
+    // Re-pinned for element tags: exportLegacy keeps them for the publisher, so push asks it to
+    // lower them, as before. An untagged push writes the same bytes.
     for (const [path, expected] of [
-      ['apps/worker/src/push.ts', '064ed22ed9fa7e1944703815fc750c18aecc3e54'],
+      ['apps/worker/src/push.ts', '9869256bc1eff83791af2d9999967b9cfae52fe7'],
       ['apps/worker/src/stamp.ts', 'debdbefc1657c970f27b1304e4c8ea509c54b4a1'],
     ]) {
       const content = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');

@@ -12,8 +12,9 @@ import {
   exportEnginePath,
   exportEnginePinPath,
   missingEnhancedEngineCapability,
+  usesElementTags,
 } from '../../packages/core/src/index.js';
-import { requireEnhancedEngine } from './consumerOutput.js';
+import { requireElementTagsEngine, requireEnhancedEngine } from './consumerOutput.js';
 import { Publisher, paths, type Receipt, type Options } from './publisher.js';
 import { activeGlobalsFence } from './globalsInPlace.js';
 import { SchedulePreparer } from '../schedule-prepare/prepare.js';
@@ -65,6 +66,8 @@ export function publicationIdentity(repo: LocalRepository, branch = 'converter')
   const hash = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
   const input = repo.blob(tree['liveDescriptions.json']);
   if (input.includes(enhancedArrowMarkup)) requireEnhancedEngine(repo, tree);
+  if (usesElementTags((JSON.parse(input) as { perks: Record<string, unknown> }).perks))
+    requireElementTagsEngine(repo, tree);
   const enginePin = tree[exportEnginePinPath] ? repo.blob(tree[exportEnginePinPath]).trim() : null;
   if (
     !/^[a-f0-9]{40}$/.test(receipt.generatorSha) ||

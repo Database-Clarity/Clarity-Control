@@ -1,5 +1,9 @@
 import { iconSymbols, type ExportLanguage } from '../../v2/vocabulary.js';
 
+/** What a part's element key promises, and what is only our way to draw it. */
+export const elementNote =
+  'The file names the element. Showing its symbol before the words is our suggestion.';
+
 export const languageNames: Record<ExportLanguage, string> = {
   en: 'English',
   de: 'Deutsch',
@@ -34,83 +38,77 @@ export const referenceLabels: Record<ExportLanguage, { buildsOn: string; referen
 
 export const showcaseName = 'Feature showcase';
 
-// These page-only links illustrate both reference groups using exact published bodies. buildsOn is
-// represented by the same buildsOn and references keys as a published tooltip.
-export const displayExamples = [
-  { hash: 2817499044, buildsOn: [1523832109, 136456835], references: [398661035] },
-  { hash: 968510818, buildsOn: [3987942396, 1523832109], references: [398661035] },
-];
-
 /**
- * Format-doc rows: what each part is for, shown with real published lines ([hash, first line,
- * last line]). A row falls back to its feature-table example when the file lacks those lines.
+ * Format-doc rows: what each part is for, and the published lines it prefers ([hash, first line,
+ * last line]). examples.ts checks them, and finds other published lines when they no longer fit.
  */
-export const partDocs: Record<string, { description: string; lines: [number, number, number?][] }> =
-  {
-    text: {
-      description:
-        'Plain text. Bullets and other typed characters are part of the text. Show it as it is; it never contains HTML.',
-      lines: [[47981717, 1]],
-    },
-    'style-bold': {
-      description: 'Words the tooltip stresses, such as an important exception.',
-      lines: [[745965939, 6]],
-    },
-    'style-exotic': {
-      description: 'The name of an Exotic item mentioned in the text.',
-      lines: [[1167468626, 6]],
-    },
-    'style-pve': {
-      description:
-        'A value that applies in PvE. When the PvP value differs, it follows in brackets; show both so players can tell them apart.',
-      lines: [[25156515, 4]],
-    },
-    'style-pvp': {
-      description: 'A value that applies in PvP, written in brackets after the PvE value.',
-      lines: [[25156515, 4]],
-    },
-    'line-style': {
-      description:
-        'A style on the line applies to every part in it, here a line that only covers PvE.',
-      lines: [[557221067, 5]],
-    },
-    symbol: {
-      description:
-        'One of the 16 game symbols (damage types, ammo types, champions, and classes), drawn in place of text. The part has no text: use the symbol id as its accessible name, or write it in brackets when you cannot draw it.',
-      lines: [[23371658, 2]],
-    },
-    'symbol-arrow': {
-      description:
-        'Shows how a value changes. Read the old value on the left and the new value on the right.',
-      lines: [[-1, 5]],
-    },
-    'symbol-enhanced-arrow': {
-      description:
-        'Marks what the Enhanced version of a perk adds or raises: a whole line only Enhanced perks have, or a single value that is higher on them. It never stands between two values.',
-      lines: [
-        [64866129, 10],
-        [23371658, 0],
-      ],
-    },
-    element: {
-      description:
-        'Tints a word in its element colour. The element symbol before it is a separate part, unless the file turns Tag symbols off.',
-      lines: [[-1, 17]],
-    },
-    link: {
-      description: 'A word that opens a web page. Open only http, https, and mailto addresses.',
-      lines: [[75282108, 2]],
-    },
-    note: {
-      description:
-        'Extra text for a word, such as what a game term means. Show it on hover or tap, or as a footnote. A note inside a note is written inline.',
-      lines: [[136456835, 0]],
-    },
-    spacer: {
-      description: 'An empty line that separates groups of lines.',
-      lines: [[1523832109, 1, 3]],
-    },
-  };
+export const partDocs: Record<
+  string,
+  { description: string; lines?: [number, number, number?][] }
+> = {
+  text: {
+    description:
+      'Plain text. Bullets and other typed characters are part of the text. Show it as it is; it never contains HTML.',
+    lines: [[47981717, 1]],
+  },
+  'style-bold': {
+    description: 'Words the tooltip stresses, such as an important exception.',
+    lines: [[745965939, 6]],
+  },
+  'style-exotic': {
+    description: 'The name of an Exotic item mentioned in the text.',
+    lines: [[1167468626, 6]],
+  },
+  'style-pve': {
+    description:
+      'A value that applies in PvE. When the PvP value differs, it follows in brackets; show both so players can tell them apart.',
+    lines: [[25156515, 4]],
+  },
+  'style-pvp': {
+    description: 'A value that applies in PvP, written in brackets after the PvE value.',
+    lines: [[25156515, 4]],
+  },
+  'line-style': {
+    description:
+      'A style on the line applies to every part in it, such as a whole line that only covers PvE.',
+    lines: [[557221067, 5]],
+  },
+  symbol: {
+    description:
+      'One of the 16 game symbols (damage types, ammo types, champions, and classes), drawn in place of text. The part has no text: use the symbol id as its accessible name, or write it in brackets when you cannot draw it.',
+    lines: [[23371658, 2]],
+  },
+  'symbol-arrow': {
+    description:
+      'Shows how a value changes. Read the old value on the left and the new value on the right.',
+  },
+  'symbol-enhanced-arrow': {
+    description:
+      'Marks what the Enhanced version of a perk adds or raises: a whole line only Enhanced perks have, or a single value that is higher on them. It never stands between two values.',
+    lines: [
+      [64866129, 10],
+      [23371658, 0],
+    ],
+  },
+  element: {
+    description:
+      elementNote +
+      ' The reference renderer draws the symbol and tints the words. A symbol the author typed is its own part.',
+  },
+  link: {
+    description: 'A word that opens a web page. Open only http, https, and mailto addresses.',
+    lines: [[75282108, 2]],
+  },
+  note: {
+    description:
+      'Extra text for a word, such as what a game term means. Show it on hover or tap, or as a footnote. A note inside a note is written inline.',
+    lines: [[136456835, 0]],
+  },
+  spacer: {
+    description: 'An empty line that separates groups of lines.',
+    lines: [[1523832109, 1, 3]],
+  },
+};
 
 /** Keep a line per part, including when the parent document is a decoded perk or full file. */
 export function compactJson(value: unknown, depth = 0): string {
@@ -264,13 +262,13 @@ export const fileKeys = [
     'buildsOn',
     'Array of hashes',
     'Optional',
-    'Perk hashes for context that helps explain this tooltip, in the order the author chose. Each hash points to a perk in the same file. The example on this page (Envious Arsenal builds on Reconstruction, 1523832109, and Reversal of Fortune, 136456835) is illustrative.',
+    'Perk hashes for context that helps explain this tooltip, in the order the author chose. Each hash points to a perk in the same file.',
   ],
   [
     'references',
     'Array of hashes',
     'Optional',
-    'Perk hashes for related reading, in the order the author chose. Each hash points to a perk in the same file. The example on this page (Envious Arsenal refers to Restoration Ritual, 398661035) is illustrative.',
+    'Perk hashes for related reading, in the order the author chose. Each hash points to a perk in the same file.',
   ],
 ];
 
@@ -288,7 +286,7 @@ export const rendererApi = [
   ],
   [
     'renderDom(lines, options)',
-    'notes: popover, numbered, expand, inline, or trigger for host-handled notes. interactive: true or false. symbol(id) can provide custom artwork.',
+    'notes: popover, numbered, expand, inline, or trigger for host-handled notes. interactive: true or false. symbol(id) can provide custom artwork, also for the symbols drawn before element words.',
     'Tooltip content as a DOM element.',
   ],
   [
@@ -349,7 +347,7 @@ export const partNames: Record<string, string> = {
   symbol: 'Game symbols',
   'symbol-arrow': 'Arrow',
   'symbol-enhanced-arrow': 'Enhanced arrow',
-  element: 'Element tint',
+  element: 'Element',
   link: 'Link',
   note: 'Note',
   spacer: 'Spacer',

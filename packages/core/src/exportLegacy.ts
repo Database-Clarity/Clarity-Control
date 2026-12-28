@@ -1,6 +1,6 @@
 import { baseEnhancedPublishMessage } from './markup/baseEnhanced.js';
 import { historicalCategoryKey } from './categoryKeys.js';
-import { lowerConsumerMarkup } from './markup/braces.js';
+import { lowerConsumerMarkup, publishedMarkup } from './markup/braces.js';
 import { languages } from './languages.js';
 import type { LegacyCatalog, LegacyFacts, LegacyMetadata, LegacyPerk } from './legacy.js';
 import {
@@ -314,6 +314,8 @@ export interface LegacyExportOptions {
   globalsInPlace?: GlobalsInPlaceOptions;
   /** Review uses the same resolved language and globals, with authored presentation intact. */
   preserveMarkupForPreview?: boolean;
+  /** The Worker's direct push has no check that the export engine reads element tags. */
+  lowerElementTags?: boolean;
   /** Set only after the publishing target and its bound TEST engine have been verified. */
   testNativeBaseEnhanced?: boolean;
   /** The proof uses the same selected source and fallback flag, with shared references intact. */
@@ -408,7 +410,11 @@ export function exportLegacy(
             throw new Error(`Tooltip ${tooltip.hash} (${language}): ${message}`, { cause });
           }
         }
-        const text = options?.preserveMarkupForPreview ? source : lowerConsumerMarkup(source);
+        const text = options?.preserveMarkupForPreview
+          ? source
+          : options?.lowerElementTags
+            ? lowerConsumerMarkup(source)
+            : publishedMarkup(source);
         editor[language] = {
           main: text,
           secondary: text,

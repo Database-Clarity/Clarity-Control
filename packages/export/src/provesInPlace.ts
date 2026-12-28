@@ -14,9 +14,14 @@ export type InPlaceRefusal = {
   message: string;
 };
 
+/**
+ * Element tags are lowered on both sides, also for format v2. A row published before tags were
+ * kept is the same text as its tagged form, and a tag around a shared variable is only tinted once
+ * the variable is filled in. The lowered form still compares every word and symbol.
+ */
 function readerInputs(input: LegacyInput) {
   const legacy = expandAliases(lowerInput(input, 'legacy').perks);
-  const v2 = expandAliases(lowerInput(input, undefined, true).perks);
+  const v2 = expandAliases(lowerInput(input).perks);
   const globals = new Map(exportLanguages.map((language) => [language, globalsOf(v2, language)]));
   return { legacy, v2, globals };
 }

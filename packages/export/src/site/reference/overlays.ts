@@ -6,6 +6,24 @@ export const overlaySource =
   String.raw`
 const GAP = 4, INSET = 8, COLUMN_WIDTH = 320;
 
+function perkBounds(trigger) {
+  const button = trigger.getBoundingClientRect();
+  const label = trigger.parentElement.querySelector(':scope > .perk-label')?.getBoundingClientRect();
+  return label ? {
+    left: Math.min(button.left, label.left), right: Math.max(button.right, label.right),
+    top: Math.min(button.top, label.top), bottom: Math.max(button.bottom, label.bottom),
+  } : button;
+}
+
+function perkPopoverClearance(tip) {
+  if (!('perkAnchored' in tip.dataset)) return;
+  const trigger = tip.parentElement.querySelector(':scope > .perk-trigger');
+  if (!trigger) return;
+  const box = perkBounds(trigger);
+  // The two-pixel outline is offset by another two pixels.
+  return { left: box.left - 4, right: box.right + 4, top: box.top - 4, bottom: box.bottom + 4 };
+}
+
 function touchInput(event, touchDemo = false) {
   return touchDemo || event?.pointerType === 'touch';
 }
@@ -292,7 +310,7 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
   return () => { stopViewport(); abort.abort(); host.remove(); panels.forEach(panel => panel.remove()); all?.remove(); allItem?.remove(); };
 }
 
-/** Touch notes and links use one panel beside their term. Link navigation requires a second activation. */
+/** Clicked or tapped notes and links use one panel at their word. Link navigation requires a second activation. */
 export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   const abort = new AbortController(), options = { signal: abort.signal };
   const { panel, header, title, type, close, content } = makeOverlay();
@@ -302,12 +320,11 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   host.append(panel);
   const lines = host.matches('.clarity-tooltip') ? host : host.querySelector('.clarity-tooltip');
   const terms = lines.querySelectorAll('[data-clarity-detail]');
-  let opener, pointer;
+  let opener, pointer, at;
   function dismiss(restore = false) {
     const prior = opener;
     opener = undefined;
     panel.hidden = true;
-    delete panel.dataset.tie;
     prior?.setAttribute('aria-expanded', 'false');
     if (restore) prior?.focus({ preventScroll: true });
   }
@@ -318,10 +335,9 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
       const clip = opener.closest('.tip-content')?.getBoundingClientRect();
       if (visibleInViewport(rect) && (!clip || (rect.bottom > clip.top && rect.top < clip.bottom))) {
         placeAnchor(panel, rect, 420, undefined, perkPopoverClearance(host));
-        delete panel.dataset.tie;
         return;
       }
-    } else if (placeNote(panel, opener, host)) return;
+    } else if (placeNote(panel, opener, at)) return;
     dismiss(panel.contains(document.activeElement));
   }
   host.addEventListener('pointerdown', event => { pointer = event; }, options);
@@ -336,6 +352,9 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
       if (!detail) return;
       dismiss();
       opener = term;
+      // A mouse click opens the note at the pointer; a tap or a key, at the word.
+      const word = term.getBoundingClientRect();
+      at = event.detail && !touch ? { x: event.clientX - word.left, y: event.clientY - word.top } : undefined;
       const body = detail.cloneNode(true);
       body.querySelector('strong')?.remove();
       title.textContent = term.textContent;
