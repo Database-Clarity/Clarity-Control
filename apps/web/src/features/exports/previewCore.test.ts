@@ -332,6 +332,30 @@ describe('G-PREVIEW', () => {
     expect(example).toMatchObject({ kind: 'entry', source: updated.text });
     expect(JSON.stringify(example)).toContain(updated.text);
 
+    // Its links too, although the preview resolves only the perks they name.
+    const linkedFile = newStyleFile('showcase', 'structured');
+    linkedFile.data.categories = catalog.categories.map((category) => category.id);
+    linkedFile.data.keys = ['name', 'references'];
+    linkedFile.data.includeShowcase = true;
+    const inFile = nodeEngine.compile(snapshot.input, linkedFile, { catalog, identical }).expanded!;
+    const [first, second] = Object.keys(inFile)
+      .map(Number)
+      .filter((hash) => hash > 0);
+    const linkedInput = {
+      ...snapshot.input,
+      showcase: {
+        ...updated,
+        associated: [
+          { hash: first!, kind: 'key-context' as const },
+          { hash: second!, kind: 'related' as const },
+        ],
+      },
+    };
+    const linked = new Preview(io(), { ...snapshot, input: linkedInput }, { site, liveRaw });
+    const whole = nodeEngine.compile(linkedInput, linkedFile, { catalog, identical }).expanded!;
+    expect(whole['-1']).toMatchObject({ buildsOn: [first], references: [second] });
+    expect(await linked.sample(linkedFile, '-1', null)).toMatchObject({ entry: whole['-1'] });
+
     const old = new Preview(
       io(),
       { ...snapshot, engine: { ...snapshot.engine, compile: () => ({ expanded: {} }) as never } },

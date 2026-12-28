@@ -116,7 +116,7 @@ const rendering = {
   popover: ['popover', true], expand: ['expand', true], hold: ['numbered', false],
   footnotes: ['numbered', false], anchored: ['trigger', true], tap: ['numbered', false], long: ['numbered', false],
 };
-const embedded = { ...samples, ...showcase };
+const embedded = { ...showcase, ...samples };
 let perks = embedded, selected = demoHash, cleanups = [], request, status = 'loading';
 let loadedLanguage = 'en';
 

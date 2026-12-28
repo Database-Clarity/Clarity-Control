@@ -117,6 +117,12 @@ export function refuseUnlowerable(
   if (tooltip.hash === showcaseTooltipHash) {
     if (pinVersion(pin?.value) < 1)
       throw new HttpError(409, 'Update the installed publisher before changing the Feature showcase.');
+    // A publisher older than version 3 refuses to publish a showcase with associated tooltips.
+    if (tooltip.associated.length && pinVersion(pin?.value) < 3)
+      throw new HttpError(
+        409,
+        'The Feature showcase can have associated tooltips once the installed publisher is version 3 or later. Your draft is kept: save it again after that update.',
+      );
     refuseReservedMarkers(tooltip);
     refuseReservedNames(tooltip);
     try {

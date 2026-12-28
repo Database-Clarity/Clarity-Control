@@ -40,6 +40,13 @@ grouping") while a grouped perk has its own live row and its main entry was neve
 publish or ungroup those first. If that main entry is already published, a version 1 publisher
 turns the waiting perk's row into a pointer with any publish.
 
+Publisher version 3 publishes the associated tooltips of the Feature showcase (`showcase.associated`
+in `liveDescriptions.json`). A version 2 publisher and an older Worker refuse a showcase that has
+them, and their message wrongly asks for a clean copy, so install the publisher first, then the
+Worker, then the site. The Worker refuses to save them until the installed PIN is version 3. An
+older engine ignores the list, so the engine on `converter` can follow at any time. While the saved
+showcase has associated tooltips, a rolled back publisher or Worker refuses only the showcase.
+
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the
 latest confirmed pair, its receipt and request blob OIDs,

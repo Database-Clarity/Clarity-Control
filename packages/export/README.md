@@ -283,7 +283,10 @@ Custom style files may set `data.includeShowcase: true` to add one built-in
 formatting example under the reserved item id `-1` (outside Bungie's unsigned
 item-hash space). The optional field defaults to off when absent; legacy presets
 never accept it. The example is English in every selected language, uses the
-file's formatting rules, carries only `name` among the keys (when chosen; it has
-no item, category, or edit history), and does not depend on editor-data.
+file's formatting rules, and carries only `name`, `buildsOn`, and `references`
+among the keys (when chosen; it has no item, category, or edit history). The two
+lists follow the same rules as those of any other perk. The text and the lists
+are those of the published Feature showcase tooltip (`showcase` in
+`liveDescriptions.json`); without one, the built-in text is used, with no lists.
 The Exports preview starts with this example; its inclusion in downloaded files
 is a separate opt-in. Engine changes reach production through export pins.

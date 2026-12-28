@@ -50,7 +50,7 @@ every joined perk is out of its group ("Remove from group", enhanced versions fi
 `config/alias-groups.json` has no `joined` map; the version 1 limits are in
 [README.md](README.md#publisher-version). Check the deploy in this order:
 
-1. Publisher: `.publisher/PIN` says `publisherVersion` 2 with the merged source and SHA-256. The
+1. Publisher: `.publisher/PIN` says `publisherVersion` 2 or later with the merged source and SHA-256. The
    next unrelated publish changes only its own row.
 2. Worker: `GET /alias-groups?join=A&to=B` answers 401 signed out, 403 for an editor, and for a
    maintainer a preview or 422, never "needs the updated publisher".

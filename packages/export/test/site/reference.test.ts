@@ -1009,6 +1009,7 @@ describe('only published tooltips on the page', () => {
     page.innerHTML = Buffer.from(outputs.get('reference/index.html')!).toString();
     return {
       page,
+      artifacts: outputs,
       data: JSON.parse(page.querySelector('#display-examples')!.textContent!),
       markdown: Buffer.from(outputs.get('reference/reference.md')!).toString(),
     };
@@ -1026,6 +1027,28 @@ describe('only published tooltips on the page', () => {
     },
   };
   const rowText = (page: Element, id: string) => page.querySelector('#' + id)!.textContent!;
+
+  test('the showcase file and page data hold the perks that the showcase links to', () => {
+    const perks = {
+      ...plain,
+      2: { ...plain[2], references: [1] },
+      [-1]: { ...plain[-1], buildsOn: [2], references: [3] },
+    };
+    const { page, artifacts } = build(perks);
+    const standalone = artifacts.get('reference/showcase/lines.json')!;
+    for (const source of [
+      page.querySelector('#showcase-data')!.textContent!,
+      Buffer.from(standalone).toString(),
+    ]) {
+      const decoded = renderer.decode(JSON.parse(source));
+      expect(Object.keys(decoded).sort()).toEqual(['-1', '2', '3']);
+      expect(decoded['-1']).toMatchObject({ buildsOn: [2], references: [3] });
+      expect(decoded['-1'].descriptions.en).toEqual(plain[-1].lines);
+      expect(decoded['2'].descriptions.en).toEqual(plain[2].lines);
+      // One level deep: perk 1 is not in this file.
+      expect(decoded['2']).not.toHaveProperty('references');
+    }
+  });
 
   test('without links: no invented link, and no hint about tags, Show all, or E', () => {
     const { page, data, markdown } = build(plain);

@@ -73,6 +73,8 @@ import { runPipeline } from './pipeline.js';
 import publisherConfig from '../../config/publisher.json';
 import * as converter from '../../packages/export/src/legacy.js';
 import { buildLegacy, legacyPresets, type LegacyInput } from '../../packages/export/src/legacy.js';
+import { compile } from '../../packages/export/src/v2/compile.js';
+import { newStyleFile } from '../../packages/export/src/v2/styles.js';
 import { bundleTranslations, translationRoots, translationRootsPath } from './translations.js';
 
 // These fixtures run the publisher and the Worker's legacy push-live (the golden oracle) with the
@@ -662,6 +664,75 @@ export function registerPublisherContractTests(
     await f.pub.run();
     expect(f.git.head(L)).toBe(beforeStale);
     expect(live().showcase).toEqual(after.showcase);
+  });
+
+  it('publishes the associated tooltips of the showcase, and links each one once it is published', async () => {
+    const f = await setup();
+    const hash = showcaseTooltipHash;
+    f.options.facts[125] = { name: 'Target', type: 'perk' };
+    f.options.facts[456] = { name: 'Target alias', type: 'perk' };
+    f.options.aliases[456] = { to: 125, kind: 'frame' };
+    const sample: Tooltip = {
+      hash,
+      custom: { name: showcaseName, categoryId: showcaseCategory },
+      text: { en: { ...f.tooltip.text.en!, text: showcaseText } },
+      associated: [
+        { hash: 456, kind: 'key-context' },
+        { hash: 123, kind: 'related' },
+      ],
+    };
+    const target: Tooltip = { ...f.tooltip, hash: 125 };
+    const pin = f.pub.read<{ capabilities: string[] }>(
+      f.git.tree(f.git.head(D)!),
+      '.publisher/PIN',
+    )!;
+    f.change(D, {
+      'config/permissions.json': { users: { '1': { login: 'alice', role: 'maintainer' } } },
+      '.publisher/PIN': {
+        ...pin,
+        capabilities: [...pin.capabilities, showcasePublicationCapability, 'dormantAssociationsV1'],
+      },
+      [`tooltips/${hash}.json`]: sample,
+      'tooltips/125.json': target,
+    });
+    const live = () =>
+      f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
+    const links = () => {
+      const file = newStyleFile('example', 'structured');
+      file.data.categories = ['perk'];
+      file.data.keys = ['references'];
+      file.data.includeShowcase = true;
+      const items = Object.fromEntries([123, 125, 456].map((id) => [id, { categoryId: 'perk' }]));
+      const { expanded } = compile(live(), file, {
+        catalog: { items, categories: [{ id: 'perk' }] },
+      });
+      const { buildsOn, references } = expanded!['-1']!;
+      return { buildsOn, references };
+    };
+    await f.request(A, [123]);
+    await f.pub.run();
+    f.assertDone(A);
+    const before = live();
+    await f.request(B, [hash], { [hash]: await publishableHash(sample, f.options.aliases) });
+    await f.pub.run();
+    f.assertDone(B);
+    const associated = [
+      { hash: 125, kind: 'key-context' },
+      { hash: 123, kind: 'related' },
+    ];
+    expect(live()).toEqual({
+      ...before,
+      showcase: { name: showcaseName, text: showcaseText, associated },
+    });
+    for (const preset of legacyPresets)
+      expect(buildLegacy(live(), preset)).toEqual(buildLegacy(before, preset));
+    // Tooltip 125 is saved but not published yet.
+    expect(links()).toEqual({ buildsOn: undefined, references: [123] });
+    await f.request(C, [125], { 125: await publishableHash(target, f.options.aliases) });
+    await f.pub.run();
+    f.assertDone(C);
+    expect(live().showcase!.associated).toEqual(associated);
+    expect(links()).toEqual({ buildsOn: [125], references: [123] });
   });
 
   it.each([125, 456])(

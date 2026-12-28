@@ -1793,8 +1793,6 @@ export class Publisher {
     const ordinaryEntries = sample
       ? r.entries.filter(({ hash }) => hash !== showcaseTooltipHash)
       : r.entries;
-    const showcase =
-      sample && projectShowcase(tooltipSchema.parse(JSON.parse(this.git.blob(sample.tooltipBlob))));
     if (!r.translations)
       stampUploads(entries, new Set(r.changed), live.perks, r.now, r.requester.login);
     let perks: Record<string, unknown>;
@@ -1887,6 +1885,17 @@ export class Publisher {
     } catch (error) {
       throw new ConsumerOutputRejected(String(error));
     }
+    // As in projectedAssociations, a target's own published row comes before its alias.
+    const showcase =
+      sample &&
+      projectShowcase(
+        tooltipSchema.parse(JSON.parse(this.git.blob(sample.tooltipBlob))),
+        Object.fromEntries(
+          Object.entries(this.aliasesAt(this.git.tree(r.sourceCommit))).filter(
+            ([hash]) => !Object.hasOwn(perks, hash),
+          ),
+        ),
+      );
     const merged = { ...live, perks, ...(showcase && { showcase }) };
     const bytes =
       r.translations && !Object.keys(entries).length
@@ -3825,7 +3834,7 @@ export class Publisher {
     try {
       this.checkAssociatedDescriptions(
         tree,
-        active,
+        showcase ? [showcase, ...active] : active,
         aliases,
         pinProjectsDormantAssociations(this.read(tree, '.publisher/PIN'))
           ? inPlace.baseline

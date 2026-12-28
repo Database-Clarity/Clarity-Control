@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Tooltip } from '@clarity/core';
+import { showcaseTooltipHash, type Tooltip } from '@clarity/core';
 import styles from './AssociationsPanel.module.scss';
 import { AssociationsPanel } from './AssociationsPanel';
 import { useAuthStore } from '../../stores/auth';
@@ -138,6 +138,29 @@ it('is a compact row: count and names; two groups with their own + open in place
   expect(shown()).toEqual({ 'Builds on': ['None'], References: ['Beta', 'Gamma'] });
   expect(host.querySelector('[aria-label="Remove Beta"]')).not.toBeNull();
   expect(host.querySelector('[aria-label="Add to Builds on"]')).not.toBeNull();
+});
+
+it('gives the Feature showcase the same list, and never offers it to another tooltip', async () => {
+  const hash = showcaseTooltipHash;
+  const { data } = useDataStore.getState();
+  useDataStore.setState({
+    data: {
+      ...data!,
+      items: { ...data!.items, [hash]: item(hash, 'Feature showcase') },
+      bundle: { ...data!.bundle, tooltips: { ...data!.bundle.tooltips, [hash]: tip(hash, [20]) } },
+    },
+  });
+  await render(hash);
+  await click(toggleRow());
+  expect(shown()).toEqual({ 'Builds on': ['None'], References: ['Beta'] });
+  await click(host.querySelector<HTMLButtonElement>('[aria-label="Remove Beta"]')!);
+  expect(useDraftStore.getState().drafts[hash]?.next.associated).toEqual([]);
+  expect(host.querySelector('[aria-label="Add to Builds on"]')).not.toBeNull();
+  const targets = associationTargetItems(useDataStore.getState().data!).map(
+    (target) => target.hash,
+  );
+  expect(targets).toContain(20);
+  expect(targets).not.toContain(hash);
 });
 
 it('keeps the names on one line beside the whole title for a translator too', async () => {

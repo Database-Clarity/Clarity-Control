@@ -10,16 +10,16 @@ const live = {
   capabilities: [...publisherVersion1Capabilities],
 };
 
-it('reads the live names-only PIN as version 1, and the new PIN as version 2', () => {
+it('reads the live names-only PIN as version 1, and the new PIN as version 3', () => {
   expect(publisherVersion1Capabilities).toHaveLength(34);
   expect(pinVersion(live)).toBe(1);
   expect(pinVersion({ ...live, capabilities: [...live.capabilities].reverse() })).toBe(1);
   expect(pinVersion({ ...live, capabilities: [...live.capabilities, 'futureName'] })).toBe(1);
   const pinUrl = new URL('../../../scripts/publisher/template/.publisher/PIN', import.meta.url);
   const template = JSON.parse(readFileSync(pinUrl, 'utf8'));
-  expect(template.publisherVersion).toBe(2);
+  expect(template.publisherVersion).toBe(3);
   expect(template.capabilities).toEqual(publisherVersion1Capabilities);
-  expect(pinVersion(template)).toBe(2);
+  expect(pinVersion(template)).toBe(3);
   expect(pinVersion({ publisherVersion: 1 })).toBe(1);
   expect(pinVersion({ publisherVersion: 2, capabilities: [] })).toBe(2);
 });
