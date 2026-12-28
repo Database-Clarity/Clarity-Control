@@ -163,43 +163,49 @@ export function lineReaders(
 type Texts = Partial<Record<Lang, { text: string }>>;
 
 /** Without `_`: it ends the name of a variable. */
-const words = (text: string) => text.match(/[A-Za-z0-9]+/g) ?? [];
+const wordsOf = (text: string) => text.match(/[A-Za-z0-9]+/g) ?? [];
 /**
- * What can put a name together, so that its words are not in the text: a comment within a line, a
- * variable right beside a word or another one, and a variable or an import with other markup in its
- * line. Every part of this takes time that only grows with the length of the text.
+ * What can put a word together out of parts: a comment within a line, a hidden marker, a variable
+ * right beside a word or another one, and a variable or a pair in an import.
  */
 const joinsWords =
-  /[^\n]\/\*|[A-Za-z0-9_]#|#\{[A-Za-z0-9]+\}[A-Za-z0-9_#]|^var [^\n]*\{|^import [^\n]*[#{]/m;
-/** The same for a name in brackets: markup or another bracket inside, or one that does not close. */
-const builtInBrackets = (part: string) => {
-  const from = part.indexOf('[');
-  const to = part.lastIndexOf(']');
-  return from >= 0 && (to < from || /[[\]<{]/.test(part.slice(from + 1, to)));
-};
-const mayBuildName = (text: string) =>
-  joinsWords.test(text) ||
-  (text.includes('title') && text.split(/\/>|\n/).some(builtInBrackets));
+  /[^\n]\/\*|[\uE000\uE001]|[A-Za-z0-9_]#|#\{[A-Za-z0-9]+\}[A-Za-z0-9_#]|^import [^\n]*[#{]/m;
+/**
+ * A tag with its target written out: that is no part of another name. A target with a comma is not
+ * plain, because after a stray `<` some languages write its numbers without it.
+ */
+const plainTag = /<(?:title|link|pve|pvp) [^[\]<>\n]*\[[^[\]<>#{},\n]+\] \/>/g;
+/** `<title`, or the start of it that a variable, a pair, or a symbol may complete. */
+const mayBeTitle = /<(?:title|\w*(?:[<{}]|\/?#|\/? *$))/m;
+/**
+ * Whether a text may read a title whose words are not in it: one with any bracket outside a plain
+ * tag. A tag is on one line, but a variable can bring the text of another line into it. This takes
+ * time that only grows with the length of the text.
+ */
+const mayBuildTitle = (text: string) =>
+  (text.includes('var ') ? [text] : text.split('\n')).some(
+    (part) => mayBeTitle.test(part) && part.replace(plainTag, '').includes('['),
+  );
 
 /** The lines by the first word of their name, so that a text looks up only what it can use. */
 const byWord = new WeakMap<readonly Line[], Map<string, number[]>>();
 function linesNamedIn<T extends Line>(texts: readonly string[], lines: readonly T[]): T[] {
-  if (texts.some(mayBuildName)) return [...lines];
+  if (texts.some((text) => joinsWords.test(text))) return [...lines];
   let index = byWord.get(lines);
   if (!index) {
     byWord.set(lines, (index = new Map()));
     for (const [at, { name }] of lines.entries()) {
-      const word = words(name)[0] ?? '';
+      const word = wordsOf(name)[0] ?? '';
       const same = index.get(word);
       if (same) same.push(at);
       else index.set(word, [at]);
     }
   }
-  const found = new Set(['', ...texts.flatMap(words)]);
-  return [...found]
-    .flatMap((word) => index.get(word) ?? [])
-    .sort((a, b) => a - b)
-    .map((at) => lines[at]!);
+  const words = new Set(['', ...texts.flatMap(wordsOf)]);
+  const found = [...words].flatMap((word) => index.get(word) ?? []).sort((a, b) => a - b);
+  if (!texts.some(mayBuildTitle)) return found.map((at) => lines[at]!);
+  const named = new Set(found);
+  return lines.filter(({ kind }, at) => kind === 'titles' || named.has(at));
 }
 
 /**

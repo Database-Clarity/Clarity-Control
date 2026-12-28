@@ -26,8 +26,8 @@ export interface AgeRule {
 
 /**
  * From the stored switch and the removed lines, both read with the rest of the save. A file that
- * is broken, or that switches the rule on for another LIVE branch, stops the save. No removed lines at all
- * is normal, because the publisher writes that file only once the first line is removed.
+ * is broken, or that switches the rule on for another LIVE branch, stops the save. No removed lines
+ * at all is normal, because the publisher writes that file only once the first line is removed.
  */
 export function ageRule<T extends AgeRule['saved']>(
   fence: unknown,
