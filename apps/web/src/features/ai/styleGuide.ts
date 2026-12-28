@@ -11,6 +11,10 @@ export const styleGuideUrl =
 export type StyleGuide =
   { status: 'ready'; text: string; sha: string } | { status: 'missing' } | { status: 'failed' };
 
+/** The version the guide names in its first line ("…, v4.17"), else the start of its blob id. */
+export const guideVersion = ({ text, sha }: { text: string; sha: string }): string =>
+  /\bv\d+(\.\d+)*/.exec(text.trimStart().split('\n', 1)[0]!)?.[0] ?? sha.slice(0, 7);
+
 type Fetcher = (url: string) => Promise<Response>;
 const network: Fetcher = (url) =>
   fetch(`${url}?at=${Date.now()}`, { credentials: 'omit', cache: 'no-cache' });

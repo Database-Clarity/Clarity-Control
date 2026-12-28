@@ -16,6 +16,7 @@ import { Fragment, createElement, type ReactElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { diffWords, type WordChange } from '../../ui/diff/diffWords';
+import { isCoarsePointer } from '../../ui/focus';
 import { INLINE_MAX_SHARE } from '../compendium/compendiumDiffProjection';
 import { Drawn } from '../editor/help/Drawn';
 import { linkTargetsDiffer } from '../editor/links';
@@ -24,7 +25,7 @@ import { changedInkShare } from '../manifest/manifestText';
 import { aiIcon } from './aiIcons';
 import { HunkNote } from './HunkNote';
 import { changeId, lineEdits, oldLines, type LineEdit } from './lineDiff';
-import { matchReasons, type Reason } from './result';
+import { joinReasons, matchReasons, type Reason } from './result';
 
 /**
  * AI changes ("hunks") in the editor, Copilot-style (spec 9.4): the proposal is already in the
@@ -50,6 +51,8 @@ export interface HunkHost {
   onDecided?(ids: readonly number[], decision: 'kept' | 'undone', english: string): void;
   /** What else goes when these hunks are undone, in the same undo step. */
   undoEffects?(state: EditorState, ids: readonly number[]): readonly StateEffect<unknown>[];
+  /** Opens AI notes over the text. */
+  openNotes?(): void;
 }
 
 const noHost: HunkHost = {};
@@ -149,13 +152,13 @@ function newLines(doc: Text, hunk: Hunk): [number, number] | null {
  * Puts a proposal into the editor as hunks: one transaction (one undo step) that turns the text
  * as it is now into `proposal`, line by line. False when nothing would change or the editor is
  * read-only. The text then goes through the editor's ordinary change path: an unsaved draft.
- * `onApplied` sees the hunks (their proposed new text) for the archive, and the reasons that fit
- * none of them.
+ * `onApplied` sees the hunks (their proposed new text) for the archive, and which reasons belong to
+ * each of them and to none.
  */
 export function applyProposal(
   view: EditorView,
   proposal: string,
-  onApplied?: (hunks: readonly Hunk[], otherReasons: readonly Reason[]) => void,
+  onApplied?: (hunks: readonly Hunk[], matched: ReturnType<typeof matchReasons>) => void,
   /** What else the same undo step does (a stored draft's associations). */
   effects: readonly StateEffect<unknown>[] = [],
   reasons: readonly Reason[] = [],
@@ -164,7 +167,7 @@ export function applyProposal(
   const edits = lineEdits(view.state.doc.toString(), proposal);
   if (!edits.length) return false;
   const changes = view.state.changes(edits.map(({ from, to, insert }) => ({ from, to, insert })));
-  const { whys, other } = matchReasons(
+  const matched = matchReasons(
     edits.map(({ old, insert }) => ({ old, next: insert })),
     reasons,
   );
@@ -172,7 +175,7 @@ export function applyProposal(
     ...edit,
     id: changeId(),
     next: insert,
-    reason: whys[index]!,
+    reason: joinReasons(matched.whys[index]!),
     from: changes.mapPos(edit.from, -1),
     to: changes.mapPos(edit.from, -1) + insert.length,
   }));
@@ -187,7 +190,7 @@ export function applyProposal(
     userEvent: 'input.ai',
     scrollIntoView: true,
   });
-  onApplied?.(hunks, other);
+  onApplied?.(hunks, matched);
   return true;
 }
 
@@ -251,6 +254,22 @@ export function jumpToHunk(view: EditorView, direction: 1 | -1): boolean {
   }
   selectHunk(view, target);
   view.focus();
+  return true;
+}
+
+/** Goes to the first of these hunks that still waits; false when all of them are decided. */
+export function goToHunk(view: EditorView, ids: readonly number[]): boolean {
+  const index = hunksOf(view.state).hunks.findIndex((hunk) => ids.includes(hunk.id));
+  if (index < 0) return false;
+  selectHunk(view, index);
+  // On a touch screen the focus would raise the keyboard over the change.
+  if (!isCoarsePointer()) view.focus();
+  return true;
+}
+
+/** Opens AI notes over the text of this editor. */
+export function openNotes(view: EditorView): boolean {
+  view.state.facet(hunkHost).openNotes?.();
   return true;
 }
 

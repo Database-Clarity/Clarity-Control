@@ -77,7 +77,14 @@ export function editorScrollMargins() {
       (element) => !element.hasAttribute('data-editor-overlay') || isOver(element, view),
     );
     if (!overlays.length) return dock;
-    const scroller = view.scrollDOM.getBoundingClientRect();
+    const { top: from, bottom: to, left, right } = view.scrollDOM.getBoundingClientRect();
+    // Where the page scrolls, a panel can sit at the bottom of the text in view, not of all of it.
+    const scroller = {
+      top: from,
+      bottom: dock ? Math.min(to, view.dom.ownerDocument.documentElement.clientHeight) : to,
+      left,
+      right,
+    };
     const covers = overlays
       .map((element) => element.getBoundingClientRect())
       .filter((rect) => rect.width > 0 && rect.height > 0);

@@ -95,6 +95,7 @@ Editor keys (the markup help and the status bar hints read them from
 | Ctrl/Cmd+. | Markup row on, off |
 | Alt+P | Show the preview |
 | Ctrl/Cmd+K D | Changes since the last save |
+| Ctrl/Cmd+K A | AI notes |
 
 Changing to an externally supplied document clears undo history, preventing
 undo from restoring a different tooltip or language.
@@ -114,13 +115,22 @@ while the saved English is exactly the text it was written for, and its popover 
 changed. It loads as changes against the text as it is now, each to keep or reject as in Draft with
 AI, and Save waits until all are decided. Its file may carry `reasons`, a list of `{ "at", "why" }`:
 `at` is words copied from the changed line, and `why` then stands in that change's row, as after a
-run of Draft with AI. Rejecting every change also removes the associations the
+run of Draft with AI. The note, the reasons, and the date the draft was written are in **AI notes**.
+Rejecting every change also removes the associations the
 draft added (ones edited since stay) and takes the entry off this account's worklist, on every
 device: the browser keeps the list (`clarity-rejected-drafts:v1:<user id>` in localStorage, so it
 works offline and signed out) and exchanges single additions and removals with the Worker
 (`/worklists/rejected-drafts`) on load, on focus, and after each change. Decisions and notes go to
 the AI proposal archive; the browser keeps them (IndexedDB, `ai-archive:user:<id>:…`) until the
 Worker has them. The worklists show these entries as "Draft updates · <category>".
+
+**AI notes** (in the editor's status bar) is a panel with what the model said about its draft: its
+doubts, its comment, each reason once with the number of its changes, reasons that fit no change, and
+what the model was given. It is there after a run and after loading a draft update, also for people
+without AI access, until the draft is saved or discarded. While that draft is unsaved, the device
+keeps a record of at most 8 KB (`clarity-ai-notes:v1:<user id>:<draft>` in localStorage), which the
+panel shows under "From before the reload" once the page was loaded again. Drafts accepted in Review
+have no AI notes.
 
 **Review changes → Drafts** (editors and maintainers) lists every draft at once: Numbers only, Small
 edits (up to six changed words or signs), Larger edits, Needs your call (the note says "Owner:"), and

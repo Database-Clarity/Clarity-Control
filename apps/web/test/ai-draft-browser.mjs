@@ -32,6 +32,7 @@ const proposal = {
     { at: '<purple void />', why: 'The cell gives the resistance only against Void.' },
     { at: 'Lasts <pve 5 />', why: 'The duration comes from the Compendium cell.' },
   ],
+  doubts: ['The cell gives no duration for PvP.'],
   comment: 'The duration comes from the Compendium cell; <b>check</b> it in game.',
 };
 
@@ -142,7 +143,9 @@ const noOverflow = (page, label) =>
         ...[...document.querySelectorAll('button')].filter((button) =>
           /^(Draft with AI|AI draft|Drafting…|\d+ changes?)$/.test(button.textContent),
         ),
-        ...document.querySelectorAll('[role=dialog] *, #editor-panel-ai *, .cm-ai-actions button'),
+        ...document.querySelectorAll(
+          '[role=dialog] *, #editor-panel-notes *, .cm-ai-actions button',
+        ),
       ];
       const problems = [];
       for (const el of ai) {
@@ -152,6 +155,8 @@ const noOverflow = (page, label) =>
           problems.push(`${el.tagName} "${el.textContent.slice(0, 20)}" outside the window`);
         else if (el.tagName === 'BUTTON' && r.bottom < window.innerHeight && r.top > 0) {
           const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          // What the open AI notes lie over is covered on purpose.
+          if (hit?.closest('#editor-panel-notes') && !el.closest('#editor-panel-notes')) continue;
           if (!hit || !(el === hit || el.contains(hit)))
             problems.push(`${el.textContent.slice(0, 20)} covered or clipped`);
         }
@@ -160,7 +165,7 @@ const noOverflow = (page, label) =>
     })
     .then((overflow) => {
       assert.ok(overflow.page <= 0, `${label}: page scrolls sideways`);
-      assert.deepEqual(overflow.problems, [], label);
+      assert.deepEqual(overflow.problems, [], `${label} ${overflow.problems}`);
     });
 
 /** New lines are as tall as plain ones (the Keep / Undo widget never makes a line taller). */
@@ -199,6 +204,39 @@ const lineHeights = (page) =>
     }
     return problems;
   });
+
+/** The AI notes in the status bar, and the panel they open. */
+const notesItem = (page) => page.locator('[data-status-notes]').filter({ visible: true });
+const notesPanel = (page) => page.locator('#editor-panel-notes');
+/** Where every drawn line of the text is. */
+const linePlaces = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.cm-content > .cm-line')].map((line) => [
+      line.textContent.slice(0, 20),
+      Math.round(line.getBoundingClientRect().top),
+    ]),
+  );
+/** Runs a step that may not move a line of the text. */
+const still = async (page, label, step) => {
+  const before = await linePlaces(page);
+  await step();
+  await page.waitForTimeout(150);
+  assert.deepEqual(await linePlaces(page), before, `${label}: no line moves`);
+};
+const closeNotes = (page) => page.getByRole('button', { name: 'Close AI notes' }).click();
+/** The change that has the caret is above the panel, and the panel is in view. */
+const changeInView = async (page, label) => {
+  const at = await page.evaluate(() => {
+    const row = document.querySelector('.cm-ai-current .cm-ai-actions, .cm-ai-actions');
+    const panel = document.querySelector('#editor-panel-notes').getBoundingClientRect();
+    return { row: row.getBoundingClientRect().bottom, top: panel.top, bottom: panel.bottom };
+  });
+  assert.ok(
+    at.row <= at.top + 1,
+    `${label}: the change is above the panel (${JSON.stringify(at)})`,
+  );
+  assert.ok(at.bottom <= page.viewportSize().height, `${label}: the panel is in view`);
+};
 
 const freeze = async (page, label) => {
   const tasks = await page.evaluate(() => window.longTasks.filter((duration) => duration > 100));
@@ -244,6 +282,25 @@ for (const theme of ['light', 'dark']) {
           assert.deepEqual(await lineHeights(page), [], `${label} line heights`);
           assert.equal(await hunkCount(page), 2, `${label} two changes`);
           assert.equal(await textTop(page), top, `${label} the text stays put`);
+          // AI notes: opened from the status bar and from the header, closed, and used, without
+          // moving a line of the text.
+          await notesItem(page).scrollIntoViewIfNeeded();
+          assert.match(await notesItem(page).textContent(), /AI notes/, label);
+          await still(page, `${label} notes open`, () => notesItem(page).click());
+          await notesPanel(page).getByText('<b>check</b>', { exact: false }).waitFor();
+          await notesPanel(page).getByText(proposal.doubts[0]).waitFor();
+          await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-notes.png` });
+          await noOverflow(page, `${label} notes`);
+          await still(page, `${label} notes close`, () => closeNotes(page));
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await changes(page).click();
+          const link = page.getByRole('dialog').getByRole('button', { name: 'AI notes' });
+          await still(page, `${label} notes from the header`, () => link.click());
+          await notesPanel(page).getByRole('button', { name: proposal.reasons[0].why }).click();
+          await page.waitForTimeout(150);
+          await changeInView(page, label);
+          await still(page, `${label} notes close at a change`, () => closeNotes(page));
+          await page.evaluate(() => window.scrollTo(0, 0));
           if (phone) {
             // Each change carries its own icon buttons: keep and undo (the note is owner-only).
             assert.equal(
@@ -283,9 +340,8 @@ for (const theme of ['light', 'dark']) {
               .click();
             assert.equal(await hunkCount(page), 0);
           } else {
-            // The header's count opens Next change, the draft note, Keep all, and Reject all.
+            // The header's count opens Next change, AI notes, Keep all, and Reject all.
             await changes(page).click();
-            await page.getByText('<b>check</b>', { exact: false }).waitFor();
             await oneRow(page, ['Next change', 'Keep all changes', 'Reject all changes'], label);
             await page.screenshot({ path: `${shots}/${theme}-${width}-s${scale}-changes.png` });
             await noOverflow(page, `${label} changes`);
@@ -596,6 +652,58 @@ await check(
     }
   },
 );
+
+await check('AI notes never cover the caret, and closing them moves no line', async () => {
+  const { context, page } = await open('light', 1280);
+  try {
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.insertText(`\n${many.join('\n')}`);
+    await draft(page);
+    await page.locator('.cm-ai-new').first().waitFor();
+    await page.locator('.cm-content').focus();
+    await page.keyboard.press('Control+End');
+    await page.waitForTimeout(150);
+    await still(page, 'open', async () => {
+      await page.keyboard.press('Control+k');
+      await page.keyboard.press('a');
+      await notesPanel(page).waitFor();
+    });
+    const caretClear = async (label) => {
+      await page.waitForTimeout(150);
+      const [caret, top] = await page.evaluate(() => [
+        document.querySelector('.cm-activeLine').getBoundingClientRect().bottom,
+        document.querySelector('#editor-panel-notes').getBoundingClientRect().top,
+      ]);
+      assert.ok(caret <= top + 1, `${label}: caret line ends at ${caret}, panel starts at ${top}`);
+    };
+    // Opening moves nothing, so the last line is under the panel until the text has the focus.
+    await page.locator('.cm-content').focus();
+    await caretClear('focus');
+    await page.keyboard.insertText('\nOne more line.');
+    await caretClear('typing');
+    await still(page, 'close', () => page.keyboard.press('Escape'));
+    assert.equal(await notesPanel(page).count(), 0);
+  } finally {
+    await context.close();
+  }
+});
+
+await check("no changes: the model's words are in AI notes", async () => {
+  const { context, page } = await open('dark', 390, {
+    phone: true,
+    replies: [{ comment: 'The text already says what the cell says.' }],
+  });
+  try {
+    await draft(page);
+    await page.getByText('The model proposed no changes.').waitFor();
+    await page.getByRole('dialog').getByRole('button', { name: 'AI notes' }).click();
+    await notesPanel(page).getByText('The text already says what the cell says.').waitFor();
+    await page.screenshot({ path: `${shots}/notes-no-changes.png` });
+  } finally {
+    await context.close();
+  }
+});
 
 await check('Cancel ends a run and leaves the text alone', async () => {
   const { context, page } = await open('light', 1280, { delay: 2000 });

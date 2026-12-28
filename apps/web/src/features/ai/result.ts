@@ -16,15 +16,6 @@ export interface SuggestedAssociation {
   why: string;
 }
 
-/** What the model said about its draft, beside the reasons that stand at their changes. */
-export interface ModelNotes {
-  comment: string;
-  doubts: readonly string[];
-  /** Reasons that fit no change. */
-  otherReasons: readonly Reason[];
-  associations: readonly SuggestedAssociation[];
-}
-
 const limits = {
   why: 140,
   reasons: 100,
@@ -73,13 +64,13 @@ export const readComment = (value: unknown): string =>
 
 /**
  * Gives each reason to the first change, in text order, whose new text holds its words, else to
- * the first whose old text does. `whys` has one entry per change, '' for a change without a
- * reason; `other` are the reasons that fit no change.
+ * the first whose old text does. `whys` has the reasons of each change, each once; `other` are the
+ * reasons that fit no change.
  */
 export function matchReasons(
   changes: readonly { old: string; next: string }[],
   reasons: readonly Reason[],
-): { whys: string[]; other: Reason[] } {
+): { whys: string[][]; other: Reason[] } {
   const found = changes.map(() => new Set<string>());
   const next = changes.map((change) => oneLine(change.next));
   const old = changes.map((change) => oneLine(change.old));
@@ -94,10 +85,9 @@ export function matchReasons(
     if (index < 0) other.push(reason);
     else found[index]!.add(reason.why);
   }
-  // Joined sentences lose the full stop before a semicolon.
-  const join = (whys: Set<string>) =>
-    [...whys]
-      .map((why, index) => (index < whys.size - 1 ? why.replace(/\.$/, '') : why))
-      .join('; ');
-  return { whys: found.map(join), other };
+  return { whys: found.map((whys) => [...whys]), other };
 }
+
+/** The reasons of one change as its row shows them: a sentence loses its full stop before a semicolon. */
+export const joinReasons = (whys: readonly string[]): string =>
+  whys.map((why, index) => (index < whys.length - 1 ? why.replace(/\.$/, '') : why)).join('; ');

@@ -65,6 +65,16 @@ function stats(
   });
 }
 
+/** The linked cell in the loaded sheet (null when it is not there) and where it is. */
+export function linkedCell(link: CompendiumLink, source: CompendiumData | null) {
+  const resolution = source && resolveCompendiumLink(link, source);
+  const match = resolution && 'row' in resolution ? resolution : null;
+  return {
+    match,
+    location: match ? matchLocation(match, source) : linkLocation(link, source, { stale: true }),
+  };
+}
+
 /**
  * The linked cell as it is now, and as the last save copied it into the tooltip's link: the pair
  * that marks a changed cell in the Compendium pane and in Source changes. A draft that was linked
@@ -76,12 +86,10 @@ function compendiumCell(
   source: CompendiumData | null,
 ): EntryInputs['compendium'] {
   if (!link) return null;
-  const resolution = source && resolveCompendiumLink(link, source);
-  const match = resolution && 'row' in resolution ? resolution : null;
+  const { match, location } = linkedCell(link, source);
   const known = saved && !isPendingLink(saved) ? saved : null;
   return {
-    location: (match ? matchLocation(match, source) : linkLocation(link, source, { stale: true }))
-      .label,
+    location: location.label,
     current: match && annotatedCell(match.row.cell),
     saved: known && annotatedCell(known.snapshot),
     savedElsewhere:

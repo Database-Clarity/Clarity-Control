@@ -104,6 +104,7 @@ import { EditorPaneHeader } from './EditorPaneHeader';
 import { AiDraft, hasAiAccess } from '../ai/AiDraft';
 import { applyProposal, hunksOf } from '../ai/hunks';
 import { startProposal } from '../ai/hunkStore';
+import { noteReasons, showNotes } from '../ai/notes';
 import { useUpcoming } from './UpcomingSwitch';
 import type { BatchDestination } from './batchDestination';
 import batchStyles from './BatchDestination.module.scss';
@@ -1019,6 +1020,9 @@ function TooltipWorkspace({
     !!apiUrl &&
     hasAiAccess(user) &&
     activeHash > 3;
+  const activeDraftKey = batchEditing
+    ? `batch:${batchEditing.destination.batchId}:${activeHash}`
+    : String(activeHash);
   const activeEditor = () => {
     const root = document.querySelector<HTMLElement>(
       `.cm-editor[data-tooltip-hash="${activeHash}"]`,
@@ -1046,14 +1050,21 @@ function TooltipWorkspace({
       const applied = applyProposal(
         editor,
         english,
-        (hunks, otherReasons) =>
-          startProposal(activeHash, {
-            model,
-            guideSha: styleGuideSha,
-            proposed: english,
-            changes: hunks.map(({ id, old, next, reason }) => ({ id, old, new: next, reason })),
-            notes: { comment: '', doubts: [], otherReasons, associations: [] },
-            stored: { createdAt, mismatchNote },
+        (hunks, { whys, other }) =>
+          showNotes(activeHash, {
+            run: startProposal(activeHash, {
+              model,
+              guideSha: styleGuideSha,
+              proposed: english,
+              changes: hunks.map(({ id, old, next, reason }) => ({ id, old, new: next, reason })),
+              stored: { createdAt, mismatchNote },
+            }),
+            comment: mismatchNote,
+            doubts: [],
+            reasons: noteReasons(hunks, whys),
+            otherReasons: [...new Set(other.map(({ why }) => why))],
+            written: createdAt,
+            draftKey: activeDraftKey,
           }),
         [addDraftReferences(references)],
         reasons,
@@ -1182,6 +1193,8 @@ function TooltipWorkspace({
                   <AiDraft
                     canDraft={aiDraftable}
                     hash={activeHash}
+                    draftKey={activeDraftKey}
+                    hasDraft={Boolean(drafts[activeHash])}
                     enhancedHash={
                       activeHash === hash && selectedView && selectedView.hash !== hash
                         ? selectedView.hash

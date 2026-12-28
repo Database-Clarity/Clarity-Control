@@ -316,6 +316,14 @@ export const editorKeys: readonly EditorKey[] = [
     about: 'Shows or hides what changed since the last save.',
     words: 'changes diff saved compare',
   },
+  {
+    id: 'key-ai-notes',
+    group: 'Keys: view',
+    label: 'AI notes',
+    keys: 'Ctrl+K A',
+    about: 'Shows or hides what the model said about its draft, while there is one.',
+    words: 'ai notes model comment doubts reasons draft',
+  },
 ];
 
 /** A key's label as the status bar hints write it. */

@@ -3,7 +3,7 @@ import type { Drafts } from '../../services/draftStorage';
 import { useDraftStore } from '../../stores/drafts';
 import { postArchivedProposal, type ArchivedProposal } from './archive';
 import { rejectDraftUpdate, restoreDraftUpdate } from './rejectedDrafts';
-import type { ModelNotes } from './result';
+import { endNotes, useAiNotes } from './notes';
 
 /** Both note fields stop here (the Worker refuses longer ones with 413). */
 export const aiNoteLimit = 500;
@@ -34,8 +34,6 @@ export interface ProposalSession {
   /** A note on the whole draft. */
   note: string;
   changes: Readonly<Record<number, ProposalChange>>;
-  /** What the model said beside the reasons at the changes. */
-  notes?: ModelNotes;
   /** Set when the changes came from a stored draft update, not a model run in this tab. */
   stored?: StoredDraft;
   /** A stored draft undone completely was archived; it stays here in case Ctrl+Z reopens it. */
@@ -55,7 +53,6 @@ export interface ProposalStarted {
   guideSha: string;
   proposed: string;
   changes: readonly { id: number; old: string; new: string; reason?: string }[];
-  notes?: ModelNotes;
   stored?: StoredDraft;
 }
 
@@ -101,23 +98,17 @@ export function useDraftNote(hash: number): string {
   return useAiHunks((state) => state.sessions[hash]?.at(-1)?.note ?? '');
 }
 
-/** The stored draft being decided, undefined for a model run in this tab. */
-export function useStoredDraft(hash: number): StoredDraft | undefined {
-  return useAiHunks((state) => state.sessions[hash]?.at(-1)?.stored);
-}
-
-/** What the model said about its latest draft of this tooltip. */
-export function useModelNotes(hash: number): ModelNotes | undefined {
-  return useAiHunks((state) => state.sessions[hash]?.at(-1)?.notes);
-}
-
 let nextRun = 1;
 /** Runs stored already, so a queued save that lands later stores none of them again. */
 const archived = new Set<number>();
 
-/** A new reply became hunks: its run waits here until Save (or a full Reject) archives it. */
-export function startProposal(hash: number, started: ProposalStarted): void {
+/**
+ * A new reply became hunks: its run waits here until Save (or a full Reject) archives it. Returns
+ * the run's number.
+ */
+export function startProposal(hash: number, started: ProposalStarted): number {
   startProposals([[hash, started]]);
+  return nextRun - 1;
 }
 
 /** The same for many tooltips in one step. */
@@ -147,7 +138,6 @@ function newSession(hash: number, started: ProposalStarted): ProposalSession {
     proposed: started.proposed,
     note: '',
     changes,
-    ...(started.notes ? { notes: started.notes } : {}),
     ...(started.stored ? { stored: started.stored } : {}),
   };
 }
@@ -400,6 +390,10 @@ export function archiveSavedProposals(
   const rows: ArchivedProposal[] = [];
   for (const [hash, text] of saved) {
     const list = sessions[hash] ?? [];
+    // The model's words go with the Save, unless a newer run came in while it was on its way.
+    const noted = useAiNotes.getState().byHash[hash]?.run;
+    const ofNoted = ({ run }: ProposalSession) => run === noted;
+    if (!list.some(ofNoted) || sent[hash]?.some(ofNoted)) endNotes(hash);
     const done = new Set<number>();
     for (const session of sent[hash] ?? []) {
       const { run } = session;

@@ -3,7 +3,6 @@ import { Link, useLocation } from 'react-router-dom';
 import type { EditorView } from '@codemirror/view';
 import { validateText, type Association, type CompendiumLink } from '@clarity/core';
 import { Popover } from '../../ui/Popover';
-import { When } from '../../ui/When';
 import { useAuthStore } from '../../stores/auth';
 import { useDataStore, whenCopiesReady } from '../../stores/data';
 import { setUnsavedWork } from '../../stores/leaveGuard';
@@ -13,9 +12,17 @@ import { loadManifestStats, useManifestStats } from '../manifest/manifestStats';
 import type { ScopedMarkupGlobals } from '../editor/markupScope';
 import pageStyles from '../tooltip/TooltipPage.module.scss';
 import { buildPack } from './contextPack';
-import { entryInputs, stableInputs } from './gather';
+import { entryInputs, linkedCell, stableInputs } from './gather';
 import { AiIcon } from './aiIcons';
-import { applyProposal, hunksOf, jumpToHunk, keepHunks, loadedText, undoHunks } from './hunks';
+import {
+  applyProposal,
+  hunksOf,
+  jumpToHunk,
+  keepHunks,
+  loadedText,
+  openNotes,
+  undoHunks,
+} from './hunks';
 import {
   aiNoteLimit,
   decideFirstMessage,
@@ -23,9 +30,16 @@ import {
   startProposal,
   useAiHunks,
   useDraftNote,
-  useModelNotes,
-  useStoredDraft,
 } from './hunkStore';
+import {
+  keepNotes,
+  leaveNotes,
+  noteReasons,
+  restoreNotes,
+  showNotes,
+  useAiNotes,
+  type AiNotes,
+} from './notes';
 import { listAiKeys, listModels, type AiKey, type ModelOption } from './relay';
 import { anthropicEffortOf, anthropicEfforts, effortLabels } from '../../services/ai/keys';
 import {
@@ -38,8 +52,7 @@ import {
 } from './run';
 import { DraftStatus, DraftTiming, type DraftTimingInfo } from './DraftTiming';
 import { postDraftTiming } from './timing';
-import type { ModelNotes } from './result';
-import { loadStyleGuide, type StyleGuide } from './styleGuide';
+import { guideVersion, loadStyleGuide, type StyleGuide } from './styleGuide';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import styles from './AiDraft.module.scss';
 
@@ -97,6 +110,9 @@ export interface AiDraftProps {
   /** Without AI access only the changes of a loaded stored draft show. */
   canDraft?: boolean;
   hash: number;
+  /** The unsaved draft this editor writes: the hash, or `batch:<batch>:<hash>`; whether it exists. */
+  draftKey: string;
+  hasDraft: boolean;
   /** The enhanced copy whose manifest text and stats join the context, if any. */
   enhancedHash?: number;
   globals: ScopedMarkupGlobals;
@@ -113,7 +129,8 @@ type Phase =
   | { kind: 'idle' }
   | { kind: 'running'; controller: AbortController; progress: DraftProgress; startedAt: number }
   | { kind: 'failed'; failure: DraftFailure }
-  | { kind: 'message'; text: string; notes?: ModelNotes };
+  /** `notes`: AI notes has what the model said. */
+  | { kind: 'message'; text: string; notes?: true };
 
 /**
  * "Draft with AI" (spec 9.1) or, while the editor holds AI changes, their count, which opens
@@ -134,13 +151,12 @@ export function AiDraft(props: AiDraftProps) {
 }
 
 function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
-  const { hash, editor, canDraft = true } = props;
+  const { hash, draftKey, hasDraft, editor, canDraft = true } = props;
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [timing, setTiming] = useState<DraftTimingInfo | null>(null);
   const count = useAiHunks((state) => state.counts[hash] ?? 0);
-  const stored = useStoredDraft(hash);
-  const notes = useModelNotes(hash);
+  const notes = useAiNotes((state) => state.byHash[hash]);
   const { pathname } = useLocation();
   // A phone has a shorter button, and no Next change: each change is decided in its own row.
   const phone = useMedia(phoneQuery);
@@ -148,6 +164,20 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
   useEffect(() => {
     if (open || count) onUse();
   }, [open, count, hash, onUse]);
+
+  // AI notes end when the entry is left (not for an override opened over undecided changes). Beside
+  // the unsaved draft lies a record of them, which a reload or a later visit shows.
+  useEffect(
+    () => () => {
+      if (!useAiHunks.getState().counts[hash]) leaveNotes(hash);
+    },
+    [hash, draftKey],
+  );
+  useEffect(() => {
+    if (!hasDraft) return;
+    if (!notes) restoreNotes(hash, draftKey);
+    else if (!notes.kept) keepNotes(notes);
+  }, [hash, draftKey, hasDraft, notes]);
 
   // Leaving the entry waits while changes are undecided (the route blocker shows why).
   useEffect(() => {
@@ -234,17 +264,7 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
                   <AiIcon name="undo" />
                 </button>
               </div>
-              {stored && (
-                <section aria-label="Why the text changed">
-                  <p className={styles.note}>Why the text changed</p>
-                  <p className={styles.notes}>{stored.mismatchNote}</p>
-                  <p className={styles.note}>
-                    Draft written <When value={stored.createdAt} nowrap />
-                  </p>
-                </section>
-              )}
-              {notes && <NotesView notes={notes} />}
-              <DraftTiming info={timing} />
+              {notes && <NotesLine onOpen={then(openNotes)} />}
             </div>
           );
         }}
@@ -278,14 +298,28 @@ function EntryDraft({ onUse, ...props }: AiDraftProps & { onUse(): void }) {
             close(false);
             editor()?.focus();
           }}
+          onNotes={() => {
+            close(false);
+            act(openNotes);
+          }}
         />
       )}
     </Popover>
   );
 }
 
+/** The way from the header to what the model said. */
+function NotesLine({ onOpen }: { onOpen(): void }) {
+  return (
+    <button type="button" className={styles.notesLine} onClick={onOpen}>
+      AI notes
+    </button>
+  );
+}
+
 function DraftForm({
   hash,
+  draftKey,
   enhancedHash,
   globals,
   associated,
@@ -297,12 +331,14 @@ function DraftForm({
   onTiming,
   onPhase,
   onDone,
+  onNotes,
 }: AiDraftProps & {
   phase: Phase;
   timing: DraftTimingInfo | null;
   onTiming(timing: DraftTimingInfo | null): void;
   onPhase(phase: Phase): void;
   onDone(): void;
+  onNotes(): void;
 }) {
   const data = useDataStore((state) => state.data);
   const perks = useSandboxPerkText();
@@ -472,16 +508,16 @@ function DraftForm({
     const early = hunksOf(view.state).hunks.length;
     if (early) return onPhase({ kind: 'message', text: decideFirstMessage(early) });
     const asked = loadedText(view.state);
-    const pack = buildPack(
-      stableInputs(guide.text, globals, data),
-      entryInputs({
-        ...latest.current,
-        data: latest.current.data ?? data,
-        english: view.state.doc.toString(),
-        compendium: useCompendiumStore.getState().data,
-      }),
-      rewrite,
-    );
+    const compendium = useCompendiumStore.getState().data;
+    const inputs = entryInputs({
+      ...latest.current,
+      data: latest.current.data ?? data,
+      english: view.state.doc.toString(),
+      compendium,
+    });
+    const link = latest.current.compendiumLink;
+    const place = link && linkedCell(link, compendium);
+    const pack = buildPack(stableInputs(guide.text, globals, data), inputs, rewrite);
     const result = await runDraft({
       key,
       model: { id: model.trim(), structured: option?.structured ?? false },
@@ -496,12 +532,13 @@ function DraftForm({
     });
     if (result.kind === 'cancelled') return onPhase({ kind: 'idle' });
     postDraftTiming({ key, model: model.trim(), effort: chosen, hash, result });
-    onTiming({
+    const info: DraftTimingInfo = {
       model: option?.label ?? model.trim(),
       effort: chosen ? (effortLabels[chosen] ?? chosen) : '',
       calls: result.timings,
       usage: result.usage,
-    });
+    };
+    onTiming(info);
     if (result.kind === 'failed') return onPhase({ kind: 'failed', failure: result.failure });
     const { proposal } = result;
     // The text as it is now: edits made while the model worked are kept and diffed against.
@@ -515,34 +552,58 @@ function DraftForm({
       });
     const waiting = hunksOf(live.state).hunks.length;
     if (waiting) return onPhase({ kind: 'message', text: decideFirstMessage(waiting) });
-    const { comment, doubts, associations } = proposal;
-    const notesWith = (otherReasons: ModelNotes['otherReasons']): ModelNotes => ({
-      comment,
-      doubts,
-      otherReasons,
-      associations,
-    });
+    const { comment, doubts, reasons } = proposal;
+    const cell = inputs.compendium;
+    const note = (more: Pick<AiNotes, 'run' | 'reasons' | 'unchanged'>, other: typeof reasons) =>
+      showNotes(hash, {
+        ...more,
+        comment,
+        doubts,
+        otherReasons: [...new Set(other.map(({ why }) => why))],
+        given: {
+          cell:
+            place && cell
+              ? {
+                  location: place.location,
+                  read: cell.current !== null,
+                  changed:
+                    cell.saved !== null && cell.saved.text.trim() !== cell.current?.text.trim(),
+                }
+              : undefined,
+          gameText: inputs.manifest !== '',
+          stats: inputs.stats.length > 0,
+          associated: inputs.associations.length,
+          baseExotic: inputs.baseExotic?.name,
+          guide: guideVersion(guide),
+          instruction: inputs.instruction.trim(),
+          timing: info,
+        },
+        draftKey,
+      });
     if (
       !applyProposal(
         live,
         proposal.english,
-        (hunks, otherReasons) =>
-          startProposal(hash, {
+        (hunks, { whys, other }) => {
+          const run = startProposal(hash, {
             model: model.trim(),
             guideSha: guide.sha,
             proposed: proposal.english,
             changes: hunks.map(({ id, old, next, reason }) => ({ id, old, new: next, reason })),
-            notes: notesWith(otherReasons),
-          }),
+          });
+          note({ run, reasons: noteReasons(hunks, whys) }, other);
+        },
         [],
-        proposal.reasons,
+        reasons,
       )
-    )
+    ) {
+      note({ reasons: [], unchanged: true }, reasons);
       return onPhase({
         kind: 'message',
         text: 'The model proposed no changes.',
-        notes: notesWith(proposal.reasons),
+        notes: true,
       });
+    }
     onPhase({ kind: 'idle' });
     onDone();
   }
@@ -692,38 +753,10 @@ function DraftForm({
           {phase.text}
         </p>
       )}
-      {phase.kind === 'message' && phase.notes && <NotesView notes={phase.notes} />}
+      {phase.kind === 'message' && phase.notes && <NotesLine onOpen={onNotes} />}
       {phase.kind === 'failed' && <FailureView failure={phase.failure} />}
       <DraftTiming info={timing} />
     </div>
-  );
-}
-
-/** The model's words about the whole draft; the reasons stand at their changes. */
-function NotesView({ notes: { comment, doubts, otherReasons } }: { notes: ModelNotes }) {
-  if (!comment && !doubts.length && !otherReasons.length) return null;
-  const list = (title: string, lines: readonly string[]) =>
-    lines.length > 0 && (
-      <>
-        <p className={styles.note}>{title}</p>
-        <ul className={styles.lines}>
-          {lines.map((line, index) => (
-            <li key={index}>{line}</li>
-          ))}
-        </ul>
-      </>
-    );
-  return (
-    <section aria-label="Notes from the model" className={styles.modelNotes}>
-      {comment && (
-        <>
-          <p className={styles.note}>Notes from the model</p>
-          <p className={styles.notes}>{comment}</p>
-        </>
-      )}
-      {list('Doubts about the source', doubts)}
-      {list('Other reasons', [...new Set(otherReasons.map(({ why }) => why))])}
-    </section>
   );
 }
 

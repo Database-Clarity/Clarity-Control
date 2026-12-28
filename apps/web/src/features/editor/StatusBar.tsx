@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { canReplaceGlyph, type GlyphWarning, type ValidationIssue } from '@clarity/core';
+import { isCoarsePointer } from '../../ui/focus';
 import styles from './StatusBar.module.scss';
 import { NumberStatus } from './numbers/NumberTools';
 import type { NumberStore } from './numbers/state';
@@ -18,7 +19,16 @@ import { keyOf } from './help/reference';
 import { describeGap, type ParityGap } from './parity';
 
 export type StatusPanel =
-  'help' | 'issues' | 'glyphs' | 'conflicts' | 'retired' | 'diff' | 'parity' | 'terms' | 'numbers';
+  | 'help'
+  | 'issues'
+  | 'glyphs'
+  | 'conflicts'
+  | 'retired'
+  | 'diff'
+  | 'parity'
+  | 'terms'
+  | 'numbers'
+  | 'notes';
 
 export const CursorStatusBar = memo(function CursorStatusBar({
   cursor,
@@ -40,6 +50,12 @@ export interface PreviewStatus {
   collapsed: boolean;
   /** Opens the column. */
   onShow(): void;
+}
+
+/** What a model said about its draft of this text: the number of doubts, and the first words. */
+export interface NotesStatus {
+  doubts: number;
+  words: string;
 }
 
 export interface GlyphGroup {
@@ -161,6 +177,8 @@ export type StatusBarProps = {
    * listed by the Terms item (Ctrl+K, then G). Undefined elsewhere: no item.
    */
   terms?: { count: number; loading: boolean; missing?: number };
+  /** The AI notes of the text (Ctrl+K, then A). Undefined without any: no item. */
+  notes?: NotesStatus;
   numbers?: NumberStore;
   line: number;
   column: number;
@@ -208,6 +226,7 @@ export function StatusBarView({
   retiredCount = 0,
   parityCount = 0,
   terms,
+  notes,
   numberStatus,
   line,
   column,
@@ -241,6 +260,7 @@ export function StatusBarView({
       conflicts?.count ?? 0,
       rawView !== undefined && Boolean(onRawView),
       Boolean(onSuggest),
+      notes?.doubts ?? '',
       previewHidden,
     ].join('|'),
   );
@@ -495,17 +515,47 @@ export function StatusBarView({
           Suggest
         </button>
       )}
-      {/* Whole hints only: one that does not fit wraps out of the one-line box instead of cutting. */}
-      <span className={styles.hints} aria-hidden="true">
-        {rawView !== undefined && (
-          <span data-raw-hint>{rawView ? 'Symbols' : `${keyOf('key-raw')} markup`}</span>
-        )}
-        <span>{keyOf('key-suggest')} all markup</span>
-        <span>{keyOf('key-find')} find</span>
-        <span>{keyOf('key-definition')} go to definition</span>
-        <span>{keyOf('key-leave')} leaves the editor</span>
-        {conflicts && conflicts.count > 0 && <span>{keyOf('key-conflict')} next conflict</span>}
-      </span>
+      {/* The last item, so that nothing before it moves when a draft arrives. */}
+      {notes && (
+        <button
+          type="button"
+          className={styles.item}
+          data-severity={notes.doubts ? 'warning' : undefined}
+          data-status-notes
+          aria-expanded={panel === 'notes'}
+          aria-controls="editor-panel-notes"
+          aria-keyshortcuts="Control+K A"
+          aria-label={notes.doubts ? `AI notes, ${plural(notes.doubts, 'doubt')}` : 'AI notes'}
+          data-mark={notes.doubts ? '⚠ AI' : 'AI'}
+          title="What the model says about its draft (Ctrl+K, then A)"
+          onClick={() => toggle('notes')}
+        >
+          <span>
+            {notes.doubts > 0 && <span className={styles.word}>⚠ </span>}
+            <span className={styles.word}>AI notes</span>
+            {notes.doubts > 0 && (
+              <span className={styles.long}>, {plural(notes.doubts, 'doubt')}</span>
+            )}
+          </span>
+        </button>
+      )}
+      {notes?.words ? (
+        <span className={styles.glimpse} aria-hidden="true">
+          <span>{notes.words}</span>
+        </span>
+      ) : (
+        // Whole hints only: one that does not fit wraps out of the one-line box instead of cutting.
+        <span className={styles.hints} aria-hidden="true">
+          {rawView !== undefined && (
+            <span data-raw-hint>{rawView ? 'Symbols' : `${keyOf('key-raw')} markup`}</span>
+          )}
+          <span>{keyOf('key-suggest')} all markup</span>
+          <span>{keyOf('key-find')} find</span>
+          <span>{keyOf('key-definition')} go to definition</span>
+          <span>{keyOf('key-leave')} leaves the editor</span>
+          {conflicts && conflicts.count > 0 && <span>{keyOf('key-conflict')} next conflict</span>}
+        </span>
+      )}
       {preview && previewHidden && (
         <span className={styles.preview} data-status-preview>
           <span className={styles.previewText} data-status-preview-text>
@@ -532,6 +582,8 @@ export function Overlay({
   onClose,
   children,
   keyboardAnchor = false,
+  low = false,
+  textFocus,
 }: {
   id: string;
   label: string;
@@ -543,15 +595,25 @@ export function Overlay({
   onClose(): void;
   children: ReactNode;
   keyboardAnchor?: boolean;
+  /** A captioned panel that stays open during work on the text: on a desktop it leaves more of it. */
+  low?: boolean;
+  /**
+   * Set where the panel is read rather than typed past: it takes focus however it was opened, and
+   * closing it calls this to put the focus in the text. A touch screen keeps its keyboard down: there
+   * focus goes back to where it was.
+   */
+  textFocus?(): void;
 }) {
   const root = useRef<HTMLElement>(null);
   // Where focus was when the panel opened (the text, or the bar item that opened it): closing
   // puts it back there, never somewhere new (a phone must not get its keyboard from a Close).
   const opener = useRef<HTMLElement | null>(null);
+  const takesFocus = textFocus !== undefined;
   const close = useRef(() => undefined as void);
   close.current = () => {
     onClose();
-    if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+    if (textFocus && !isCoarsePointer()) textFocus();
+    else if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
   };
   useEffect(() => {
     // Esc closes it from inside; the editor's own Esc handling covers the caret being in the text.
@@ -561,9 +623,12 @@ export function Overlay({
     // would do nothing and Tab would skip the panel. Move it into the panel (a click or Enter on
     // the item, never the caret in the text, which keeps focus).
     const active = element.ownerDocument.activeElement;
-    opener.current =
-      active instanceof HTMLElement && active !== element.ownerDocument.body ? active : null;
-    if (active?.closest('[data-editor-status]')) element.focus({ preventScroll: true });
+    // (React runs this twice in development: the second time the panel itself has the focus.)
+    if (!element.contains(active))
+      opener.current =
+        active instanceof HTMLElement && active !== element.ownerDocument.body ? active : null;
+    if (takesFocus || active?.closest('[data-editor-status]'))
+      element.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
@@ -571,7 +636,7 @@ export function Overlay({
     };
     element.addEventListener('keydown', onKey);
     return () => element.removeEventListener('keydown', onKey);
-  }, []);
+  }, [takesFocus]);
   const headed = heading !== undefined;
   useEffect(() => {
     // A phone's keyboard shrinks the visual viewport, not the page: a captioned panel sizes
@@ -594,7 +659,7 @@ export function Overlay({
       ×
     </button>
   );
-  return (
+  const panel = (
     <section
       ref={root}
       id={id}
@@ -604,6 +669,7 @@ export function Overlay({
       data-editor-overlay
       data-entry-text
       data-headed={headed || undefined}
+      data-low={low || undefined}
       data-keyboard-anchor={keyboardAnchor || undefined}
     >
       {headed ? (
@@ -624,6 +690,7 @@ export function Overlay({
       )}
     </section>
   );
+  return low ? <div className={styles.seat}>{panel}</div> : panel;
 }
 
 export function GlyphPanel({

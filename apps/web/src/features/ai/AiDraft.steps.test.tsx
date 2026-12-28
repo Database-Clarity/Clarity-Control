@@ -49,6 +49,8 @@ const show = async (hash: number) => {
       <MemoryRouter>
         <AiDraft
           hash={hash}
+          draftKey={String(hash)}
+          hasDraft={false}
           globals={{ variables: '', titles: '' }}
           associated={[]}
           compendiumLink={undefined}

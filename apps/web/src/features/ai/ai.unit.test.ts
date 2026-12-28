@@ -3,7 +3,7 @@ import { anthropicBody, chatBody, finished, parseProposal, readAnthropicStream, 
 import { anthropicStream, chatStream, proposalJson } from './stubProvider.testSupport';
 import type { CompendiumCell, CompendiumRun } from '@clarity/core';
 import { annotatedCell, cellText, type CellTag } from './cellStyle';
-import { matchReasons } from './result';
+import { joinReasons, matchReasons } from './result';
 import type { CompendiumData, CompendiumLink } from '@clarity/core';
 import { pendingCell } from '../../services/pendingCopy';
 import type { EditorData } from '../../stores/data';
@@ -220,18 +220,20 @@ describe('matchReasons', () => {
     );
 
   it('looks in the new texts first, in order, and then in the old ones', () => {
-    expect(whys(['12 seconds', 'A']).whys).toEqual(['A', '', '']);
-    expect(whys(['<solar Ember />', 'A']).whys).toEqual(['', '', 'A']);
-    expect(whys(['closing line', 'A'], ['5 seconds', 'B']).whys).toEqual(['B', 'A', '']);
+    expect(whys(['12 seconds', 'A']).whys).toEqual([['A'], [], []]);
+    expect(whys(['<solar Ember />', 'A']).whys).toEqual([[], [], ['A']]);
+    expect(whys(['closing line', 'A'], ['5 seconds', 'B']).whys).toEqual([['B'], ['A'], []]);
   });
 
   it('joins several reasons for one change, each once', () => {
-    expect(whys(['Lasts', 'A.'], ['12', 'B.'], ['seconds.', 'A.']).whys[0]).toBe('A; B.');
+    const [first] = whys(['Lasts', 'A.'], ['12', 'B.'], ['seconds.', 'A.']).whys;
+    expect(first).toEqual(['A.', 'B.']);
+    expect(joinReasons(first!)).toBe('A; B.');
   });
 
   it('keeps apart what fits no change', () => {
     expect(whys(['nowhere', 'A'], ['', 'B'])).toEqual({
-      whys: ['', '', ''],
+      whys: [[], [], []],
       other: [
         { at: 'nowhere', why: 'A' },
         { at: '', why: 'B' },

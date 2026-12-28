@@ -13,6 +13,7 @@ import { useCompendiumStore } from '../compendium/store';
 import { AiDraft, resetAiDraftSession } from './AiDraft';
 import { applyProposal, clearHunks } from './hunks';
 import { useAiHunks } from './hunkStore';
+import { useAiNotes } from './notes';
 import { setStyleGuideFetcher } from './styleGuide';
 import { anthropicStream, errorResponse, proposalJson } from './stubProvider.testSupport';
 
@@ -79,6 +80,8 @@ function Harness({
     <MemoryRouter initialEntries={[`/t/${HASH}`]}>
       <AiDraft
         hash={HASH}
+        draftKey={String(HASH)}
+        hasDraft={value !== initial}
         globals={globals}
         associated={[]}
         compendiumLink={link}
@@ -107,6 +110,7 @@ const button = (name: string) =>
   [...host.querySelectorAll('button')].find(
     (element) => element.getAttribute('aria-label') === name || element.textContent === name,
   );
+const notesPanel = () => host.querySelector<HTMLElement>('#editor-panel-notes');
 const editorText = () =>
   EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!.state.doc.toString();
 
@@ -175,6 +179,7 @@ afterEach(() => {
   host.remove();
   setStyleGuideFetcher();
   useAiHunks.setState({ counts: {}, sessions: {} });
+  useAiNotes.setState({ byHash: {} });
   useCompendiumStore.setState({ data: null, loading: false });
   useDataStore.setState({ status: 'idle', copies: 'ready' });
   vi.unstubAllGlobals();
@@ -217,11 +222,13 @@ describe('Draft with AI', () => {
     expect(button('Next change')).toBeDefined();
     // Notes are plain text too.
     expect(host.querySelector('b')).toBeNull();
-    const notes = host.querySelector('[aria-label="Notes from the model"]')!.textContent;
-    expect(notes).toContain('<b>Check</b> it');
-    expect(notes).toContain('Two durations.');
-    expect(notes).toContain('Fits no change.');
-    expect(notes).not.toContain('From the');
+    expect(notesPanel()).toBeNull();
+    act(() => button('AI notes')!.click());
+    const notes = notesPanel()!.textContent;
+    for (const words of ['<b>Check</b> it', 'Two durations.', 'From the <b>cell</b>.'])
+      expect(notes).toContain(words);
+    expect(notes).toContain('Other reasonsFits no change.');
+    expect(host.querySelector('b')).toBeNull();
     // The reason stands at its change.
     expect(host.querySelector('.cm-ai-reason')?.textContent).toBe('From the <b>cell</b>.');
     // Another run, and leaving the entry, wait for the decision.
@@ -378,13 +385,82 @@ describe('Draft with AI', () => {
     act(() => button('Run')!.click());
     await settle();
     expect(host.textContent).toContain('The model proposed no changes.');
-    const notes = () => host.querySelector('[aria-label="Notes from the model"]')?.textContent;
-    for (const words of ['It is right.', 'Two durations.', 'Fits the cell.'])
-      expect(notes()).toContain(words);
+    act(() => button('AI notes')!.click());
+    for (const words of ['It is right.', 'Two durations.', 'Fits the cell.', 'no changes'])
+      expect(notesPanel()!.textContent).toContain(words);
     act(() => button('Run')!.click());
     await settle();
     expect(host.textContent).toContain('The model proposed no changes.');
-    expect(notes()).toBeUndefined();
+    expect(notesPanel()!.textContent).not.toContain('It is right.');
+  });
+
+  it('keeps AI notes open through the decisions, with each reason as a way to its change', async () => {
+    const old = 'One 1.\n\nTwo 2.\n\nThree 3.\n\nEnd.';
+    relay({
+      text: proposalJson('One 10.\n\nTwo 20.\n\nThree 30.\n\nEnd.', {
+        reasons: [
+          { at: '10.', why: 'Times ten.' },
+          { at: '20.', why: 'The cell says 20.' },
+          { at: '30.', why: 'Times ten.' },
+        ],
+        comment: 'Ten times\nas much.',
+      }),
+    });
+    await mount(old);
+    expect(host.querySelector('[data-status-notes]')).toBeNull();
+    act(() => button('Run')!.click());
+    await settle();
+    const item = () => host.querySelector<HTMLButtonElement>('[data-status-notes]')!;
+    expect(item().getAttribute('aria-label')).toBe('AI notes');
+    expect(item().nextElementSibling?.textContent).toBe('Ten times');
+    const view = EditorView.findFromDOM(host.querySelector<HTMLElement>('.cm-editor')!)!;
+    const press = (target: Element, key: string, ctrlKey = false) =>
+      act(
+        () =>
+          void target.dispatchEvent(
+            new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }),
+          ),
+      );
+    view.focus();
+    press(view.contentDOM, 'k', true);
+    press(view.contentDOM, 'a');
+    expect(document.activeElement).toBe(notesPanel());
+    // Esc from inside goes back to the text.
+    press(notesPanel()!, 'Escape');
+    expect(notesPanel()).toBeNull();
+    expect(view.hasFocus).toBe(true);
+
+    act(() => item().click());
+    const reasons = () => [...notesPanel()!.querySelectorAll<HTMLButtonElement>('li button')];
+    expect(reasons().map((reason) => reason.textContent)).toEqual([
+      'Times ten. 2 changes',
+      'The cell says 20.',
+    ]);
+    const line = () => view.state.doc.lineAt(view.state.selection.main.head).text;
+    act(() => reasons()[1]!.click());
+    expect(line()).toBe('Two 20.');
+    const decide = (name: string) => act(() => button(name)!.click());
+    decide('Keep this change');
+    act(() => reasons()[0]!.click());
+    expect(line()).toBe('Three 30.');
+    decide('Reject this change');
+    expect(reasons().map((reason) => reason.disabled)).toEqual([false, true]);
+    decide('Keep this change');
+    expect(reasons().map((reason) => reason.disabled)).toEqual([true, true]);
+    expect(notesPanel()!.textContent).toContain('Given to the model');
+    // Without its notes the panel closes, and the next draft's stay closed.
+    act(() => useAiNotes.setState({ byHash: {} }));
+    expect(notesPanel()).toBeNull();
+  });
+
+  it('says how many doubts there are', async () => {
+    relay({ text: proposalJson('New.', { doubts: ['One.', 'Two.'] }) });
+    await mount('Old.');
+    act(() => button('Run')!.click());
+    await settle();
+    const item = host.querySelector('[data-status-notes]')!;
+    expect(item.getAttribute('aria-label')).toBe('AI notes, 2 doubts');
+    expect(item.getAttribute('data-severity')).toBe('warning');
   });
 
   it('offers no rewrite of an empty entry', async () => {
@@ -461,7 +537,8 @@ describe('Draft with AI', () => {
     release();
     await settle();
     expect(host.textContent).not.toContain('Waiting for the provider');
-    // The successful run's line sits in the changes popover (the header control replaces Run).
+    // The successful run's line sits in AI notes.
+    act(() => button('AI notes')!.click());
     expect(host.textContent).toMatch(/Opus, medium: first byte \d+\.\d s/);
     expect(host.textContent).toMatch(/total \d+\.\d s/);
   });

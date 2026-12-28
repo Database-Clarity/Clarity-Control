@@ -310,7 +310,7 @@ describe('AI hunks', () => {
   it('keeps a reason with its change through Keep, Reject, and undo', () => {
     const { view: v } = editor(before);
     let other: readonly { why: string }[] = [];
-    applyProposal(v, after, (_, rest) => (other = rest), [], [
+    applyProposal(v, after, (_, matched) => (other = matched.other), [], [
       { at: 'new b', why: 'For b' },
       { at: 'nowhere', why: 'Lost' },
     ]);

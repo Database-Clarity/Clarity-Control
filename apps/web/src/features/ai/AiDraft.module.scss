@@ -138,20 +138,21 @@
   color: var(--link);
 }
 
-.notes {
-  margin: 0;
-  white-space: pre-wrap;
-}
+// Opens AI notes over the text: one line across the popover, under the actions.
+.notesLine {
+  @include controls.button;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0;
+  color: var(--link);
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--hair);
+  border-radius: 0;
 
-.modelNotes {
-  display: grid;
-  gap: 0.25rem;
-  overflow-wrap: anywhere;
-}
-
-.lines {
-  margin: 0;
-  padding-left: 1.125rem;
+  @include theme.mobile-or-coarse {
+    min-height: var(--tap);
+  }
 }
 
 // The whole-draft note: a compact multi-line field in its own popover.

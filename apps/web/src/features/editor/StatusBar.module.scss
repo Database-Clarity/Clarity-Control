@@ -39,6 +39,12 @@
       display: none;
     }
   }
+  // A phone's bar has room for the AI notes item alone.
+  @include theme.mobile {
+    .glimpse {
+      display: none;
+    }
+  }
   @container (max-width: 28rem) {
     .position {
       display: none;
@@ -176,6 +182,32 @@
 
   @include theme.mobile-or-coarse {
     display: none;
+  }
+}
+
+// The first words of the AI notes, in the room of the hints: cut with an ellipsis, and wrapped out of
+// the one-line box (as a hint is) where fewer than a few words would fit.
+.glimpse {
+  display: flex;
+  flex: 1 1 0;
+  flex-flow: row wrap;
+  row-gap: 1.25rem;
+  min-width: 0;
+  height: 1.125rem;
+  line-height: 1.125rem;
+  overflow: hidden;
+
+  > span {
+    flex: 1 1 8rem;
+    min-width: 8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &::before {
+    flex: none;
+    width: 0;
+    content: '';
   }
 }
 
@@ -357,6 +389,18 @@
 .overlayBody {
   min-width: 0;
 }
+
+// The whole text area, for a panel that sticks to the bottom of what is in view of it.
+.seat {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
 .overlay[data-headed][data-keyboard-anchor] {
   position: fixed;
   left: var(--page-x, 0.5rem);
@@ -386,6 +430,29 @@
   );
   padding: 0;
   overflow: hidden;
+
+  &[data-low] {
+    position: relative;
+    max-height: min(40%, 20rem);
+    pointer-events: auto;
+
+    // The page scrolls: the panel stays at the bottom of the text in view, on the docked bar.
+    @include theme.mobile {
+      position: sticky;
+      bottom: calc(var(--dock-h, 0px) + var(--kb-inset, 0px));
+      max-height: min(
+        60%,
+        20rem,
+        calc(
+          var(--visible-h, 100dvh) - var(--header-h, 3rem) - var(--tap, max(44px, 2.75rem)) - var(
+              --dock-h,
+              0px
+            ) -
+            7.25rem
+        )
+      );
+    }
+  }
 
   .overlayHead {
     display: flex;

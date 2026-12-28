@@ -70,6 +70,7 @@ import {
 } from './numbers/state';
 import { NumberReadout, NumbersPanel, startFromEnglish } from './numbers/NumberTools';
 import { registerNumbers } from './numbers/documents';
+import { easeRoom, roomVar } from './overlayRoom';
 import { editorScrollMargins, entryTopScroll, keepParagraphInView } from './scrollMargins';
 import { followKeyboard, visibleBand } from '../../ui/useKeyboardInset';
 import { findWidgetExtension, findWidgetPanel, openReplace } from './findWidget';
@@ -118,6 +119,8 @@ import {
 import { clearHunks, hunkExtensions, hunkHost } from '../ai/hunks';
 import { recordDecisions, rejectsStoredDraft } from '../ai/hunkStore';
 import { hunkReporter } from '../ai/hunkReporter';
+import { AiNotesPanel } from '../ai/AiNotesPanel';
+import { useAiNotes } from '../ai/notes';
 import { referenceExtensions, type ReferenceHost, type TooltipTarget } from './referenceActions';
 import { SuggestMenu } from './suggest/SuggestMenu';
 import {
@@ -549,6 +552,27 @@ export function ClarityEditor({
     setPanel((current) => (current === 'terms' ? null : 'terms'));
     return true;
   });
+  // What a model said about its draft of this text (only English is drafted).
+  const notesHash = lang === 'en' ? tooltipHash : undefined;
+  const aiNotes = useAiNotes((state) =>
+    notesHash === undefined ? undefined : state.byHash[notesHash],
+  );
+  const notesStatus = useMemo(
+    () =>
+      aiNotes && {
+        doubts: aiNotes.doubts.length,
+        words: aiNotes.comment.split('\n', 1)[0]!.slice(0, 300),
+      },
+    [aiNotes],
+  );
+  const notesLive = useRef(false);
+  notesLive.current = aiNotes !== undefined;
+  /** Ctrl+K, A: the same as the bar's AI notes item. */
+  const toggleNotes = useRef(() => {
+    if (!notesLive.current) return false;
+    setPanel((current) => (current === 'notes' ? null : 'notes'));
+    return true;
+  });
   const insertTerm = useCallback((text: string) => {
     setPanel(null);
     if (view.current) insertAtCaret(view.current, text);
@@ -661,6 +685,7 @@ export function ClarityEditor({
       hunkHost.of({
         onDecided: recordDecisions,
         undoEffects: (state, ids) => (rejectsStoredDraft(ids) ? removeDraftReferences(state) : []),
+        openNotes: () => notesLive.current && setPanel('notes'),
       }),
     [],
   );
@@ -861,6 +886,8 @@ export function ClarityEditor({
         { key: 'Mod-k Mod-d', run: () => toggleDiff.current() },
         { key: 'Mod-k g', run: () => toggleTerms.current() },
         { key: 'Mod-k Mod-g', run: () => toggleTerms.current() },
+        { key: 'Mod-k a', run: () => toggleNotes.current() },
+        { key: 'Mod-k Mod-a', run: () => toggleNotes.current() },
         { key: 'Mod-k n', run: () => toggleNumbers.current() },
         { key: 'Mod-k Mod-n', run: () => toggleNumbers.current() },
         { key: 'Mod-k s', run: startFromEnglish },
@@ -1149,57 +1176,87 @@ export function ClarityEditor({
     const page = globalThis.document;
     if (page.activeElement === page.body) view.current?.focus();
   }, [panel, issues.length]);
+  // The AI notes close for good with their draft (Save, Discard): the next one's never open by
+  // themselves.
+  useLayoutEffect(() => {
+    if (panel === 'notes' && !aiNotes) setPanel(null);
+  }, [panel, aiNotes]);
   const open =
     (panel === 'glyphs' && glyphCount === 0) ||
     (panel === 'conflicts' && conflictCount === 0) ||
     (panel === 'retired' && retiredCount === 0) ||
     (panel === 'parity' && parityCount === 0) ||
     (panel === 'terms' && !termsOn) ||
+    (panel === 'notes' && !aiNotes) ||
     (panel === 'issues' && issues.length === 0)
       ? null
       : panel;
-  // The open Changes view covers the bottom of the text. While it is open the text gets that
-  // much room below its last line, so the end can always be scrolled, and typed, clear of the
-  // view (the scroll margins need somewhere to scroll to). Opening moves no visible text; closed,
-  // there is no room and no observer.
-  const diffOpen = open === 'diff' && workingDiff !== undefined;
+  // The open Changes view, or the AI notes, covers the bottom of the text. While it is open the text
+  // gets that much room below its last line, so the end can always be scrolled, and typed, clear of
+  // the view (the scroll margins need somewhere to scroll to). Neither opening nor closing moves
+  // visible text: what the scroll position still needs of the room stays until it is scrolled away.
+  const covering = open === 'notes' || (open === 'diff' && workingDiff) ? open : null;
+  const forgetRoom = useRef<() => void>();
   useLayoutEffect(() => {
     const area = textArea.current;
     const cover = area?.querySelector<HTMLElement>('[data-editor-overlay][data-headed]');
-    if (!diffOpen || !area || !cover) return;
+    const editor = view.current;
+    if (!covering || !area || !cover || !editor) return;
+    forgetRoom.current?.();
+    const left = parseFloat(area.style.getPropertyValue(roomVar)) || 0;
     // Where the page scrolls and the editor is as tall as its text (a phone), the room would
     // push the bar and the view down the page instead. There the text area grows no taller than
     // it was for as long as the view is open, and the text scrolls inside it. Only a limit, never
     // a fixed height: a text made shorter still takes the bar and the view up with it.
     const height = area.getBoundingClientRect().height;
-    let room: number | undefined;
+    let covered: number | undefined;
+    /** Brings a place in the text back above the view, where the view covers it. */
+    const uncover = (pos: number, bottom: number | undefined) => {
+      if (bottom !== undefined && bottom > cover.getBoundingClientRect().top)
+        editor.dispatch({ effects: EditorView.scrollIntoView(pos) });
+    };
+    const uncoverCaret = () => {
+      const { head } = editor.state.selection.main;
+      uncover(head, editor.coordsAtPos(head)?.bottom);
+    };
     const fit = () => {
-      const grew = room !== undefined && cover.offsetHeight > room;
-      room = cover.offsetHeight;
-      area.style.setProperty('--overlay-room', `${room}px`);
+      const grew = covered !== undefined && cover.offsetHeight > covered;
+      covered = cover.offsetHeight;
+      area.style.setProperty(roomVar, `${Math.max(covered, left)}px`);
       if (!area.style.maxHeight && area.getBoundingClientRect().height > height + 0.5)
         area.style.maxHeight = `${height}px`;
-      const editor = view.current;
-      if (!editor) return;
       editor.requestMeasure();
-      // The view grew while open (a longer comparison arrived once typing paused) and now covers
-      // the caret: bring the caret back above it. Never on opening, which moves nothing.
-      if (!grew || !editor.hasFocus) return;
-      const head = editor.state.selection.main.head;
-      const caret = editor.coordsAtPos(head);
-      if (caret && caret.bottom > cover.getBoundingClientRect().top)
-        editor.dispatch({ effects: EditorView.scrollIntoView(head) });
+      // The view grew while open (a longer comparison arrived once typing paused) and may cover the
+      // caret now. Never on opening, which moves nothing.
+      if (grew && editor.hasFocus) uncoverCaret();
     };
     fit();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
     observer?.observe(cover);
+    // A key brings the focus back to the text (Shift+Tab), to the caret or to a change's buttons:
+    // either may be under the view. A press lands on what is seen.
+    const text = editor.contentDOM;
+    let pressed = false;
+    const onPress = (event: Event) => (pressed = event.type === 'pointerdown');
+    const onFocus = ({ target }: FocusEvent) => {
+      if (pressed) return;
+      if (target === text) uncoverCaret();
+      else if (target instanceof HTMLElement)
+        uncover(editor.posAtDOM(target), target.getBoundingClientRect().bottom);
+    };
+    const page = area.ownerDocument;
+    page.addEventListener('pointerdown', onPress, true);
+    page.addEventListener('keydown', onPress, true);
+    text.addEventListener('focusin', onFocus);
     return () => {
       observer?.disconnect();
-      area.style.removeProperty('--overlay-room');
-      area.style.removeProperty('max-height');
-      view.current?.requestMeasure();
+      page.removeEventListener('pointerdown', onPress, true);
+      page.removeEventListener('keydown', onPress, true);
+      text.removeEventListener('focusin', onFocus);
+      forgetRoom.current = easeRoom(area, editor);
+      editor.requestMeasure();
     };
-  }, [diffOpen]);
+  }, [covering]);
   return (
     <div
       className={styles.editor}
@@ -1305,6 +1362,9 @@ export function ClarityEditor({
             onClose={closeAndFocus}
           />
         )}
+        {open === 'notes' && aiNotes && notesHash !== undefined && (
+          <AiNotesPanel hash={notesHash} notes={aiNotes} view={view} onClose={closeAndFocus} />
+        )}
         {open === 'conflicts' && (
           <ConflictPanel
             index={Math.min(conflictIndex, conflictCount - 1)}
@@ -1374,6 +1434,7 @@ export function ClarityEditor({
         retiredCount={retiredCount}
         parityCount={parityCount}
         terms={termsStatus}
+        notes={notesStatus}
         numbers={numberData ? numberStore : undefined}
         cursor={cursor}
         preview={preview}

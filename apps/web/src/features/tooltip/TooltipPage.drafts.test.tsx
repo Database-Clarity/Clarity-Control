@@ -21,6 +21,7 @@ import { loadManifestStats } from '../manifest/manifestStats';
 import { setEditorDraftFetch, type EditorDraft } from '../../services/editorDrafts';
 import { hunksOf, keepHunks, undoHunks } from '../ai/hunks';
 import { useAiHunks } from '../ai/hunkStore';
+import { useAiNotes } from '../ai/notes';
 import { rejectedDrafts } from '../ai/rejectedDrafts';
 import type { User } from '../../services/api';
 import { exactDate } from '../../services/format/date';
@@ -740,8 +741,10 @@ describe('a draft for a tooltip that has text', () => {
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
     });
     useAiHunks.setState({ counts: {}, sessions: {} });
+    useAiNotes.setState({ byHash: {} });
     setData({ 10: { ...tooltip(10, saved), associated: [keyContext(11)] }, 12: tooltip(12, '') });
     serve(update());
   });
@@ -780,19 +783,52 @@ describe('a draft for a tooltip that has text', () => {
     expect(page.host.textContent).toMatch(/\d changes?/);
     expect(page.host.textContent).not.toContain('Draft with AI');
     await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
-    const changes = document.querySelector('[role="dialog"]')!;
-    expect(changes.textContent).toContain('The sheet says 20 damage and 6 seconds.');
-    expect(written(changes)).toEqual({
+    // Its note is in AI notes, which stay open for the decision.
+    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain('The sheet says');
+    await press(document.querySelector('[role="dialog"]')!, 'AI notes');
+    const notes = () => page.host.querySelector('#editor-panel-notes');
+    expect(notes()!.textContent).toContain('The sheet says 20 damage and 6 seconds.');
+    expect(written(notes()!)).toEqual({
       ...writtenAt,
       line: `Draft ${writtenAt.line.replace('W', 'w')}`,
     });
+    await press(page.host, count() === 1 ? '1 change' : `${count()} changes`);
     await press(document.body, 'Keep all changes');
     expect(count()).toBe(0);
+    expect(notes()).not.toBeNull();
     expect(local()?.text.en?.text).toBe(english);
     expect(rejectedDrafts()).toEqual({});
     // Its text is in the editor already: nothing to load, and no room held for it.
     expect(page.trigger()).toBeUndefined();
     expect(page.slot()).toBeUndefined();
+    await page.unmount();
+  });
+
+  it('shows its note and reasons again after a reload, until the draft is discarded', async () => {
+    serve(update({ reasons: [{ at: '20 damage', why: 'The cell says 20.' }] }));
+    let page = await mount('/t/10');
+    await load(page);
+    await page.unmount();
+    // A reload keeps the unsaved text and what lies on the device.
+    useAiHunks.setState({ counts: {}, sessions: {} });
+    useAiNotes.setState({ byHash: {} });
+    page = await mount('/t/10');
+    await page.settle();
+    expect(count()).toBe(0);
+    await press(page.host, 'AI notes');
+    const notes = page.host.querySelector('#editor-panel-notes')!;
+    expect(notes.textContent).toContain('The sheet says 20 damage and 6 seconds.');
+    expect(notes.textContent).toContain('The cell says 20.');
+    expect([...notes.querySelectorAll('del, ins')].map((line) => line.textContent)).toEqual([
+      expect.stringContaining('Deals 10 damage.'),
+      expect.stringContaining('Deals 20 damage.'),
+    ]);
+    await act(async () => useDraftStore.getState().discard(10));
+    expect(page.host.querySelector('[data-status-notes]')).toBeNull();
+    await page.unmount();
+    page = await mount('/t/10');
+    await page.settle();
+    expect(page.host.querySelector('[data-status-notes]')).toBeNull();
     await page.unmount();
   });
 
