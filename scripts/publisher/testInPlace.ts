@@ -2,6 +2,12 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { inventoryGlobals } from '../../packages/core/src/globals/projection.js';
 import { exportLegacy } from '../../packages/core/src/exportLegacy.js';
 import {
+  currentSavePartBytes,
+  currentSaveStagePaths,
+  currentSaveStagingCapability,
+  stableStringify,
+} from '../../packages/core/src/index.js';
+import {
   globalsInPlaceCapability,
   globalsInPlacePath,
 } from '../../packages/core/src/globals/inPlaceReview.js';
@@ -24,7 +30,11 @@ export const now = [...A.slice(0, 10)].reduce(
   (value, character) => value * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(character),
   0,
 );
-export const cell = (text: string) => ({ text, updatedAt: '2026-01-01T00:00:00Z', updatedBy: 'alice' });
+export const cell = (text: string) => ({
+  text,
+  updatedAt: '2026-01-01T00:00:00Z',
+  updatedBy: 'alice',
+});
 export const tooltip = (hash: number, text: string): Tooltip => ({
   hash,
   associated: [],
@@ -117,7 +127,12 @@ export class Memory implements Repository {
   }
 }
 
-export async function fixture(titleSource = '', exports = false, translatedVariables = false, offset = 0) {
+export async function fixture(
+  titleSource = '',
+  exports = false,
+  translatedVariables = false,
+  offset = 0,
+) {
   const git = new Memory();
   const docs = [
     tooltip(1, exports ? 'export Barrier (\nOld\n)' : ''),
@@ -329,6 +344,42 @@ export async function inPlaceFixture(
     [entryPath]: entry,
   });
   return { ...f, entry, entryPath };
+}
+
+/** Uploads and queues a save as the Worker does; `drainCurrentSaves` decides about it. */
+export function stageCurrentSave(f: Awaited<ReturnType<typeof inPlaceFixture>>, save: object) {
+  const id = A;
+  const requester = { id: 1, login: 'alice' };
+  const bytes = Buffer.from(JSON.stringify({ message: 'Edit', ...save }));
+  if (bytes.length > currentSavePartBytes) throw new Error('The test save needs one part');
+  const pin = f.read('.publisher/PIN');
+  const staged = { requester, updatedAt: new Date(now).toISOString(), parts: 1 };
+  f.change({
+    '.publisher/PIN': {
+      ...pin,
+      capabilities: [...pin.capabilities, currentSaveStagingCapability],
+    },
+    [currentSaveStagePaths.part(id, 0)]: bytes.toString('base64'),
+    [currentSaveStagePaths.record(id)]: { ...staged, status: 'uploading' },
+  });
+  const payload = stableStringify({
+    version: 1,
+    requestId: id,
+    requester,
+    repo: f.options.repo,
+    branch: f.options.dataBranch,
+    sourceCommit: f.git.head(D),
+    parts: 1,
+    digest: createHash('sha256').update(bytes).digest('hex'),
+  });
+  f.change({
+    [currentSaveStagePaths.record(id)]: {
+      ...staged,
+      status: 'queued',
+      envelope: { payload, sig: f.sign(payload) },
+    },
+  });
+  return currentSaveStagePaths.record(id);
 }
 
 /** The text of the second file format, format v2. */

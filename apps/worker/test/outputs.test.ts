@@ -716,7 +716,7 @@ describe('limits and access', () => {
     worker.scheduled({ cron: '0 * * * *', scheduledTime: outputsMinute * 60_000 }, fixture.env, {
       waitUntil: (p) => pending.push(p),
     });
-    expect(pending).toHaveLength(3); // the two purges, then the item list and the Compendium
+    expect(pending).toHaveLength(4); // the three purges, then the item list and the Compendium
     await Promise.allSettled(pending);
     expect(dispatches).toEqual([]);
     await tick();

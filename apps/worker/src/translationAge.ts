@@ -9,7 +9,7 @@ import {
   tooltipSchema,
   withReplacedEnglish,
   type Aliases,
-  type GlobalChange,
+  type GlobalRecord,
   type RemovedLine,
   type Tooltip,
 } from '@clarity/core';
@@ -60,20 +60,17 @@ function refuseUses(
   after: Tooltip,
   uses: ReturnType<typeof newUses>,
   source: (hash: number) => Tooltip | null | undefined,
-  globals: readonly GlobalChange[] = [],
+  globals: readonly GlobalRecord[] = [],
 ) {
   for (const { line, lang } of uses) {
-    const hash = lineSource(line);
-    const created = globals.some(
-      // Only a name this save gives: the plan refuses a creation or a rename that is not one.
-      ({ base, next }) =>
-        next.hash === hash &&
-        !next.archive &&
-        !!next.text.en &&
-        next.custom?.name === line.name &&
-        base?.custom?.name !== line.name,
-    );
-    if (created || definesLine(source(hash), line)) continue;
+    // The saved document of the shared texts does not have this save's own globals yet.
+    const planned = globals.filter(({ kind, name }) => kind === line.kind && name === line.name);
+    if (
+      planned.length
+        ? planned.some(({ tombstone, definitions }) => !tombstone && definitions.en)
+        : definesLine(source(lineSource(line)), line)
+    )
+      continue;
     throw new HttpError(
       422,
       `Tooltip ${after.custom?.name || after.hash}${lang === 'en' ? '' : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`,
@@ -122,8 +119,7 @@ export async function withSources(
   return { ...rule, saved: (hash) => (read.has(hash) ? read.get(hash)! : rule.saved(hash)) };
 }
 
-type Changes = readonly { next: Tooltip }[];
-const changed = (changes: Changes, hash: number) =>
+const changed = (changes: readonly { next: Tooltip }[], hash: number) =>
   changes.find(({ next }) => next.hash === hash)?.next;
 
 /**
@@ -136,25 +132,31 @@ export async function withAgeRule(
   after: Tooltip,
   now: number,
   aliases: Aliases,
-  { changes, globals }: { changes?: Changes; globals?: readonly GlobalChange[] } = {},
 ): Promise<Tooltip> {
-  await refuseNewUses(rule, before, after, aliases, { changes, globals });
+  await refuseNewUses(rule, before, after, aliases);
   return withReplacedEnglish(before, after, rule && now);
 }
 
-/** Refuses a new use of a line that English has removed. */
+/**
+ * Refuses a new use of a line that English has removed. `saved` and `globals` are the whole save as
+ * it will be stored: what the request says can be older than what others saved since.
+ */
 export async function refuseNewUses(
   rule: AgeRule | undefined,
   before: Tooltip | null,
   after: Tooltip,
   aliases: Aliases,
-  { changes = [], globals }: { changes?: Changes; globals?: readonly GlobalChange[] } = {},
+  { saved = [], globals }: { saved?: readonly Tooltip[]; globals?: readonly GlobalRecord[] } = {},
 ): Promise<void> {
   const uses = rule ? newUses(rule, before, after, aliases) : [];
   const sources = new Map<number, Tooltip | null>();
   for (const { line } of uses) {
     const hash = lineSource(line);
-    if (!sources.has(hash)) sources.set(hash, changed(changes, hash) ?? (await rule!.saved(hash)));
+    if (!sources.has(hash))
+      sources.set(
+        hash,
+        saved.find((tooltip) => tooltip.hash === hash) ?? (await rule!.saved(hash)),
+      );
   }
   refuseUses(after, uses, (hash) => sources.get(hash), globals);
 }

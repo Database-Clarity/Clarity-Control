@@ -7,7 +7,13 @@ import type { Tooltip } from '@clarity/core';
 import { createBatchFixture, type BatchFixture } from '../scheduled/fixtureWorker.testSupport';
 import { editorData, tooltip } from './fixtures.testSupport';
 
-const mocks = vi.hoisted(() => ({ archived: vi.fn(), save: vi.fn(), token: 'token-a' }));
+const mocks = vi.hoisted(() => ({
+  archived: vi.fn(),
+  save: vi.fn(),
+  token: 'token-a',
+  prepare: vi.fn<(...args: unknown[]) => Promise<unknown>>(async (changes) => changes),
+  validate: vi.fn<(...args: unknown[]) => Promise<never[]>>(async () => []),
+}));
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   apiUrl: 'https://worker.example',
@@ -17,10 +23,10 @@ vi.mock('../session', () => ({ sessionToken: () => mocks.token }));
 vi.mock('./pipeline', () => ({
   permissionError: () => null,
   validateChanges: () => [],
-  prepareChanges: async (changes: unknown) => changes,
+  prepareChanges: mocks.prepare,
 }));
 vi.mock('../../features/ai/archive', () => ({ postArchivedProposal: mocks.archived }));
-vi.mock('./validationWorker', () => ({ requestSaveValidation: async () => [] }));
+vi.mock('./validationWorker', () => ({ requestSaveValidation: mocks.validate }));
 vi.mock('./SaveSummary', () => ({ SaveSummary: () => null }));
 vi.mock('../../features/navigation/ShellOverlay', () => ({
   ShellOverlay: ({ children }: { children: ReactNode }) => createElement('div', null, children),
@@ -169,6 +175,8 @@ beforeEach(() => {
     vi.stubGlobal(name, { getItem: () => null, setItem() {}, removeItem() {} });
   mocks.save.mockReset();
   mocks.archived.mockReset();
+  mocks.prepare.mockClear();
+  mocks.validate.mockClear();
   mocks.token = 'token-a';
   onSave = undefined;
   saveHook = undefined;
@@ -249,6 +257,23 @@ describe('Review save destination (scheduled changes)', () => {
     expect(view.useSaveNotice.getState().notice).toBe(
       'Saved 1 tooltip to January; not published before a time is set (Review → Batches → Schedule…).',
     );
+  });
+
+  it('checks and prepares a batch save by the rules of a batch', async () => {
+    const view = await setup('editor');
+    await view.settle(() => Boolean(view.button('New batch…')));
+    expect(mocks.validate.mock.lastCall?.[4]).toBe(false);
+    await view.click('New batch…');
+    await view.settle(() => mocks.validate.mock.lastCall?.[4] === true);
+    expect(mocks.validate.mock.lastCall?.[4]).toBe(true);
+    await type(
+      host.querySelector<HTMLInputElement>('input[aria-label="New batch name"]')!,
+      'January',
+    );
+    await view.click('Save to batch');
+    await view.settle(() => view.useSaveState.getState().review === null);
+    expect(mocks.prepare).toHaveBeenCalled();
+    for (const call of mocks.prepare.mock.calls) expect(call[4]).toMatchObject({ toBatch: true });
   });
 
   it('names the zoned not-before time of a scheduled batch, and keeps a draft edited during the save', async () => {

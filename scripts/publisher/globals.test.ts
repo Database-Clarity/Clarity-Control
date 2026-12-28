@@ -48,6 +48,7 @@ import {
 import { bundleGlobals, GlobalsPublisher, globalTreeOid } from './globals.js';
 import { migrateInPlace, planInPlaceRelease, withdrawalIssue } from './globalsInPlace.js';
 import { dryRunGlobalsMigration, restoreGlobalsMigration } from './globalsMigration.js';
+import { drainCurrentSaves } from './currentSave.js';
 import { Publisher, paths } from './publisher.js';
 import {
   bundleTranslations,
@@ -61,7 +62,19 @@ import { LocalRepository, RefRace, type Repository } from './git.js';
 import { RemoteRepository, TransportUnresolved } from './remote.js';
 import { globalEntryPaths, planDirectGlobals } from '../../apps/worker/src/globals/save.js';
 import type { Access } from '../../apps/worker/src/permissions.js';
-import { A, D, L, cell, encode, fixture, formatV2Text, inPlaceFixture, now, tooltip } from './testInPlace.js';
+import {
+  A,
+  D,
+  L,
+  cell,
+  encode,
+  fixture,
+  formatV2Text,
+  inPlaceFixture,
+  now,
+  stageCurrentSave,
+  tooltip,
+} from './testInPlace.js';
 
 
 it('blocks the protected arrow withdrawal while any authored or historical source uses e', () => {
@@ -2524,6 +2537,56 @@ describe('a staged save with the translation age rule', () => {
     );
     // English has a shared text with that name again.
     expect(await uses('Alpha')).toBe('staged');
+  });
+
+  it.each([
+    [false, 'saved'],
+    [true, 'failed'],
+  ])('judges a new use by the merged global (English gone meanwhile: %s)', async (gone, status) => {
+    const f = await setup();
+    f.change({
+      [removedLinesPath]: {
+        version: 1,
+        destination: f.options.liveBranch,
+        lines: [
+          { kind: 'variables', id: 'g_gone0000', name: 'Gone', removedAt: new Date(now).toISOString(), kept: { de: '7' } },
+        ],
+      },
+    });
+    // One save gives a global the removed name, and uses that name in German.
+    const base = globalDocument(f.read(f.entryPath));
+    const renamed = { ...base, custom: { ...base.custom!, name: 'Gone' } };
+    const reader = f.read('tooltips/142.json') as Tooltip;
+    reader.text.de = { ...cell('Text'), sourceUpdatedAt: cell('').updatedAt };
+    f.change({ 'tooltips/142.json': reader });
+    const uses = structuredClone(reader);
+    uses.text.de = {
+      ...cell('Text #Gone'),
+      updatedAt: new Date(now).toISOString(),
+      sourceUpdatedAt: cell('').updatedAt,
+    };
+    // Before it lands, somebody else removes the English of that global.
+    if (gone)
+      expect(
+        await saveGlobal(f, f.entry.id, (next) => {
+          delete next.text.en;
+        }),
+      ).toBe('staged');
+    const record = stageCurrentSave(f, {
+      changes: [{ hash: 142, base: reader, next: uses }],
+      globals: [{ id: f.entry.id, base, next: renamed }],
+    });
+    await drainCurrentSaves(f.pub);
+    expect(f.read(record)).toMatchObject({
+      status,
+      ...(gone && {
+        error:
+          'Tooltip 142 (de) uses Gone, which was removed in English. Remove it from the text.',
+        details: { hash: 142 },
+      }),
+    });
+    expect(f.read('tooltips/142.json').text.de.text).toBe(gone ? 'Text' : 'Text #Gone');
+    expect(f.read(f.entryPath).name).toBe(gone ? 'Beta' : 'Gone');
   });
 });
 

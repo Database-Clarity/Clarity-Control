@@ -260,6 +260,7 @@ describe('a new use of a removed line', () => {
   const start = (documents: Tooltip[], lines = [line, shared]) =>
     f.moveData({
       [globalsInPlacePath]: fence(true),
+      '.publisher/PIN': { publisherVersion: 1 },
       [removedLinesPath]: removed(lines),
       ...Object.fromEntries(documents.map((value) => [`tooltips/${value.hash}.json`, value])),
     });
@@ -331,6 +332,22 @@ describe('a new use of a removed line', () => {
         { hash: 200, base: source, next: restored },
       ])).status,
     ).toBe(200);
+  });
+
+  it('is refused where only the outdated text of the same save still has the line', async () => {
+    const plain = doc('Damage.', 'Schaden.');
+    // English lost the line after this tab opened tooltip 200.
+    start([plain, source]);
+    const seen = {
+      ...source,
+      text: { ...source.text, en: text('export Info (\nLine\n)', iso(now - 11 * 24 * 60 * 60_000)) },
+    };
+    const refused = await save(plain, edited(plain, 'de', 'import Info from 200'), {}, [
+      { hash: 200, base: seen, next: edited(seen, 'de', 'Neue Quelle.') },
+    ]);
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({ details: { hash: 123 } });
+    expect(stored().text.de!.text).toBe('Schaden.');
   });
 
   it('costs no request for a save without one', async () => {

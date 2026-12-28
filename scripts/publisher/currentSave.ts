@@ -26,6 +26,7 @@ import { GlobalsPublisher, hasGlobals } from './globals.js';
 import { activeGlobalsFence, assertInPlaceDocuments, publishedGlobals } from './globalsInPlace.js';
 import {
   planSaveChanges,
+  refuseRemovedLines,
   savedChangesSchema,
   currentSaveRoles,
 } from '../../apps/worker/src/save.js';
@@ -162,6 +163,15 @@ export async function drainCurrentSaves(pub: Publisher) {
             const value = pub.read(tree, `tooltips/${hash}.json`);
             return value === undefined ? null : { value };
           });
+          const age = ageRule(
+            pub.read(tree, globalsInPlacePath),
+            pub.read(tree, removedLinesPath),
+            pub.options.liveBranch,
+            (hash) => {
+              const value = pub.read(tree, `tooltips/${hash}.json`);
+              return value === undefined ? null : tooltipSchema.parse(value);
+            },
+          );
           const validated = await planSaveChanges(
             input,
             access,
@@ -179,15 +189,7 @@ export async function drainCurrentSaves(pub: Publisher) {
               },
             },
             undefined,
-            ageRule(
-              pub.read(tree, globalsInPlacePath),
-              pub.read(tree, removedLinesPath),
-              pub.options.liveBranch,
-              (hash) => {
-                const value = pub.read(tree, `tooltips/${hash}.json`);
-                return value === undefined ? null : tooltipSchema.parse(value);
-              },
-            ),
+            !!age,
           );
           if (
             !('conflicts' in validated) &&
@@ -209,6 +211,7 @@ export async function drainCurrentSaves(pub: Publisher) {
               globalConflicts: merged.conflicts,
             };
           else if (!('conflicts' in validated)) {
+            await refuseRemovedLines(age, validated, merged.plans, pub.aliasesAt(tree));
             globals = merged.plans.filter(({ changed }) => changed);
             landed = { ...tree };
             for (const [path, tooltip] of Object.entries(validated.writes))

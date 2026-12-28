@@ -24,6 +24,7 @@ import {
   showcaseTooltipHash,
   tooltipSchema,
   translationStateOf,
+  withReplacedEnglish,
   type GlobalRecord,
   type Lang,
   type Tooltip,
@@ -55,9 +56,16 @@ import type { Identity } from './types.js';
 import { refuseInPlaceSave } from './globals/inPlace.js';
 import { limits as globalLimits } from './globals/model.js';
 import { globalEntryPaths, planDirectGlobals } from './globals/save.js';
-import { globalsTrailer, type GlobalSaveConflict } from './globals/plan.js';
+import { globalsTrailer, type GlobalPlan, type GlobalSaveConflict } from './globals/plan.js';
 import { clearedStates } from './inactiveMoves.js';
-import { ageRule, savedTooltip, withAgeRule, withSources, withStoredRecord, type AgeRule } from './translationAge.js';
+import {
+  ageRule,
+  refuseNewUses,
+  savedTooltip,
+  withSources,
+  withStoredRecord,
+  type AgeRule,
+} from './translationAge.js';
 
 export const currentSaveRoles: Access['role'][] = ['maintainer', 'editor', 'trial', 'translator'];
 
@@ -167,7 +175,14 @@ export type SaveResult =
     };
 type SaveConflicts = Extract<SaveResult, { conflicts: unknown }>;
 type SavePlan =
-  SaveConflicts | { writes: Record<string, Tooltip>; tooltips: Tooltip[]; message: string };
+  | SaveConflicts
+  | {
+      writes: Record<string, Tooltip>;
+      tooltips: Tooltip[];
+      /** What is saved now, in the order of `tooltips`. */
+      before: (Tooltip | null)[];
+      message: string;
+    };
 
 const saveMetadata = ['config/permissions.json', globalsInPlacePath, removedLinesPath];
 const parsedPermissions = new WeakMap<
@@ -380,7 +395,7 @@ export async function saveChanges(
           read: readRevision,
         },
         trailers,
-        age,
+        !!age,
       );
       if ('conflicts' in plan) return plan;
       const cleared = await clearedStates(
@@ -425,12 +440,13 @@ export async function saveChanges(
         conflicts: 'conflicts' in plan ? plan.conflicts : [],
         ...(globalConflicts && { globalConflicts }),
       };
+    const landed = planned && 'plans' in planned ? planned : undefined;
+    await refuseRemovedLines(age, plan, landed?.plans ?? [], saveAliases);
     if (preparePart && trailers && generator)
       return preparePart(
         { ...plan, trailers },
         { head: headCommit, tree: snapshot.tree, generator },
       );
-    const landed = planned && 'plans' in planned ? planned : undefined;
     const files = { ...plan.writes, ...landed?.files };
     const saved = {
       tooltips: plan.tooltips,
@@ -559,6 +575,19 @@ async function verifyTranslationRevisions(
   return { verified, marked, restored };
 }
 
+/** No text of a planned save starts to use a line that English has removed. */
+export async function refuseRemovedLines(
+  age: AgeRule | undefined,
+  { tooltips, before }: Pick<Exclude<SavePlan, SaveConflicts>, 'tooltips' | 'before'>,
+  globals: readonly GlobalPlan[],
+  aliases: Aliases,
+): Promise<void> {
+  if (!age?.lines.length) return;
+  const save = { saved: tooltips, globals: globals.map(({ entry }) => entry) };
+  for (const [index, tooltip] of tooltips.entries())
+    await refuseNewUses(age, before[index]!, tooltip, aliases, save);
+}
+
 /** Validate and merge against one pinned head for either the Worker or the publisher Action. */
 export async function planSaveChanges(
   input: SaveInput,
@@ -571,10 +600,12 @@ export async function planSaveChanges(
   now = Date.now(),
   revisionHistory?: RevisionHistory,
   partTrailers?: SaveTrailers,
-  age?: AgeRule,
+  /** The translation age rule is on: English keeps the record of when it was replaced. */
+  aged = false,
 ): Promise<SavePlan> {
   const conflicts: SaveConflicts['conflicts'] = [];
   const tooltips: Tooltip[] = [];
+  const before: (Tooltip | null)[] = [];
   const writes: Record<string, Tooltip> = {};
   const changed: string[] = [];
   const carried: string[] = [];
@@ -630,6 +661,7 @@ export async function planSaveChanges(
       } else if (head && createdContent(head) === createdContent(next)) {
         // A new tooltip may have landed even when the browser never received its response.
         tooltips.push(head);
+        before.push(head);
         continue;
       } else if (head || change.base) {
         conflicts.push({
@@ -656,7 +688,7 @@ export async function planSaveChanges(
         delete english.numbers;
         if (numbers) english.numbers = numbers;
       }
-      merged = await withAgeRule(age, head, merged, now, saveAliases, input);
+      merged = withReplacedEnglish(head, merged, aged ? now : undefined);
       // Authorization above covers the submitted edits, before server-owned map changes.
       for (const lang of languages)
         if (lang !== 'en' && merged.text[lang]?.text !== head?.text[lang]?.text)
@@ -705,6 +737,7 @@ export async function planSaveChanges(
         stableStringify(head) === stableStringify(merged)
       ) {
         tooltips.push(merged);
+        before.push(head);
         continue;
       }
       if (revisions.marked.length) marked.push(`${merged.hash}=${revisions.marked.join(',')}`);
@@ -721,6 +754,7 @@ export async function planSaveChanges(
         if (result.carried.length) carried.push(`${merged.hash}=${result.carried.join(',')}`);
       }
       tooltips.push(merged);
+      before.push(head);
       // Per-tooltip hints avoid attributing another item in a batch to this file.
       // Display only: permissions and the committed payload are unchanged.
       const fields = [
@@ -754,6 +788,7 @@ export async function planSaveChanges(
   return {
     writes,
     tooltips,
+    before,
     // Carried languages are attributed per tooltip, immediately after Clarity-Changed.
     message: `${input.message}\n\n${kept.length ? `Clarity-No-Translation-Impact: ${kept.join(',')}\n` : ''}Clarity-Changed: ${changed.join(';') || 'none'}${carried.length ? `\nClarity-Carried: ${carried.join(';')}` : ''}${marked.length ? `\nClarity-Still-Correct: ${marked.join(';')}` : ''}${restored.length ? `\nClarity-Restored-Translation-Revision: ${restored.join(';')}` : ''}`,
   };

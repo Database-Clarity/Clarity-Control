@@ -205,6 +205,29 @@ describe('reading panes show linked numbers', () => {
     expect(text).toContain('Schaden 9,5 und 4,5.');
   });
 
+  it('an upcoming translation that lacks a line, with the name of the line', async () => {
+    const text = await shown(
+      <UpcomingDetail
+        {...({
+          row: {
+            hash: 100,
+            language: 'de',
+            name: 'Test',
+            state: 'stale',
+            gaps: 'English added New',
+          },
+          batch: { name: 'Batch', status: 'draft' },
+          member: { base: before },
+          steps: {},
+        } as unknown as ComponentProps<typeof UpcomingDetail>)}
+        future={after}
+        current={before}
+        onBack={() => {}}
+      />,
+    );
+    expect(text).toContain('differs from the batch English: English added New.');
+  });
+
   it('a recovered draft', async () => {
     const aliased = { ...data, aliases: { 100: 200 } } as unknown as EditorData;
     useDraftStore.setState({
