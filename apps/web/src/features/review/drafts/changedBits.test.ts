@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { MarkupGlobals } from '@clarity/core';
-import { changedBits } from './changedBits';
+import { changedBits, changedTags } from './changedBits';
 import { realDrafts } from './testData.testSupport';
 
 const globals = { variables: '', titles: '', imports: {} } as unknown as MarkupGlobals;
@@ -39,4 +39,16 @@ it('shows an enhanced change of its own with the values of a base change', () =>
 });
 it('has nothing to show when only the markup changes', () => {
   expect(line('Deals **10** damage.', 'Deals **10**  damage.')).toEqual([]);
+});
+it('names every changed element tag, which has no text of its own', () => {
+  expect(
+    changedTags(
+      '<solar/>Scorch, <solar/>40 Scorch, <stasis/>Strand, <arc Jolt />, Arc, and <void/>Void.',
+      '<solar Scorch />, 40 <solar Scorch />, <strand Strand />, <arc Jolt />, <arc Arc />, and Void.',
+    ),
+  ).toEqual({
+    added: ['Scorch (Solar)', 'Scorch (Solar)', 'Strand (Strand)', 'Arc (Arc)'],
+    removed: ['Strand (Stasis)', 'Void (Void)'],
+  });
+  expect(changedTags('Lasts 5 seconds.', 'Lasts 6 seconds.')).toEqual({ added: [], removed: [] });
 });
