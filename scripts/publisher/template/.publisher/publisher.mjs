@@ -21130,6 +21130,9 @@ function findElementTags(text) {
   }
   return found;
 }
+function hasElementTags(text) {
+  return findElementTags(text).length > 0;
+}
 function lowerElementTags(text) {
   return lower(text, "", "");
 }
@@ -22856,6 +22859,12 @@ function markupFingerprintText(text) {
 function lowerConsumerMarkup(text, arrow) {
   const lowered = lowerDelimitedMarkup(lowerElementTags(lowerExoticMarkup(text)));
   return arrow ? lowered.replaceAll("<arrow/>", arrow === "legacy" ? "\u{1F81A}" : "\u2192") : lowered;
+}
+function publishedMarkup(text) {
+  const lowered = lowerConsumerMarkup(text);
+  if (!hasElementTags(text)) return lowered;
+  const tagged = lowerDelimitedMarkup(lowerExoticMarkup(text));
+  return lowerConsumerMarkup(tagged) === lowered ? tagged : lowered;
 }
 function isMarkupOnly(before, after, values, afterValues = values) {
   const lower2 = (text, map2) => markupFingerprintText(map2 ? resolveNumberTokens(text, map2) : text);
@@ -26908,19 +26917,30 @@ function applyRetiredEdits(text, edits) {
 init_numbers();
 var emptyEnglishMessage = "English text must not be empty.";
 var clearedEnglishMessage = "Saving this clears the tooltip. Publishing it removes it from the published files.";
-function validateTextWithReads(text, lang, globals2, requireEnglish, selfHash, aliases) {
-  const imports = /* @__PURE__ */ new Map();
-  const variables = /* @__PURE__ */ new Set();
+function observeImports(globals2, aliases) {
+  const reads = /* @__PURE__ */ new Map();
   const catalog = new Proxy(globals2.imports ?? {}, {
     get(target, key, receiver) {
       const value2 = Reflect.get(target, key, receiver);
       if (typeof key === "string") {
         const hash2 = key === "global" ? 1 : Number(key);
-        if (Number.isInteger(hash2)) imports.set(key, resolveAlias(hash2, aliases));
+        if (Number.isInteger(hash2)) reads.set(key, resolveAlias(hash2, aliases));
       }
       return value2;
     }
   });
+  return { catalog, reads };
+}
+function markupImportReads(text, globals2, aliases) {
+  const { catalog, reads } = observeImports(globals2, aliases);
+  const observed = { ...globals2, imports: catalog };
+  parseMarkup(text, observed);
+  prepareMarkup(text, observed, []);
+  return reads;
+}
+function validateTextWithReads(text, lang, globals2, requireEnglish, selfHash, aliases) {
+  const variables = /* @__PURE__ */ new Set();
+  const { catalog, reads: imports } = observeImports(globals2, aliases);
   const issues = validateText(
     text,
     lang,
@@ -27786,7 +27806,7 @@ function exportLegacy(tooltips, now, catalog, aliases = {}, options) {
             throw new Error(`Tooltip ${tooltip.hash} (${language}): ${message2}`, { cause });
           }
         }
-        const text = options?.preserveMarkupForPreview ? source2 : lowerConsumerMarkup(source2);
+        const text = options?.preserveMarkupForPreview ? source2 : options?.lowerElementTags ? lowerConsumerMarkup(source2) : publishedMarkup(source2);
         editor[language] = {
           main: text,
           secondary: text,
@@ -28377,6 +28397,9 @@ function migrateLegacy(intermediate) {
 // packages/core/src/index.ts
 init_translationAge();
 
+// packages/core/src/exportEngine.ts
+init_elementTags();
+
 // packages/core/src/publisherVersion.ts
 var publisherVersion1Capabilities = [
   "elementTags",
@@ -28436,6 +28459,7 @@ function publishHoldsRelease(pin, repo2, branch) {
 var missingEnhancedEngineCapability = "The target converter is missing the native enhanced symbol engine capability. Install the compatible engine before publishing.";
 var missingDormantAssociationsEngineCapability = "Install the compatible export engine before publishing references.";
 var missingEnhancedOriginEngineCapability = "The target converter is missing enhanced origin variant support. Install the compatible engine before publishing.";
+var missingElementTagsEngineCapability = "The target converter cannot read element tags yet. Install the compatible export engine before publishing.";
 function isRecord2(value2) {
   return typeof value2 === "object" && value2 !== null;
 }
@@ -28449,6 +28473,15 @@ function usesEnhancedOriginVariant(perks) {
       )
     );
   });
+}
+function usesElementTags(perks) {
+  return Object.values(perks).some(
+    (row) => isRecord2(row) && isRecord2(row.editor) && Object.values(row.editor).some(
+      (cell) => isRecord2(cell) && [cell.main, cell.secondary].some(
+        (text) => typeof text === "string" && hasElementTags(text)
+      )
+    )
+  );
 }
 function engineSupportsEnhancedSymbol(record3, engineOid, pinOid) {
   return engineSupports(record3, engineOid, pinOid, "enhancedSymbol");
@@ -28464,6 +28497,9 @@ function engineSupportsEnhancedOriginVariant(record3, engineOid, pinOid) {
 }
 function engineSupportsDormantAssociations(record3, engineOid, pinOid) {
   return engineSupports(record3, engineOid, pinOid, "dormantAssociations");
+}
+function engineSupportsElementTags(record3, engineOid, pinOid) {
+  return engineSupports(record3, engineOid, pinOid, "elementTags");
 }
 function engineSupports(record3, engineOid, pinOid, feature) {
   if (!record3 || record3.length > 1024) return false;
@@ -28686,7 +28722,7 @@ function exportWithInactiveMoves(inputs, now, catalog, aliases = {}, moves = {},
           );
     }
   }
-  const entries = resolved ?? exportLegacy(kept, now, catalog, aliases);
+  const entries = resolved ?? exportLegacy(kept, now, catalog, aliases, options);
   for (const hash2 of Object.keys(moves))
     if (isMovedInactive(Number(hash2), moves)) delete entries[hash2];
   return entries;
@@ -28754,19 +28790,12 @@ function applyInactiveLive(perks, moves, hashes, aliases, previous = perks) {
           }
         const text = imports[key];
         if (!text) continue;
-        const { reads } = validateTextWithReads(
+        const reads = markupImportReads(
           text,
-          language,
-          {
-            imports,
-            variables: imports[2] ?? "",
-            titles: imports[3] ?? ""
-          },
-          false,
-          Number(key),
+          { imports, variables: imports[2] ?? "", titles: imports[3] ?? "" },
           liveAliases
         );
-        for (const [source2, hash2] of reads.imports)
+        for (const [source2, hash2] of reads)
           if (removed.has(hash2) || removed.has(Number(source2)))
             throw new Error(
               `Tooltip ${key} imports ${removedKind(hash2, moves, liveAliases)} tooltip ${hash2} (${language}, ${field})`
@@ -32944,6 +32973,15 @@ function bundleGlobalUsages(data, entries) {
   );
 }
 
+// scripts/publisher/usageCensus.ts
+var lastCensus;
+function usageCensus(data, entries, tooltips) {
+  const key = JSON.stringify([tooltips, data.aliases, data.bundle.aliasGroups ?? null, entries]);
+  if (lastCensus?.key !== key || lastCensus.items !== data.items)
+    lastCensus = { items: data.items, key, usages: bundleGlobalUsages(data, entries) };
+  return lastCensus.usages;
+}
+
 // apps/web/src/features/navigation/catalogItem.ts
 function tooltipFor(hash2, data) {
   return data.bundle.tooltips[hash2] ?? { hash: hash2, text: {}, associated: [] };
@@ -33465,9 +33503,6 @@ var isGlyphSymbol = (name2) => glyphSymbols.includes(name2);
 var isLegacyFile = (file2) => legacyPresets.includes(file2.preset);
 var isPerLanguage = (file2) => !isLegacyFile(file2) && file2.data.languageFiles === "perLanguage";
 
-// packages/export/src/v2/compile.ts
-init_braces();
-
 // packages/export/decoder/decode-v2.mjs
 function validateV2(file2, { source: source2 = "current" } = {}) {
   if (source2 !== "current" && source2 !== "published-legacy" && source2 !== "published-reference")
@@ -33644,8 +33679,18 @@ function span(input2, context2) {
   const { format, shape } = context2;
   const text = input2.text ?? "";
   const names = unique(input2.classNames);
+  if (!format.elementTags && names.includes("elementText")) return [{ text }];
   const tint = names.includes("elementText") ? names.find((name2) => elementTagNames.includes(name2)) : void 0;
-  if (tint) names.splice(names.indexOf(tint), 1);
+  if (tint) {
+    const [, before, words, after] = /^(\s*)([^]*?)(\s*)$/.exec(text);
+    if (before || after)
+      return [
+        { text: before },
+        ...words ? span({ ...input2, text: words }, context2) : [],
+        { text: after }
+      ];
+    names.splice(names.indexOf(tint), 1);
+  }
   for (const arrow of ["enhancedArrow", "arrow"])
     if (names.includes(arrow)) names.unshift(...names.splice(names.indexOf(arrow), 1));
   if (names.includes("link") && input2.link !== void 0) {
@@ -33732,9 +33777,7 @@ function lines(input2, context2) {
       if (context2.format.spacer === "keep") output2.push({ classNames: ["spacer"] });
       continue;
     }
-    let parts = line.linesContent ?? [];
-    if (context2.format.elementTags && context2.format.elementSymbols === false)
-      parts = withoutTagSymbols(parts);
+    let parts = withoutTagSymbols(line.linesContent ?? []);
     const brackets = context2.format.pvpBrackets;
     if (brackets) {
       const wholeLine = names.includes("pvp") ? rebracket(parts, brackets) : void 0;
@@ -33827,7 +33870,7 @@ var compileStages = [
 ];
 var encoder2 = new TextEncoder();
 function compile2(input2, file2, options) {
-  input2 = lowerInput(input2, void 0, !isLegacyFile(file2) && file2.format.elementTags);
+  input2 = lowerInput(input2, void 0, !isLegacyFile(file2));
   if (isLegacyFile(file2)) {
     const bytes = buildLegacy(input2, file2.preset, {
       identical: options.identical,
@@ -33989,10 +34032,10 @@ ${language}`;
   let showcase;
   const sample = showcaseSource(input2);
   if (data.includeShowcase) {
-    const { lines: lines2, diagnostics } = parseMarkup(
-      format.elementTags ? sample.text : lowerConsumerMarkup(sample.text),
-      { ...showcaseGlobals, styleRuns: true }
-    );
+    const { lines: lines2, diagnostics } = parseMarkup(sample.text, {
+      ...showcaseGlobals,
+      styleRuns: true
+    });
     if (diagnostics.length || !lines2.length) throw new Error("Invalid feature showcase markup");
     showcase = transform2(lines2, format, shape, notes);
   }
@@ -34180,7 +34223,7 @@ var categoryValuePrefix = `value ${categoryPath}=`;
 // packages/export/src/provesInPlace.ts
 function readerInputs(input2) {
   const legacy = expandAliases(lowerInput(input2, "legacy").perks);
-  const v2 = expandAliases(lowerInput(input2, void 0, true).perks);
+  const v2 = expandAliases(lowerInput(input2).perks);
   const globals2 = new Map(exportLanguages.map((language) => [language, globalsOf(v2, language)]));
   return { legacy, v2, globals: globals2 };
 }
@@ -34503,9 +34546,18 @@ function requireDormantAssociationsEngine(repo2, tree) {
   ))
     throw new Error(missingDormantAssociationsEngineCapability);
 }
+function requireElementTagsEngine(repo2, tree) {
+  const record3 = tree[exportEngineCapabilitiesPath];
+  if (!engineSupportsElementTags(
+    record3 ? repo2.blob(record3) : void 0,
+    tree[exportEnginePath],
+    tree[exportEnginePinPath]
+  ))
+    throw new Error(missingElementTagsEngineCapability);
+}
 function unloweredEntry(entries) {
   const strings2 = (value2) => typeof value2 === "string" ? [value2] : value2 && typeof value2 === "object" ? Object.values(value2).flatMap(strings2) : [];
-  const unlowered = (text) => /[\uE000\uE001]/.test(text) || findElementTags(text).length > 0 || text.includes("#{");
+  const unlowered = (text) => /[\uE000\uE001]/.test(text) || findElementTags(lowerConsumerMarkup(text)).length > 0 || text.includes("#{");
   for (const [hash2, entry] of Object.entries(entries))
     if (strings2(entry).some(unlowered)) return hash2;
   return void 0;
@@ -35744,7 +35796,9 @@ function selectedRelease(pub, tree, live, selection2, maintainer, testNativeBase
                 testNativeBaseEnhanced
               }
             )[doc.hash];
-            if (!isLegacyAliasStub(filled) && filled.editor[lang]?.main === cell.main) continue;
+            const main2 = isLegacyAliasStub(filled) ? void 0 : filled.editor[lang]?.main;
+            if (main2 !== void 0 && lowerConsumerMarkup(main2) === lowerConsumerMarkup(cell.main))
+              continue;
           } catch {
           }
         }
@@ -37094,8 +37148,8 @@ var GlobalsPublisher = class {
           for (const cell of Object.values(editor)) {
             if (!cell || typeof cell !== "object" || Array.isArray(cell)) continue;
             delete cell.secondary;
-            if (typeof cell.main === "string" && cell.main.includes(enhancedArrowMarkup))
-              cell.main = markupFingerprintText(cell.main);
+            if (typeof cell.main !== "string") continue;
+            cell.main = cell.main.includes(enhancedArrowMarkup) ? markupFingerprintText(cell.main) : lowerConsumerMarkup(cell.main);
           }
       if (stableStringify(expectedEditor) !== stableStringify(actualEditor))
         throw new Error(
@@ -37811,12 +37865,9 @@ var newUses = ({ lines: lines2 }, before, after, aliases) => newLineUses(
 );
 function refuseUses(after, uses, source2, globals2 = []) {
   for (const { line, lang } of uses) {
-    const hash2 = lineSource(line);
-    const created = globals2.some(
-      // Only a name this save gives: the plan refuses a creation or a rename that is not one.
-      ({ base, next }) => next.hash === hash2 && !next.archive && !!next.text.en && next.custom?.name === line.name && base?.custom?.name !== line.name
-    );
-    if (created || definesLine(source2(hash2), line)) continue;
+    const planned = globals2.filter(({ kind: kind2, name: name2 }) => kind2 === line.kind && name2 === line.name);
+    if (planned.length ? planned.some(({ tombstone, definitions }) => !tombstone && definitions.en) : definesLine(source2(lineSource(line)), line))
+      continue;
     throw new HttpError(
       422,
       `Tooltip ${after.custom?.name || after.hash}${lang === "en" ? "" : ` (${lang})`} uses ${line.name}, which was removed in English. Remove it from the text.`,
@@ -37825,16 +37876,16 @@ function refuseUses(after, uses, source2, globals2 = []) {
   }
 }
 var changed = (changes, hash2) => changes.find(({ next }) => next.hash === hash2)?.next;
-async function withAgeRule(rule, before, after, now, aliases, { changes, globals: globals2 } = {}) {
-  await refuseNewUses(rule, before, after, aliases, { changes, globals: globals2 });
-  return withReplacedEnglish(before, after, rule && now);
-}
-async function refuseNewUses(rule, before, after, aliases, { changes = [], globals: globals2 } = {}) {
+async function refuseNewUses(rule, before, after, aliases, { saved = [], globals: globals2 } = {}) {
   const uses = rule ? newUses(rule, before, after, aliases) : [];
   const sources = /* @__PURE__ */ new Map();
   for (const { line } of uses) {
     const hash2 = lineSource(line);
-    if (!sources.has(hash2)) sources.set(hash2, changed(changes, hash2) ?? await rule.saved(hash2));
+    if (!sources.has(hash2))
+      sources.set(
+        hash2,
+        saved.find((tooltip) => tooltip.hash === hash2) ?? await rule.saved(hash2)
+      );
   }
   refuseUses(after, uses, (hash2) => sources.get(hash2), globals2);
 }
@@ -38090,9 +38141,16 @@ async function verifyTranslationRevisions(change, head, merged, access, now, his
   }
   return { verified, marked: marked2, restored };
 }
-async function planSaveChanges(input2, access, current2, saveAliases, exporterPin, now = Date.now(), revisionHistory, partTrailers, age) {
+async function refuseRemovedLines(age, { tooltips, before }, globals2, aliases) {
+  if (!age?.lines.length) return;
+  const save = { saved: tooltips, globals: globals2.map(({ entry }) => entry) };
+  for (const [index, tooltip] of tooltips.entries())
+    await refuseNewUses(age, before[index], tooltip, aliases, save);
+}
+async function planSaveChanges(input2, access, current2, saveAliases, exporterPin, now = Date.now(), revisionHistory, partTrailers, aged = false) {
   const conflicts = [];
   const tooltips = [];
+  const before = [];
   const writes = {};
   const changed2 = [];
   const carried = [];
@@ -38140,6 +38198,7 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
         merged = result.merged;
       } else if (head && createdContent(head) === createdContent(next)) {
         tooltips.push(head);
+        before.push(head);
         continue;
       } else if (head || change.base) {
         conflicts.push({
@@ -38159,7 +38218,7 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
         delete english.numbers;
         if (numbers) english.numbers = numbers;
       }
-      merged = await withAgeRule(age, head, merged, now, saveAliases, input2);
+      merged = withReplacedEnglish(head, merged, aged ? now : void 0);
       for (const lang of languages2)
         if (lang !== "en" && merged.text[lang]?.text !== head?.text[lang]?.text)
           refreshNumberFallbacks(merged, lang);
@@ -38178,9 +38237,9 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
         }
         for (const lang of languages2) {
           const entry = merged.text[lang];
-          const before = head.text[lang];
-          if (lang !== "en" && entry && before && !change.translationRevisions?.[lang] && keepsTranslationRevision(head, lang, entry.text, merged.text.en))
-            merged.text[lang] = { ...before, text: entry.text };
+          const before2 = head.text[lang];
+          if (lang !== "en" && entry && before2 && !change.translationRevisions?.[lang] && keepsTranslationRevision(head, lang, entry.text, merged.text.en))
+            merged.text[lang] = { ...before2, text: entry.text };
         }
       }
       const revisions = await verifyTranslationRevisions(
@@ -38195,6 +38254,7 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
       checkLanguageLines(head, merged);
       if (change.translationRevisions && head && stableStringify(head) === stableStringify(merged)) {
         tooltips.push(merged);
+        before.push(head);
         continue;
       }
       if (revisions.marked.length) marked2.push(`${merged.hash}=${revisions.marked.join(",")}`);
@@ -38207,6 +38267,7 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
         if (result.carried.length) carried.push(`${merged.hash}=${result.carried.join(",")}`);
       }
       tooltips.push(merged);
+      before.push(head);
       const fields = [
         ...languages2.filter(
           (language) => JSON.stringify(head?.text[language]) !== JSON.stringify(merged.text[language])
@@ -38228,6 +38289,7 @@ async function planSaveChanges(input2, access, current2, saveAliases, exporterPi
   return {
     writes,
     tooltips,
+    before,
     // Carried languages are attributed per tooltip, immediately after Clarity-Changed.
     message: `${input2.message}
 
@@ -38332,6 +38394,15 @@ async function drainCurrentSaves(pub) {
             const value2 = pub.read(tree, `tooltips/${hash2}.json`);
             return value2 === void 0 ? null : { value: value2 };
           });
+          const age = ageRule(
+            pub.read(tree, globalsInPlacePath),
+            pub.read(tree, removedLinesPath),
+            pub.options.liveBranch,
+            (hash2) => {
+              const value2 = pub.read(tree, `tooltips/${hash2}.json`);
+              return value2 === void 0 ? null : tooltipSchema.parse(value2);
+            }
+          );
           const validated = await planSaveChanges(
             input2,
             access,
@@ -38349,15 +38420,7 @@ async function drainCurrentSaves(pub) {
               }
             },
             void 0,
-            ageRule(
-              pub.read(tree, globalsInPlacePath),
-              pub.read(tree, removedLinesPath),
-              pub.options.liveBranch,
-              (hash2) => {
-                const value2 = pub.read(tree, `tooltips/${hash2}.json`);
-                return value2 === void 0 ? null : tooltipSchema.parse(value2);
-              }
-            )
+            !!age
           );
           if (!("conflicts" in validated) && Object.keys(validated.writes).some((path) => globalAggregatePath.test(path)) && hasGlobals(tree))
             throw new HttpError(409, "Shared text documents change only through their globals");
@@ -38375,6 +38438,7 @@ async function drainCurrentSaves(pub) {
               globalConflicts: merged.conflicts
             };
           else if (!("conflicts" in validated)) {
+            await refuseRemovedLines(age, validated, merged.plans, pub.aliasesAt(tree));
             globals2 = merged.plans.filter(({ changed: changed2 }) => changed2);
             landed = { ...tree };
             for (const [path, tooltip] of Object.entries(validated.writes))
@@ -40778,12 +40842,13 @@ var ConsumerOutputRejected = class extends Error {
 };
 var ProposalOutputRejected = class extends ConsumerOutputRejected {
 };
-var MissingEnhancedOriginEngine = class extends ConsumerOutputRejected {
+var MissingEngine = class extends ConsumerOutputRejected {
 };
 var ImpactCheckpointFailure = class extends Error {
 };
 var impactPageCheckpointSize = 32;
 var impactComparisonChunkSize = 512;
+var impactFirstCheckpointMs = 1e4;
 var impactWorkPrefix = (opId) => `publish/impact-work/${publishMonth(opId)}/${opId}/`;
 var EnhancedPairRefusal = class extends ConsumerOutputRejected {
   constructor(pair2) {
@@ -41702,12 +41767,13 @@ var Publisher = class _Publisher {
       const scope = sha2565(
         stableStringify([r.requestBlob, this.impactScope(payload, r, bytes, [])])
       );
+      const unsaved = { started: this.options.now(), consumers: [] };
       for (const row of comparePublishImpact(
         engine.buildLegacy,
         before,
         after,
         new Set(r.entries.map(({ hash: hash2 }) => hash2)),
-        (preset, compare, previouslyCompared) => this.impactConsumer(r, checkpoints, scope, preset, compare, previouslyCompared)
+        (preset, compare, previouslyCompared) => this.impactConsumer(r, checkpoints, scope, unsaved, preset, compare, previouslyCompared)
       ))
         rows.push(row);
     }
@@ -41732,7 +41798,7 @@ var Publisher = class _Publisher {
     );
     return { pages, pageDigests };
   }
-  impactConsumer(r, checkpoints, scope, preset, compare, previouslyCompared) {
+  impactConsumer(r, checkpoints, scope, unsaved, preset, compare, previouslyCompared) {
     const prefix = impactWorkPrefix(r.opId) + preset;
     const manifest = prefix + ".json";
     const cached2 = this.read(
@@ -41752,18 +41818,26 @@ var Publisher = class _Publisher {
       return { rows, compared: cached2.compared };
     }
     const result = compare();
+    unsaved.consumers.push({ base: prefix, result });
+    const due = this.options.now() - unsaved.started >= impactFirstCheckpointMs;
+    if (!due && preset !== legacyPresets.at(-1)) return result;
     try {
       this.writeImpactCheckpoint(r.opId, r.requestBlob, (tree, path) => {
+        if (!due) return;
         const next = { ...tree };
-        const blobs = [];
-        for (let start = 0; start < result.rows.length; start += impactComparisonChunkSize) {
-          const blob = this.git.writeBlob(
-            json6(result.rows.slice(start, start + impactComparisonChunkSize))
+        for (const { base, result: consumer } of unsaved.consumers) {
+          const blobs = [];
+          for (let start = 0; start < consumer.rows.length; start += impactComparisonChunkSize) {
+            const blob = this.git.writeBlob(
+              json6(consumer.rows.slice(start, start + impactComparisonChunkSize))
+            );
+            next[base + "-" + blobs.length + ".json"] = blob;
+            blobs.push(blob);
+          }
+          next[base + ".json"] = this.git.writeBlob(
+            json6({ scope, compared: consumer.compared, blobs })
           );
-          next[prefix + "-" + blobs.length + ".json"] = blob;
-          blobs.push(blob);
         }
-        next[manifest] = this.git.writeBlob(json6({ scope, compared: result.compared, blobs }));
         next[path] = this.git.writeBlob(
           json6({
             scope,
@@ -41781,6 +41855,7 @@ var Publisher = class _Publisher {
         cause
       });
     }
+    unsaved.consumers = [];
     return result;
   }
   writeImpactCheckpoint(opId, requestBlob, update) {
@@ -41913,6 +41988,12 @@ var Publisher = class _Publisher {
     if (bytes.includes(enhancedArrowMarkup) && (!merged.showcase?.text.includes(enhancedArrowMarkup) || json6(perks).includes(enhancedArrowMarkup)))
       requireEnhancedEngine(this.git, tree);
     if (usesEnhancedOriginVariant(perks)) this.requireEnhancedOriginEngine(tree);
+    if (usesElementTags(perks))
+      try {
+        requireElementTagsEngine(this.git, tree);
+      } catch (error62) {
+        throw new MissingEngine(error62 instanceof Error ? error62.message : String(error62));
+      }
     if (bytes.includes("{{") && Object.values(perks).some(
       (row) => "editor" in row && Object.values(row.editor).some(
         (cell) => cell?.main.includes("{{") || cell?.secondary.includes("{{")
@@ -41932,13 +42013,13 @@ var Publisher = class _Publisher {
       const before = candidate?.commit === parent && candidate.pin === pin ? candidate.after : void 0;
       const after = /* @__PURE__ */ new Map();
       for (const preset of presets) {
-        const emptyRows = (input2) => {
+        const emptyRows = (input2, identical) => {
           try {
-            const rows = JSON.parse(
-              new TextDecoder().decode(buildLegacy(input2, preset))
+            const rows2 = JSON.parse(
+              new TextDecoder().decode(buildLegacy(input2, preset, { identical }))
             );
             return new Set(
-              Object.entries(rows).flatMap(
+              Object.entries(rows2).flatMap(
                 ([hash2, row]) => row.aliasOf === void 0 && Object.keys(row.descriptions ?? {}).length === 0 ? [hash2] : []
               )
             );
@@ -41946,13 +42027,24 @@ var Publisher = class _Publisher {
             throw new ConsumerOutputRejected(`${preset} conversion failed: ${String(error62)}`);
           }
         };
-        const beforeEmpty = before?.get(preset) ?? emptyRows(live);
         let afterEmpty;
         try {
           afterEmpty = emptyRows(merged);
         } catch (error62) {
+          if (!before?.has(preset)) emptyRows(live);
           throw new ProposalOutputRejected(error62 instanceof Error ? error62.message : String(error62));
         }
+        const rows = live.perks;
+        const needed = new Set(
+          [...afterEmpty].flatMap((hash2) => [
+            hash2,
+            String(rows[hash2]?.aliasOf)
+          ])
+        );
+        const beforeEmpty = before?.get(preset) ?? emptyRows(
+          live,
+          Object.keys(rows).filter((hash2) => !needed.has(hash2))
+        );
         for (const hash2 of afterEmpty) {
           if (!beforeEmpty.has(hash2))
             throw new TextlessConsumerOutput(
@@ -42000,7 +42092,7 @@ var Publisher = class _Publisher {
       tree[exportEnginePath],
       tree[exportEnginePinPath]
     ))
-      throw new MissingEnhancedOriginEngine(missingEnhancedOriginEngineCapability);
+      throw new MissingEngine(missingEnhancedOriginEngineCapability);
   }
   verifyEnhancedOriginCandidate(receipt, candidate) {
     const tree = this.git.tree(candidate);
@@ -42059,6 +42151,31 @@ var Publisher = class _Publisher {
       }
       return peerWrites.has(path) && peerWrites.get(path) === (tree[path] ?? null);
     };
+    const withdrawnBatch = (path) => {
+      const id = /^publish\/requests\/([^/]+)\.json$/.exec(path)?.[1];
+      if (!id || id === opId || tree[path] || !publishOpIdSchema.safeParse(id).success)
+        return false;
+      const parsed = (text) => {
+        try {
+          return JSON.parse(text ?? "");
+        } catch {
+          return void 0;
+        }
+      };
+      const file2 = (from, name2) => parsed(from[name2] ? this.git.blob(from[name2]) : void 0);
+      const request = file2(reviewed, path);
+      const intent = batchPublishPayloadSchema.safeParse(parsed(request?.payload)).data;
+      if (intent?.opId !== id) return false;
+      const same2 = (value2) => value2 !== void 0 && stableStringify(value2) === stableStringify(request);
+      const { log } = paths2(id);
+      if (reviewed[log]) return false;
+      if (tree[log]) {
+        const record3 = file2(tree, log);
+        return record3?.result?.status === "cancelled" && !record3.candidateCommit && !record3.liveCommit && same2(record3.request);
+      }
+      const kept = batchSchema.safeParse(file2(tree, schedulePaths.batch(intent.batchId))).data;
+      return kept?.opId === id && ["preparing", "needs_attention"].includes(kept.status) && same2(file2(tree, scheduleIntentPaths.publication(intent.batchId)));
+    };
     let rebuild = false;
     const acceptChange = (path) => {
       if (Object.hasOwn(reviewed, path) && !regular(reviewedModes, path) || Object.hasOwn(tree, path) && !regular(currentModes, path))
@@ -42082,7 +42199,7 @@ var Publisher = class _Publisher {
         rebuild = true;
         return true;
       }
-      if (scopedRecord(path)) {
+      if (scopedRecord(path) || withdrawnBatch(path)) {
         rebuild = true;
         return true;
       }
@@ -42674,7 +42791,9 @@ var Publisher = class _Publisher {
             if (advance === "blocked" && signed.kind === "batch")
               throw new RefRace("Claimed batch source no longer matches its publication fence");
             if (advance === "blocked")
-              throw new ConsumerOutputRejected("Global receipt identity mismatch");
+              throw new ConsumerOutputRejected(
+                "Something else changed while this publish was being built. Nothing went live. Publish again."
+              );
             if (advance === "rebuild" || liveMoved)
               throw new SourceAdvanced(
                 atomicLive.candidate,
@@ -43265,7 +43384,7 @@ var Publisher = class _Publisher {
                 const bytes2 = r2.entries.length || r2.inPlace?.globals.length ? this.merge(live, r2).bytes : this.git.blob(this.git.tree(live)["liveDescriptions.json"]);
                 projection = await this.inspectPublishImpact(payload, r2, bytes2);
               } catch (error62) {
-                if (error62 instanceof RefRace || error62 instanceof SourceAdvanced || error62 instanceof MissingEnhancedOriginEngine || error62 instanceof ImpactCheckpointFailure)
+                if (error62 instanceof RefRace || error62 instanceof SourceAdvanced || error62 instanceof MissingEngine || error62 instanceof ImpactCheckpointFailure)
                   throw error62;
                 throw new ConsumerOutputRejected(
                   "Generated impact is unavailable for this publish target."
@@ -44242,9 +44361,10 @@ var Publisher = class _Publisher {
               itemsHash: createHash8("sha256").update(items).digest("hex"),
               aliasesHash: createHash8("sha256").update(importAliases).digest("hex")
             },
-            usages: bundleGlobalUsages(
+            usages: usageCensus(
               { bundle, aliases, items: aliasFacts.items },
-              catalog.entries
+              catalog.entries,
+              Object.entries(t).filter(([path]) => path.startsWith("tooltips/"))
             )
           })
         );
@@ -44406,6 +44526,8 @@ var RemoteRepository = class extends LocalRepository {
   preserveModes = true;
   requireCredits = true;
   remote;
+  /** Where the remote's branches stood at `at`. */
+  seen;
   /** Public seam for subprocess fault injection, never exposes Git's stderr/credential-bearing errors. */
   remoteGit(args) {
     const auth = this.options.token ? {
@@ -44427,20 +44549,48 @@ var RemoteRepository = class extends LocalRepository {
     ))
       throw new Error("Remote ref outside publisher scope");
   }
-  head(ref) {
+  /** Ask again: before and after every write of our own, and after a wait. */
+  forget() {
+    this.seen = void 0;
+  }
+  /**
+   * One request names the branches a run keeps asking for, and its answer serves for two seconds.
+   * An answer that is already old can never write: each write asks again first, and its lease
+   * names the exact old commit.
+   */
+  advertised(ref) {
     this.validate(ref);
-    const advertised = this.remoteGit(["ls-remote", "--refs", this.remote, ref]).trim();
-    if (!advertised) {
+    if (!this.seen?.oids.has(ref) || performance.now() - this.seen.at > 2e3) {
+      const at = performance.now();
+      const live = `refs/heads/${this.options.liveBranch ?? "converter-v2-test"}`;
+      const oids = new Map(
+        ["refs/heads/editor-data", "refs/heads/editor-data-bundle", live, ref].map((name2) => [
+          name2,
+          void 0
+        ])
+      );
+      const answer = this.remoteGit(["ls-remote", "--refs", this.remote, ...oids.keys()]).trim();
+      for (const line of answer ? answer.split("\n") : []) {
+        const [oid5, name2] = line.split("	");
+        if (!/^[0-9a-f]{40}$/.test(oid5) || line !== `${oid5}	${name2}` || !oids.has(name2))
+          throw new TransportUnresolved("Invalid remote ref advertisement");
+        oids.set(name2, oid5);
+      }
+      this.seen = { at, oids };
+    }
+    return this.seen.oids.get(ref);
+  }
+  head(ref) {
+    const advertisedOid = this.advertised(ref);
+    if (!advertisedOid) {
       this.git(["update-ref", "-d", ref]);
       return void 0;
     }
-    const [advertisedOid] = advertised.split("	");
-    if (!/^[0-9a-f]{40}$/.test(advertisedOid) || advertised !== `${advertisedOid}	${ref}`)
-      throw new TransportUnresolved("Invalid remote ref advertisement");
     if (super.head(ref) === advertisedOid) return advertisedOid;
     this.remoteGit(["fetch", "--no-tags", this.remote, ref]);
     const oid5 = this.git(["rev-parse", "--verify", "FETCH_HEAD"]).trim();
     this.git(["update-ref", ref, oid5]);
+    if (oid5 !== advertisedOid) this.forget();
     return oid5;
   }
   cas(ref, old, next) {
@@ -44450,7 +44600,9 @@ var RemoteRepository = class extends LocalRepository {
     const candidate = ref.startsWith("refs/heads/publish-candidate/");
     if (!candidate && (!next || old && !this.ancestor(old, next)))
       throw new Error("Data/live/bundle refs must advance monotonically");
+    this.forget();
     if (this.head(ref) !== old) throw new RefRace("Remote ref raced");
+    this.forget();
     try {
       const status = this.remoteGit([
         "push",
@@ -44475,12 +44627,14 @@ var RemoteRepository = class extends LocalRepository {
       ({ ref }) => ref === `refs/heads/${this.options.liveBranch ?? "converter-v2-test"}`
     ))
       throw new Error("Atomic publication outside held scope");
+    this.forget();
     for (const { ref, old, next } of updates) {
       this.validate(ref);
       if (!/^[a-f0-9]{40}$/.test(old) || !/^[a-f0-9]{40}$/.test(next) || old === next || !this.ancestor(old, next))
         throw new Error("Atomic publication must advance both branches");
       if (this.head(ref) !== old) throw new RefRace("Atomic publication raced");
     }
+    this.forget();
     try {
       this.remoteGit([
         "push",
@@ -44490,10 +44644,10 @@ var RemoteRepository = class extends LocalRepository {
         this.remote,
         ...updates.map(({ ref, next }) => `${next}:${ref}`)
       ]);
-      const confirmed = updates.map(({ ref }) => this.head(ref));
-      if (!updates.every(({ next }, index) => confirmed[index] === next))
+      if (!updates.every(({ ref, next }) => this.advertised(ref) === next))
         throw new TransportUnresolved("Atomic publication requires reconciliation");
     } catch (error62) {
+      this.forget();
       const observed = updates.map(({ ref }) => this.head(ref));
       if (updates.every(({ next }, index) => observed[index] === next)) return;
       if (updates.some(({ old }, index) => observed[index] !== old))
@@ -44542,6 +44696,8 @@ function publicationIdentity(repo2, branch = "converter") {
   const hash2 = (bytes) => createHash9("sha256").update(bytes).digest("hex");
   const input2 = repo2.blob(tree["liveDescriptions.json"]);
   if (input2.includes(enhancedArrowMarkup)) requireEnhancedEngine(repo2, tree);
+  if (usesElementTags(JSON.parse(input2).perks))
+    requireElementTagsEngine(repo2, tree);
   const enginePin = tree[exportEnginePinPath] ? repo2.blob(tree[exportEnginePinPath]).trim() : null;
   if (!/^[a-f0-9]{40}$/.test(receipt.generatorSha) || branch === "converter" && (!enginePin || !/^[a-f0-9]{40}$/.test(enginePin) || !tree[exportEnginePath] || !receipt.verifierSha256 || !/^[a-f0-9]{64}$/.test(receipt.verifierSha256) || !recordTree[".publisher/verify-publication.mjs"] || hash2(repo2.blob(recordTree[".publisher/verify-publication.mjs"])) !== receipt.verifierSha256))
     throw new Error("Invalid immutable publication identity");
@@ -44595,6 +44751,7 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
   const temp = mkdtempSync2(join2(tmpdir2(), "publisher-pipeline-"));
   let failure3;
   let active = false;
+  let first;
   const reports = [];
   const publications = [];
   let handoff2;
@@ -44606,7 +44763,7 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
       "--no-tags",
       ...shallow ? ["--unshallow"] : [],
       "origin",
-      "+refs/heads/*:refs/remotes/origin/*"
+      ...(enabled ? ["editor-data*", config2.liveBranch, "export-pins*", "publish-candidate/*"] : ["*"]).map((branch) => `+refs/heads/${branch}:refs/remotes/origin/${branch}`)
     ]);
     if (shallow && gitAt(cwd, ["rev-parse", "--is-shallow-repository"]).trim() !== "false")
       throw new Error("Publisher snapshot requires complete Git history");
@@ -44679,7 +44836,7 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
   }
   const options = { ...config2, publicKey: "", now: Date.now };
   try {
-    const initial = snapshot("initial");
+    const initial = first = snapshot("initial");
     if (config2.liveBranch === "converter") preflightProductionEngine(initial);
     const initialPublisher = new Publisher(initial, options);
     const initialTree = initial.tree(initialPublisher.head(options.dataBranch));
@@ -44699,6 +44856,7 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
       if (key.algorithm !== "Ed25519" || fingerprint !== config2.keyFingerprint || key.fingerprint !== fingerprint)
         throw new Error("Worker key fingerprint mismatch");
       options.publicKey = key.publicKey;
+      if (initial instanceof RemoteRepository) initial.forget();
       const publisher = new Publisher(initial, options, translationWork);
       active = active && Boolean(activeGlobalsFence(publisher, initial.tree(publisher.head(options.dataBranch))));
       if (active) {
@@ -44717,7 +44875,7 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
   } finally {
     try {
       if (active) {
-        const latest2 = snapshot("catch-up");
+        const latest2 = enabled && !failure3 ? first : snapshot("catch-up");
         if (config2.liveBranch === "converter") preflightProductionEngine(latest2);
         const publisher = new Publisher(latest2, options);
         if (activeGlobalsFence(publisher, latest2.tree(publisher.head(options.dataBranch)))) {
@@ -44726,8 +44884,15 @@ async function runPipeline(checkout, config2, output2, remoteMode = false, trans
             const identity = publicationIdentity(latest2, config2.liveBranch);
             if (identity) {
               publications.push(identity);
-              if (config2.liveBranch === "converter" && needsOutputs(latest2, identity))
-                handoff2 = identity;
+              if (config2.liveBranch === "converter") {
+                const [theirs, seen] = [
+                  "refs/heads/export-pins*",
+                  "refs/remotes/origin/export-pins*"
+                ];
+                gitAt(cwd, ["fetch", "--prune", "--no-tags", "origin", `+${theirs}:${seen}`]);
+                gitAt(latest2.path, ["fetch", "--prune", "--no-tags", cwd, `+${seen}:${theirs}`]);
+                if (needsOutputs(latest2, identity)) handoff2 = identity;
+              }
             }
           }
           try {
