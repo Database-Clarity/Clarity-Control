@@ -13,7 +13,13 @@ import { useDataStore, type EditorData } from '../../../stores/data';
 import { useDraftStore } from '../../../stores/drafts';
 import { DraftsHeader, DraftsList, DraftsMain } from './DraftsPane';
 import { useDraftReview } from './store';
-import { dataFor, realDrafts, savedTooltip } from './testData.testSupport';
+import {
+  dataFor,
+  durationDraft,
+  prismaticCopy,
+  realDrafts,
+  savedTooltip,
+} from './testData.testSupport';
 
 vi.mock('../../../services/apiAuth', async (original) => ({
   ...(await original<typeof import('../../../services/apiAuth')>()),
@@ -304,4 +310,29 @@ it('says so when nothing waits, when nothing matches, and when the list cannot b
   await serve([]);
   await click(/Retry|Try again/);
   await waitFor(() => expect(host.textContent).toContain('No draft is waiting.'));
+});
+it('shows what a Prismatic copy leaves out and of what, and accepts it with the durations', async () => {
+  const list = [...realDrafts, durationDraft, prismaticCopy];
+  data = dataFor(list);
+  useDataStore.setState({ data });
+  await serve(list);
+  await open('/review?view=drafts&draftSize=copies');
+  await settled();
+  const original = data.items[prismaticCopy.copyOf!.hash]!.name;
+  const row = host.querySelector(`[data-draft-row="${prismaticCopy.hash}"]`)!;
+  expect(row.textContent).toContain(`Shortened from ${original}.`);
+  expect([...row.querySelectorAll('del')].map((cut) => cut.textContent)).toContain(
+    '(7.5 with Ember of Solace)',
+  );
+  expect(row.querySelector('ins')).toBeNull();
+  const detail = host.querySelector('[aria-label="Selected draft"]')!;
+  expect(detail.textContent).toContain(`the text of ${original}, without the parts`);
+  expect(detail.textContent).toContain(`${original} → Draft`);
+  await click(/^Accept all 1$/);
+  await click(/^Accept 1$/);
+  expect(drafts()[prismaticCopy.hash]!.next.text.en!.text).toBe(prismaticCopy.english);
+  const group = host.querySelector<HTMLSelectElement>('select[aria-label="Group"]')!;
+  expect([...group.options].map(({ text }) => text)).toEqual(
+    expect.arrayContaining(['Durations only (1)', 'Prismatic copies (1)']),
+  );
 });

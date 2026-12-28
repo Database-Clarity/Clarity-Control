@@ -1,4 +1,5 @@
 import { elementTagNames } from '@clarity/core';
+import { withoutDurations } from './durations';
 
 /**
  * How much a draft changes, read from its two texts each time and never from a stored label.
@@ -10,8 +11,11 @@ import { elementTagNames } from '@clarity/core';
  * they are only added to words that stay the same, or while a symbol becomes a tag of its element,
  * also over more words. Another element, or a removed symbol or tag, is an edit of the words it was
  * on.
+ *
+ * "Durations only" may also add, remove, or change how long something lasts ("for 10 seconds").
+ * Such a phrase never counts as changed words.
  */
-export type DraftSize = 'numbers' | 'small' | 'large';
+export type DraftSize = 'numbers' | 'durations' | 'small' | 'large';
 
 /** Up to this many changed words and signs, a change can be judged from its line in the list. */
 export const smallEdit = 6;
@@ -65,11 +69,19 @@ const tokens = (text: string) => withElements(text).match(token) ?? [];
 const kept = (before: string, after: string) =>
   before === after || (!before.includes(mark) && after.startsWith(before + mark));
 
+/** The line breaks are words of their own. */
+const tokensAndBreaks = (text: string) =>
+  withElements(text).replaceAll('\n', ' ¶ ').match(token) ?? [];
+
 /** The words with every value replaced: texts that keep them all differ in numbers only. */
 const shape = (text: string) =>
-  (withElements(text.replace(pair, '0')).replaceAll('\n', ' ¶ ').match(token) ?? []).map((found) =>
-    isNumber.test(found) ? '0' : found,
-  );
+  tokensAndBreaks(text.replace(pair, '0')).map((found) => (isNumber.test(found) ? '0' : found));
+
+function sameWords(before: string, after: string): boolean {
+  const left = shape(before);
+  const right = shape(after);
+  return left.length === right.length && left.every((found, at) => kept(found, right[at]!));
+}
 
 /** Changed words and signs; a replaced one counts once, and a new element does not count. */
 export function changedWords(before: string, after: string): number {
@@ -103,9 +115,45 @@ export function changedWords(before: string, after: string): number {
 }
 
 export function draftSize(before: string, after: string): DraftSize {
-  const left = shape(before);
-  const right = shape(after);
-  if (left.length === right.length && left.every((found, at) => kept(found, right[at]!)))
-    return 'numbers';
-  return changedWords(before, after) <= smallEdit ? 'small' : 'large';
+  if (sameWords(before, after)) return 'numbers';
+  const left = withoutDurations(before);
+  const right = withoutDurations(after);
+  if (sameWords(left, right)) return 'durations';
+  // A phrase found in one text only must not count as more than its words.
+  return Math.min(changedWords(before, after), changedWords(left, right)) <= smallEdit
+    ? 'small'
+    : 'large';
+}
+
+const lowerFirst = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
+const isWord = /[\p{L}\d]/u;
+
+/**
+ * Whether a text only leaves parts of another one out. Where a sentence or a part between commas
+ * went, "," or "and" may join the rest, and the next word may have another first letter.
+ */
+export function onlyLeavesOut(from: string, text: string): boolean {
+  const left = tokensAndBreaks(from);
+  let at = 0;
+  let joints: string[] = [];
+  for (const found of tokensAndBreaks(text)) {
+    if (!joints.length && at < left.length && kept(left[at]!, found)) {
+      at++;
+      continue;
+    }
+    if (found === ',' || found === 'and') {
+      joints.push(found);
+      continue;
+    }
+    let next = at;
+    while (next < left.length && !kept(lowerFirst(left[next]!), lowerFirst(found))) next++;
+    const gone = left.slice(at, next);
+    if (next === left.length || !gone.length) return false;
+    // In place of a mere word, or of "or", it says something else.
+    const joins = gone.some((word) => !isWord.test(word)) && !gone.includes('or');
+    if (!joins && joints.some((joint) => !gone.includes(joint))) return false;
+    joints = [];
+    at = next + 1;
+  }
+  return !joints.length;
 }

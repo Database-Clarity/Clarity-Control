@@ -29,10 +29,11 @@ import {
   isDraftUpdate,
   isTrivial,
   matchesDraft,
+  originalName,
   type DraftGroupId,
   type DraftRow,
   type DraftState,
-  type EditorDraftUpdate,
+  type EditorDraft,
 } from './model';
 import { useDraftReview } from './store';
 import { useDraftsView } from './view';
@@ -51,13 +52,15 @@ const itemKey = (item: Item) => (item.row ? item.row.hash : item.group.id);
 const stateWords: Partial<Record<DraftState, string>> = { accepted: 'Accepted', own: 'Your edit' };
 
 /** What changes and why, under a trivial row's name. */
-const Body = memo(function Body({ draft, data }: { draft: EditorDraftUpdate; data: EditorData }) {
+const Body = memo(function Body({ draft, data }: { draft: EditorDraft; data: EditorData }) {
   return (
     <span className={styles.body}>
       <span className={styles.changed}>
         <Changed draft={draft} data={data} />
       </span>
-      <span className={styles.why}>{draft.mismatchNote}</span>
+      <span className={styles.why}>
+        {isDraftUpdate(draft) ? draft.mismatchNote : `Shortened from ${originalName(draft, data)}.`}
+      </span>
     </span>
   );
 });
@@ -75,7 +78,7 @@ const BodyHeights = memo(function BodyHeights({
   data,
   onMeasure,
 }: {
-  drafts: readonly EditorDraftUpdate[];
+  drafts: readonly EditorDraft[];
   data: EditorData;
   onMeasure(heights: Heights): void;
 }) {
@@ -167,7 +170,7 @@ const Row = memo(function Row({
             {word ?? category.label}
           </small>
         </span>
-        {isTrivial(row.group) && isDraftUpdate(draft) && <Body draft={draft} data={data} />}
+        {isTrivial(row.group) && <Body draft={draft} data={data} />}
       </a>
       <a
         className={queue.edit}
@@ -210,12 +213,11 @@ export const DraftsList = memo(function DraftsList() {
   const large = useSettingsStore((state) => state.device.touchSize) === 'large';
   const line = touch ? (large ? Math.max(44 / (16 * scale), 2.75) : 2.25) : 2;
   const trivial = useMemo(
-    () =>
-      rows?.flatMap(({ group, draft }) => (isTrivial(group) && isDraftUpdate(draft) ? draft : [])),
+    () => rows?.flatMap(({ group, draft }) => (isTrivial(group) ? draft : [])),
     [rows],
   );
   // The comparisons are worked out in slices first: together they would hold up the page.
-  const [ready, setReady] = useState<{ drafts: EditorDraftUpdate[]; data: EditorData }>();
+  const [ready, setReady] = useState<{ drafts: EditorDraft[]; data: EditorData }>();
   useEffect(() => {
     if (!trivial || !data) return;
     let wanted = true;

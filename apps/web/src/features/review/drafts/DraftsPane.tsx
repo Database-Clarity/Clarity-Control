@@ -32,7 +32,14 @@ import review from '../Review.module.scss';
 import { DraftCounts, acceptedCount } from './DraftCounts';
 import { DraftSource } from './DraftSource';
 import { recordAccepted } from './decide';
-import { groupLabels, isDraftUpdate, withDraft, type DraftRow } from './model';
+import {
+  groupLabels,
+  isDraftUpdate,
+  originalName,
+  textBefore,
+  withDraft,
+  type DraftRow,
+} from './model';
 import { useDraftReview } from './store';
 import { useDraftsView } from './view';
 import styles from './Drafts.module.scss';
@@ -393,7 +400,7 @@ export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: 
 
 function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own: boolean }) {
   const { draft, hash } = row;
-  const update = isDraftUpdate(draft);
+  const original = row.group === 'copies' ? originalName(draft, data) : undefined;
   const manifest = manifestSourced(draft);
   const compendium = useCompendiumStore((state) => state.data);
   const perks = useSandboxPerkText();
@@ -410,7 +417,11 @@ function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own:
   return (
     <section aria-label="Selected draft" className={review.detail}>
       <p className={review.sentence}>
-        {update ? draft.mismatchNote : 'First text for a tooltip that is still empty.'}
+        {isDraftUpdate(draft)
+          ? draft.mismatchNote
+          : original
+            ? `First text for a Prismatic copy: the text of ${original}, without the parts that do not exist on Prismatic.`
+            : 'First text for a tooltip that is still empty.'}
       </p>
       <p className={`${review.note} ${styles.written}`}>
         {groupLabels[row.group]}. Written <When value={draft.createdAt} nowrap />
@@ -429,11 +440,11 @@ function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own:
       )}
       <div className={`${review.evidence} ${review.diffBody}`}>
         <DiffView
-          before={draft.basedOn ?? ''}
+          before={textBefore(draft)}
           after={draft.english}
           lang="en"
           hash={hash}
-          beforeLabel="Saved"
+          beforeLabel={original ?? 'Saved'}
           afterLabel="Draft"
           globals={globals}
           toggle={false}

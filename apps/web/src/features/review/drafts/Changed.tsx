@@ -2,16 +2,16 @@ import { Fragment, memo } from 'react';
 import type { EditorData } from '../../../stores/data';
 import { diffGlobals } from '../../history/DiffView';
 import { changedBits, changedTags, type ChangedBit } from './changedBits';
-import type { EditorDraftUpdate } from './model';
+import { textBefore, type EditorDraft } from './model';
 import styles from './Drafts.module.scss';
 
 const noDrafts = {};
-const known = new WeakMap<EditorDraftUpdate, { data: EditorData; bits: ChangedBit[] }>();
-export function bitsOf(draft: EditorDraftUpdate, data: EditorData): ChangedBit[] {
+const known = new WeakMap<EditorDraft, { data: EditorData; bits: ChangedBit[] }>();
+export function bitsOf(draft: EditorDraft, data: EditorData): ChangedBit[] {
   let found = known.get(draft);
   if (found?.data !== data) {
     const globals = diffGlobals(data, noDrafts, 'en', draft.hash);
-    found = { data, bits: changedBits(draft.basedOn, draft.english, globals) };
+    found = { data, bits: changedBits(textBefore(draft), draft.english, globals) };
     known.set(draft, found);
   }
   return found.bits;
@@ -22,13 +22,18 @@ export const Changed = memo(function Changed({
   draft,
   data,
 }: {
-  draft: EditorDraftUpdate;
+  draft: EditorDraft;
   data: EditorData;
 }) {
   const bits = bitsOf(draft, data);
-  const { added, removed } = changedTags(draft.basedOn, draft.english);
+  const { added, removed } = changedTags(textBefore(draft), draft.english);
   const tags = added.length + removed.length > 0;
-  if (!bits.length && !tags) return <span className={styles.quiet}>Only the markup changes.</span>;
+  if (!bits.length && !tags)
+    return (
+      <span className={styles.quiet}>
+        {textBefore(draft) === draft.english ? 'Nothing changes.' : 'Only the markup changes.'}
+      </span>
+    );
   return (
     <>
       {bits.map(({ lead, before, after, tail, joined, enhanced }, index) => (

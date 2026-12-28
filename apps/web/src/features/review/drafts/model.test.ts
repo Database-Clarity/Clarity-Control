@@ -1,7 +1,14 @@
 import { expect, it } from 'vitest';
-import { draftSize } from './size';
-import { draftState, matchesDraft, waitingDrafts } from './model';
-import { byHash, dataFor, realDrafts, savedTooltip } from './testData.testSupport';
+import { draftSize, onlyLeavesOut } from './size';
+import { draftGroupIds, draftState, matchesDraft, waitingDrafts } from './model';
+import {
+  byHash,
+  dataFor,
+  durationDraft,
+  prismaticCopy,
+  realDrafts,
+  savedTooltip,
+} from './testData.testSupport';
 
 const rows = (data = dataFor(), rejected = {}) => waitingDrafts(data, byHash(), rejected);
 
@@ -26,6 +33,28 @@ it('puts real drafts in the group their two texts and their note say', () => {
     'new',
   ]);
 });
+it('puts added durations and Prismatic copies in groups of their own, before the edits', () => {
+  const list = [
+    ...realDrafts,
+    durationDraft,
+    prismaticCopy,
+    // It asks the owner.
+    { ...durationDraft, hash: 4102, mismatchNote: 'Added the duration. Owner: 10 or 12?' },
+    // It changes a word of the original.
+    {
+      ...prismaticCopy,
+      hash: 4101,
+      english: prismaticCopy.english.replace('Entering', 'Touching'),
+    },
+  ];
+  const found = waitingDrafts(dataFor(list), byHash(list), {});
+  expect([...new Set(found.map(({ group }) => group))]).toEqual([...draftGroupIds]);
+  const groupOf = (hash: number) => found.find((row) => row.hash === hash)!.group;
+  expect(groupOf(durationDraft.hash)).toBe('durations');
+  expect(groupOf(prismaticCopy.hash)).toBe('copies');
+  expect(groupOf(4101)).toBe('new');
+  expect(groupOf(4102)).toBe('call');
+});
 it('keeps the order of the finder inside a group', () => {
   const numbers = rows().filter(({ group }) => group === 'numbers');
   const categories = numbers.map(({ category }) => category.id);
@@ -37,8 +66,8 @@ it('keeps the order of the finder inside a group', () => {
 it('calls a changed unit, sign, word, link, or import an edit', () => {
   expect(draftSize('Lasts 5 seconds.', 'Lasts 6.5 seconds.')).toBe('numbers');
   expect(draftSize('Lasts 5 seconds.', 'Lasts 5% seconds.')).toBe('small');
-  expect(draftSize('Lasts 5 seconds.', 'Lasts 5 minutes.')).toBe('small');
-  expect(draftSize('Lasts ? seconds.', 'Lasts 5 seconds.')).toBe('small');
+  expect(draftSize('Starts in 5 seconds.', 'Starts in 5 minutes.')).toBe('small');
+  expect(draftSize('Starts in ? seconds.', 'Starts in 5 seconds.')).toBe('small');
   expect(draftSize('import main from 12', 'import main from 13')).toBe('small');
   expect(draftSize('a b c d e f g', 'h i j k l m n')).toBe('large');
 });
@@ -57,6 +86,72 @@ it('does not count an element that is only added, or a symbol that becomes a tag
   numbers('<stasis/><pve 40 /> <pvp [20] /> Slow', '<pve 40 /> <pvp [20] /> <stasis Slow />');
   const words = 'one two three four five six seven';
   expect(draftSize(`${words} old`, `<arc ${words} /> new`)).toBe('small');
+});
+it('sorts an added, removed, or changed time phrase as "Durations only"', () => {
+  const durations = (before: string, after: string) => {
+    expect(draftSize(before, after)).toBe('durations');
+    expect(draftSize(after, before)).toBe('durations');
+  };
+  const added = (phrase: string, end = '.') =>
+    durations(`Kills grant <void Devour />${end}`, `Kills grant <void Devour />${phrase}${end}`);
+  added(' for 10 seconds');
+  added(' for 7s', ' and heal you.');
+  added(' for <pve 9 /> <pvp [3] /> seconds', ' on hit.');
+  added(' for up to ? seconds', ':\n• 5 Range');
+  added(' for <enhanced/>${7+#d} seconds', ', and heal you.');
+  added(' for {{5}{<enhanced/> 6}} seconds');
+  added(' for 10 seconds (15 with <void Echo of Persistence />)');
+  added(
+    ' for <pve 10 /> <pvp [5] /> seconds (<pve 15 /> <pvp [7] /> with <strand Thread of Continuity />)',
+  );
+  added(', lasting 4 seconds');
+  durations('Grants <arc Jolt />.', 'Grants <arc Jolt />. Lasts 10 seconds.');
+  durations('Lasts ? seconds.', 'Lasts 5 seconds.');
+  durations('Lasts for 5s.', 'Lasts for 5s (7 with <void Echo of Persistence />).');
+  // Numbers and element tags may change beside it.
+  expect(
+    draftSize('Grants 5 HP and Jolt.', 'Grants 6 HP and <arc Jolt /> for <pvp [5] /> seconds.'),
+  ).toBe('durations');
+});
+it('takes no other time for a duration', () => {
+  const small = (before: string, after: string) => {
+    expect(draftSize(before, after)).toBe('small');
+    expect(draftSize(after, before)).toBe('small');
+  };
+  small('Two kills grant it.', 'Two kills within 3 seconds grant it.');
+  small('Deals 5 damage.', 'Deals 5 damage every 0.5 seconds.');
+  small('Grants it.', 'Grants it. 5 second cooldown.');
+  small('Damage dealt in combat.', 'Damage dealt within the last 5 seconds in combat.');
+  small('Sprinting grants it.', 'Sprinting for 2.5 seconds grants it.');
+  small('Hits after being airborne,', 'Hits after being airborne for 0.5 seconds,');
+  small('It cannot trigger again.', 'It cannot trigger again for 5 seconds.');
+  small('Aiming at it grants Jolt.', 'Aiming at it for 2 seconds grants Jolt.');
+  small(
+    'for 5 seconds (7 with Echo of Persistance).',
+    'for 5 seconds (7 with Echo of Persistence).',
+  );
+});
+it('does not count a time phrase among the changed words of an edit', () => {
+  const words = 'Kills grant <void Devour />, which heals you.';
+  const more =
+    'Final blows grant <void Devour /> for <pve 9 /> <pvp [3] /> seconds, which heals you.';
+  expect(draftSize(words, more)).toBe('small');
+  expect(draftSize(words, `${more} One two three four five.`)).toBe('large');
+});
+it('knows a text that only leaves parts of another one out', () => {
+  const from =
+    'While Amplified, grants Jolt. Lasts 5s (7 with Echo). Also heals, blinds, or slows you.';
+  const only = (text: string) => onlyLeavesOut(from, text);
+  expect(only('Grants Jolt. Lasts 5s. Also heals you.')).toBe(true);
+  expect(only('While Amplified, grants Jolt, heals, blinds, or slows you.')).toBe(true);
+  expect(only('While Amplified, grants Jolt and heals you.')).toBe(true);
+  expect(only(from)).toBe(true);
+  // Another number, word, or order, and "and" for "or".
+  expect(only('Grants Jolt. Lasts 6s.')).toBe(false);
+  expect(only('Grants Jolt to you.')).toBe(false);
+  expect(only('Lasts 5s. Grants Jolt.')).toBe(false);
+  expect(only('While Amplified, grants Jolt. Also heals, blinds, and slows you.')).toBe(false);
+  expect(only('While Amplified, and grants Jolt.')).toBe(false);
 });
 it('counts another element, and a removed symbol or tag', () => {
   const small = (before: string, after: string) =>

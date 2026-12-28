@@ -3,12 +3,7 @@
  * browser holds of it already. The group comes from the texts and the note, never from a label.
  */
 import { showcaseTooltipHash, type Tooltip } from '@clarity/core';
-import {
-  inSlices,
-  isDraftUpdate,
-  type EditorDraft,
-  type EditorDraftUpdate,
-} from '../../../services/editorDrafts';
+import { inSlices, isDraftUpdate, type EditorDraft } from '../../../services/editorDrafts';
 import { sameContent } from '../../../services/sameContent';
 import { combinedDraftBase } from '../../../services/save/openReview';
 import type { Drafts } from '../../../services/draftStorage';
@@ -17,20 +12,30 @@ import { draftReferenceAdds } from '../../associations/associations';
 import { editorName, itemFor } from '../../navigation/catalog';
 import { tooltipFor } from '../../navigation/catalogItem';
 import { draftGroups, savedItems, worklistAvailable } from '../../queue/savedSources';
-import { draftSize } from './size';
+import { draftSize, onlyLeavesOut } from './size';
 
 /** In list order. */
-export const draftGroupIds = ['numbers', 'small', 'large', 'call', 'new'] as const;
+export const draftGroupIds = [
+  'numbers',
+  'durations',
+  'copies',
+  'small',
+  'large',
+  'call',
+  'new',
+] as const;
 export type DraftGroupId = (typeof draftGroupIds)[number];
 export const groupLabels: Record<DraftGroupId, string> = {
   numbers: 'Numbers only',
+  durations: 'Durations only',
+  copies: 'Prismatic copies',
   small: 'Small edits',
   large: 'Larger edits',
   call: 'Needs your call',
   new: 'New texts',
 };
 /** Rows that show their whole change in the list. */
-export const isTrivial = (group: DraftGroupId) => group === 'numbers' || group === 'small';
+export const isTrivial = (group: DraftGroupId) => !['large', 'call', 'new'].includes(group);
 
 export interface DraftRow {
   hash: number;
@@ -49,8 +54,11 @@ const groups = new WeakMap<EditorDraft, DraftGroupId>();
 function groupOf(draft: EditorDraft): DraftGroupId {
   let group = groups.get(draft);
   if (!group) {
+    const { copyOf } = draft;
     group = !isDraftUpdate(draft)
-      ? 'new'
+      ? copyOf && onlyLeavesOut(copyOf.text, draft.english)
+        ? 'copies'
+        : 'new'
       : // The writer asks the owner to decide something.
         /\bowner:/i.test(draft.mismatchNote)
         ? 'call'
@@ -58,6 +66,14 @@ function groupOf(draft: EditorDraft): DraftGroupId {
     groups.set(draft, group);
   }
   return group;
+}
+/** The text a draft changes: the saved one, or the original's for a Prismatic copy. */
+export const textBefore = (draft: EditorDraft) =>
+  draft.basedOn ?? (groupOf(draft) === 'copies' ? draft.copyOf!.text : '');
+/** The normal version that a Prismatic copy shortens. */
+export function originalName({ copyOf }: EditorDraft, data: EditorData): string {
+  const item = copyOf && itemFor(copyOf.hash, data);
+  return item ? editorName(item) : 'the normal version';
 }
 /** Compares every draft's texts ahead, in slices: the rows are then ready at once. */
 export const prepareGroups = (drafts: Iterable<EditorDraft>) => inSlices(drafts, groupOf);
@@ -176,4 +192,4 @@ export function draftState(
   return known.own ? 'own' : 'accepted';
 }
 
-export { isDraftUpdate, type EditorDraftUpdate };
+export { isDraftUpdate, type EditorDraft };
