@@ -2590,6 +2590,52 @@ describe('a staged save with the translation age rule', () => {
   });
 });
 
+describe('a publish with the translation age rule', () => {
+  it.each([
+    [
+      '<title Siehe [Dragon Form] />',
+      'Tooltip 141 (de) uses Dragon Form, which was removed in English. Remove it from the text.',
+    ],
+    // Crafted: should the check at the save miss such a text, publishing still finds it.
+    [
+      '<title Siehe [Draimport selfgon Form] />\nimport self',
+      'Tooltip 141 (de): Use the standard title markup for Dragon Form so the note can be tracked.',
+    ],
+  ])('holds only the tooltip with a new use of a removed title: %j', async (text, reason) => {
+    const f = await inPlaceFixture();
+    const at = new Date(now).toISOString();
+    const german = (hash: number, en: string, de: string): Tooltip => ({
+      ...tooltip(hash, en),
+      text: { en: cell(en), de: { ...cell(de), sourceUpdatedAt: cell('').updatedAt } },
+    });
+    f.change({
+      [globalsInPlacePath]: { ...f.read(globalsInPlacePath), translationAge: true },
+      [removedLinesPath]: {
+        version: 1,
+        destination: f.options.liveBranch,
+        lines: [
+          { kind: 'titles', id: 'g_gone0000', name: 'Dragon Form', removedAt: at, kept: {} },
+        ],
+      },
+      'tooltips/140.json': german(140, 'First edit', 'Erste'),
+      'tooltips/141.json': german(141, 'Second edit', text),
+      'tooltips/142.json': german(142, 'Third edit', 'Dritte'),
+    });
+    const rows = () =>
+      f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!.perks;
+    const before = rows()[141];
+    await f.request([140, 141, 142], A, undefined, {}, 'whole');
+    await f.pub.run(false);
+    expect(f.read(paths(A).log).result).toMatchObject({
+      status: 'done',
+      held: [{ hash: 141, reason }],
+    });
+    expect(rows()[140]).toMatchObject({ editor: { de: { main: 'Erste' } } });
+    expect(rows()[141]).toEqual(before);
+    expect(rows()[142]).toMatchObject({ editor: { de: { main: 'Dritte' } } });
+  });
+});
+
 describe('in-place atomic landing fences', () => {
   const sibling = '01K95H00000000000000000002';
   const siblingKick = 'publish/kicks/' + sibling + '-12345.json';

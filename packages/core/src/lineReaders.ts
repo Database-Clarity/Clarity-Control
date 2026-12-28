@@ -165,18 +165,19 @@ type Texts = Partial<Record<Lang, { text: string }>>;
 /** Without `_`: it ends the name of a variable. */
 const wordsOf = (text: string) => text.match(/[A-Za-z0-9]+/g) ?? [];
 /**
- * What can put a word together out of parts: a comment within a line, a hidden marker, a variable
- * right beside a word or another one, and a variable or a pair in an import.
+ * What can put a word together out of parts: a comment within a line, the words of an import there
+ * (the reader takes out the first place that has them), a hidden marker, a variable right beside a
+ * word or another one, and a variable or a pair in an import.
  */
 const joinsWords =
-  /[^\n]\/\*|[\uE000\uE001]|[A-Za-z0-9_]#|#\{[A-Za-z0-9]+\}[A-Za-z0-9_#]|^import [^\n]*[#{]/m;
+  /[^\n](?:\/\*|import )|[\uE000\uE001]|[A-Za-z0-9_]#|#\{[A-Za-z0-9]+\}[A-Za-z0-9_#]|^import [^\n]*[#{]/m;
 /**
  * A tag with its target written out: that is no part of another name. A target with a comma is not
  * plain, because after a stray `<` some languages write its numbers without it.
  */
 const plainTag = /<(?:title|link|pve|pvp) [^[\]<>\n]*\[[^[\]<>#{},\n]+\] \/>/g;
 /** `<title`, or the start of it that a variable, a pair, or a symbol may complete. */
-const mayBeTitle = /<(?:title|\w*(?:[<{}]|\/?#|\/? *$))/m;
+const mayBeTitle = /<(?:title|\w*(?:[<{}]|\/?#|\/?\s*(?:$|\/\/)))/m;
 /**
  * Whether a text may read a title whose words are not in it: one with any bracket outside a plain
  * tag. A tag is on one line, but a variable can bring the text of another line into it. This takes

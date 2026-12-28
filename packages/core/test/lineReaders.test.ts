@@ -65,6 +65,11 @@ describe('new uses of removed lines', () => {
     ['var p = <\n#{p}|<title Siehe [1,000 Stacks] />|', ['1000 Stacks']],
     ['var p = * x */itle Siehe\n<t/#p [Dra[gon Form] />', ['Dragon Form']],
     ['var Other1 = {t}{t\n<{#Other1}}itle Siehe [Dra[gon Form] />', ['Dragon Form']],
+    ['<title Siehe [Draimport selfgon Form] />\nimport self', ['Dragon Form']],
+    ['<tiimport main from 7tle Siehe [Dra[gon Form] />\nimport main from 7', ['Dragon Form']],
+    ['var p = <ti\t\n#ptle Siehe [Dra[gon Form] />\n#p', ['Dragon Form']],
+    ['var p = <ti\u00a0\n#ptle Siehe [Dra[gon Form] />\n#p', ['Dragon Form']],
+    ['var Gone = <ti // c\n#Gone<bold/>tle Siehe [Dra[gon Form] />', ['Dragon Form']],
     ['{{<ti}{<ti}}tle Siehe [Dra[gon Form] />', ['Dragon Form']],
     ['var p = <t/\n#p* x */itle Siehe [Dra[gon Form] />', ['Dragon Form']],
     // Plain tags and brackets that no title can take in.
