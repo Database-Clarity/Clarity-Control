@@ -4,6 +4,7 @@ import {
   buildLegacy, compile, legacyPresets, newStyleFile, styles, decodeV2,
   type LegacyInput, type LegacyPreset,
 } from '../src/index.js';
+import { fileSchema } from '../src/config.js';
 import { descriptionFilter } from '../src/converter/descriptionFilter.js';
 import { expandAliases } from '../src/converter/index.js';
 import { prismaticAssets } from '../src/converter/prismatic.js';
@@ -281,58 +282,42 @@ describe('CUTOVER-PRISMATIC', () => {
       const lines = tagged.expanded![100].descriptions.en;
       expect(JSON.stringify(lines)).toContain('"text":"Facet","element":"prismatic"');
     } else if (style === 'markdown') {
-      expect(normal.expanded![100].descriptions.en).toBe('Before [Prismatic]Facet after');
-      expect(tagged.expanded![100].descriptions.en).toBe('Before [Prismatic]*Facet* after');
+      expect(normal.expanded![100].descriptions.en).toBe('Before Facet after');
+      expect(tagged.expanded![100].descriptions.en).toBe('Before *Facet* after');
     } else expect(tagged.bytes).toEqual(normal.bytes);
   });
 });
 
-describe('ELEMENT-SYMBOL: the elementSymbols option', () => {
-  // A hand-written symbol before a tag, a tag, an untinted fallback tag, and a tag in a note.
+describe('ELEMENT-PARTS: a tag names its element and brings no symbol', () => {
+  // A hand-typed symbol before a tag, a tag, an untinted fallback tag, and a tag in a note.
   const source =
     'Before <prismatic/><prismatic Facet /> and <solar a ${1+1} />.\n<title Label [Help] />';
-  const input = () => inputOf(source, { 3: perk(3, 'title Help (\n<arc Jolt /> nearby\n)') });
-  const build = (style: (typeof styles)[number], elementSymbols?: boolean) => {
+  const notes = { 3: perk(3, 'title Help (\n<arc Jolt /> nearby\n)') };
+  const written = (
+    style: (typeof styles)[number],
+    text = source,
+    change?: (file: ReturnType<typeof custom>) => void,
+  ) => {
     const file = custom(style);
     file.format.elementTags = true;
-    if (elementSymbols !== undefined) file.format.elementSymbols = elementSymbols;
-    return compile(input(), file, { catalog });
+    change?.(file);
+    const plan = compile(inputOf(text, notes), file, { catalog });
+    expect(() => decodeV2(json(plan.bytes))).not.toThrow();
+    return plan.expanded![100].descriptions.en;
   };
-  const description = (plan: ReturnType<typeof compile>) => plan.expanded![100].descriptions.en;
+  const tagsOff = (file: ReturnType<typeof custom>) => void (file.format.elementTags = false);
 
-  test.each(styles)('%s: absent and true build the same bytes', (style) => {
-    expect(build(style, true).bytes).toEqual(build(style).bytes);
-  });
-
-  test('structured: off drops only the symbol each tag adds, in notes too', () => {
-    expect(description(build('structured'))).toEqual([
-      {
-        parts: [
-          { text: 'Before ' },
-          { symbol: 'prismatic' },
-          { symbol: 'prismatic' },
-          { text: 'Facet', element: 'prismatic' },
-          { text: ' and ' },
-          { symbol: 'solar' },
-          { text: 'a 2.' },
-        ],
-      },
-      {
-        parts: [
-          {
-            text: 'Label',
-            note: [{ parts: [{ symbol: 'arc' }, { text: 'Jolt', element: 'arc' }, { text: ' nearby' }] }],
-          },
-        ],
-      },
+  test('structured: one part per tag, and a typed symbol stays, in notes too', () => {
+    expect(written('structured', '<arc Jolt />')).toEqual([
+      { parts: [{ text: 'Jolt', element: 'arc' }] },
     ]);
-    expect(description(build('structured', false))).toEqual([
+    expect(written('structured')).toEqual([
       {
         parts: [
           { text: 'Before ' },
           { symbol: 'prismatic' },
           { text: 'Facet', element: 'prismatic' },
-          // Untinted fallback text has no element part: its symbol is the only one, and stays.
+          // Text with maths has no element part: its symbol alone names the element, and stays.
           { text: ' and ' },
           { symbol: 'solar' },
           { text: 'a 2.' },
@@ -349,44 +334,71 @@ describe('ELEMENT-SYMBOL: the elementSymbols option', () => {
     ]);
   });
 
-  test('markdown: off drops the replacement of the tag symbol only', () => {
-    expect(description(build('markdown'))).toBe(
-      'Before [Prismatic][Prismatic]*Facet* and [Solar]a 2.\nLabel',
+  test('structured: a typed symbol stays before a tag with a space or another element', () => {
+    expect(written('structured', '<arc/> <arc Jolt /> <void/><solar Scorch />')).toEqual([
+      {
+        parts: [
+          { symbol: 'arc' },
+          { text: ' ' },
+          { text: 'Jolt', element: 'arc' },
+          { text: ' ' },
+          { symbol: 'void' },
+          { text: 'Scorch', element: 'solar' },
+        ],
+      },
+    ]);
+  });
+
+  test('an element part holds only the words, not the spaces around them', () => {
+    const text = 'Grants <arc  Bolt Charge /> <arc Jolt /> now';
+    expect(written('structured', text)).toEqual([
+      {
+        parts: [
+          { text: 'Grants  ' },
+          { text: 'Bolt Charge', element: 'arc' },
+          { text: ' ' },
+          { text: 'Jolt', element: 'arc' },
+          { text: ' now' },
+        ],
+      },
+    ]);
+    expect(written('markdown', text)).toBe('Grants  *Bolt Charge* *Jolt* now');
+  });
+
+  test('markdown: the words stay, without the symbol of the tag', () => {
+    expect(written('markdown')).toBe('Before [Prismatic]*Facet* and [Solar]a 2.\nLabel');
+  });
+
+  test('markdown: separate tags keep their own wrappers when an arrow on the line is replaced', () => {
+    expect(written('markdown', 'Gain <solar Cure /> <solar Restoration />. <arrow/>')).toBe(
+      'Gain *Cure* *Restoration*. →',
     );
-    expect(description(build('markdown', false))).toBe(
-      'Before [Prismatic]*Facet* and [Solar]a 2.\nLabel',
+  });
+
+  test('markdown: a tag that starts with an enhanced arrow brings no symbol either', () => {
+    expect(written('markdown', '<solar/> Gain <solar 🡅Scorch />.')).toBe(
+      '[Solar] Gain [enh]*Scorch*.',
     );
   });
 
-  test('markdown: off preserves separate tag wrappers when replacing an arrow on the line', () => {
-    const file = custom('markdown');
-    file.format.elementSymbols = false;
-    const data = inputOf('Gain <solar Cure /> <solar Restoration />. <arrow/>');
-    expect(description(compile(data, file, { catalog }))).toBe('Gain *Cure **Restoration*. →');
+  test('plain text keeps the words', () => {
+    expect(written('plain')).toBe('Before Facet and a 2.\nLabel');
   });
 
-  test('markdown: off drops the tag symbol before a leading enhanced arrow', () => {
-    const file = custom('markdown');
-    file.format.elementSymbols = false;
-    const data = inputOf('<solar/> Gain <solar 🡅Scorch />.');
-    expect(description(compile(data, file, { catalog }))).toBe('[Solar] Gain [enh]*Scorch*.');
+  test('element tags off: tagged words are plain text, and a typed symbol stays', () => {
+    expect(written('structured', 'Gain <arc/><arc Jolt /> or <solar Scorch />.', tagsOff)).toEqual(
+      [{ parts: [{ text: 'Gain ' }, { symbol: 'arc' }, { text: 'Jolt or Scorch.' }] }],
+    );
+    expect(written('markdown', 'Gain <arc/><arc Jolt /> or <solar Scorch />.', tagsOff)).toBe(
+      'Gain [Arc]Jolt or Scorch.',
+    );
   });
 
-  test('plain: symbols are dropped either way', () => {
-    expect(build('plain', false).bytes).toEqual(build('plain').bytes);
-  });
-
-  test('element tags off: the option changes nothing', () => {
+  test('a config with the removed option is refused', () => {
     const file = custom('structured');
-    file.format.elementTags = false;
-    const on = compile(input(), file, { catalog }).bytes;
-    file.format.elementSymbols = false;
-    expect(compile(input(), file, { catalog }).bytes).toEqual(on);
-  });
-
-  test('the decoder accepts the output with the option off', () => {
-    const plan = build('structured', false);
-    expect(() => decodeV2(json(plan.bytes))).not.toThrow();
+    expect(fileSchema.safeParse(file).success).toBe(true);
+    const old = { ...file, format: { ...file.format, elementSymbols: false } };
+    expect(fileSchema.safeParse(old).success).toBe(false);
   });
 });
 

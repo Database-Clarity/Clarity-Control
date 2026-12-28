@@ -24,10 +24,11 @@ import {
   FinderVirtualRows,
 } from '../../navigation/FinderView';
 import { finderActiveIndex, finderWindow, retainedFinderRows } from '../../navigation/finderWindow';
-import { finderCategoryId } from '../../navigation/finderCategories';
+import { finderCategoryId, groupingLabels, groupings } from '../../navigation/finderCategories';
 import { finderRowsWidth, useFinderPopupWidth } from '../../navigation/useFinderPopupWidth';
 import finder from '../../navigation/TooltipFinder.module.scss';
 import { browserLang, recentItems } from './draft';
+import { ReportExample } from './ReportExample';
 import { useReportBase } from './feedbackRoutes';
 import {
   finderSections,
@@ -76,10 +77,17 @@ async function loadFinder() {
  * the next entry is one pick away: its category and group travel with the item URL, and its search
  * text stays local (the form reads `q` as a quote to mark).
  */
-export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
+export function ReportPicker({
+  embedded = false,
+  typed,
+}: {
+  embedded?: boolean;
+  /** Keeps an embedded picker's search text while the page moves it to another place. */
+  typed?: { current: string };
+}) {
   const base = useReportBase();
   const [params, setParams] = useSearchParams();
-  const [localQuery, setLocalQuery] = useState('');
+  const [localQuery, setLocalQuery] = useState(typed?.current ?? '');
   const navigate = useNavigate();
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof loadFinder>>>();
   const [failed, setFailed] = useState('');
@@ -101,6 +109,16 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
   const section = catalog?.sections.find(({ id }) => id === category);
   const group = section?.groups?.find(({ id }) => id === params.get('group'));
   useReportIcons(catalog, section, open, embedded);
+  // The second dropdown's row is there before the catalog is. Above a form it also stays when the
+  // catalog has no groups (it is newer than this site), so the form below never moves.
+  const grouping =
+    (embedded || !catalog) && Object.hasOwn(groupings, category)
+      ? groupingLabels[groupings[category]]
+      : undefined;
+  const groupLabel = section?.groupLabel ?? grouping?.group;
+  useEffect(() => {
+    if (typed) typed.current = localQuery;
+  }, [typed, localQuery]);
   const scope = `${section?.id ?? ''}:${group?.id ?? ''}`;
 
   useEffect(() => {
@@ -109,7 +127,10 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
       if (!live) return;
       loadFinder().then(
         (value) => live && setCatalog(value),
-        (error: unknown) => live && setFailed(plainError(error)),
+        (error: unknown) =>
+          // A request that never reached the server has only the browser's own wording.
+          live &&
+          setFailed(error instanceof TypeError ? 'Check your connection.' : plainError(error)),
       );
     });
     return () => {
@@ -174,7 +195,9 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
     `Nothing in ${searched.filter(Boolean).join(' or ')}. From ${
       reach === 'group' ? section?.allLabel?.toLowerCase() : 'all categories'
     }:`;
-  const recent = recentItems().flatMap((hash) => catalog?.entries.get(hash) ?? []);
+  const [recent] = useState(recentItems);
+  // An item that has left the catalog leaves the list.
+  const listed = catalog ? recent.filter((hash) => catalog.entries.has(hash)) : recent;
   const target = (hash: number) => {
     const next = new URLSearchParams({ lang });
     if (section) next.set('category', section.id);
@@ -341,7 +364,7 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
     >
       <FinderField
         fieldRef={field}
-        placeholder="Find a tooltip"
+        placeholder={catalog || failed ? 'Find a tooltip' : 'Loading items…'}
         disabled={!catalog}
         value={query}
         aria-expanded={open}
@@ -414,39 +437,48 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
   );
 
   return (
-    <div className={`${styles.page} ${embedded ? styles.entryPicker : styles.picker}`}>
-      <FinderFrame variant={variant} feedback>
-        <FinderPickerView
-          label="Category"
-          className={finder.category}
-          sections={categories}
-          columns={categories.length >= 4}
-          value={section?.id ?? ''}
-          disabled={!catalog}
-          onChange={(category) => {
-            rewind();
-            setOpen(false);
-            update({ category, group: '', q: '' });
-          }}
-        />
-        {section?.groupLabel && (
+    <div className={`${styles.page} ${embedded ? styles.entryPicker : styles.start}`}>
+      {!embedded && (
+        <div>
+          <h1 className={styles.pageTitle}>Report a mistake in a tooltip</h1>
+          <p className={styles.lead}>Find the perk, mod, or other item first.</p>
+        </div>
+      )}
+      <div className={embedded ? undefined : styles.startFinder}>
+        <FinderFrame variant={variant} feedback>
           <FinderPickerView
-            label={section.groupLabel}
-            className={finder.group}
-            sections={groups}
-            value={group?.id ?? ''}
-            icons={section.groups?.some(({ icon }) => !!icon)}
-            onChange={(group) => {
+            label="Category"
+            className={finder.category}
+            sections={categories}
+            columns={categories.length >= 4}
+            value={section?.id ?? ''}
+            disabled={!catalog}
+            onChange={(category) => {
               rewind();
               setOpen(false);
-              update({ group, q: '' });
+              update({ category, group: '', q: '' });
             }}
           />
-        )}
-        {combo}
-      </FinderFrame>
-      {!embedded && (
-        <div className={styles.pickerMeta}>
+          {groupLabel && (
+            <FinderPickerView
+              label={groupLabel}
+              className={finder.group}
+              sections={groups}
+              value={group?.id ?? ''}
+              disabled={!section?.groups}
+              // Blank while the chosen one's name is on its way, never the wrong name.
+              empty={!catalog && params.get('group') ? undefined : grouping?.all}
+              icons={section?.groups?.some(({ icon }) => !!icon)}
+              onChange={(group) => {
+                rewind();
+                setOpen(false);
+                update({ group, q: '' });
+              }}
+            />
+          )}
+          {combo}
+        </FinderFrame>
+        {!embedded && (
           <label className={styles.inline}>
             <span className={styles.label}>Language</span>
             <select
@@ -461,13 +493,8 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
               ))}
             </select>
           </label>
-          {!catalog && !failed && (
-            <span className={styles.muted} role="status">
-              Loading items…
-            </span>
-          )}
-        </div>
-      )}
+        )}
+      </div>
       {failed && (
         <InlineAlert
           onRetry={() => {
@@ -478,17 +505,32 @@ export function ReportPicker({ embedded = false }: { embedded?: boolean }) {
           The item list could not load. {failed}
         </InlineAlert>
       )}
-      {!embedded && recent.length > 0 && (
-        <p className={styles.recent}>
-          Recent:{' '}
-          {recent.map((entry, index) => (
-            <span key={entry.hash}>
-              {index > 0 && ' · '}
-              <Link to={target(entry.hash)}>{entry.name}</Link>
-            </span>
-          ))}
-        </p>
-      )}
+      {!embedded &&
+        !(failed && recent.length > 0) &&
+        (listed.length > 0 ? (
+          <section>
+            <h2 className={styles.heading}>Opened recently</h2>
+            <ul className={styles.rows}>
+              {listed.map((hash) => {
+                // The rows keep their place until the names are here.
+                const entry = catalog?.entries.get(hash);
+                return (
+                  <li key={hash}>
+                    {entry ? (
+                      <Link className={styles.row} to={target(hash)}>
+                        {entry.name}
+                      </Link>
+                    ) : (
+                      <span className={styles.row} aria-hidden="true" />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : (
+          <ReportExample />
+        ))}
     </div>
   );
 }

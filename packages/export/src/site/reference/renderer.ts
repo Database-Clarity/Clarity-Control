@@ -34,6 +34,8 @@ const styles = new Set(['bold', 'exotic', 'pve', 'pvp']);
 const elements = new Set(['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand', 'prismatic']);
 const hasIcon = id => Object.hasOwn(artwork, id);
 const symbolOf = part => part.symbol;
+// The file names the element. Drawing its symbol before the words is our suggestion.
+const withElementSymbol = part => !part.symbol && part.text && elements.has(part.element) ? [{ symbol: part.element }, part] : [part];
 const safeUrl = value => typeof value === 'string' && /^(https?:\/\/|mailto:)/i.test(value.trim()) ? value.trim() : null;
 const key = part => part.note ? 'note:' + JSON.stringify(part.note) : 'link:' + part.link;
 let serial = 0;
@@ -221,6 +223,8 @@ export function renderDom(lines, options = {}) {
           body.classList.add('clarity-popover'); body.setAttribute('role', 'tooltip');
           result.setAttribute('aria-describedby', body.id);
           let controller, frame, openTimer, closeTimer, pinned = false;
+          // Where the mouse rests on the word, and where it was when the note opened.
+          let pointer, at;
           const hide = () => {
             clearTimeout(openTimer); clearTimeout(closeTimer); pinned = false;
             if (body.hidden) return;
@@ -231,14 +235,15 @@ export function renderDom(lines, options = {}) {
             if (closeNote === hide) closeNote = undefined;
           };
           const place = () => {
-            const tip = root.closest('[data-perk-anchored],.tip') || root;
-            if (!root.isConnected || !placeNote(body, result, tip)) hide();
+            if (!root.isConnected || !placeNote(body, result, at)) hide();
           };
           const show = () => {
             clearTimeout(openTimer); clearTimeout(closeTimer);
             if (!body.hidden) return;
             if (closeNote !== hide) closeNote?.();
             closeNote = hide;
+            const word = result.getBoundingClientRect();
+            at = pointer && { x: pointer.x - word.left, y: pointer.y - word.top };
             body.hidden = false;
             result.classList.add('clarity-note-open');
             controller = new AbortController();
@@ -259,12 +264,15 @@ export function renderDom(lines, options = {}) {
             place();
           };
           // Pointer: open after a 150 ms rest, close 250 ms after leaving the term and its note. A click pins it.
+          const track = event => { if (body.hidden) pointer = { x: event.clientX, y: event.clientY }; };
+          wrapper.onpointermove = event => { if (event.pointerType !== 'touch') track(event); };
           wrapper.onpointerenter = event => {
             if (event.pointerType === 'touch') return;
+            track(event);
             clearTimeout(closeTimer);
             if (body.hidden) openTimer = setTimeout(show, 150);
           };
-          wrapper.onpointerleave = () => { clearTimeout(openTimer); if (!pinned) closeTimer = setTimeout(hide, 250); };
+          wrapper.onpointerleave = () => { pointer = undefined; clearTimeout(openTimer); if (!pinned) closeTimer = setTimeout(hide, 250); };
           result.onfocus = show; result.onblur = hide;
           result.onclick = () => {
             if (body.hidden) { show(); pinned = true; } else if (!pinned) pinned = true; else hide();
@@ -290,7 +298,7 @@ export function renderDom(lines, options = {}) {
     if (opts.nested && root.childNodes.length) root.append(document.createTextNode(' '));
     const row = node(opts.nested ? 'span' : 'div', null, line.spacer ? 'clarity-line clarity-spacer' : 'clarity-line');
     decorate(row, line);
-    const parts = (line.parts || []).flatMap(part => !part.symbol && !part.note && !part.link && part.text?.includes('🡅')
+    const parts = (line.parts || []).flatMap(withElementSymbol).flatMap(part => !part.symbol && !part.note && !part.link && part.text?.includes('🡅')
       ? enhancedArrowSlices(part.text).map(({ from, to, arrow }) => arrow
         ? { symbol: 'enhancedArrow' }
         : { ...part, text: part.text.slice(from, to) })

@@ -260,7 +260,7 @@ export function exportWithInactiveMoves(
     }
   }
   // Keep the original alias map for canonical identity checks, then suppress moved stubs.
-  const entries = resolved ?? exportLegacy(kept, now, catalog, aliases);
+  const entries = resolved ?? exportLegacy(kept, now, catalog, aliases, options);
   for (const hash of Object.keys(moves))
     if (isMovedInactive(Number(hash), moves)) delete entries[hash];
   return entries;

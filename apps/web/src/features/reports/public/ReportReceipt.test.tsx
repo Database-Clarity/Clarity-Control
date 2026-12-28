@@ -37,6 +37,16 @@ describe('receipt page', () => {
     vi.unstubAllGlobals();
   });
 
+  it('calls a triaged report "seen" and hides that one was spam', async () => {
+    const { statusLabel } = await import('./ReportReceipt');
+    expect(['open', 'triaged', 'fixed', 'spam'].map(statusLabel)).toEqual([
+      'open',
+      'seen',
+      'fixed',
+      'closed',
+    ]);
+  });
+
   it.each([
     ['/report', false],
     ['/report', true],
@@ -120,12 +130,84 @@ describe('receipt page', () => {
     },
   );
 
+  it('withdraws once, cannot look stopped while it runs, and keeps a failure at its button', async () => {
+    let answer: (response: Response) => void;
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/withdraw')) return new Promise<Response>((resolve) => (answer = resolve));
+      if (url.endsWith('/view'))
+        return json({
+          id: 'r-abcdefgh',
+          owner_hash: 5,
+          viewed_hash: 5,
+          variant: 'base',
+          lang: 'en',
+          seen_lang: null,
+          status: 'open',
+          category: 'other',
+          note: 'Wrong.',
+          created_at: 1,
+          updated_at: 1,
+          closed_note: null,
+          files_count: 0,
+          notes: [],
+        });
+      if (url.endsWith('/reports/r/r-abcdefgh')) return json({ status: 'open', closed_note: null });
+      return json({ v: 1, sourceCommit: 'a'.repeat(40), items: {} });
+    });
+    vi.stubGlobal('fetch', fetch);
+    sessionStorage.setItem('clarity-report-secret:r-abcdefgh', 's'.repeat(43));
+    const { useAuthStore } = await import('../../../stores/auth');
+    useAuthStore.setState({ user: null, loading: false });
+    const { ReportReceipt } = await import('./ReportReceipt');
+    const router = createMemoryRouter([{ path: '/report/r/:id', element: <ReportReceipt /> }], {
+      initialEntries: ['/report/r/r-abcdefgh'],
+    });
+    await act(async () => root.render(<RouterProvider router={router} />));
+    await act(async () => {});
+    const button = (text: string) =>
+      [...document.querySelectorAll('button')].find((item) => item.textContent === text);
+    const press = (text: string) => act(async () => button(text)!.click());
+    const sent = () => fetch.mock.calls.filter(([url]) => url.endsWith('/withdraw')).length;
+
+    await press('Withdraw…');
+    expect(document.activeElement).toBe(button('Keep it'));
+    button('Withdraw feedback')!.focus();
+    await press('Withdraw feedback');
+    await press('Withdrawing…');
+    await press('Keep it');
+    await act(async () => button('Withdraw…')!.click());
+    await act(async () => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(document.activeElement).toBe(button('Withdrawing…'));
+    expect(sent()).toBe(1);
+    expect(button('Withdrawing…')).toBeTruthy();
+
+    await act(async () => answer(json({ error: 'Service unavailable' }, 503)));
+    const popover = document.querySelector('[role="dialog"]')!;
+    expect(popover.querySelector('[role="alert"]')?.textContent).toContain('Service unavailable');
+    expect(document.activeElement).toBe(button('Withdraw feedback'));
+
+    await press('Withdraw feedback');
+    await act(async () => answer(json({ id: 'r-abcdefgh', status: 'withdrawn' })));
+    expect(sent()).toBe(2);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.textContent).toContain('withdrawn. Its text');
+    expect(document.activeElement).toBe(host.querySelector('h1'));
+  });
+
   it.each([
     [{ notes: 0, overall: true }, 'Noble Deeds · English · Overall note'],
     [{ notes: 2, overall: true }, 'Noble Deeds · English · 2 notes · Overall note'],
     [{ notes: 1, overall: false }, 'Noble Deeds · English · 1 note'],
   ])('says what was sent (%j) and takes the keyboard focus', async (sent, line) => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
     const { useAuthStore } = await import('../../../stores/auth');
     useAuthStore.setState({ user: null, loading: false });
     const { ReportReceipt } = await import('./ReportReceipt');
@@ -134,7 +216,7 @@ describe('receipt page', () => {
       initialEntries: [{ pathname: '/report/r/r-abcdefgh', state: { ...state, ...sent } }],
     });
     await act(async () => root.render(<RouterProvider router={router} />));
-    expect(host.querySelector('h1 + p')?.textContent).toBe(line);
+    expect(host.querySelector('h1 + p')?.textContent).toBe(`${line} · r-abcdefgh`);
     expect(document.activeElement).toBe(host.querySelector('h1'));
   });
 

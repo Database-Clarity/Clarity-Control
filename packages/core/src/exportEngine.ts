@@ -1,3 +1,4 @@
+import { hasElementTags } from './markup/elementTags.js';
 import { pinVersion } from './publisherVersion.js';
 
 export const exportEnginePath = '.exports/engine.mjs';
@@ -31,6 +32,8 @@ export const missingDormantAssociationsEngineCapability =
   'Install the compatible export engine before publishing references.';
 export const missingEnhancedOriginEngineCapability =
   'The target converter is missing enhanced origin variant support. Install the compatible engine before publishing.';
+export const missingElementTagsEngineCapability =
+  'The target converter cannot read element tags yet. Install the compatible export engine before publishing.';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -57,6 +60,22 @@ export function usesEnhancedOriginVariant(perks: Readonly<Record<string, unknown
       )
     );
   });
+}
+
+/** Whether a published text holds an element tag, which only an engine that declares it may get. */
+export function usesElementTags(perks: Readonly<Record<string, unknown>>): boolean {
+  return Object.values(perks).some(
+    (row) =>
+      isRecord(row) &&
+      isRecord(row.editor) &&
+      Object.values(row.editor).some(
+        (cell) =>
+          isRecord(cell) &&
+          [cell.main, cell.secondary].some(
+            (text) => typeof text === 'string' && hasElementTags(text),
+          ),
+      ),
+  );
 }
 
 /** The install record is valid only for the engine and source PIN in the same Git tree. */
@@ -103,6 +122,14 @@ export function engineSupportsDormantAssociations(
   return engineSupports(record, engineOid, pinOid, 'dormantAssociations');
 }
 
+export function engineSupportsElementTags(
+  record: string | undefined,
+  engineOid: string | undefined,
+  pinOid: string | undefined,
+): boolean {
+  return engineSupports(record, engineOid, pinOid, 'elementTags');
+}
+
 function engineSupports(
   record: string | undefined,
   engineOid: string | undefined,
@@ -112,7 +139,8 @@ function engineSupports(
     | 'nativeBaseEnhanced'
     | 'productionPublishHolds'
     | 'enhancedOriginVariant'
-    | 'dormantAssociations',
+    | 'dormantAssociations'
+    | 'elementTags',
 ): boolean {
   if (!record || record.length > 1024) return false;
   let capability: Record<string, unknown>;

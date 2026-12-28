@@ -1014,7 +1014,9 @@ function selectedRelease(
                 testNativeBaseEnhanced,
               },
             )[doc.hash];
-            if (!isLegacyAliasStub(filled) && filled.editor[lang]?.main === cell.main) continue;
+            const main = isLegacyAliasStub(filled) ? undefined : filled.editor[lang]?.main;
+            if (main !== undefined && lowerConsumerMarkup(main) === lowerConsumerMarkup(cell.main))
+              continue;
           } catch {
             // A source that cannot be reproduced cannot establish where the LIVE title came from.
           }

@@ -280,24 +280,34 @@ try {
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       // A cold item visit loads the picker after the form: its slot keeps the tooltip in place.
-      await page.goto(`http://127.0.0.1:${port}/#/feedback/${hash}?lang=en&cold=${width}`);
-      await page.reload();
-      const firstLine = page.locator('[data-line]').first();
-      await firstLine.waitFor();
-      const before = (await firstLine.boundingBox())?.y;
-      const pickerBefore = await search.count();
-      await page.waitForFunction(
-        () => !document.querySelector('input[aria-label="Tooltip"][disabled]'),
-      );
-      await search.waitFor();
-      const after = (await firstLine.boundingBox())?.y;
-      pickerChecks.push({
-        step: `${width} cold item: picker after form, no shift`,
-        before,
-        after,
-        pickerBefore,
-        passed: before !== undefined && Math.abs(after - before) < 0.5,
-      });
+      for (const scope of ['', '&category=exotic-weapons']) {
+        await page.goto(
+          `http://127.0.0.1:${port}/#/feedback/${hash}?lang=en&cold=${width}${scope}`,
+        );
+        await page.reload();
+        const firstLine = page.locator('[data-line]').first();
+        await firstLine.waitFor();
+        const before = (await firstLine.boundingBox())?.y;
+        const pickerBefore = await search.count();
+        // The picker's own first paint, before its list is here, must not move it either.
+        await search.waitFor();
+        const during = (await firstLine.boundingBox())?.y;
+        await page.waitForFunction(
+          () => !document.querySelector('input[aria-label="Tooltip"][disabled]'),
+        );
+        const after = (await firstLine.boundingBox())?.y;
+        pickerChecks.push({
+          step: `${width} cold item${scope}: picker after form, no shift`,
+          before,
+          during,
+          after,
+          pickerBefore,
+          passed:
+            before !== undefined &&
+            Math.abs(during - before) < 0.5 &&
+            Math.abs(after - before) < 0.5,
+        });
+      }
       await page.goto(`http://127.0.0.1:${port}/#/feedback`);
       await search.waitFor();
       await page.waitForFunction(() => !document.querySelector('input[disabled]'));
@@ -324,14 +334,16 @@ try {
       await results.getByRole('option').nth(0).click();
       await page.locator('[data-line]').first().waitFor();
       const first = new URL(page.url()).hash;
-      assert.equal(await weapon.textContent().then((t) => t?.includes('Outbreak Perfected')), true);
+      // The dropdown is there before the list that names its choice.
+      await weapon.filter({ hasText: 'Outbreak Perfected' }).waitFor();
       await closed(`${width} entry 1`);
       await search.click();
       await results.waitFor();
       await results.getByRole('option').nth(1).click();
       await page.waitForURL((url) => url.hash !== first);
       await page.locator('[data-line]').first().waitFor();
-      assert.equal(await weapon.textContent().then((t) => t?.includes('Outbreak Perfected')), true);
+      // The dropdown is there before the list that names its choice.
+      await weapon.filter({ hasText: 'Outbreak Perfected' }).waitFor();
       await closed(`${width} entry 2`);
       await page.goBack();
       await page.waitForURL((url) => url.hash === first);
@@ -339,12 +351,10 @@ try {
       await page.goBack();
       await page.locator('[data-line]').first().waitFor({ state: 'detached' });
       const scope = new URLSearchParams(new URL(page.url()).hash.split('?')[1]);
+      await weapon.filter({ hasText: 'Outbreak Perfected' }).waitFor();
       pickerChecks.push({
         step: `${width} Back to picker keeps scope`,
-        passed:
-          scope.get('category') === 'exotic-weapons' &&
-          !!scope.get('group') &&
-          (await weapon.textContent())?.includes('Outbreak Perfected') === true,
+        passed: scope.get('category') === 'exotic-weapons' && !!scope.get('group'),
       });
       await closed(`${width} Back to picker`);
     }
@@ -400,7 +410,9 @@ try {
       await widen.click();
       await awaitWidened();
       await record('Pointer widening', search, true);
-      await page.locator('header').click({ position: { x: 160, y: 12 } });
+      // Between the logo's link and Sign in, at every width.
+      const header = await page.locator('header').boundingBox();
+      await page.mouse.click(header.x + header.width * 0.65, header.y + 12);
       assert.equal(await results.count(), 0);
 
       await prepare();

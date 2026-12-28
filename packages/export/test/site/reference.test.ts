@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeAll, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -10,7 +10,7 @@ import { compile, exportLanguages, symbolIds } from '../../src/index.js';
 import { configSchema } from '../../src/config.js';
 import { referenceProject } from '../../src/site/reference/project.js';
 import { rendererSource } from '../../src/site/reference/renderer.js';
-import { features, featureTable } from '../../src/site/reference/features.js';
+import { features, featureTable, formatSchema } from '../../src/site/reference/features.js';
 import { referenceSite } from '../../src/site/reference/site.js';
 import { safeSitePath } from '../../src/site/build-site.js';
 import { behaviorSource } from '../../src/site/reference/behaviors.js';
@@ -117,6 +117,47 @@ test('untrusted data stays text, unsafe links never navigate, and unknown values
   expect(output.querySelector('img,a,script')).toBeNull();
   expect(output.textContent).toBe('<img src=x onerror=alert(1)>fallbackbad');
   expect(renderer.renderText(content)).toContain('Unsafe link omitted');
+});
+
+test('an element part gets its symbol before the words, on the same line as the first word', () => {
+  const [line]: HTMLElement[] = Array.from(
+    renderer.renderDom([
+      {
+        parts: [
+          { text: 'Applies ' },
+          { text: 'Woven Mail', element: 'strand' },
+          { text: ' and ' },
+          { symbol: 'strand' },
+          { text: 'typed, ' },
+          { text: 'unknown', element: 'taken' },
+        ],
+      },
+    ]).children,
+  ) as HTMLElement[];
+  expect(
+    Array.from(line!.querySelectorAll('[role=img]')).map((icon) => icon.getAttribute('aria-label')),
+  ).toEqual(['strand', 'strand']);
+  const [tagged, typed] = Array.from(line!.querySelectorAll('.clarity-glue'));
+  expect(tagged!.querySelector('[role=img]')!.getAttribute('aria-label')).toBe('strand');
+  expect(tagged!.textContent).toBe('Woven');
+  expect(typed!.textContent).toBe('typed,');
+  expect(
+    Array.from(line!.querySelectorAll('.clarity-element-strand'))
+      .map((word) => word.textContent)
+      .join(''),
+  ).toBe('Woven Mail');
+  expect(line!.textContent).toBe('Applies Woven Mail and typed, unknown');
+  // As text there is only the word: no symbol was in the file.
+  expect(renderer.renderText([{ parts: [{ text: 'Jolt', element: 'arc' }] }])).toBe('Jolt');
+});
+
+test('page, schema, features, and llms.txt call the element symbol a suggestion', () => {
+  const note = 'The file names the element. Showing its symbol before the words is our suggestion.';
+  const artifacts = referenceSite(() => undefined);
+  for (const path of ['reference/index.html', 'reference/reference.md', 'llms.txt'])
+    expect(Buffer.from(artifacts.get(path)!).toString(), path).toContain(note);
+  expect(formatSchema().$defs.part.properties.element.description).toBe(note);
+  expect(features.find(({ id }) => id === 'element')!.description).toBe(note);
 });
 
 test('DOM symbol runs keep their touching words and leave spaced words outside', () => {
@@ -618,9 +659,14 @@ test('closing a full readout keeps its perk open until the mouse moves', async (
   };
   const first = fixture('readout-tip');
   const other = fixture('underlying-tip');
-  const cleanup = touchReadout(first.trigger, first.tip, first.tip.querySelector('#readout-tip-details'), {
-    managed: true,
-  });
+  const cleanup = touchReadout(
+    first.trigger,
+    first.tip,
+    first.tip.querySelector('#readout-tip-details'),
+    {
+      managed: true,
+    },
+  );
   const dialog = document.querySelector<HTMLDialogElement>('.reference-full')!;
   first.trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
   dialog.open = true;
@@ -807,45 +853,235 @@ test('a footnote marker and its footnote mark each other, within one tooltip or 
   tip.remove();
 });
 
-test('a note sits beside its term, level with its line, and moves past an open column', async () => {
-  const { anchoredDetails } = await behaviors();
+describe('a note opens at its word', () => {
   const content = [
     { parts: [{ text: 'refills', note: [{ parts: [{ text: 'From reserves.' }] }] }] },
   ];
-  const host = renderer.renderDom(content, { notes: 'trigger' });
-  host.id = 'note-host';
-  document.body.append(host);
-  const viewport = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1400);
-  host.getBoundingClientRect = () => new DOMRect(300, 100, 340, 300);
-  const cleanup = anchoredDetails(host, renderer.renderDetails(content), { touchDemo: true });
-  const term: HTMLElement = host.querySelector('.clarity-note');
-  term.getBoundingClientRect = () => new DOMRect(580, 200, 32, 18);
-  term.getClientRects = () => [term.getBoundingClientRect()] as unknown as DOMRectList;
-  const note: HTMLElement = host.querySelector('.reference-detail');
-  term.click();
-  // Right of the tooltip (the nearer side), level with the term, with a tie on the facing edge.
-  expect([note.style.left, note.style.top, note.dataset.tie]).toEqual(['648px', '193px', 'right']);
-  term.click();
-  // An open reference column on the right: the note goes past it, still level with the term.
-  const column = document.createElement('div');
-  column.className = 'reference-overlay';
-  column.getBoundingClientRect = () => new DOMRect(648, 100, 320, 500);
-  column.getClientRects = () => [column.getBoundingClientRect()] as unknown as DOMRectList;
-  host.append(column);
-  term.click();
-  expect([note.style.left, note.style.top, note.dataset.tie]).toEqual(['976px', '193px', 'right']);
-  term.click();
-  column.remove();
-  // A phone: no side room, so the note goes outside the tooltip (above it, nearer the term), never
-  // over the tooltip text.
-  viewport.mockReturnValue(390);
-  host.getBoundingClientRect = () => new DOMRect(10, 100, 370, 300);
-  term.getBoundingClientRect = () => new DOMRect(20, 200, 32, 18);
-  term.click();
-  expect([note.style.left, note.style.top, note.dataset.tie]).toEqual(['20px', '92px', 'bottom']);
-  viewport.mockRestore();
-  cleanup();
-  host.remove();
+  const pointer = (target: HTMLElement, type: string, x: number, y: number, kind = 'mouse') => {
+    const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, detail: 1 });
+    Object.defineProperty(event, 'pointerType', { value: kind });
+    // jsdom has no onpointer* handler properties, so those are called here.
+    const handler = (target as unknown as Record<string, unknown>)['on' + type];
+    if (type !== 'click' && typeof handler === 'function') handler(event);
+    else target.dispatchEvent(event);
+  };
+  const box = (note: HTMLElement) =>
+    ['left', 'top', 'width', 'maxHeight'].map((key) =>
+      Number.parseFloat(note.style.getPropertyValue(key === 'maxHeight' ? 'max-height' : key)),
+    );
+  let word: DOMRect;
+  let size: number;
+  const setup = (notes: string) => {
+    const tip = document.createElement('div');
+    tip.className = 'tip';
+    tip.id = 'note-host';
+    tip.append(renderer.renderDom(content, { notes }));
+    document.body.append(tip);
+    const term = tip.querySelector<HTMLElement>('.clarity-note')!;
+    term.getBoundingClientRect = () => word;
+    term.getClientRects = () => [word] as unknown as DOMRectList;
+    return { tip, term };
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    word = new DOMRect(580, 200, 32, 18);
+    size = 60;
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1280);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => size);
+    vi.stubGlobal('innerHeight', 800);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    document.body.replaceChildren();
+  });
+
+  const hover = (x: number, y: number) => {
+    const { term, tip } = setup('popover');
+    const wrapper = term.parentElement!;
+    // It opens where the pointer rests, not where it came in.
+    pointer(wrapper, 'pointerenter', word.left, word.top);
+    pointer(wrapper, 'pointermove', x, y);
+    const note = tip.querySelector<HTMLElement>('.clarity-popover')!;
+    vi.advanceTimersByTime(149);
+    expect(note.hidden).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(note.hidden).toBe(false);
+    return { note, term, wrapper };
+  };
+
+  test('at the resting mouse, below the drawn pointer', () => {
+    const { note, wrapper } = hover(600, 210);
+    expect(box(note)).toEqual([600, 230, 320, 562]);
+    // The pointer has 250 ms to cross from the word to the note.
+    pointer(wrapper, 'pointerleave', 600, 222);
+    vi.advanceTimersByTime(249);
+    pointer(wrapper, 'pointerenter', 600, 232);
+    vi.advanceTimersByTime(400);
+    expect(note.hidden).toBe(false);
+    pointer(wrapper, 'pointerleave', 600, 400);
+    vi.advanceTimersByTime(250);
+    expect(note.hidden).toBe(true);
+  });
+
+  test('left of the pointer at the right edge, and above it at the bottom edge', () => {
+    word = new DOMRect(1180, 760, 60, 18);
+    expect(box(hover(1200, 770).note)).toEqual([884, 696, 320, 748]);
+  });
+
+  test('clear of a word that wraps over two lines', () => {
+    word = new DOMRect(580, 200, 60, 40);
+    expect(box(hover(600, 205).note)[1]).toBe(244);
+  });
+
+  test('scrolls inside the larger side when it fits on neither', () => {
+    size = 900;
+    word = new DOMRect(580, 500, 32, 18);
+    expect(box(hover(590, 510).note)).toEqual([590, 8, 320, 488]);
+  });
+
+  test('under the word for keyboard focus, above it without room below', () => {
+    const { term, tip } = setup('popover');
+    term.focus();
+    const note = tip.querySelector<HTMLElement>('.clarity-popover')!;
+    expect(box(note)).toEqual([580, 222, 320, 570]);
+    term.blur();
+    word = new DOMRect(580, 760, 32, 18);
+    term.focus();
+    expect(box(note).slice(0, 2)).toEqual([580, 696]);
+  });
+
+  test('inside a phone window, and closed once its word scrolls away', () => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(390);
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => (run(), 1));
+    word = new DOMRect(300, 200, 32, 18);
+    const { term, tip } = setup('popover');
+    term.focus();
+    const note = tip.querySelector<HTMLElement>('.clarity-popover')!;
+    expect(box(note).slice(0, 3)).toEqual([62, 222, 320]);
+    word = new DOMRect(300, -30, 32, 18);
+    window.dispatchEvent(new Event('scroll'));
+    expect(note.hidden).toBe(true);
+  });
+
+  test('the note panel follows the same rule: a click at the pointer, a tap at the word', async () => {
+    const { anchoredDetails } = await behaviors();
+    const { term, tip } = setup('trigger');
+    const cleanup = anchoredDetails(tip, renderer.renderDetails(content));
+    const note = tip.querySelector<HTMLElement>('.reference-detail')!;
+    pointer(term, 'click', 600, 210);
+    expect(box(note).slice(0, 2)).toEqual([600, 230]);
+    pointer(term, 'click', 600, 210);
+    pointer(term, 'click', 600, 210, 'touch');
+    expect(box(note).slice(0, 2)).toEqual([580, 222]);
+    cleanup();
+  });
+});
+
+describe('only published tooltips on the page', () => {
+  const line = (text: string) => ({ parts: [{ text }] });
+  const noted = (text: string) => ({
+    parts: [{ text }, { text: 'refills', note: [line('Loads from reserves.')] }],
+  });
+  const long = (text: string) => text.padEnd(130, ' and more of the same');
+  const build = (perks: Record<string, { lines: object[]; [key: string]: unknown }>) => {
+    const entries = Object.entries(perks);
+    const file = {
+      format: 2,
+      shape: 'lines',
+      languages: ['en'],
+      descriptions: entries.map(([, { lines }]) => ({ en: lines })),
+      perks: Object.fromEntries(
+        entries.map(([hash, perk], description) => [
+          hash,
+          Object.fromEntries([
+            ...Object.entries(perk).filter(([key]) => key !== 'lines'),
+            ['description', description],
+          ]),
+        ]),
+      ),
+    };
+    const outputs = referenceSite((path) =>
+      path === 'reference/v2/lines/en.json' ? Buffer.from(JSON.stringify(file)) : undefined,
+    );
+    const page = document.createElement('div');
+    page.innerHTML = Buffer.from(outputs.get('reference/index.html')!).toString();
+    return {
+      page,
+      data: JSON.parse(page.querySelector('#display-examples')!.textContent!),
+      markdown: Buffer.from(outputs.get('reference/reference.md')!).toString(),
+    };
+  };
+  const plain = {
+    1: { name: 'Short', lines: [noted('It ')] },
+    2: { name: 'Readable', lines: [noted(long('Kills with this weapon '))] },
+    3: { name: 'No note', lines: [line(long('Kills grant damage'))] },
+    [-1]: {
+      name: 'Feature showcase',
+      lines: [
+        { parts: [{ text: '30%' }, { symbol: 'arrow' }, { text: '33% changes.' }] },
+        { parts: [{ text: 'Scorch', element: 'solar' }] },
+      ],
+    },
+  };
+  const rowText = (page: Element, id: string) => page.querySelector('#' + id)!.textContent!;
+
+  test('without links: no invented link, and no hint about tags, Show all, or E', () => {
+    const { page, data, markdown } = build(plain);
+    expect(markdown.match(/Form only, not a published link\./g)).toHaveLength(2);
+    expect(data.tooltips).toEqual(['2', '1']);
+    expect(Object.keys(data.perks)).toEqual(['1', '2']);
+    expect(data.perks['2']).not.toHaveProperty('buildsOn');
+    expect(page.querySelector('#display-links')!.hasAttribute('hidden')).toBe(true);
+    for (const hint of Array.from(page.querySelectorAll('.concept-hint')))
+      expect(hint.textContent).not.toMatch(/reference|Show all/i);
+    expect(rowText(page, 'perk-buildsOn')).toContain('{"buildsOn":[4620383]}');
+    expect(page.querySelector('#perk-buildsOn .part-source')!.textContent).toBe(
+      'Form only, not a published link',
+    );
+    // Only the showcase shows an arrow and an element here, so those rows name it.
+    for (const id of ['part-symbol-arrow', 'part-element'])
+      expect(page.querySelector(`#${id} .part-source`)!.textContent).toBe('From Feature showcase');
+    // No line at all: the bare part, without a source.
+    expect(page.querySelector('#part-style-bold .part-source')).toBeNull();
+    expect(page.textContent).not.toMatch(/illustrative|Example perk|A bold line|Above the gap/i);
+  });
+
+  test('with links, an arrow, and an element in the data, the page fills by itself', () => {
+    const { page, data, markdown } = build({
+      ...plain,
+      4: { name: 'One list', references: [3], lines: [noted(long('Reloading after a kill '))] },
+      5: {
+        name: 'Both lists',
+        buildsOn: [3, 2],
+        references: [1],
+        lines: [noted(long('Damage with every weapon '))],
+      },
+      6: {
+        name: 'Real parts',
+        lines: [
+          { parts: [{ text: 'Increases from 10%' }, { symbol: 'arrow' }, { text: '15%.' }] },
+          { parts: [{ text: 'Applies stacks of ' }, { text: 'Jolt', element: 'arc' }] },
+        ],
+      },
+    });
+    expect(data.tooltips).toEqual(['5', '4']);
+    expect(Object.keys(data.perks)).toEqual(['1', '2', '3', '4', '5']);
+    expect(data.perks['5']).toMatchObject({ buildsOn: [3, 2], references: [1] });
+    expect(page.querySelector('#display-links')!.hasAttribute('hidden')).toBe(false);
+    expect(page.querySelector('#DI-P1-hint')!.textContent).toContain('Show all (E)');
+    expect(rowText(page, 'perk-buildsOn')).toContain('{"buildsOn":[3,2]}');
+    expect(rowText(page, 'perk-references')).toContain('From Both lists');
+    expect(markdown).toContain('{"references":[1]}');
+    for (const id of ['part-symbol-arrow', 'part-element'])
+      expect(rowText(page, id)).toContain('From Real parts');
+    expect(page.querySelector('.wrap-example + .part-source')!.textContent).toContain('Real parts');
+    // The no-script cell holds the same line.
+    expect(page.querySelector('[data-feature="part-element"]')!.textContent).toBe(
+      'Applies stacks of Jolt',
+    );
+  });
 });
 
 let preview: ComponentType<{ lines: MarkupLine[] }>;
@@ -982,7 +1218,7 @@ test('historical English bytes render a current showcase and current format docs
   page.innerHTML = Buffer.from(artifacts.get('reference/index.html')!).toString();
   expect(page.querySelector('#part-symbol-enhanced-arrow')).not.toBeNull();
   expect(page.querySelector('#part-icon-enhanced-arrow')).toBeNull();
-  expect(page.querySelector('#perk-references')!.textContent).toContain('"buildsOn"');
+  expect(page.querySelector('#perk-buildsOn')!.textContent).toContain('"buildsOn"');
   expect(page.querySelector('#perk-references')!.textContent).not.toContain('"related"');
   expect(
     renderer.decode(JSON.parse(page.querySelector('#showcase-data')!.textContent!))['-1']
@@ -1009,7 +1245,8 @@ test('Get started shows how to read Chill Clip and lists the Clarity structured 
   const htmlExample = page.querySelector('#start-code')!.textContent!;
   const markdownExample = source('reference.md').match(/```\n(\/\/ Chill Clip[^`]+)\n```/)?.[1];
   expect(markdownExample).toBe(htmlExample);
-  expect(htmlExample).toBe(`// Chill Clip from the Reference file. Use your project's file and your perk's hash instead.
+  expect(htmlExample)
+    .toBe(`// Chill Clip from the Reference file. Use your project's file and your perk's hash instead.
 const url = 'https://data.d2clarity.com/reference/v2/lines/en.json';
 const response = await fetch(url);
 if (!response.ok) throw new Error('Data unavailable');
@@ -1185,6 +1422,11 @@ test('static docs, examples, machine files, and kit stay complete without script
     Buffer.from(outputs.get('reference/kit/CREDITS.txt')!).toString().trim().split('\n'),
   ).toEqual([expect.stringContaining('Bungie')]);
   expect(usage['brand/ClarityCut/ClarityCut-Variable.woff2']).toContain('OFL');
+  // The owner's request about the font reads the same beside the fonts, in the kit, and in Markdown.
+  const request = 'Please use Clarity Cut only for text about Clarity. This is a request, not';
+  expect(page.querySelector('#kit')!.textContent).toContain(request);
+  expect(usage['brand/ClarityCut/ClarityCut-Variable.woff2']).toContain(request);
+  expect(markdown.toString()).toContain(request);
   const contents = JSON.parse(
     Buffer.from(outputs.get('reference/kit/contents.json')!).toString(),
   ) as string[];

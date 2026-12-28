@@ -88,14 +88,8 @@ ${Object.keys(themeTokens.dark)
 .clarity-note.clarity-note-open,.clarity-note[aria-expanded=true]{text-decoration-style:solid;background:color-mix(in srgb,var(--link) 16%,transparent)}
 .clarity-note-body>.clarity-tooltip{display:inline}.clarity-note-body{white-space:normal}
 .clarity-expansion{display:block;margin:.35em 0;padding:.35em .6em;border-inline-start:2px solid var(--ctl-edge);background:var(--raised);color:var(--text)}
-.clarity-popover{position:fixed;z-index:50;background:var(--raised);color:var(--text);padding:.6rem;border:1px solid var(--ctl-edge);border-radius:4px;box-sizing:border-box}
+.clarity-popover{position:fixed;z-index:51;background:var(--raised);color:var(--text);padding:.6rem;border:1px solid var(--ctl-edge);border-radius:4px;box-sizing:border-box}
 .clarity-popover{display:flex;flex-direction:column}.clarity-popover>.clarity-tooltip{display:block;min-height:0;max-height:calc(100dvh - 40px);overflow:auto}
-/* A note's tie points at its word's line. */
-[data-tie]::before{content:'';position:absolute;width:9px;height:9px;box-sizing:border-box;background:inherit;border:1px solid var(--ctl-edge);transform:rotate(45deg);pointer-events:none}
-[data-tie=right]::before{left:-5.5px;top:calc(var(--tie) - 4.5px);border-top-color:transparent;border-right-color:transparent}
-[data-tie=left]::before{right:-5.5px;top:calc(var(--tie) - 4.5px);border-bottom-color:transparent;border-left-color:transparent}
-[data-tie=top]::before{top:-5.5px;left:calc(var(--tie) - 4.5px);border-bottom-color:transparent;border-right-color:transparent}
-[data-tie=bottom]::before{bottom:-5.5px;left:calc(var(--tie) - 4.5px);border-top-color:transparent;border-left-color:transparent}
 /* Footnote markers stand apart from the text; a marker and its footnote mark each other. */
 .clarity-marker{color:var(--link);font-weight:bold;padding-inline:1px}.clarity-details li::marker{color:var(--link);font-weight:bold}
 .clarity-marked{background:color-mix(in srgb,var(--link) 22%,transparent);border-radius:2px;box-shadow:0 0 0 1px color-mix(in srgb,var(--link) 60%,transparent)}
@@ -134,7 +128,7 @@ button.clarity-reference-name:hover>.clarity-reference-label,.reference-current>
 .clarity-references-label+.clarity-reference{margin-top:.35em}
 .reference-written>.clarity-references{display:block}
 .reference-overlay,.reference-full{box-sizing:border-box;background:var(--tp-surface);color:var(--tp-text);border:1px solid var(--ctl-edge);border-radius:4px;overflow:hidden}
-.reference-overlay{position:fixed;z-index:50;display:flex;flex-direction:column}.reference-overlay[data-tie]{overflow:visible}
+.reference-overlay{position:fixed;z-index:50;display:flex;flex-direction:column}
 button.reference-icon-button{display:grid;place-items:center;flex:none;width:28px;height:28px;min-height:28px;margin:0;padding:0;color:var(--text);font:20px/1 Arial,sans-serif;background:var(--ctl);border:1px solid var(--ctl-edge);border-radius:3px;cursor:pointer}
 .reference-touch .reference-overlay-header button,.reference-full .reference-overlay-header button{width:36px;height:36px;min-height:36px}
 @media (pointer:coarse){.reference-panel button.reference-icon-button{width:36px;height:36px;min-height:36px}}
@@ -194,6 +188,7 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .concept-body:has(.perk-tooltip:not([hidden]))>.snapshot{visibility:hidden}
 .tip{background:var(--tp-surface);color:var(--tp-text);padding:10px;font-size:14px;line-height:1.3;border:1px solid var(--line);border-radius:3px;min-width:0;overflow-wrap:anywhere}
 .wrap-example{max-inline-size:15ch}
+[data-link-row]>.clarity-references{margin:0;padding:0;border:0}
 .tip .clarity-note{min-height:0;border-radius:0;padding:0}
 .tip:has(>.tip-content){padding:0}.tip-content{padding:8px 10px}
 .perk-tooltip{position:fixed;z-index:45;display:flex;flex-direction:column;text-align:start}

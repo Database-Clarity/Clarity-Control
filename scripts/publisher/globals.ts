@@ -29,6 +29,7 @@ import { showcaseTooltipHash } from '../../packages/core/src/markup/showcase.js'
 import { extractBlocks } from '../../packages/core/src/markup/syntax.js';
 import {
   enhancedArrowMarkup,
+  lowerConsumerMarkup,
   markupFingerprintText,
 } from '../../packages/core/src/markup/braces.js';
 import { languages } from '../../packages/core/src/languages.js';
@@ -321,8 +322,10 @@ export class GlobalsPublisher {
           for (const cell of Object.values(editor)) {
             if (!cell || typeof cell !== 'object' || Array.isArray(cell)) continue;
             delete cell.secondary;
-            if (typeof cell.main === 'string' && cell.main.includes(enhancedArrowMarkup))
-              cell.main = markupFingerprintText(cell.main);
+            if (typeof cell.main !== 'string') continue;
+            cell.main = cell.main.includes(enhancedArrowMarkup)
+              ? markupFingerprintText(cell.main)
+              : lowerConsumerMarkup(cell.main);
           }
       if (stableStringify(expectedEditor) !== stableStringify(actualEditor))
         throw new Error(

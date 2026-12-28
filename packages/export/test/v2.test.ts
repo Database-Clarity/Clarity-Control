@@ -818,8 +818,8 @@ describe('compiler stages and reference policy (AC2, G-REFS)', () => {
     expect(parts.map(({ id }) => id)).toEqual(
       expect.arrayContaining(['symbol', 'symbol-arrow', 'symbol-enhanced-arrow']),
     );
-    expect(keys.find(({ id }) => id === 'buildsOn')?.example).toEqual([1002]);
-    expect(keys.find(({ id }) => id === 'references')?.example).toEqual([1003]);
+    expect(keys.find(({ id }) => id === 'buildsOn')?.example).toEqual([4620383]);
+    expect(keys.find(({ id }) => id === 'references')?.example).toEqual([4620383]);
     expect(keys.map(({ id }) => id)).not.toContain('related');
     const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
     const sample = JSON.parse(readme.match(/### Format v2\s+```json\s+([\s\S]+?)```/)![1]);
