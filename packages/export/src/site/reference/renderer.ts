@@ -27,7 +27,7 @@ const symbols = Object.fromEntries(
 // Shipped as one readable, dependency-free ES module. No HTML from the data is interpreted.
 export const rendererSource =
   referenceDecoderSource() +
-  `// Clarity format v2 reference renderer. Artwork provenance: kit/usage.json.\nexport { decodeV2 as decode };\nconst arrowGlueLimit = ${arrowGlueLimit};\nconst wrapRuns = ${symbolWrapRuns.toString()};\nconst wrapEdges = ${symbolWrapEdges.toString()};\nconst enhancedArrowSlices = ${enhancedArrowSlices.toString()};\nconst artwork = ${JSON.stringify(symbols)};\n` +
+  `// Clarity format v2 reference renderer. Artwork provenance: kit/usage.json.\nexport { decodeV2 as decode };\nconst arrowGlueLimit = ${arrowGlueLimit};\nconst wrapRuns = ${symbolWrapRuns.toString()};\nconst wrapEdges = ${symbolWrapEdges.toString()};\nconst enhancedArrowSlices = ${enhancedArrowSlices.toString()};\nconst artwork = ${JSON.stringify(symbols)};\nfor (const themes of Object.values(artwork)) for (const theme in themes)\n  themes[theme] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(themes[theme]);\n` +
   notePlacementSource +
   String.raw`
 const styles = new Set(['bold', 'exotic', 'pve', 'pvp']);
@@ -186,7 +186,7 @@ export function renderDom(lines, options = {}) {
         const picture = node('picture');
         for (const theme of ['light', 'dark']) {
           const image = node('img', null, 'clarity-art-' + theme);
-          image.alt = ''; image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(artwork[symbol][theme]);
+          image.alt = ''; image.src = artwork[symbol][theme];
           picture.append(image);
         }
         if (arrow) {
