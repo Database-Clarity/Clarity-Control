@@ -14,7 +14,7 @@
   flex-direction: column;
   gap: 0.5rem;
   padding: 0.5rem;
-  overflow-y: auto;
+  @include controls.scroller(0.5rem);
   overscroll-behavior: contain;
   font-size: 0.8125rem;
   line-height: 1.35;
@@ -101,10 +101,10 @@
   max-height: clamp(var(--field), calc(var(--room, 100vh) - var(--field) - 1.25rem), 10.5rem);
   margin: 0.25rem 0 0;
   padding: 0;
-  overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
   border: 1px solid var(--line);
+  @include controls.scroller;
   li {
     display: flex;
     align-items: center;

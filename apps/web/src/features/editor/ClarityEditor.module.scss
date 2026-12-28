@@ -98,7 +98,7 @@
     font-feature-settings:
       'liga' 0,
       'calt' 0;
-    overflow: auto;
+    @include controls.scroller;
   }
   :global(.cm-gutters) {
     background: var(--editor);

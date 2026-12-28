@@ -1,14 +1,7 @@
 import { connectWorklists } from '../queue/worklists';
 import { useLeftQueue } from '../queue/useQueue';
 import { SkeletonBoundary } from '../../ui/Skeleton';
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { matchPath, Outlet, useLocation } from 'react-router-dom';
 import { useShallow } from 'zustand/react/shallow';
 import { useDataStore } from '../../stores/data';
@@ -293,7 +286,7 @@ function LayoutContent() {
         <div
           ref={pane.containerRef}
           className={styles.body}
-          data-column={hasColumn ? '' : undefined}
+          data-column={hasColumn ? (previewColumn && !columnCollapsed ? 'preview' : '') : undefined}
           style={hasColumn ? ({ '--left-w': `${pane.width}px` } as CSSProperties) : undefined}
         >
           {hasColumn && (

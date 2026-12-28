@@ -8,8 +8,8 @@
   max-height: calc(var(--app-h) - 2rem);
   // Centred in what the on-screen keyboard leaves of the window (ui/global.scss).
   bottom: var(--kb-lift);
-  overflow: auto;
   padding: 1rem;
+  @include controls.scroller(1rem);
 
   &::backdrop {
     background: var(--scrim);
@@ -199,11 +199,13 @@
     height: auto;
     border-top: 1px solid var(--pop-edge);
     border-radius: 0.5rem 0.5rem 0 0;
+    // Its body scrolls instead.
+    scrollbar-gutter: auto;
 
     .body {
       flex: 0 1 auto;
       min-height: 0;
-      overflow: auto;
+      @include controls.scroller(var(--page-x));
     }
   }
 }

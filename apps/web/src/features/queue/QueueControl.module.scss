@@ -114,9 +114,9 @@
   min-height: 3rem;
   margin: 0;
   padding: 0.25rem 0;
-  overflow: auto;
   overscroll-behavior-x: contain;
   list-style: none;
+  @include controls.scroller;
   li > a {
     display: flex;
     align-items: center;
@@ -215,8 +215,8 @@
   min-height: 4rem;
   padding: 0.5rem 0.625rem;
   border-bottom: 1px solid var(--hair);
-  overflow: auto;
   max-height: 50vh;
+  @include controls.scroller(0.625rem);
   h3 {
     margin: 0 0 0.25rem;
     font-size: 0.8125rem;

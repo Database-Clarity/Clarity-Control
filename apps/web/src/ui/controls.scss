@@ -25,6 +25,19 @@
 // adds no specificity to the hover rules.
 $on-states: "[aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], [aria-current]:not([aria-current='false'])";
 
+// Everything that scrolls downward and can start or stop doing so while it is open uses this instead
+// of `overflow: auto`: the scroll bar's space is always kept, so a bar that appears never narrows,
+// wraps, or moves the content. Scroll bars that float (touch screens, most Macs) keep no space.
+// $inset is the scroller's own padding on that side. The kept space comes out of it, so no empty
+// strip shows beside the content (--scroll-bar: ui/scrollBar.ts).
+@mixin scroller($inset: null) {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  @if $inset {
+    padding-inline-end: max(0px, calc(#{$inset} - var(--scroll-bar, 0px)));
+  }
+}
+
 @mixin control-size {
   min-height: 1.75rem;
   @include theme.mobile-or-coarse {

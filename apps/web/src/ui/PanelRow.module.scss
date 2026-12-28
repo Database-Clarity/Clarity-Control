@@ -96,11 +96,12 @@ button.toggle {
 
 .body {
   max-height: min(calc(0.5 * var(--app-h)), 22rem);
-  overflow: auto;
   overscroll-behavior-x: contain;
   padding: 0.25rem 0.25rem 0.5rem;
   min-width: 0;
   overflow-wrap: anywhere;
+  @include controls.scroller(0.25rem);
+  scrollbar-width: thin;
 }
 
 // Phones: the rows start and end on the page edge (no side inset of their own), and a long summary

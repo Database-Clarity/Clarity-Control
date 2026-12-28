@@ -12,15 +12,17 @@
 
 .body {
   min-height: 0;
-  overflow: auto;
   overscroll-behavior: contain;
   padding: 0.5rem;
   font-size: 0.8125rem;
   // The surface can be opened from a nowrap header; its text must wrap.
   white-space: normal;
   overflow-wrap: anywhere;
+  @include controls.scroller(0.5rem);
 }
 
 .flush {
   padding: 0;
+  // A menu of rows, or content with a scroller of its own.
+  scrollbar-gutter: auto;
 }

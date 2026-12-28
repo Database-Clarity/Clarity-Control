@@ -71,13 +71,13 @@
 .list {
   min-width: 0;
   min-height: 0;
-  overflow: auto;
   overscroll-behavior-x: contain;
   display: flex;
   flex-direction: column;
   gap: 0.375rem;
   padding: 2px;
   @include controls.contain-focus-rings;
+  @include controls.scroller(2px);
 }
 .list > * {
   flex-shrink: 0;
@@ -169,10 +169,10 @@
 .detail {
   min-width: 0;
   min-height: 0;
-  overflow: auto;
   overscroll-behavior-x: contain;
   padding: 2px;
   @include controls.contain-focus-rings;
+  @include controls.scroller(2px);
   h2 {
     margin: 0.5rem 0 0.25rem;
     font-size: 0.9375rem;

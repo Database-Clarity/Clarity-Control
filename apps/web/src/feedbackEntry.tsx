@@ -10,6 +10,7 @@ import { reportAppearance } from './features/reports/public/appearance';
 import { SkeletonSuspense } from './ui/Skeleton';
 import { LoadBoundary } from './ui/LoadBoundary';
 import { trackKeyboardInset } from './ui/useKeyboardInset';
+import { measureScrollBar } from './ui/scrollBar';
 import './ui/global.scss';
 
 const Callback = lazy(() =>
@@ -17,6 +18,7 @@ const Callback = lazy(() =>
 );
 
 reportAppearance();
+measureScrollBar();
 trackKeyboardInset();
 warmFeedbackItemRoute(location.hash);
 const root = document.getElementById('root');

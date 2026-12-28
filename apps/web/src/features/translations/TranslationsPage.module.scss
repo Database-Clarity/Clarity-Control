@@ -249,12 +249,12 @@
   flex: none;
   // Wide enough for the Upcoming view's extra column, so the switch never moves the list.
   width: 25rem;
-  overflow: auto;
   align-self: stretch;
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   border-inline-end: 1px solid var(--hair);
   padding-inline-end: 0.5rem;
+  @include controls.scroller(0.5rem);
 
   .coverageTop {
     position: sticky;
@@ -382,12 +382,12 @@
   position: relative;
   flex: 1 1 0;
   min-height: 0;
-  overflow: auto;
   overscroll-behavior-x: contain;
   border-block: 1px solid var(--hair);
   // Only the rendered window contributes layout and paint.
   contain: strict;
   container-type: inline-size;
+  @include controls.scroller;
 }
 
 // The highlighted row's own action, named after it, on the rows' inset.
@@ -813,12 +813,12 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
 .progress {
   flex: none;
   width: 25rem;
-  overflow: auto;
   overscroll-behavior: contain;
   align-self: stretch;
   padding-inline-end: 0.75rem;
   border-inline-end: 1px solid var(--hair);
   font-size: 0.8125rem;
+  @include controls.scroller(0.75rem);
 
   @media (max-width: 899px) {
     width: 100%;
@@ -969,7 +969,7 @@ $cue: color-mix(in srgb, var(--text) 35%, transparent);
 .words {
   flex: 1 1 0;
   min-height: 0;
-  overflow: auto;
+  @include controls.scroller;
 }
 
 // Narrow frames: Progress | List as the peer tab strip, equal halves.
