@@ -8,6 +8,7 @@ import {
   type DiffLine,
   type DiffSpan,
 } from '../../history/renderedDiff';
+import { elementMarks } from './size';
 
 /** One changed place as a reader sees it: `Kill energy` `15%` → `16.5%`. */
 export interface ChangedBit {
@@ -25,9 +26,17 @@ export interface ChangedBit {
 
 const leadWords = 3;
 
-/** An arrow is an icon without text, and "1s → 0.5s" means nothing without it. */
-const spanText = (spans: readonly DiffSpan[]) =>
-  spans.map(({ text, classNames }) => text ?? (classNames?.includes('arrow') ? '→' : '')).join('');
+/**
+ * An arrow is an icon without text, and "1s → 0.5s" means nothing without it. A changed word with a
+ * note (`title`) brings the note along: the change may be in there, where only a hover shows it.
+ */
+const spanText = (spans: readonly DiffSpan[]): string =>
+  spans
+    .map(({ text, classNames, title, diffKind }) => {
+      const shown = text ?? (classNames?.includes('arrow') ? '→' : '');
+      return title && diffKind ? `${shown}: ${title.map(lineText).join(' ').trim()}` : shown;
+    })
+    .join('');
 function lineText(line: DiffLine | undefined): string {
   if (!line) return '';
   if (line.table)
@@ -118,4 +127,29 @@ export function changedBits(before: string, after: string, globals: MarkupGlobal
     previous = true;
   }
   return [...base, ...enhanced];
+}
+
+/** The element tags and symbols that change, as `Scorch (Solar)`: an icon has no text above. */
+export function changedTags(before: string, after: string): { added: string[]; removed: string[] } {
+  const removed = elementMarks(before);
+  const added = elementMarks(after).filter(({ tag, element, words }) => {
+    const at = removed.findIndex(
+      (other) => other.tag === tag && other.element === element && other.words === words,
+    );
+    if (at >= 0) removed.splice(at, 1);
+    return at < 0;
+  });
+  // A symbol that became a tag is told once, as the tag.
+  for (const { element, words } of added) {
+    const at = removed.findIndex(
+      (other) => other.element === element && other.words && words.includes(other.words),
+    );
+    if (at >= 0) removed.splice(at, 1);
+  }
+  const named = (list: typeof added) =>
+    list.map(
+      ({ element, words }) =>
+        `${words && `${words} `}(${element.charAt(0).toUpperCase()}${element.slice(1)})`,
+    );
+  return { added: named(added), removed: named(removed) };
 }

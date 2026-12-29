@@ -346,10 +346,10 @@ test('nested notes render inline, strings pass through, and icon overrides work'
     },
   ];
   const output = renderer.renderDom(nested, { notes: 'expand' });
-  expect(output.querySelectorAll('button')).toHaveLength(1);
+  expect(output.querySelectorAll('[role=button]')).toHaveLength(1);
   expect(output.textContent).toBe('OuterInner (Body)');
-  output.querySelector('button').click();
-  expect(output.querySelector('button').getAttribute('aria-expanded')).toBe('true');
+  output.querySelector('[role=button]').click();
+  expect(output.querySelector('[role=button]').getAttribute('aria-expanded')).toBe('true');
   expect(renderer.renderText('plain <text>')).toBe('plain <text>');
   expect(renderer.renderDom('plain <text>').textContent).toBe('plain <text>');
   const override = renderer.renderDom([{ parts: [{ symbol: 'solar' }] }], {
@@ -373,7 +373,7 @@ test('inline notes contain no block rows, and expansion bodies follow the intact
   expect(inline.textContent).toBe('This refills (From reserves.) the magazine.');
   expect(inline.querySelector('.clarity-line .clarity-line')?.tagName).toBe('SPAN');
   const expand = renderer.renderDom(content, { notes: 'expand' });
-  const button = expand.querySelector('button');
+  const button = expand.querySelector('[role=button]');
   button.click();
   expect(expand.firstElementChild.textContent).toBe('This refills the magazine.');
   expect(expand.lastElementChild.classList.contains('clarity-expansion')).toBe(true);
@@ -897,6 +897,23 @@ describe('a note opens at its word', () => {
     document.body.replaceChildren();
   });
 
+  test('stays open after a tap, until a tap on the word or elsewhere', () => {
+    const { term, tip } = setup('popover');
+    const wrapper = tip.querySelector<HTMLElement>('.clarity-term')!;
+    const note = tip.querySelector<HTMLElement>('.clarity-popover')!;
+    const tap = (target: HTMLElement) => {
+      pointer(target, 'pointerup', 590, 210, 'touch');
+      // The finger leaves the word before its click.
+      if (target === term) pointer(wrapper, 'pointerleave', 590, 210, 'touch');
+      pointer(target, 'click', 590, 210, 'touch');
+      vi.advanceTimersByTime(1000);
+      return !note.hidden;
+    };
+    expect([tap(term), tap(term), tap(term)]).toEqual([true, false, true]);
+    // No focus moves here, as in Safari when plain text is tapped.
+    expect(tap(document.body)).toBe(false);
+  });
+
   const hover = (x: number, y: number) => {
     const { term, tip } = setup('popover');
     const wrapper = term.parentElement!;
@@ -930,9 +947,63 @@ describe('a note opens at its word', () => {
     expect(box(hover(1200, 770).note)).toEqual([884, 696, 320, 748]);
   });
 
-  test('clear of a word that wraps over two lines', () => {
-    word = new DOMRect(580, 200, 60, 40);
-    expect(box(hover(600, 205).note)[1]).toBe(244);
+  test('at the line under the pointer, or the first line, when its words break over two', () => {
+    const lines = [new DOMRect(580, 200, 60, 18), new DOMRect(400, 218, 90, 18)];
+    const { term, tip } = setup('popover');
+    term.getClientRects = () => lines as unknown as DOMRectList;
+    const note = tip.querySelector<HTMLElement>('.clarity-popover')!;
+    for (const [x, y] of [
+      [600, 205],
+      [420, 230],
+    ] as const) {
+      pointer(term.parentElement!, 'pointerenter', x, y);
+      vi.advanceTimersByTime(150);
+      expect(box(note).slice(0, 2)).toEqual([x, y + 20]);
+      pointer(term.parentElement!, 'pointerleave', x, y);
+      vi.advanceTimersByTime(250);
+    }
+    term.focus();
+    expect(box(note).slice(0, 2)).toEqual([580, 222]);
+  });
+
+  test('its words are an inline button, pressed by Enter and Space', () => {
+    const { term } = setup('expand');
+    expect([term.tagName, term.getAttribute('role'), term.tabIndex]).toEqual(['SPAN', 'button', 0]);
+    const key = (type: string, key: string, repeat = false) =>
+      term.dispatchEvent(new KeyboardEvent(type, { key, repeat, bubbles: true, cancelable: true }));
+    const expanded = () => term.getAttribute('aria-expanded');
+    expect(key('keydown', 'Enter')).toBe(false);
+    expect(expanded()).toBe('true');
+    key('keydown', 'Enter', true);
+    expect(expanded()).toBe('true');
+    // Space presses when it is let go, and never scrolls the page.
+    expect(key('keydown', ' ')).toBe(false);
+    expect(expanded()).toBe('true');
+    key('keyup', ' ');
+    expect(expanded()).toBe('false');
+    // Space let go here but pressed on another control does nothing.
+    key('keyup', ' ');
+    expect(expanded()).toBe('false');
+    expect(key('keydown', 'Tab')).toBe(true);
+  });
+
+  test('a symbol before a note holds on to its first word only', () => {
+    const glue = (part: object) =>
+      renderer
+        .renderDom([{ parts: [{ symbol: 'void' }, { text: 'Volatile Rounds', ...part }] }])
+        .querySelector('.clarity-glue');
+    expect(glue({ note: [{ parts: [{ text: 'x' }] }] }).className).toContain('clarity-glue-wraps');
+    expect(glue({ link: 'https://example.com' }).className).toContain('clarity-glue-wraps');
+    expect(glue({}).className).toBe('clarity-glue');
+    // The word joiner that keeps them together is only drawn: hidden, and in no text output.
+    const note = { note: [{ parts: [{ text: 'x' }] }] };
+    const held = glue(note).querySelector('.clarity-held');
+    expect(held.firstChild.querySelector('[role=img]').getAttribute('aria-label')).toBe('void');
+    expect(held.lastChild.textContent).toBe('\u2060');
+    expect(held.lastChild.getAttribute('aria-hidden')).toBe('true');
+    expect(glue({}).textContent).not.toContain('\u2060');
+    const parts = [{ symbol: 'void' }, { text: 'Volatile Rounds', ...note }];
+    expect(renderer.renderText([{ parts }])).not.toContain('\u2060');
   });
 
   test('scrolls inside the larger side when it fits on neither', () => {
@@ -1009,6 +1080,7 @@ describe('only published tooltips on the page', () => {
     page.innerHTML = Buffer.from(outputs.get('reference/index.html')!).toString();
     return {
       page,
+      artifacts: outputs,
       data: JSON.parse(page.querySelector('#display-examples')!.textContent!),
       markdown: Buffer.from(outputs.get('reference/reference.md')!).toString(),
     };
@@ -1026,6 +1098,28 @@ describe('only published tooltips on the page', () => {
     },
   };
   const rowText = (page: Element, id: string) => page.querySelector('#' + id)!.textContent!;
+
+  test('the showcase file and page data hold the perks that the showcase links to', () => {
+    const perks = {
+      ...plain,
+      2: { ...plain[2], references: [1] },
+      [-1]: { ...plain[-1], buildsOn: [2], references: [3] },
+    };
+    const { page, artifacts } = build(perks);
+    const standalone = artifacts.get('reference/showcase/lines.json')!;
+    for (const source of [
+      page.querySelector('#showcase-data')!.textContent!,
+      Buffer.from(standalone).toString(),
+    ]) {
+      const decoded = renderer.decode(JSON.parse(source));
+      expect(Object.keys(decoded).sort()).toEqual(['-1', '2', '3']);
+      expect(decoded['-1']).toMatchObject({ buildsOn: [2], references: [3] });
+      expect(decoded['-1'].descriptions.en).toEqual(plain[-1].lines);
+      expect(decoded['2'].descriptions.en).toEqual(plain[2].lines);
+      // One level deep: perk 1 is not in this file.
+      expect(decoded['2']).not.toHaveProperty('references');
+    }
+  });
 
   test('without links: no invented link, and no hint about tags, Show all, or E', () => {
     const { page, data, markdown } = build(plain);

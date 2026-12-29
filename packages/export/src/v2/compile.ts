@@ -11,7 +11,15 @@ import {
 } from '@clarity/core/markup/showcase';
 import { parseMarkup, type MarkupGlobals, type MarkupLine } from '@clarity/core/markup/parse';
 import { markupTypeFor } from '@clarity/core';
-import { associationHash, currentCategoryKey, isHistoryOnlyCategory } from '@clarity/core';
+import {
+  associationHash,
+  currentCategoryKey,
+  isHistoryOnlyCategory,
+  projectAssociations,
+  type AssociationInput,
+  type PublishedShowcase,
+} from '@clarity/core';
+import { publishedAssociationTarget } from '@clarity/core/associationPublication';
 import { validateV2 } from '../../decoder/decode-v2.mjs';
 import {
   expandAliases,
@@ -192,8 +200,25 @@ export function readFormatV2Lines(
   return lines;
 }
 
-export function showcaseSource(input: LegacyInput) {
+export function showcaseSource(input: LegacyInput): PublishedShowcase {
   return input.showcase ?? { name: showcaseName, text: showcaseText };
+}
+
+/**
+ * The showcase's associated tooltips as they are published now. Any other row's list is stored that
+ * way, and the publisher updates it when a target is published or removed.
+ */
+function showcaseTargets(
+  perks: LegacyInput['perks'],
+  associated: readonly AssociationInput[] = [],
+): AssociationInput[] {
+  return projectAssociations(
+    associated.flatMap((entry) => {
+      const hash = publishedAssociationTarget(perks, associationHash(entry));
+      const kind = typeof entry === 'number' ? 'related' : entry.kind;
+      return hash === undefined ? [] : [{ hash, kind }];
+    }),
+  );
 }
 
 function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptions): Plan {
@@ -317,19 +342,21 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
   // selected row, canonical or alias, is its own item. Every
   // output holds every selected perk, so this holds for each of them.
   const inFile = new Set(selected.map(Number));
-  if (keys.has('references'))
-    for (const [hash, item] of picked) {
-      const buildsOn: number[] = [];
-      const references: number[] = [];
-      for (const entry of lookup[hash].associated ?? []) {
-        const target = associationHash(entry);
-        if (!inFile.has(target)) continue;
-        if (typeof entry !== 'number' && entry.kind === 'key-context') buildsOn.push(target);
-        else references.push(target);
-      }
-      if (buildsOn.length) item.buildsOn = buildsOn;
-      if (references.length) item.references = references;
+  const linksOf = (associated: readonly AssociationInput[] = []): PerkKeys => {
+    const buildsOn: number[] = [];
+    const references: number[] = [];
+    for (const entry of keys.has('references') ? associated : []) {
+      const target = associationHash(entry);
+      if (!inFile.has(target)) continue;
+      if (typeof entry !== 'number' && entry.kind === 'key-context') buildsOn.push(target);
+      else references.push(target);
     }
+    return {
+      ...(buildsOn.length ? { buildsOn } : {}),
+      ...(references.length ? { references } : {}),
+    };
+  };
+  for (const [hash, item] of picked) Object.assign(item, linksOf(lookup[hash].associated));
   ran.push('references');
 
   // 5 symbol transforms for the file's shape, then one expanded form per output: the whole file,
@@ -345,6 +372,7 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
   };
   let showcase: Line[] | string | undefined;
   const sample = showcaseSource(input);
+  const sampleLinks = linksOf(showcaseTargets(input.perks, sample.associated));
   if (data.includeShowcase) {
     const { lines, diagnostics } = parseMarkup(sample.text, {
       ...showcaseGlobals,
@@ -380,11 +408,12 @@ function compileStyle(input: LegacyInput, file: StyleFile, options: CompileOptio
         descriptions,
       };
     }
-    // The showcase is an English example in each language: self-contained, never translated.
+    // The showcase is an English example in each language: its text reads no other row.
     if (showcase !== undefined)
       expanded[showcaseId] = {
         hash: Number(showcaseId),
         ...(keys.has('name') ? { name: sample.name } : {}),
+        ...sampleLinks,
         descriptions: Object.fromEntries(outputLanguages.map((language) => [language, showcase])),
       };
     return expanded;

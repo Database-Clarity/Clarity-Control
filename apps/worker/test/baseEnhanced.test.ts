@@ -4,11 +4,20 @@ import {
   exportEngineCapabilitiesPath,
   exportEnginePath,
   exportEnginePinPath,
+  publisherVersion,
+  publishHoldsRelease,
 } from '@clarity/core';
+import {
+  showcaseCategory,
+  showcaseName,
+  showcaseText,
+  showcaseTooltipHash,
+} from '@clarity/core/markup/showcase';
 import { blobOid, Fixture, makePrivateKey, tooltip } from './fixture.js';
 import { GitHub } from '../src/github.js';
 import { publish } from '../src/publish.js';
 import { publicationHoldsAdmission, refuseBaseEnhanced } from '../src/baseEnhanced.js';
+import { refuseUnlowerable } from '../src/elementTags.js';
 
 // The legacy /push-live exporter (switch OFF) under test; the checked-in switch is ON since
 // PUB-ENABLE, and these paths stay for the publisher rollback.
@@ -141,8 +150,8 @@ it('admits native import text only for the bound TEST engine and publisher versi
   f.moveLive({ [exportEnginePath]: engine });
   f.env.LIVE_BRANCH = 'converter';
   await expect(check(publisher)).rejects.toThrow(baseEnhancedPublishMessage);
-  const productionPin = { publisherVersion: 3 };
-  await expect(check({ publisherVersion: 2 })).rejects.toThrow(baseEnhancedPublishMessage);
+  const productionPin = { publisherVersion: 4 };
+  await expect(check({ publisherVersion: 3 })).rejects.toThrow(baseEnhancedPublishMessage);
   await expect(check(productionPin)).rejects.toThrow(baseEnhancedPublishMessage);
   const setBonusesReleased = () =>
     publicationHoldsAdmission(new GitHub(f.env), productionPin).setBonuses();
@@ -161,6 +170,33 @@ it('admits native import text only for the bound TEST engine and publisher versi
   await expect(check(publisher)).rejects.toThrow(baseEnhancedPublishMessage);
   f.env.LIVE_BRANCH = 'converter-v2-test';
   await expect(setBonusesReleased()).resolves.toBe(false);
+});
+it('opens the showcase links at publisher version 3, and the production publish at version 4', () => {
+  // Version 3 is installed with TEST. It cannot publish these rows to production.
+  const versions = [1, 2, 3, 4];
+  const production = versions.filter((version) =>
+    publishHoldsRelease(
+      { publisherVersion: version },
+      'Database-Clarity/Live-Clarity-Database',
+      'converter',
+    ),
+  );
+  const showcase = {
+    ...tooltip(showcaseText),
+    hash: showcaseTooltipHash,
+    custom: { name: showcaseName, categoryId: showcaseCategory },
+    associated: [{ hash: 123, kind: 'related' as const }],
+  };
+  const links = versions.filter((version) => {
+    try {
+      refuseUnlowerable(showcase, { value: { publisherVersion: version } }, 'saved');
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  expect({ links, production }).toEqual({ links: [3, 4], production: [4] });
+  expect(publisherVersion).toBe(4);
 });
 it('terminates cycles and missing imports without changing pair-free output', async () => {
   f.moveData({

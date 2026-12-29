@@ -78,7 +78,6 @@ export function draftReferenceAdds(
   existing: readonly Association[],
   references: readonly Association[],
 ): Association[] {
-  if (self === showcaseTooltipHash) return [];
   const excluded = new Set([
     resolveAlias(self, data.aliases),
     ...existing.map(({ hash }) => resolveAlias(hash, data.aliases)),

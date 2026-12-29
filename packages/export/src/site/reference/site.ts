@@ -426,18 +426,30 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
   };
   const linesFile = getFile('lines'),
     textFile = getFile('text');
+  // The showcase as a small file of its own, with the perks it links to: a reader refuses a link
+  // to a perk that is not in the file. Those perks leave out their own links.
   const showcase = (file: FormatV2File | undefined, decoded?: ReturnType<typeof decodeV2>) => {
     const perk = file?.perks['-1'];
-    return file && perk
-      ? {
-          ...file,
-          descriptions: [
-            (decoded?.['-1']?.descriptions as FormatV2File['descriptions'][number] | undefined) ??
-              file.descriptions[perk.description]!,
-          ],
-          perks: { '-1': { ...perk, description: 0 } },
-        }
-      : undefined;
+    if (!file || !perk) return undefined;
+    const hashes = ['-1', ...[...(perk.buildsOn ?? []), ...(perk.references ?? [])].map(String)];
+    return {
+      ...file,
+      descriptions: hashes.map(
+        (hash) =>
+          (decoded?.[hash]?.descriptions as FormatV2File['descriptions'][number] | undefined) ??
+          file.descriptions[file.perks[hash]!.description]!,
+      ),
+      perks: Object.fromEntries(
+        hashes.map((hash, description) => {
+          const own = { ...file.perks[hash]!, description };
+          if (hash !== '-1') {
+            delete own.buildsOn;
+            delete own.references;
+          }
+          return [hash, own];
+        }),
+      ),
+    };
   };
   const published = (
     linesFile ? decodeV2(linesFile, { source: 'published-reference' }) : {}

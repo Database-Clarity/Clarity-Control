@@ -141,6 +141,11 @@ Layout:
 - Borders/dividers encode structure (grouping, hierarchy), not decoration.
 - No card-in-card. A raised surface inside a raised surface is a smell.
 
+- A scroll bar never moves what it scrolls. Everything that scrolls downward and can start or stop
+  doing so while it is open uses `@include controls.scroller` (`ui/controls.scss`), not
+  `overflow: auto`. It keeps the bar's space free; give it the scroller's own right padding, and the
+  space comes out of that. Leave out boxes that only scroll sideways and small boxes of fixed text.
+
 Customisation (all independent; changing one must not silently change another):
 
 - Theme: system (default) / light / dark. Never assume dark.

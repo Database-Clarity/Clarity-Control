@@ -1,3 +1,7 @@
+.body.body {
+  // The list fills and changes while the popover is open (a flush body keeps no space by itself).
+  scrollbar-gutter: stable;
+}
 .results {
   min-width: 0;
   font-family: var(--font-ui, sans-serif);

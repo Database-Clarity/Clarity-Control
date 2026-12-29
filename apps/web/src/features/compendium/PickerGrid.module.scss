@@ -1,10 +1,11 @@
+@use '../../ui/controls';
+
 // The picker's sheet: one scroller holding the sticky column letters and the row bands. The
 // sheet stays dark in both themes; cell backgrounds are the sheet's own (Sheet colours setting).
 .scroller {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
   // The outermost scroller of the stage: it contains the gesture so the page behind never moves.
   overscroll-behavior: contain;
   // Rows mounted above move scrollTop by their own height; native anchoring would add it twice.
@@ -12,6 +13,7 @@
   background: var(--sheet-bg);
   // The always-dark sheet keeps its plain strokes (no light-theme hairline).
   -webkit-text-stroke-width: 0;
+  @include controls.scroller;
   // The cell cursor is the focus indicator (the sheet sets one on focus); an outline on the
   // scroller would show only in its scrollbar gutter, under the rows.
   &:focus-visible {

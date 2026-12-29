@@ -150,7 +150,7 @@ export const MarkupRow = memo(function MarkupRow({
     const result = pressEntry(entry, editor, liveGlobals.current);
     // A selection that cannot be tagged: the icon went in at the caret as before; say why.
     say(
-      refusal && (result === 'inserted' || result === 'context' || result === 'expansion')
+      refusal && (result === 'inserted' || result === 'context' || typeof result === 'object')
         ? `${result === 'inserted' ? 'Symbol inserted at the caret. ' : ''}${refusal}`
         : entryMessage(result),
     );

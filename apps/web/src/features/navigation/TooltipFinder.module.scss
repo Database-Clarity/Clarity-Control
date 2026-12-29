@@ -247,9 +247,9 @@
   min-height: 0;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
   overscroll-behavior-x: contain;
   list-style: none;
+  @include controls.scroller;
 
   // Without rows the line that says so stands right under the field.
   &:empty {

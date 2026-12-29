@@ -50,7 +50,7 @@ every joined perk is out of its group ("Remove from group", enhanced versions fi
 `config/alias-groups.json` has no `joined` map; the version 1 limits are in
 [README.md](README.md#publisher-version). Check the deploy in this order:
 
-1. Publisher: `.publisher/PIN` says `publisherVersion` 2 with the merged source and SHA-256. The
+1. Publisher: `.publisher/PIN` says `publisherVersion` 2 or later with the merged source and SHA-256. The
    next unrelated publish changes only its own row.
 2. Worker: `GET /alias-groups?join=A&to=B` answers 401 signed out, 403 for an editor, and for a
    maintainer a preview or 422, never "needs the updated publisher".
@@ -60,7 +60,7 @@ every joined perk is out of its group ("Remove from group", enhanced versions fi
    joined rows into pointers. Read the join's CPU time in the Worker logs.
 5. Before a rollback: every grouped perk with its own live row has a main entry that was published.
 
-For base/enhanced pairs and set bonuses on production (publisher version 3), first install the engine
+For base/enhanced pairs and set bonuses on production (publisher version 4), first install the engine
 built with `--production-publish-holds` on `converter`, then the production publisher, then deploy
 the Worker with `LIVE_BRANCH` `converter`. Until all three agree, those rows are refused and nothing
 is written. `bundle.json` then has `setBonusesReleased: true`, which lets Review select set bonuses.
@@ -276,7 +276,7 @@ pipeline's own builds do not use main.yml; a push to converter by hand builds no
 Stop intake and drain/reconcile before restoring approved artifacts.
 Keep receipts, request credits, and append-only export pins. Forward-revert data and workflow
 changes; never reset, force-push, overwrite held refs, or lower the publisher version (one exception:
-undoing the production installation before its first publish, see publisher version 3 above). A target
+undoing the production installation before its first publish, see publisher version 4 above). A target
 rollback requires a deliberate `--target=test` plan, matching Worker/config changes, and
 reconciliation of every production-signed request first. Reverting config alone cannot undo
 already-published consumer output; restore it with an owner-approved forward publication.

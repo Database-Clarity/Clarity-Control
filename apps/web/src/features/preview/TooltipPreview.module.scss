@@ -401,7 +401,6 @@ $name-floor: $name-size * 0.75;
 }
 .title {
   text-decoration: underline;
-  display: inline-block;
   color: var(--tp-title);
 }
 .link a {
@@ -640,9 +639,42 @@ $symbol: 0.75rem;
   // Spaces next to the arrow are flex items and would otherwise collapse at their own edges.
   white-space: pre-wrap;
 }
+// A note or link stays one element, so it cannot be cut into runs. Its symbol holds on to its
+// first word instead, and the words after that wrap like the rest of the sentence. Only that join
+// is unbreakable: Japanese and Chinese have no spaces, so the group can hold the whole sentence.
+.glueWraps {
+  display: inline;
+  word-break: normal;
+  > .iconJoin {
+    display: inline;
+    white-space: nowrap;
+  }
+  .title,
+  .link {
+    white-space: normal;
+  }
+}
+// Symbols right before a note, then a word joiner. Safari only heeds the joiner beside a box, and
+// while the joiner's own element has no box and no style; so the holder keeps it out of a selection.
+.held {
+  -webkit-user-select: none;
+  user-select: none;
+  > :first-child {
+    // Only Safari knows this property. In Chrome, a box would end a page search at the symbol.
+    @supports (hanging-punctuation: first) {
+      display: inline-block;
+    }
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  > :last-child {
+    display: contents;
+  }
+}
 
 // Keep the touching ends of deleted fragments square at the protected grapheme edge.
 .iconGlue > .iconJoin:has(+ del) > del:last-child,
+.iconGlue > .iconJoin > .held:has(+ del) > :first-child > del:last-child,
 .iconGlue > del:has(+ .iconJoin > del:first-child) {
   padding-inline-end: 0;
   border-start-end-radius: 0;
@@ -650,6 +682,7 @@ $symbol: 0.75rem;
 }
 
 .iconGlue > .iconJoin:has(> del:last-child) + del,
+.iconGlue > .iconJoin > .held:has(> :first-child > del:last-child) + del,
 .iconGlue > del + .iconJoin > del:first-child {
   padding-inline-start: 0;
   border-start-start-radius: 0;

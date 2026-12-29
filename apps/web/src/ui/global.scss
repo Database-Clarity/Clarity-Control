@@ -85,6 +85,11 @@ button {
   cursor: default;
 }
 
+// Text typed past a field's last line brings its scroll bar: the lines above never wrap again.
+textarea {
+  scrollbar-gutter: stable;
+}
+
 // Touch fields read at the control text size; on iOS 16px stops Safari zooming the page when a
 // field is focused.
 @include theme.mobile-or-coarse {

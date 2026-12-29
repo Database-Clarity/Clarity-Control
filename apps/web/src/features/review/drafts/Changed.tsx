@@ -1,32 +1,42 @@
 import { Fragment, memo } from 'react';
 import type { EditorData } from '../../../stores/data';
 import { diffGlobals } from '../../history/DiffView';
-import { changedBits, type ChangedBit } from './changedBits';
-import type { EditorDraftUpdate } from './model';
+import { changedBits, changedTags, type ChangedBit } from './changedBits';
+import { isDraftUpdate, textBefore, type EditorDraft } from './model';
 import styles from './Drafts.module.scss';
 
 const noDrafts = {};
-const known = new WeakMap<EditorDraftUpdate, { data: EditorData; bits: ChangedBit[] }>();
-export function bitsOf(draft: EditorDraftUpdate, data: EditorData): ChangedBit[] {
+const known = new WeakMap<EditorDraft, { data: EditorData; bits: ChangedBit[] }>();
+export function bitsOf(draft: EditorDraft, data: EditorData): ChangedBit[] {
   let found = known.get(draft);
   if (found?.data !== data) {
     const globals = diffGlobals(data, noDrafts, 'en', draft.hash);
-    found = { data, bits: changedBits(draft.basedOn, draft.english, globals) };
+    found = { data, bits: changedBits(textBefore(draft), draft.english, globals) };
     known.set(draft, found);
   }
   return found.bits;
 }
 
-/** "Kill energy 15% → 16.5%": each changed place with the words around it. */
+/** "Kill energy 15% → 16.5%": each changed place with the words around it, then changed tags. */
 export const Changed = memo(function Changed({
   draft,
   data,
 }: {
-  draft: EditorDraftUpdate;
+  draft: EditorDraft;
   data: EditorData;
 }) {
   const bits = bitsOf(draft, data);
-  if (!bits.length) return <span className={styles.quiet}>Only the markup changes.</span>;
+  const { added, removed: gone } = changedTags(textBefore(draft), draft.english);
+  // A Prismatic copy's tags went with their words, which the bits show. A symbol without a word
+  // of its own ("(Void)") shows nowhere else.
+  const removed = isDraftUpdate(draft) ? gone : gone.filter((name) => name.startsWith('('));
+  const tags = added.length + removed.length > 0;
+  if (!bits.length && !tags)
+    return (
+      <span className={styles.quiet}>
+        {textBefore(draft) === draft.english ? 'Nothing changes.' : 'Only the markup changes.'}
+      </span>
+    );
   return (
     <>
       {bits.map(({ lead, before, after, tail, joined, enhanced }, index) => (
@@ -42,6 +52,14 @@ export const Changed = memo(function Changed({
           {tail && ` ${tail}`}
         </Fragment>
       ))}
+      {tags && (
+        <>
+          <span className={styles.quiet}>{bits.length > 0 && ' · '}Element tags: </span>
+          {removed.length > 0 && <del>{removed.join(', ')}</del>}
+          {removed.length > 0 && added.length > 0 && <span aria-hidden="true"> → </span>}
+          {added.length > 0 && <ins>{added.join(', ')}</ins>}
+        </>
+      )}
     </>
   );
 });

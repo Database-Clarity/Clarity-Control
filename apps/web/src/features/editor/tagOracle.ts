@@ -51,11 +51,14 @@ const object = (value: Json | undefined): value is ObjectValue =>
 const plainText = (value: Json | undefined): value is { text: string } =>
   object(value) && Object.keys(value).length === 1 && typeof value.text === 'string';
 
-/** An inserted icon splits a text run. Rejoin adjacent plain spans for the comparison. */
+/**
+ * An inserted icon splits a text run. Rejoin adjacent plain spans for the comparison. A space at the
+ * edge of tinted words counts as plain: which of the two spans takes it, nobody can see.
+ */
 function joinText(value: Json): Json {
   if (Array.isArray(value)) {
     const joined: Json[] = [];
-    for (const member of value.map(joinText)) {
+    for (const member of value.map(joinText).flatMap(plainEdges)) {
       const last = joined.at(-1);
       if (plainText(member) && plainText(last)) last.text += member.text;
       else joined.push(member);
@@ -67,6 +70,18 @@ function joinText(value: Json): Json {
       Object.entries(value).map(([key, member]) => [key, joinText(member)]),
     );
   return value;
+}
+
+function plainEdges(value: Json): Json[] {
+  if (
+    !object(value) ||
+    typeof value.text !== 'string' ||
+    !Array.isArray(value.classNames) ||
+    value.classNames[0] !== 'elementText'
+  )
+    return [value];
+  const [, start, text, end] = /^(\s*)([^]*?)(\s*)$/.exec(value.text)!;
+  return [{ text: start }, { ...value, text }, { text: end }].filter((span) => span.text);
 }
 
 class OutputChanged extends Error {}

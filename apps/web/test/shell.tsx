@@ -11,6 +11,7 @@ import { useCompendiumStore } from '../src/features/compendium/store';
 import { useAuthStore } from '../src/stores/auth';
 import { useDataStore, type EditorData } from '../src/stores/data';
 import { createDraftStore, useDraftStore } from '../src/stores/drafts';
+import { measureScrollBar } from '../src/ui/scrollBar';
 import { watchSystemTheme } from '../src/ui/theme';
 import { useSettingsStore } from '../src/stores/settings';
 import { useSaveNotice } from '../src/services/save/notice';
@@ -638,6 +639,7 @@ Object.assign(window, {
 (window as unknown as { shellFixture: { role(role: Role): void } }).shellFixture.role('maintainer');
 
 // Same wiring as main.tsx.
+measureScrollBar();
 watchSystemTheme(() => useSettingsStore.getState().device.theme);
 
 window.location.hash = `#/t/${first}`;

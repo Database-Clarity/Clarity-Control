@@ -76,6 +76,14 @@
   }
 }
 
+.question {
+  margin-block-end: 0.5rem;
+
+  > :first-child {
+    margin: 0;
+  }
+}
+
 // As far below the comparison as the closed "is the same" line.
 .source > section {
   margin-top: 0.5rem;

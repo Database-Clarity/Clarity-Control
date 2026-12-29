@@ -18,8 +18,8 @@ import {
   type Lang,
   type MarkupGlobals,
 } from '@clarity/core';
-import { insertionMessages, insertionRejection, type Rejection } from '../markupInsertion';
-import { checkedNameTag, checkedWrap, isElementName, tagSelection } from '../elementTags';
+import { insertionMessage, insertionRejection, type Rejection } from '../markupInsertion';
+import { checkedNameTag, checkedWrap, tagSelection } from '../elementTags';
 import { askGroup, groupChange, pairAt } from '../iconPairs';
 import { linkEdit, rememberPlaceholders } from '../linkFields';
 import { tagInsertionRefusal } from '../tagOracle';
@@ -34,7 +34,6 @@ import {
   suggestItems,
   type SuggestContext,
   type SuggestItem,
-  unavailableReasons,
 } from './source';
 import { endComposition, isTyping } from '../selectedText';
 import { setStops, stopEffects, stopsExtension, visibleStops } from './stops';
@@ -336,7 +335,6 @@ export function insertItem(
         typed: target.typed,
         link: item.link,
         lineStyle: item.lineStyle,
-        elementIcon: item.id.startsWith('icon:') && isElementName(item.id.slice(5)),
         insert: item.insert,
       },
     );
@@ -393,7 +391,9 @@ export function insertItem(
       closeEffect.of(null),
       setStops.of({ ranges: keep ? [] : stops, end }),
       rememberPlaceholders(inserted, fields, kept),
-      ...(keep ? [] : stopEffects(inserted, first)),
+      ...(keep
+        ? []
+        : stopEffects(inserted, first, stops.length === 1 ? view.state.doc : undefined)),
     ],
     annotations: [Transaction.userEvent.of('input.complete'), isolateHistory.of('full')],
     scrollIntoView: true,
@@ -421,12 +421,7 @@ export function acceptSuggestion(view: EditorView, index?: number): AcceptResult
       : undefined,
   });
   if (rejection) {
-    // The on-request menu gives the same short reason its greyed options carry.
-    view.dispatch({
-      effects: messageEffect.of(
-        snapshot.explicit ? unavailableReasons[rejection] : insertionMessages[rejection],
-      ),
-    });
+    view.dispatch({ effects: messageEffect.of(insertionMessage(rejection)) });
     return rejection;
   }
   return 'inserted';

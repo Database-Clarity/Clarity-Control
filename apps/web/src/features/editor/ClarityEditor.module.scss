@@ -98,7 +98,7 @@
     font-feature-settings:
       'liga' 0,
       'calt' 0;
-    overflow: auto;
+    @include controls.scroller;
   }
   :global(.cm-gutters) {
     background: var(--editor);
@@ -237,7 +237,7 @@
     --pair-scope-color: var(--tag-pvp);
   }
   :global(.cm-tint-bold) {
-    @include controls.code-bold;
+    font-weight: 700;
   }
   // A link's and a title's text: all that shows of their markup. A link has a solid underline, a
   // title (its explanation opens on hover in the tooltip) the preview's colour and a dashed one.

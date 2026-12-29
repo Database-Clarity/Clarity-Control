@@ -165,6 +165,39 @@ export function renderText(lines, options = {}) {
   if (opts.notes === 'footnotes') text += entries.filter(d => d.note || opts.links !== 'drop').map(d => '\n[' + d.n + '] ' + d.label + ': ' + (d.note ? renderText(d.note, { ...opts, notes: 'inline' }) : safeUrl(d.link) || 'Unsafe link omitted')).join('');
   return text;
 }
+/** A note's words, as an inline element with a button's role: a real button never breaks over two lines. */
+const noteButton = text => {
+  const result = node('span', text || '', 'clarity-note');
+  result.setAttribute('role', 'button');
+  result.tabIndex = 0;
+  // Enter presses at once and Space when it is let go, as on a button. Neither scrolls the page.
+  let spaceHeld = false;
+  result.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    if (event.key === ' ') spaceHeld = true;
+    else if (!event.repeat) result.click();
+  });
+  result.addEventListener('keyup', event => {
+    if (event.key !== ' ' || !spaceHeld) return;
+    spaceHeld = false;
+    result.click();
+  });
+  result.addEventListener('blur', () => { spaceHeld = false; });
+  return result;
+};
+/**
+ * Symbols at the start of a join that ends in a note or link. Safari breaks the line between the two
+ * even where no break is allowed; an invisible word joiner beside the symbols' box stops it. It is
+ * display only: hidden from screen readers, and never selected or copied.
+ */
+const heldSymbols = icons => {
+  const held = node('span', null, 'clarity-held'), symbols = node('span'), joiner = node('span', '\u2060');
+  symbols.append(...icons);
+  joiner.setAttribute('aria-hidden', 'true');
+  held.append(symbols, joiner);
+  return held;
+};
 /** Render tooltip content. symbol(id) may replace bundled artwork. */
 export function renderDom(lines, options = {}) {
   const opts = { notes: 'popover', interactive: true, ...options };
@@ -200,11 +233,10 @@ export function renderDom(lines, options = {}) {
       if (opts.notes === 'inline' || opts.nested) {
         result.append(document.createTextNode(' ('), renderDom(part.note, { ...opts, notes: 'inline', nested: true, interactive: false }), document.createTextNode(')'));
       } else if (opts.interactive && opts.notes === 'trigger') {
-        result = node('button', part.text || '', 'clarity-note');
-        result.type = 'button';
+        result = noteButton(part.text);
       } else if (opts.interactive && opts.notes !== 'numbered') {
         const wrapper = node('span', null, 'clarity-term');
-        result = node('button', part.text || '', 'clarity-note'); result.type = 'button';
+        result = noteButton(part.text);
         const body = node(opts.notes === 'expand' ? 'div' : 'span', null, 'clarity-note-body');
         body.id = 'clarity-note-' + (++serial); body.hidden = true;
         body.append(renderDom(part.note, { ...opts, notes: 'inline', nested: true, interactive: false }));
@@ -242,8 +274,7 @@ export function renderDom(lines, options = {}) {
             if (!body.hidden) return;
             if (closeNote !== hide) closeNote?.();
             closeNote = hide;
-            const word = result.getBoundingClientRect();
-            at = pointer && { x: pointer.x - word.left, y: pointer.y - word.top };
+            at = pointer && notePoint(result, pointer.x, pointer.y);
             body.hidden = false;
             result.classList.add('clarity-note-open');
             controller = new AbortController();
@@ -255,6 +286,14 @@ export function renderDom(lines, options = {}) {
             };
             window.addEventListener('scroll', schedule, options);
             window.addEventListener('resize', schedule, options);
+            // Safari moves no focus when plain text is tapped, so a blur alone would leave the note open.
+            // A scroll ends in no pointerup, and the note follows it. The event itself tells a tap in
+            // here from one elsewhere: a closed shadow root hides its target.
+            let inside;
+            wrapper.addEventListener('pointerup', event => { inside = event; }, options);
+            document.addEventListener('pointerup', event => {
+              if (event.pointerType === 'touch' && event !== inside) hide();
+            }, { signal: controller.signal });
             const anchored = root.closest('[data-perk-anchored]');
             anchored?.addEventListener('perk-close', hide, options);
             // A reference panel opening or closing in the same tooltip closes the note.
@@ -320,10 +359,15 @@ export function renderDom(lines, options = {}) {
           row.append(...slices.map(drawSlice));
           continue;
         }
-        const group = node('span', null, 'clarity-glue');
+        const group = node('span', null, slices.some(slice => layout[slice.index].atomic)
+          ? 'clarity-glue clarity-glue-wraps' : 'clarity-glue');
         for (const edge of wrapEdges(layout, slices)) {
           const target = edge.glued ? node('span', null, 'clarity-join') : group;
-          target.append(...edge.slices.map(drawSlice));
+          const drawn = edge.slices.map(drawSlice);
+          const symbols = layout[edge.slices.at(-1).index].atomic
+            ? edge.slices.findIndex(slice => !layout[slice.index].symbol) : 0;
+          if (symbols > 0) target.append(heldSymbols(drawn.splice(0, symbols)));
+          target.append(...drawn);
           if (edge.glued) group.append(target);
         }
         row.append(group);

@@ -120,9 +120,14 @@ works offline and signed out) and exchanges single additions and removals with t
 the AI proposal archive; the browser keeps them (IndexedDB, `ai-archive:user:<id>:…`) until the
 Worker has them. The worklists show these entries as "Draft updates · <category>".
 
-**Review changes → Drafts** (editors and maintainers) lists every draft at once: Numbers only, Small
-edits (up to six changed words or signs), Larger edits, Needs your call (the note says "Owner:"), and
-New texts. The group comes from the draft's two texts each time, never from a stored label. **Accept**
+**Review changes → Drafts** (editors and maintainers) lists every draft at once: Numbers only,
+Durations only (it adds, removes, or changes how long something lasts, such as "for 10 seconds"),
+Prismatic copies (it only leaves parts of its `copyOf` text out), Small edits (up to six changed words
+or signs), Larger edits, Needs your call (it has a `question`, or its note says "Owner:"), and New
+texts. The group comes from the draft's two texts each time, never from a stored label. An element tag
+or symbol that is only added does not count, but the row names it, and a duration never counts as
+changed words. A condition, a cooldown, or an interval ("after sprinting for 2 seconds") is no duration
+(`durations.ts`). **Accept**
 leaves the same local draft as loading it in the editor and keeping every change, and **Reject** does
 what rejecting every change does; a rejected first draft goes on the same list. A draft whose saved
 text changed since leaves the list, and one with an own unsaved edit opens in the editor. **Save N**
@@ -158,6 +163,8 @@ workflow runs there), read from raw.githubusercontent.com:
   | `basedOn` | Draft update only: the saved English it was written for, exactly. |
   | `mismatchNote` | Draft update only: what was mismatched and why the text changed (up to 1000 characters). |
   | `styleGuideSha` | Draft update only: the git blob SHA-1 of `ai/style-guide.md`. |
+  | `copyOf` | First draft only, optional: `{ hash, text }`, the normal version of a Prismatic item and its text that this draft shortens. Review compares the draft with it. |
+  | `question` | Optional, on any draft: what the writer asks the owner to decide, in one plain sentence (up to 1000 characters). It is shown as written. |
 
   A draft update has all three of its fields, and an `english` that differs from `basedOn`. Keep
   both texts under 8 KB: the archive refuses longer ones. An enhanced version that only repeats its

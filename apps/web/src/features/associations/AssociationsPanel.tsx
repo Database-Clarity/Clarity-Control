@@ -1,11 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  resolveAlias,
-  showcaseTooltipHash,
-  type Association,
-  type AssociationKind,
-  type Lang,
-} from '@clarity/core';
+import { resolveAlias, type Association, type AssociationKind, type Lang } from '@clarity/core';
 import { apiUrl } from '../../services/api';
 import { useDataStore, type EditorData } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
@@ -49,9 +43,7 @@ export function AssociationsPanel({
   const root = useRef<HTMLDivElement>(null);
   const tooltip = data ? (draft?.next ?? tooltipFor(hash, data)) : undefined;
   const membership = tooltip?.associated.map(({ hash }) => hash).join(',') ?? '';
-  const editable = Boolean(
-    hash !== showcaseTooltipHash && apiUrl && hydrated && !saving && canEditTooltipFields(user),
-  );
+  const editable = Boolean(apiUrl && hydrated && !saving && canEditTooltipFields(user));
   const suggesting = editable && lang === 'en';
   const suggested = useKeywordSuggestions(tooltip, suggesting && !suspended);
   const adding =
@@ -77,7 +69,7 @@ export function AssociationsPanel({
     if (adding)
       root.current?.querySelector(`.${styles.field}`)?.scrollIntoView?.({ block: 'nearest' });
   }, [adding]);
-  if (!data || !tooltip || hash === showcaseTooltipHash) return null;
+  if (!data || !tooltip) return null;
   function change(update: (associated: Association[]) => Association[]) {
     if (!editable || !data) return;
     updateDraft(tooltipFor(hash, data), (next) => ({

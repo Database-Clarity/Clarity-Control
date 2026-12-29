@@ -323,6 +323,9 @@ it('uses the same Upcoming showcase source for Base, Enhanced, and Compare', asy
   const page = await mount('maintainer', `/t/${hash}`);
   try {
     expect(page.preview().dataset.enhanced).toBe(current[hash].text.en!.text);
+    // Its own text reads no other tooltip, but the ones in its list can.
+    expect(shownProps.current!.baseGlobals.imports).toBeUndefined();
+    expect(shownProps.current!.associatedGlobals!.imports?.['13']).toBe('English 13');
     await act(async () => page.button('Upcoming')!.click());
     await page.settle(() => page.preview().dataset.text === source);
     for (const mode of ['base', 'enhanced', 'compare'] as const) {
