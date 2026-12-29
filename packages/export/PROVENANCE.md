@@ -78,6 +78,9 @@ changed), and `bungieIdentical` can also compare a set bonus with its sandbox pe
 pinned hashes stay the held converter's; `test/set-bonus.test.ts` checks the converter copy
 against them and lists the exact diff.
 
+Decided exception (owner 2026-12-29): `buildLegacy` leaves Clarity's keywords out of the 7 deployed
+files after the converter runs (nothing in `src/converter/` changed; `test/keywords.test.ts`).
+
 Bungie-identical lists for (i) and (ii) come from manifest `245114.26.10.13.2000-1-bnet.66137`
 (`test/fixtures/legacy-identical.json`). With that manifest and the historical selection, the
 7 deployed files for input (i) are byte-identical to Live-Clarity-Database `live` `039cfbc4732c33573568b28cc6335dd3332a9296`,

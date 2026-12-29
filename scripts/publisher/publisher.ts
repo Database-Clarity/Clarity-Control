@@ -1956,7 +1956,9 @@ export class Publisher {
         const emptyRows = (input: unknown, identical?: string[]) => {
           try {
             const rows = JSON.parse(
-              new TextDecoder().decode(buildLegacy(input as LegacyInput, preset, { identical })),
+              new TextDecoder().decode(
+                buildLegacy(input as LegacyInput, preset, { identical, keywords: true }),
+              ),
             ) as Record<string, { descriptions?: Record<string, unknown>; aliasOf?: number }>;
             return new Set(
               Object.entries(rows).flatMap(([hash, row]) =>
