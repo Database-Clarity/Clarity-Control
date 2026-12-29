@@ -336,6 +336,25 @@ it('shows what a Prismatic copy leaves out and of what, and accepts it with the 
     expect.arrayContaining(['Durations only (1)', 'Prismatic copies (1)']),
   );
 });
+it('names a symbol without a word of its own that a Prismatic copy leaves out', async () => {
+  const note = '\n\ntitle marked (\nWeakened.\n)';
+  const without = {
+    ...prismaticCopy,
+    copyOf: {
+      ...prismaticCopy.copyOf!,
+      text: `Hits on <void/><title Debuffed [marked] /> enemies heal.${note}`,
+    },
+    english: `Hits on <title Debuffed [marked] /> enemies heal.${note}`,
+  };
+  const list = [...realDrafts, without];
+  data = dataFor(list);
+  useDataStore.setState({ data });
+  await serve(list);
+  await open('/review?view=drafts&draftSize=copies');
+  await settled();
+  const row = host.querySelector(`[data-draft-row="${without.hash}"]`)!;
+  expect(row.textContent).toContain('Element tags: (Void)');
+});
 it('shows the question of a first draft and its difference from the original, also an added fact', async () => {
   const asks = {
     ...prismaticCopy,

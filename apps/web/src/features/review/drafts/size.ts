@@ -127,10 +127,36 @@ export function draftSize(before: string, after: string): DraftSize {
 
 const lowerFirst = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
 const isWord = /[\p{L}\d]/u;
+/** What stands before a value that begins a sentence or a line. */
+const starts = ['.', '¶', '•', undefined];
+/** Without one of them alone, the rest says the opposite, or more than it did. */
+const limits = /^(?:not|no|cannot|never|only|without|except)$/i;
+const joining = /^(?:,|but|and|or)$/i;
+
+/** Whether the words around a cut mean something else without it: another value, or no "not". */
+function misleads(left: string[], at: number, gone: string[], found: string | undefined): boolean {
+  const before = left[at - 1];
+  return (
+    // Another value stands in its place now: "for 11 seconds (17 with …)" became "for 17". Only
+    // whole sentences or lines may go before a value.
+    (found !== undefined &&
+      (isNumber.test(found) || found === '?') &&
+      gone.some((word) => isNumber.test(word)) &&
+      !(starts.includes(before) && starts.includes(gone.at(-1)))) ||
+    // The PvP value left its tag, and now counts for both.
+    (gone.includes('pvp') && gone.lastIndexOf('<') > gone.lastIndexOf('>')) ||
+    // A number lost its sign: `8?`, `10%`, `8+4`, `~8`.
+    (before !== undefined && isNumber.test(before) && /^[?%+|~-]$/.test(gone[0] ?? '')) ||
+    (found !== undefined && isNumber.test(found) && /^[+~-]$/.test(gone.at(-1) ?? '')) ||
+    (gone.some((word) => limits.test(word)) &&
+      gone.every((word) => limits.test(word) || joining.test(word)))
+  );
+}
 
 /**
  * Whether a text only leaves parts of another one out. Where a sentence or a part between commas
- * went, "," or "and" may join the rest, and the next word may have another first letter.
+ * went, "," or "and" may join the rest, and the next word may have another first letter. A cut that
+ * gives a number another meaning is none.
  */
 export function onlyLeavesOut(from: string, text: string): boolean {
   const left = tokensAndBreaks(from);
@@ -148,12 +174,12 @@ export function onlyLeavesOut(from: string, text: string): boolean {
     let next = at;
     while (next < left.length && !kept(lowerFirst(left[next]!), lowerFirst(found))) next++;
     const gone = left.slice(at, next);
-    if (next === left.length || !gone.length) return false;
+    if (next === left.length || !gone.length || misleads(left, at, gone, found)) return false;
     // In place of a mere word, or of "or", it says something else.
     const joins = gone.some((word) => !isWord.test(word)) && !gone.includes('or');
     if (!joins && joints.some((joint) => !gone.includes(joint))) return false;
     joints = [];
     at = next + 1;
   }
-  return !joints.length;
+  return !joints.length && !misleads(left, at, left.slice(at), undefined);
 }

@@ -110,6 +110,7 @@ it('sorts an added, removed, or changed time phrase as "Durations only"', () => 
   added(
     ' for <pve 10 /> <pvp [5] /> seconds (<pve 15 /> <pvp [7] /> with <strand Thread of Continuity />)',
   );
+  added(' for 5 seconds', ' to you and allies.');
   added(', lasting 4 seconds');
   durations('Grants <arc Jolt />.', 'Grants <arc Jolt />. Lasts 10 seconds.');
   durations('Lasts ? seconds.', 'Lasts 5 seconds.');
@@ -132,6 +133,11 @@ it('takes no other time for a duration', () => {
   small('Hits after being airborne,', 'Hits after being airborne for 0.5 seconds,');
   small('It cannot trigger again.', 'It cannot trigger again for 5 seconds.');
   small('Aiming at it grants Jolt.', 'Aiming at it for 2 seconds grants Jolt.');
+  small('Hold [Reload] to load a round.', 'Hold [Reload] for 1 second to load a round.');
+  small('Damage a target to gain Jolt.', 'Damage a target for 3 seconds to gain Jolt.');
+  small('When standing still, grants Jolt.', 'When standing still for 2 seconds, grants Jolt.');
+  small('Aiming down sights, you gain it.', 'Aiming down sights for 2 seconds, you gain it.');
+  small('Without taking damage, you heal.', 'Without taking damage for 5 seconds, you heal.');
   small(
     'for 5 seconds (7 with Echo of Persistance).',
     'for 5 seconds (7 with Echo of Persistence).',
@@ -158,6 +164,27 @@ it('knows a text that only leaves parts of another one out', () => {
   expect(only('Lasts 5s. Grants Jolt.')).toBe(false);
   expect(only('While Amplified, grants Jolt. Also heals, blinds, and slows you.')).toBe(false);
   expect(only('While Amplified, and grants Jolt.')).toBe(false);
+});
+it('takes a cut that gives a value another meaning for no mere cut', () => {
+  const real =
+    'Kills grant <void Devour /> for 11 seconds (17 seconds with <void Echo of Persistence />), and heal you.';
+  const cut = (from: string, text: string) => onlyLeavesOut(from, text);
+  expect(cut(real, 'Kills grant <void Devour /> for 11 seconds, and heal you.')).toBe(true);
+  expect(cut(real, 'Kills grant <void Devour /> for 17 seconds, and heal you.')).toBe(false);
+  const damage = 'Deals <pve 10 /> <pvp [5] /> damage.';
+  expect(cut(damage, 'Deals 10 damage.')).toBe(true);
+  expect(cut(damage, 'Deals 5 damage.')).toBe(false);
+  expect(cut('• <pve 10 /> <pvp [?] /> damage', '• ? damage')).toBe(false);
+  expect(cut('Applies <pve x20 /> <pvp [x10] /> Slow.', 'Applies x10 Slow.')).toBe(false);
+  expect(cut('Heals {{10}{<enhanced/> 12}} HP.', 'Heals 12 HP.')).toBe(false);
+  expect(cut('Heals 8? HP.', 'Heals 8 HP.')).toBe(false);
+  expect(cut('Heals 8?', 'Heals 8')).toBe(false);
+  expect(cut('Grants 10% damage.', 'Grants 10 damage.')).toBe(false);
+  expect(cut('Does not stun Bosses.', 'Does stun Bosses.')).toBe(false);
+  expect(cut('Heals allies, but not enemies.', 'Heals allies and enemies.')).toBe(false);
+  // Whole sentences and lines may go before a value.
+  expect(cut('Grants 5 HP. 10 Range on kill.', '10 Range on kill.')).toBe(true);
+  expect(cut('Grants:\n• 5 HP\n• 10 Range', 'Grants:\n• 10 Range')).toBe(true);
 });
 it('counts another element, and a removed symbol or tag', () => {
   const small = (before: string, after: string) =>

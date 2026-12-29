@@ -5,7 +5,7 @@ import { elementTagNames } from '@clarity/core';
  * ${10+#d} seconds", or "lasts up to <pve 9 /> <pvp [3] /> seconds", each also with what a Fragment
  * makes of it: "(15 with <void Echo of Persistence />)".
  */
-const value = String.raw`(?:~?\d[\d.,|?+]*|\?|<enhanced\/>|#\w+|\$\{[^{}\n]+(?:\{[^{}\n]+\}[^{}\n]*)?\}|\{\{[^{}\n]+\}\{[^{}\n]+\}\})`;
+const value = String.raw`(?:~?\d[\d.,|?+]*(?![\d.,|?+])|\?|<enhanced\/>|#\w+|\$\{[^{}\n]+(?:\{[^{}\n]+\}[^{}\n]*)?\}|\{\{[^{}\n]+\}\{[^{}\n]+\}\})`;
 const amount = String.raw`(?:(?:${value}|<pv[ep] \[?${value}\]? \/>) ?){1,4}`;
 const unit = String.raw`(?:seconds?|minutes?|s)\b`;
 const element = `(?:${elementTagNames.join('|')})`;
@@ -23,20 +23,28 @@ const phrase = new RegExp(
  * sprinting for 2 seconds") or a cooldown ("cannot trigger again for 5 seconds").
  */
 const other =
-  /\b(?:after|if|once|not|no|cannot|again|cooldown|immune|requires?|prevents?|below|above|disabled|ha(?:s|ve) been)\b|n['’]t\b|\b(?:until|being|combat|crouched|airborne|inactive|\w+(?<!\b(?:handl|lightn|follow))ing)$/i;
-/** What may follow it: "for 2 seconds grants" tells what has to happen first. */
-const follows = /^(?:$|[.,;:)\n]| (?:and|or|to|in|on|upon|when|per|for each)\b| \()/;
+  /\b(?:after|if|when|without|hold|still|stand|once|not|no|cannot|again|cooldown|immune|requires?|prevents?|below|above|disabled|ha(?:s|ve) been)\b|n['’]t\b|\b(?:until|being|combat|one time|crouched|airborne|inactive|\w+(?<!\b(?:handl|lightn|follow))ing)$/i;
+/** "Aiming down sights for 2 seconds, you gain …": what the player has to do first. */
+const doing = /^\s*(?:\w+ly )?\w+ing\b/i;
+/**
+ * What may follow it: "for 2 seconds grants" and "for 1 second to load a round" tell what has to
+ * happen first. After "to" only the one who gets it may stand.
+ */
+const follows =
+  /^(?:$|[.,;:)\n]| (?:and|or|to (?:the|you|all|enem\w+|all\w+|target\w*|combat\w*)|in|on|upon|when|per|for each)\b| \()/;
 
 /** The text without the time phrases that say how long something lasts; unclear ones stay. */
 export const withoutDurations = (text: string) =>
   text.replace(phrase, (found, stop: string | undefined, at: number) => {
+    const after = text.slice(at + found.length, at + found.length + 20);
     const before = text
       .slice(Math.max(0, at - 160), at)
       .split(/[.,;:](?:\s|$)|\n/)
       .at(-1)!;
     if (
       other.test(before) ||
-      !(stop || follows.test(text.slice(at + found.length, at + found.length + 12)))
+      (after.startsWith(',') && doing.test(before)) ||
+      !(stop || follows.test(after))
     )
       return found;
     // A sentence that says nothing else goes with its full stop.
