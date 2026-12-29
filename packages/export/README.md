@@ -6,8 +6,8 @@ It builds two kinds of file:
 
 - **Legacy files**: the eight formats the old converter made (`clarity`, `dim`, `crayon`,
   `foundry`, `lightGG`, `braytech`, `vaultZero`, `clarityV2`), byte for byte the same as the
-  held converter, with the armour set bonus changes below and the live Bungie-identical
-  row filter. The code in
+  held converter, with the armour set bonus and keyword changes below and the live
+  Bungie-identical row filter. The code in
   `src/converter/` is a copy of that converter (MIT, see `PROVENANCE.md` for where it came from
   and every change).
 - **Format v2 files**: what a project's config asks for (which tooltips, languages, and keys, and
