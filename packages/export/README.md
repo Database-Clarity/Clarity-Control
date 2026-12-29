@@ -73,6 +73,12 @@ Other sandbox perks stay out of the legacy files: their alias entries are skippe
 Until cut-over the editor does not push set bonuses live (`isHeldSetBonus` in core), so the files
 built by the held converter never contain them.
 
+## Keywords
+
+The seven files at the old URLs leave out Clarity's keywords, such as Devour (owner 2026-12-29):
+the tooltips of the category `keyword`, which the published data calls `verbs`. A tooltip that
+imports a keyword's text still shows it. `clarityV2` and format v2 files have the keywords.
+
 ## Checks
 
 - `test/parity-*.test.ts` build every preset from three inputs (the published file, the editor
