@@ -55,7 +55,7 @@ export function NewTitleFields({
   });
   // An empty field says nothing until the title is to be created without it.
   const [asked, setAsked] = useState({ name: false, note: false });
-  const typedHere = useRef(false);
+  const typedHere = useRef(unfinished.get(view)?.words === key);
   const change = (next: Partial<typeof draft>) => {
     typedHere.current = true;
     setDraft({ ...draft, ...next });

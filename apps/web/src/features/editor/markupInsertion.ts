@@ -134,7 +134,12 @@ const own = (record: Record<string, string>, key: string) =>
  * stays as written, and an unknown import leaves nothing. With a `type`, the sections of other
  * tooltip types go, as they do for that type. References to `keep` stay as written.
  */
-export function fillIn(text: string, globals: MarkupGlobals, type?: string, keep?: string): Rendered {
+export function fillIn(
+  text: string,
+  globals: MarkupGlobals,
+  type?: string,
+  keep?: string,
+): Rendered {
   let read: Rendered = {
     text,
     from: Array.from({ length: text.length }, (_, index) => index),

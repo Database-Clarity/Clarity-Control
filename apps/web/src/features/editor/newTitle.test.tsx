@@ -24,6 +24,7 @@ import {
 } from './newTitle';
 import { translationParity } from './parity';
 import { insertItem } from './suggest/state';
+import { stopsField } from './suggest/stops';
 
 const globals: MarkupGlobals = { variables: '', titles: 'title Refill (\nRefills.\n)' };
 let root: Root | undefined;
@@ -272,6 +273,10 @@ describe('from selected words', () => {
     press('New title');
     type(field('Name'), 'Jolt');
     type(field('Note'), 'A long note');
+    // Also when it was brought back in between, and not typed again.
+    act(() => closeLink(view));
+    act(() => void openLinkAtCaret(view));
+    press('New title');
     type(field('Text'), 'zap');
     act(() => closeLink(view));
     expect(text(view)).toBe('A <title zap [Name] /> b.');
@@ -414,6 +419,31 @@ describe('in a snippet with more fields', () => {
     );
     typeOn(view, '25');
     expect(text(view)).toBe('A <title zap [zap] /> deals 25\n\ntitle zap (\nmy note\n)');
+  });
+
+  it('nor after undo and redo, or when the note goes on in the text', () => {
+    let view = snippet('<title |Text| [|Name|] /> deals |10|');
+    type(field('Text'), 'zap');
+    press('New title');
+    type(field('Note'), 'my note');
+    press('Create title');
+    const written = text(view);
+    act(() => void undo(view));
+    act(() => void redo(view));
+    expect(text(view)).toBe(written);
+    expect(view.state.field(stopsField)).toBeNull();
+    act(() => root!.unmount());
+
+    view = snippet('<title |Text| [|Name|] /> deals |10|');
+    type(field('Text'), 'zap');
+    press('New title');
+    type(field('Note'), 'my note');
+    press('Continue in text');
+    expect(view.state.field(stopsField)).toBeNull();
+    typeOn(view, '\nSecond line');
+    expect(text(view)).toBe(
+      'A <title zap [zap] /> deals 10\n\ntitle zap (\nmy note\nSecond line\n)',
+    );
   });
 
   it('nor when the title is put on one of its fields', () => {

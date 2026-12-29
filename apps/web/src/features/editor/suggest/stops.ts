@@ -33,7 +33,7 @@ interface Stops {
 
 /** `end`: where the inserted snippet ends. */
 export const setStops = StateEffect.define<{ ranges: StopRange[]; end: number }>();
-const clearStops = StateEffect.define<null>();
+export const clearStops = StateEffect.define<null>();
 const activateStop = StateEffect.define<number>();
 /** Where a new title's block starts that comes in with the change: it is no part of a stop. */
 export const blockBehindStops = StateEffect.define<number>();
@@ -48,7 +48,8 @@ export const stopsField = StateField.define<Stops | null>({
       }
       if (effect.is(clearStops)) return null;
     }
-    if (!value) return value;
+    // A redo does not know what was a field and what was a new title's block behind it.
+    if (!value || transaction.isUserEvent('redo')) return null;
     const activated = transaction.effects.find((effect) => effect.is(activateStop));
     const block = transaction.effects.find((effect) => effect.is(blockBehindStops))?.value as
       number | undefined;

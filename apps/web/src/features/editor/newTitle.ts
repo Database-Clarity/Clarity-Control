@@ -6,7 +6,7 @@ import { closeLinkEffect, linkEdit, openLinkOf } from './linkFields';
 import { findLinks } from './links';
 import { fillIn } from './markupInsertion';
 import { resolveIn, type ReferenceHost } from './referenceActions';
-import { blockBehindStops, leaveStop, stopsField } from './suggest/stops';
+import { blockBehindStops, clearStops, leaveStop, stopsField } from './suggest/stops';
 
 /**
  * A new title for this tooltip, made in the title's popover (NewTitleFields.tsx): its name, its
@@ -157,7 +157,9 @@ export function createTitle(view: EditorView, name: string, note: string, inNote
     ...(inserted?.steps ?? []),
     from.update({
       changes: inserted ? inserted.again.compose(changes) : changes,
-      effects: stepping ? blockBehindStops.of(changes.mapPos(place.at, -1)) : closeLinkEffect,
+      effects: stepping
+        ? blockBehindStops.of(changes.mapPos(place.at, -1))
+        : [closeLinkEffect, clearStops.of(null)],
       ...(!stepping && { selection: { anchor: caret }, scrollIntoView: true }),
       annotations: [Transaction.userEvent.of(linkEdit), isolateHistory.of('full')],
     }),
