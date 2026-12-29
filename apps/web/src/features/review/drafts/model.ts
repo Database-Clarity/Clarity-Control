@@ -3,12 +3,7 @@
  * browser holds of it already. The group comes from the texts and the note, never from a label.
  */
 import { showcaseTooltipHash, type Tooltip } from '@clarity/core';
-import {
-  inSlices,
-  isDraftUpdate,
-  type EditorDraft,
-  type EditorDraftUpdate,
-} from '../../../services/editorDrafts';
+import { inSlices, isDraftUpdate, type EditorDraft } from '../../../services/editorDrafts';
 import { sameContent } from '../../../services/sameContent';
 import { combinedDraftBase } from '../../../services/save/openReview';
 import type { Drafts } from '../../../services/draftStorage';
@@ -17,20 +12,30 @@ import { draftReferenceAdds } from '../../associations/associations';
 import { editorName, itemFor } from '../../navigation/catalog';
 import { tooltipFor } from '../../navigation/catalogItem';
 import { draftGroups, savedItems, worklistAvailable } from '../../queue/savedSources';
-import { draftSize } from './size';
+import { draftSize, onlyLeavesOut } from './size';
 
 /** In list order. */
-export const draftGroupIds = ['numbers', 'small', 'large', 'call', 'new'] as const;
+export const draftGroupIds = [
+  'numbers',
+  'durations',
+  'copies',
+  'small',
+  'large',
+  'call',
+  'new',
+] as const;
 export type DraftGroupId = (typeof draftGroupIds)[number];
 export const groupLabels: Record<DraftGroupId, string> = {
   numbers: 'Numbers only',
+  durations: 'Durations only',
+  copies: 'Prismatic copies',
   small: 'Small edits',
   large: 'Larger edits',
   call: 'Needs your call',
   new: 'New texts',
 };
 /** Rows that show their whole change in the list. */
-export const isTrivial = (group: DraftGroupId) => group === 'numbers' || group === 'small';
+export const isTrivial = (group: DraftGroupId) => !['large', 'call', 'new'].includes(group);
 
 export interface DraftRow {
   hash: number;
@@ -49,15 +54,33 @@ const groups = new WeakMap<EditorDraft, DraftGroupId>();
 function groupOf(draft: EditorDraft): DraftGroupId {
   let group = groups.get(draft);
   if (!group) {
-    group = !isDraftUpdate(draft)
-      ? 'new'
-      : // The writer asks the owner to decide something.
-        /\bowner:/i.test(draft.mismatchNote)
-        ? 'call'
-        : draftSize(draft.basedOn, draft.english);
+    const { copyOf, question, mismatchNote = '' } = draft;
+    // The writer asks the owner to decide something; older drafts ask in their note.
+    if (question || /\bowner:/i.test(mismatchNote)) group = 'call';
+    else if (isDraftUpdate(draft)) group = draftSize(draft.basedOn, draft.english);
+    else group = copyOf && onlyLeavesOut(copyOf.text, draft.english) ? 'copies' : 'new';
     groups.set(draft, group);
   }
   return group;
+}
+/** The normal version a Prismatic copy is compared with. One that adds words is a new text. */
+const originalOf = (draft: EditorDraft) =>
+  !isDraftUpdate(draft) && groupOf(draft) !== 'new' ? draft.copyOf : undefined;
+/** The text a draft changes: the saved one, or the original's for a Prismatic copy. */
+export const textBefore = (draft: EditorDraft) => draft.basedOn ?? originalOf(draft)?.text ?? '';
+export function originalName(draft: EditorDraft, data: EditorData): string | undefined {
+  const original = originalOf(draft);
+  if (!original) return undefined;
+  const item = itemFor(original.hash, data);
+  return item ? editorName(item) : 'the normal version';
+}
+/** "Shortened from Jolt.", for a Prismatic copy that comes with the normal version's text. */
+export function originNote(draft: EditorDraft, data: EditorData): string | undefined {
+  const name = originalName(draft, data);
+  if (!name) return undefined;
+  return onlyLeavesOut(textBefore(draft), draft.english)
+    ? `Shortened from ${name}.`
+    : `Based on ${name}, with other changes.`;
 }
 /** Compares every draft's texts ahead, in slices: the rows are then ready at once. */
 export const prepareGroups = (drafts: Iterable<EditorDraft>) => inSlices(drafts, groupOf);
@@ -117,8 +140,10 @@ export function matchesDraft(row: DraftRow, { query, group, category }: DraftFil
   if ((group && row.group !== group) || (category && row.category.id !== category)) return false;
   const words = query.trim().toLowerCase();
   if (!words) return true;
-  const note = isDraftUpdate(row.draft) ? row.draft.mismatchNote : '';
-  return `${row.name} ${row.category.label} ${row.hash} ${note}`.toLowerCase().includes(words);
+  const { question = '', mismatchNote = '' } = row.draft;
+  return `${row.name} ${row.category.label} ${row.hash} ${question} ${mismatchNote}`
+    .toLowerCase()
+    .includes(words);
 }
 
 /** The associations accepting a draft adds, as loading it in the editor does. */
@@ -176,4 +201,4 @@ export function draftState(
   return known.own ? 'own' : 'accepted';
 }
 
-export { isDraftUpdate, type EditorDraftUpdate };
+export { isDraftUpdate, type EditorDraft };

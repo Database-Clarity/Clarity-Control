@@ -18,10 +18,21 @@ import type {
   ProjectedSection,
 } from './src/features/reports/public/finderProjection';
 
+/** GitHub sometimes answers 503 for a moment, so a server or network error is tried again. */
 async function json(url: string): Promise<unknown> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) throw new Error(`Feedback Finder input ${response.status}: ${url}`);
-  return response.json();
+  let problem: unknown;
+  for (const wait of [0, 1_000, 3_000, 9_000]) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+      if (response.ok) return await response.json();
+      problem = new Error(`Feedback Finder input ${response.status}: ${url}`);
+      if (response.status < 500) break;
+    } catch (cause) {
+      problem = new Error(`Feedback Finder input failed: ${url}`, { cause });
+    }
+  }
+  throw problem;
 }
 
 /**

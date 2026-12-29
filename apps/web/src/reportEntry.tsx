@@ -4,9 +4,11 @@ import { HashRouter, Route, Routes } from 'react-router-dom';
 import { useEffect } from 'react';
 import ReportPublicPage from './features/reports/public/ReportPublicPage';
 import { reportAppearance } from './features/reports/public/appearance';
+import { measureScrollBar } from './ui/scrollBar';
 import './ui/global.scss';
 
 reportAppearance();
+measureScrollBar();
 function EnterEditor() {
   useEffect(() => location.reload(), []);
   return null;

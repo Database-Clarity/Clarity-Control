@@ -414,9 +414,9 @@ $format-gap: 0.375rem;
 .configColumn {
   min-width: 0;
   min-height: 0;
-  overflow: auto;
   overscroll-behavior-x: contain;
   padding-right: 0.25rem;
+  @include controls.scroller(0.25rem);
 }
 
 .columnDivider {
@@ -428,8 +428,8 @@ $format-gap: 0.375rem;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
   overscroll-behavior-x: contain;
+  @include controls.scroller;
 }
 
 .viewTabs {
@@ -1149,9 +1149,9 @@ $format-gap: 0.375rem;
   max-height: 18rem;
   margin: 0;
   padding: 0.25rem 0;
-  overflow: auto;
   list-style: none;
   border-radius: 0.25rem;
+  @include controls.scroller;
 
   @include theme.mobile-or-coarse {
     top: calc(var(--tap) + 2px);
@@ -1269,10 +1269,10 @@ $format-gap: 0.375rem;
 }
 
 .entry {
-  overflow: auto;
   flex: 1 1 auto;
   min-height: 10rem;
   min-width: 0;
+  @include controls.scroller;
 }
 
 // Rendered and output: stacked by default, side by side when the column has the room.
@@ -1333,8 +1333,8 @@ $format-gap: 0.375rem;
 
   .renderedPane {
     min-height: 0;
-    overflow: auto;
     overscroll-behavior-x: contain;
+    @include controls.scroller;
   }
 
   .outputDivider {
@@ -1342,8 +1342,8 @@ $format-gap: 0.375rem;
   }
 
   .output {
-    overflow: auto;
     overscroll-behavior-x: contain;
+    @include controls.scroller;
   }
 }
 

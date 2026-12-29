@@ -24,20 +24,22 @@ function changesOf(drafts: readonly EditorDraft[]): number[] {
   startProposals(
     updates
       .filter(({ hash, createdAt }) => !storedDraftChanges(hash, createdAt))
-      .map(({ hash, model, styleGuideSha, english, basedOn, createdAt, mismatchNote }) => [
-        hash,
-        {
-          model,
-          guideSha: styleGuideSha,
-          proposed: english,
-          changes: lineEdits(basedOn, english).map(({ old, insert }) => ({
-            id: changeId(),
-            old,
-            new: insert,
-          })),
-          stored: { createdAt, mismatchNote },
-        },
-      ]),
+      .map(
+        ({ hash, model, styleGuideSha, english, basedOn, createdAt, mismatchNote, question }) => [
+          hash,
+          {
+            model,
+            guideSha: styleGuideSha,
+            proposed: english,
+            changes: lineEdits(basedOn, english).map(({ old, insert }) => ({
+              id: changeId(),
+              old,
+              new: insert,
+            })),
+            stored: { createdAt, mismatchNote, question },
+          },
+        ],
+      ),
   );
   return updates.flatMap(({ hash, createdAt }) => storedDraftChanges(hash, createdAt)!);
 }

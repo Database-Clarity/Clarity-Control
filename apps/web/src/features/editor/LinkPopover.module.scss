@@ -14,13 +14,22 @@
   flex-direction: column;
   gap: 0.5rem;
   padding: 0.5rem;
-  overflow-y: auto;
+  @include controls.scroller(0.5rem);
   overscroll-behavior: contain;
   font-size: 0.8125rem;
   line-height: 1.35;
   border-radius: 0.25rem;
   @include controls.overlay-surface;
   @include controls.contain-focus-rings;
+  // Holds the focus on a touch screen while no field of it should.
+  &:focus {
+    outline: none;
+  }
+}
+
+// Its fields and buttons stand in the popover's own column.
+.newTitle {
+  display: contents;
 }
 
 .field {
@@ -45,19 +54,34 @@
 .control {
   position: relative;
   min-width: 0;
-  input {
+  input,
+  textarea {
     @include controls.field;
+    display: block;
     width: 100%;
     box-sizing: border-box;
     text-overflow: ellipsis;
+    &[aria-invalid='true'] {
+      border-color: var(--diag-warn);
+    }
+  }
+  textarea {
+    // Its first line stands where a field's does. Three lines or more, and in a popover with
+    // little room (`--room`) as many as leave the buttons in sight, but never less than two.
+    --most: max(calc(1lh + var(--field)), calc(var(--room, 100vh) - 2 * var(--field) - 2.25rem));
+    min-height: min(calc(2lh + var(--field)), var(--most));
+    max-height: min(9rem, var(--most));
+    padding: calc((var(--field) - 1lh) / 2 - 1px) 0.5rem;
+    line-height: inherit;
+    resize: none;
+    field-sizing: content;
+  }
+  input {
     &[role='combobox'] {
       padding-right: 1.75rem;
       @include theme.mobile-or-coarse {
         padding-right: var(--tap);
       }
-    }
-    &[aria-invalid='true'] {
-      border-color: var(--diag-warn);
     }
     &[readonly] {
       background: transparent;
@@ -101,10 +125,10 @@
   max-height: clamp(var(--field), calc(var(--room, 100vh) - var(--field) - 1.25rem), 10.5rem);
   margin: 0.25rem 0 0;
   padding: 0;
-  overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
   border: 1px solid var(--line);
+  @include controls.scroller;
   li {
     display: flex;
     align-items: center;
@@ -121,6 +145,10 @@
       background: var(--sel);
       box-shadow: inset 2px 0 0 var(--accent-ink);
     }
+  }
+  .new {
+    color: var(--link);
+    border-bottom: 1px solid var(--line);
   }
   small {
     flex: none;
@@ -153,4 +181,13 @@
   button {
     @include controls.button;
   }
+  // The same as a dialog's (ui/Dialog.module.scss).
+  [data-primary] {
+    border-color: var(--accent-ink);
+  }
+}
+
+.newButton {
+  @include controls.button;
+  justify-self: start;
 }

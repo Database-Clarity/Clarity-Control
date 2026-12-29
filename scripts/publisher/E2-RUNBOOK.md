@@ -52,7 +52,7 @@ every joined perk is out of its group ("Remove from group", enhanced versions fi
 `config/alias-groups.json` has no `joined` map; the version 1 limits are in
 [README.md](README.md#publisher-version). Check the deploy in this order:
 
-1. Publisher: `.publisher/PIN` says `publisherVersion` 2 with the merged source and SHA-256. The
+1. Publisher: `.publisher/PIN` says `publisherVersion` 2 or later with the merged source and SHA-256. The
    next unrelated publish changes only its own row.
 2. Worker: `GET /alias-groups?join=A&to=B` answers 401 signed out, 403 for an editor, and for a
    maintainer a preview or 422, never "needs the updated publisher".
@@ -62,7 +62,7 @@ every joined perk is out of its group ("Remove from group", enhanced versions fi
    joined rows into pointers. Read the join's CPU time in the Worker logs.
 5. Before a rollback: every grouped perk with its own live row has a main entry that was published.
 
-For base/enhanced pairs and set bonuses on production (publisher version 3), first install the engine
+For base/enhanced pairs and set bonuses on production (publisher version 4), first install the engine
 built with `--production-publish-holds` on `converter`, then the production publisher, then deploy
 the Worker with `LIVE_BRANCH` `converter`. Until all three agree, those rows are refused and nothing
 is written. `bundle.json` then has `setBonusesReleased: true`, which lets Review select set bonuses.
@@ -90,8 +90,8 @@ Blacksmith is the default runner; workflow_dispatch with ubuntu-latest is the ma
 when a job never starts. Both share editor-data-pipeline concurrency with cancellation disabled.
 No installation, activation, or external data write is authorized by generating this template.
 
-Template source PIN: `5b51fc96d6088329337743591cff6bcc7957923a`.
-Expected publisher.mjs SHA-256: `72fefdb9dec9f0c1d5e686d8e82c4276c6c0e9990a92e77156e65191edd635a9`.
+Template source PIN: `626cf40611412e911b202d77e61357a5bfa217dd`.
+Expected publisher.mjs SHA-256: `73e3185e88f015b541f81cb8cb8315efd556815997fd58cb5b9118350db7ebf0`.
 
 ### In-place shared text dry run
 
@@ -278,7 +278,7 @@ pipeline's own builds do not use main.yml; a push to converter by hand builds no
 Stop intake and drain/reconcile before restoring approved artifacts.
 Keep receipts, request credits, and append-only export pins. Forward-revert data and workflow
 changes; never reset, force-push, overwrite held refs, or lower the publisher version (one exception:
-undoing the production installation before its first publish, see publisher version 3 above).
+undoing the production installation before its first publish, see publisher version 4 above).
 
 Going back to TEST is possible only before the first production publish:
 

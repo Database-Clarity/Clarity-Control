@@ -42,7 +42,7 @@ import {
   type IconPair,
 } from './iconPairs';
 import { chipHost } from './markupRow/chips';
-import { insertionMessages } from './markupInsertion';
+import { insertionMessage } from './markupInsertion';
 import { tagInsertionRefusal } from './tagOracle';
 import { dockedBarHeight } from './markupRow/dock';
 import { hasDiagnosticWorker, requestDiagnostics } from './diagnosticWorker';
@@ -954,7 +954,7 @@ function groupPair(view: EditorView, pair: IconPair, confirmed: boolean): boolea
     : source;
   const refusal = tagInsertionRefusal(source, change, view.state.facet(chipHost).globals, expected);
   if (refusal) {
-    say(insertionMessages[refusal]);
+    say(insertionMessage(refusal));
     return true;
   }
   view.dispatch(groupTransaction(view.state, change));

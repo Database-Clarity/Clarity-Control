@@ -1,4 +1,5 @@
 @use '../../data/variables' as theme;
+@use '../../ui/controls';
 
 // Header on top, then the body: [left column | divider | page]. The editor fills the window and
 // its column and page scroll on their own; other workspaces keep document scrolling and a sticky
@@ -30,7 +31,12 @@
 // The left column. Explicit placement keeps the divider and the page in their tracks when the
 // column is hidden (a hidden element takes no grid cell).
 .body[data-column] {
-  grid-template-columns: var(--left-w) 1rem minmax(0, 1fr);
+  grid-template-columns: calc(var(--left-w) + var(--bar-room, 0px)) 1rem minmax(0, 1fr);
+
+  // The preview column is wider by its (thin) scroll bar: the preview keeps the width it was given.
+  &[data-column='preview'] {
+    --bar-room: min(var(--scroll-bar, 0px), 10px);
+  }
 
   .left {
     grid-column: 1;
@@ -51,7 +57,7 @@
   box-sizing: border-box;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
+  @include controls.scroller;
   scrollbar-width: thin;
   scrollbar-color: var(--pop-edge) transparent;
   overscroll-behavior-x: contain;
@@ -69,6 +75,8 @@
     align-self: start;
     height: calc(var(--app-h) - var(--header-h, 37px));
     padding: 0.75rem;
+    // Their lists scroll; the column itself scrolls only in a very short window.
+    @include controls.scroller(0.75rem);
   }
 }
 
@@ -222,12 +230,18 @@
     .main {
       flex: 1 1 auto;
       min-height: 0;
-      overflow: auto;
       overscroll-behavior-x: contain;
-      // The editor page's workspace fills this scroller's height (the text scrolls inside).
       display: flex;
       flex-direction: column;
       padding: 0.25rem 1rem 0.75rem;
+      @include controls.scroller(1rem);
+
+      // The tooltip workspace fills this scroller's height and never makes it scroll (its text and
+      // its side pane scroll inside, and the pane's bar uses this padding).
+      &[data-fills] {
+        scrollbar-gutter: auto;
+        padding-inline-end: 1rem;
+      }
     }
   }
   // The editor sits close to the preview column: the divider's own 1rem is the gap between them

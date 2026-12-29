@@ -40,11 +40,23 @@ grouping") while a grouped perk has its own live row and its main entry was neve
 publish or ungroup those first. If that main entry is already published, a version 1 publisher
 turns the waiting perk's row into a pointer with any publish.
 
-Publisher version 3 may publish base/enhanced pairs and armor set bonuses to production
+Publisher version 3 publishes the associated tooltips of the Feature showcase (`showcase.associated`
+in `liveDescriptions.json`). A version 2 publisher and an older Worker refuse a showcase that has
+them, and their message wrongly asks for a clean copy, so install the publisher first, then the
+Worker, then the site. The Worker refuses to save them until the installed PIN is version 3. An
+older engine ignores the list, so the engine on `converter` can follow at any time.
+
+A publisher rolled back below version 3 keeps the published showcase, but rejects every request
+that names a showcase with associated tooltips as a whole: the other tooltips in an explicit
+selection, a scheduled batch, or a staged save do not go live or save either. Nothing is lost.
+Before such a rollback, let the queue finish, and unschedule each batch that holds the showcase.
+Afterwards, ignore the message's advice to discard the draft: that would drop the associated tooltips.
+
+Publisher version 4 may publish base/enhanced pairs and armor set bonuses to production
 (`converter`). It does so only when the converter engine installed there was built with
 `--production-publish-holds` (`productionPublishHolds` in `.exports/capabilities.json`). TEST is
 unchanged: version 1 publishes base/enhanced pairs there, and set bonuses stay held. The Worker
-refuses both kinds for production until the installed PIN is version 3.
+refuses both kinds for production until the installed PIN is version 4.
 
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the
@@ -309,8 +321,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `5b51fc96d6088329337743591cff6bcc7957923a` (production release).
-Runtime SHA-256: `72fefdb9dec9f0c1d5e686d8e82c4276c6c0e9990a92e77156e65191edd635a9`.
+Current template source: `626cf40611412e911b202d77e61357a5bfa217dd` (production release).
+Runtime SHA-256: `73e3185e88f015b541f81cb8cb8315efd556815997fd58cb5b9118350db7ebf0`.
 
 Publisher version 1 lowers `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,

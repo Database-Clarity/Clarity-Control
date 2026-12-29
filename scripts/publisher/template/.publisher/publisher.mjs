@@ -26898,6 +26898,7 @@ function rewriteTooltipGlobals(document, renames) {
 // packages/core/src/showcasePublication.ts
 init_prepare();
 init_aliases();
+init_associations();
 function importsShowcase(text, aliases = {}) {
   return text.includes("import ") && markupImports(text.replace(/\r/g, "")).some((line) => {
     const target = / from (\d+) *$/.exec(line)?.[1];
@@ -26908,7 +26909,7 @@ function pinSupportsShowcase(pin) {
   const capabilities = pin?.capabilities;
   return Array.isArray(capabilities) && capabilities.includes(showcasePublicationCapability);
 }
-function projectShowcase(tooltip) {
+function projectShowcase(tooltip, aliases = {}) {
   const text = tooltip.text.en?.text;
   if (tooltip.hash !== showcaseTooltipHash || tooltip.custom?.name !== showcaseName || tooltip.custom?.categoryId !== showcaseCategory)
     throw new Error("Restore the reserved Feature showcase name and category before saving.");
@@ -26917,7 +26918,6 @@ function projectShowcase(tooltip) {
       "Keep one non-empty English version in the Feature showcase and remove any translations."
     );
   const extra = [
-    tooltip.associated.length && "associated tooltips",
     tooltip.compendium && "a Compendium link",
     tooltip.bungieSnapshot && "a Bungie snapshot",
     tooltip.archive && "archive data",
@@ -26938,7 +26938,8 @@ function projectShowcase(tooltip) {
         "Check the markup and keep visible text in both the Base and Enhanced previews."
       );
   }
-  return { name: showcaseName, text };
+  const associated = projectAssociations(tooltip.associated, aliases);
+  return { name: showcaseName, text, ...associated.length ? { associated } : {} };
 }
 
 // packages/core/src/globals/inPlace.ts
@@ -28143,7 +28144,7 @@ var isNativeBaseEnhancedTestTarget = (repo2, branch) => repo2 === "Database-Clar
 var isProductionPublishTarget = (repo2, branch) => repo2 === "Database-Clarity/Live-Clarity-Database" && branch === "converter";
 function publishHoldsRelease(pin, repo2, branch) {
   const version2 = pinVersion(pin);
-  if (isProductionPublishTarget(repo2, branch)) return version2 >= 3 ? "production" : void 0;
+  if (isProductionPublishTarget(repo2, branch)) return version2 >= 4 ? "production" : void 0;
   if (isNativeBaseEnhancedTestTarget(repo2, branch)) return version2 >= 1 ? "test" : void 0;
 }
 var missingEnhancedEngineCapability = "The target converter is missing the native enhanced symbol engine capability. Install the compatible engine before publishing.";
@@ -33252,6 +33253,15 @@ function readFormatV2Lines(text, globals2, hash2, language) {
 function showcaseSource(input2) {
   return input2.showcase ?? { name: showcaseName, text: showcaseText };
 }
+function showcaseTargets(perks, associated = []) {
+  return projectAssociations(
+    associated.flatMap((entry) => {
+      const hash2 = publishedAssociationTarget(perks, associationHash(entry));
+      const kind2 = typeof entry === "number" ? "related" : entry.kind;
+      return hash2 === void 0 ? [] : [{ hash: hash2, kind: kind2 }];
+    })
+  );
+}
 function compileStyle(input2, file2, options) {
   const { data, format, shape } = file2;
   const notices = [];
@@ -33349,19 +33359,21 @@ function compileStyle(input2, file2, options) {
   };
   ran.push("select-keys");
   const inFile = new Set(selected.map(Number));
-  if (keys.has("references"))
-    for (const [hash2, item] of picked) {
-      const buildsOn = [];
-      const references = [];
-      for (const entry of lookup[hash2].associated ?? []) {
-        const target = associationHash(entry);
-        if (!inFile.has(target)) continue;
-        if (typeof entry !== "number" && entry.kind === "key-context") buildsOn.push(target);
-        else references.push(target);
-      }
-      if (buildsOn.length) item.buildsOn = buildsOn;
-      if (references.length) item.references = references;
+  const linksOf = (associated = []) => {
+    const buildsOn = [];
+    const references = [];
+    for (const entry of keys.has("references") ? associated : []) {
+      const target = associationHash(entry);
+      if (!inFile.has(target)) continue;
+      if (typeof entry !== "number" && entry.kind === "key-context") buildsOn.push(target);
+      else references.push(target);
     }
+    return {
+      ...buildsOn.length ? { buildsOn } : {},
+      ...references.length ? { references } : {}
+    };
+  };
+  for (const [hash2, item] of picked) Object.assign(item, linksOf(lookup[hash2].associated));
   ran.push("references");
   const notes = emptyNotes();
   const transformed = /* @__PURE__ */ new Map();
@@ -33374,6 +33386,7 @@ ${language}`;
   };
   let showcase;
   const sample = showcaseSource(input2);
+  const sampleLinks = linksOf(showcaseTargets(input2.perks, sample.associated));
   if (data.includeShowcase) {
     const { lines: lines2, diagnostics } = parseMarkup(sample.text, {
       ...showcaseGlobals,
@@ -33412,6 +33425,7 @@ ${language}`;
       expanded[showcaseId] = {
         hash: Number(showcaseId),
         ...keys.has("name") ? { name: sample.name } : {},
+        ...sampleLinks,
         descriptions: Object.fromEntries(outputLanguages.map((language) => [language, showcase]))
       };
     return expanded;
@@ -36013,6 +36027,11 @@ function refuseUnlowerable(tooltip, pin, action, head) {
   if (tooltip.hash === showcaseTooltipHash) {
     if (pinVersion(pin?.value) < 1)
       throw new HttpError(409, "Update the installed publisher before changing the Feature showcase.");
+    if (tooltip.associated.length && pinVersion(pin?.value) < 3)
+      throw new HttpError(
+        409,
+        "The Feature showcase can have associated tooltips once the installed publisher is version 3 or later. Nothing was changed: try again after that update."
+      );
     refuseReservedMarkers(tooltip);
     refuseReservedNames(tooltip);
     try {
@@ -40216,7 +40235,6 @@ var Publisher = class _Publisher {
     const entries = structuredClone(r.exported);
     const sample = r.entries.find(({ hash: hash2 }) => hash2 === showcaseTooltipHash);
     const ordinaryEntries = sample ? r.entries.filter(({ hash: hash2 }) => hash2 !== showcaseTooltipHash) : r.entries;
-    const showcase = sample && projectShowcase(tooltipSchema.parse(JSON.parse(this.git.blob(sample.tooltipBlob))));
     if (!r.translations)
       stampUploads(entries, new Set(r.changed), live.perks, r.now, r.requester.login);
     let perks;
@@ -40279,6 +40297,14 @@ var Publisher = class _Publisher {
     } catch (error62) {
       throw new ConsumerOutputRejected(String(error62));
     }
+    const showcase = sample && projectShowcase(
+      tooltipSchema.parse(JSON.parse(this.git.blob(sample.tooltipBlob))),
+      Object.fromEntries(
+        Object.entries(this.aliasesAt(this.git.tree(r.sourceCommit))).filter(
+          ([hash2]) => !Object.hasOwn(perks, hash2)
+        )
+      )
+    );
     const merged = { ...live, perks, ...showcase && { showcase } };
     const bytes = r.translations && !Object.keys(entries).length ? this.git.blob(tree[translationLivePath]) : json6(merged);
     if (bytes.includes(enhancedArrowMarkup) && (!merged.showcase?.text.includes(enhancedArrowMarkup) || json6(perks).includes(enhancedArrowMarkup)))
@@ -41798,7 +41824,7 @@ var Publisher = class _Publisher {
     try {
       this.checkAssociatedDescriptions(
         tree,
-        active,
+        showcase ? [showcase, ...active] : active,
         aliases,
         pinProjectsDormantAssociations(this.read(tree, ".publisher/PIN")) ? inPlace.baseline : void 0
       );

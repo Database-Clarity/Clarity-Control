@@ -220,7 +220,7 @@ capability and keep an engine compatible with the stored input.
 
 Production always needs the build with `--production-publish-holds` instead, also for every
 later update of the file builder. Install the resulting engine and bound capabilities before enabling the
-publisher (version 3) and switching the Worker to `converter`.
+publisher (version 4) and switching the Worker to `converter`.
 The production attestation is for signed native and armor set bonus publication.
 
 ## References awaiting published text

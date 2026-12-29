@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import styles from './TooltipPreview.module.scss';
-import { act, type ReactNode } from 'react';
+import { act, type ComponentProps, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type EditorData, useDataStore } from '../../stores/data';
@@ -69,6 +69,36 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   useDataStore.setState({ data: null });
+});
+
+
+it('opens an associated tooltip with the shared text that the showcase itself does not read', async () => {
+  const linked = {
+    ...data,
+    bundle: {
+      ...data.bundle,
+      tooltips: {
+        [hash]: { ...current, associated: [{ hash: 8, kind: 'related' as const }] },
+        8: { ...tooltip('import main from 9'), hash: 8 },
+      },
+    },
+    items: { ...data.items, 8: { name: 'Cornered', categoryId: 'traits' } },
+  } as unknown as EditorData;
+  await act(async () => useDataStore.setState({ data: linked }));
+  await mount(
+    <TooltipPreview
+      text={showcaseText}
+      lang="en"
+      name="Feature showcase"
+      globals={baseGlobals}
+      associatedGlobals={{ ...baseGlobals, imports: { 9: 'Shared text.' } }}
+      tooltipHash={hash}
+    />,
+  );
+  const list = host.querySelector('[aria-label="Associated tooltip previews"]')!;
+  await act(async () => list.querySelector('button')!.click());
+  expect(list.querySelector('[data-associated="8"]')!.textContent).toContain('Shared text.');
+  expect(list.textContent).not.toContain('markup issue');
 });
 
 
@@ -235,6 +265,46 @@ it('keeps the enhanced arrow, table structure, note body, and report display off
 });
 
 
+it('counts a click on a symbol before a note as the start of the note', async () => {
+  const rendered = renderLines(
+    'title R (\nbody\n)\nFirst.\nGrants allies <void/><title Volatile Rounds [R] /> now.',
+    baseGlobals,
+  );
+  const taps: number[] = [];
+  const render: ComponentProps<typeof AnnotatedTooltip>['render'] = {
+    ...rendered,
+    viewed: hash,
+    item: {
+      owner: hash,
+      variant: 'enhanced',
+      langs: ['en'],
+      name: 'Symbols',
+      icon: '',
+      category: 'traits',
+      type: baseGlobals.type!,
+    },
+    lang: 'en',
+    seenLang: 'en',
+    fallback: false,
+    display: rendered.text,
+    rev: 'a'.repeat(16),
+    dataCommit: 'b'.repeat(40),
+  };
+  await mount(
+    <AnnotatedTooltip render={render} onTap={(_line, at) => taps.push(at)} onSelect={noop} />,
+  );
+  const held = host.querySelector(`.${styles.held}`)!;
+  const icon = held.querySelector(`.${styles.void}`)!;
+  // Browsers report the symbol itself, the box around it, or the word joiner beside it.
+  for (const node of [icon, icon.parentElement!, held, held.lastElementChild!.firstChild!]) {
+    Object.assign(document, { caretPositionFromPoint: () => ({ offsetNode: node, offset: 0 }) });
+    await act(async () => icon.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  }
+  Reflect.deleteProperty(document, 'caretPositionFromPoint');
+  expect(taps).toEqual(Array(4).fill(rendered.text.indexOf('Volatile')));
+});
+
+
 it('shows the same markup when switching Translate English out of Markup mode', async () => {
   await mount(<TranslationSource text={showcaseText} hash={hash} />);
   const control = host.querySelector<HTMLButtonElement>('button[aria-label="English markup"]')!;
@@ -335,6 +405,26 @@ describe('title popover placement', () => {
     expect(popover.hasAttribute('data-open')).toBe(true);
     closeTitlePopover(popover);
     expect(popover.hasAttribute('data-open')).toBe(false);
+  });
+
+  it('opens below the last line of a tapped term that wraps, or above its first', () => {
+    const lines = (top: number) => [rect(100, top, 600, 16), rect(20, top + 20, 60, 16)];
+    const { anchor, popover } = setup(rect(0, 0, 0, 0), { width: 200, height: 80 });
+    anchor.getClientRects = () => lines(100) as unknown as DOMRectList;
+    openTitlePopover(anchor, popover, undefined, true);
+    expect([popover.style.left, popover.style.top]).toEqual(['80px', '158px']);
+    expect(popover.style.pointerEvents).toBe('');
+    closeTitlePopover(popover);
+    anchor.getClientRects = () => lines(520) as unknown as DOMRectList;
+    openTitlePopover(anchor, popover, undefined, true);
+    expect(popover.style.top).toBe('436px');
+    // The keyboard opens it at the first line, and the mouse goes through it.
+    closeTitlePopover(popover);
+    anchor.getClientRects = () => lines(100) as unknown as DOMRectList;
+    openTitlePopover(anchor, popover);
+    expect(popover.style.top).toBe('138px');
+    expect(popover.style.pointerEvents).toBe('none');
+    closeTitlePopover(popover);
   });
 
   it('flips to below-left of its anchor at the right edge', () => {

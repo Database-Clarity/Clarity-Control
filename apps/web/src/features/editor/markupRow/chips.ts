@@ -16,7 +16,7 @@ import {
   markupIcons,
   type MarkupGlobals,
 } from '@clarity/core';
-import { insertionMessages, insertionRejection } from '../markupInsertion';
+import { insertionMessage, insertionRejection } from '../markupInsertion';
 import { checkedNameTag, elementLabel, isElementName } from '../elementTags';
 import { groupChange, linePairs } from '../iconPairs';
 import type { SuggestItem } from '../suggest/source';
@@ -171,7 +171,6 @@ function wordChip(state: EditorState, globals: MarkupGlobals): Chip | null {
     const to = keep ? from : main.head;
     const rejection = insertionRejection(state, { from, to }, globals, {
       typed: !keep,
-      elementIcon: isElementName(icon),
     });
     if (rejection) return null;
     return {
@@ -367,11 +366,11 @@ export function acceptChip(view: EditorView): boolean {
     keepSelection: chip.keepSelection,
   });
   if (rejection) {
-    if (rejection.startsWith('tag-')) {
+    if (typeof rejection === 'string' && rejection.startsWith('tag-')) {
       view.dispatch({
         effects: [
-          refuseEffect.of(insertionMessages[rejection]),
-          EditorView.announce.of(insertionMessages[rejection]),
+          refuseEffect.of(insertionMessage(rejection)),
+          EditorView.announce.of(insertionMessage(rejection)),
         ],
       });
       return true;

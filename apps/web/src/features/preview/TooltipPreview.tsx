@@ -49,6 +49,8 @@ export interface TooltipPreviewProps {
   icon?: string;
   categoryLabel?: string;
   globals: MarkupGlobals;
+  /** For the associated tooltips, where this tooltip's own text reads no shared text. */
+  associatedGlobals?: MarkupGlobals;
   tooltipHash?: number;
   /** Route identity for the manifest target, independent of the text variant being rendered. */
   identityHash?: number;
@@ -90,6 +92,7 @@ export function TooltipPreview({
   icon,
   categoryLabel,
   globals,
+  associatedGlobals = globals,
   tooltipHash,
   identityHash,
   archiveIcon = false,
@@ -169,7 +172,7 @@ export function TooltipPreview({
           hash={tooltipHash}
           baseHash={identityHash}
           lang={lang}
-          globals={globals}
+          globals={associatedGlobals}
         />
       )}
     </section>

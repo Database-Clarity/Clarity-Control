@@ -5,6 +5,7 @@ import {
   StateField,
   type EditorState,
   type Extension,
+  type Text,
 } from '@codemirror/state';
 import { Decoration, EditorView, keymap } from '@codemirror/view';
 import { closeLinkEffect, hiddenLinkAt, openLinkEffect } from '../linkFields';
@@ -32,8 +33,10 @@ interface Stops {
 
 /** `end`: where the inserted snippet ends. */
 export const setStops = StateEffect.define<{ ranges: StopRange[]; end: number }>();
-const clearStops = StateEffect.define<null>();
+export const clearStops = StateEffect.define<null>();
 const activateStop = StateEffect.define<number>();
+/** Where a new title's block starts that comes in with the change: it is no part of a stop. */
+export const blockBehindStops = StateEffect.define<number>();
 
 export const stopsField = StateField.define<Stops | null>({
   create: () => null,
@@ -45,16 +48,25 @@ export const stopsField = StateField.define<Stops | null>({
       }
       if (effect.is(clearStops)) return null;
     }
-    if (!value) return value;
+    // A redo does not know what was a field and what was a new title's block behind it.
+    if (!value || transaction.isUserEvent('redo')) return null;
     const activated = transaction.effects.find((effect) => effect.is(activateStop));
+    const block = transaction.effects.find((effect) => effect.is(blockBehindStops))?.value as
+      number | undefined;
+    const endOf = (at: number) => {
+      const end = transaction.changes.mapPos(at, 1);
+      return block !== undefined && transaction.changes.mapPos(at, -1) <= block
+        ? Math.min(end, block)
+        : end;
+    };
     const ranges = transaction.docChanged
       ? value.ranges.map((range) => ({
           ...range,
           from: transaction.changes.mapPos(range.from, -1),
-          to: transaction.changes.mapPos(range.to, 1),
+          to: endOf(range.to),
         }))
       : value.ranges;
-    const end = transaction.docChanged ? transaction.changes.mapPos(value.end, 1) : value.end;
+    const end = transaction.docChanged ? endOf(value.end) : value.end;
     // Selecting somewhere outside every stop means the author has moved on.
     const main = transaction.state.selection.main;
     const inside = (index: number) =>
@@ -99,12 +111,12 @@ export function visibleStops(
 /**
  * Opens a link's fields when the stop is one with some to fill in. `state` holds the text as it is
  * now. A field still on its placeholder opens empty; a filled one, and the words a snippet brings,
- * show (linkFields.ts).
+ * show (linkFields.ts). `before`: the text before an insertion that this stop is all of.
  */
-export const stopEffects = (state: EditorState, stop: StopRange | undefined) => {
+export const stopEffects = (state: EditorState, stop: StopRange | undefined, before?: Text) => {
   const { text, target } = stop?.fields ?? {};
   const link = stop && (text || target) ? hiddenLinkAt(state, stop.from) : null;
-  return link ? [openLinkEffect(link.openTo, {}, text ? 'text' : 'target')] : [];
+  return link ? [openLinkEffect(link.openTo, {}, text ? 'text' : 'target', before)] : [];
 };
 
 /** From a link's fields on to the snippet's next stop, or past its last. False without stops. */

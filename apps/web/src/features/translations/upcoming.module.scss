@@ -203,9 +203,9 @@
 .paneBody {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
   overscroll-behavior-x: contain;
   font-size: 0.875rem;
+  @include controls.scroller;
 
   @container (max-width: 47.99rem) {
     overflow: visible;

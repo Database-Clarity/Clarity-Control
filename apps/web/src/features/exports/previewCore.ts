@@ -400,10 +400,16 @@ export class Preview {
       requireFormat(engine, file);
       const compatible = fileForEngine(engine, file, catalog);
       if (hash === showcaseId) {
+        const items: Record<string, { categoryId: string } | undefined> = {};
+        for (const target of input.showcase?.associated ?? []) {
+          const row = input.perks[associationHash(target)];
+          const main = row && 'aliasOf' in row ? row.aliasOf : associationHash(target);
+          items[main] = catalog.items[main];
+        }
         const plan = engine.compile(
           input,
           { ...compatible, data: { ...file.data, includeShowcase: true } },
-          { catalog: { items: {}, categories: [] } },
+          { catalog: { items, categories: catalog.categories }, identical },
         );
         const entry = (outputFor(plan, language)?.expanded ?? plan.expanded)?.[hash];
         return entry

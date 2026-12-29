@@ -34,6 +34,14 @@ it('packs every draft unchanged, and dates the first drafts in the index', () =>
   // Again from its own result: nothing changes.
   expect(combineDrafts(JSON.parse(result.index), drafts())).toEqual(result);
 });
+it('keeps the original of a Prismatic copy', () => {
+  const list = drafts();
+  const first = list.get(real.at(-1).hash);
+  first.copyOf = { hash: real[0].hash, text: `${first.english} More.` };
+  const { drafts: all } = JSON.parse(combineDrafts(index(), list).all);
+  const packed = all.find(({ hash }) => hash === first.hash);
+  expect(editorDraftSchema.parse(packed).copyOf).toEqual(first.copyOf);
+});
 it('names every draft that does not belong to its line in the index', () => {
   const broken = drafts();
   broken.delete(real[0].hash);

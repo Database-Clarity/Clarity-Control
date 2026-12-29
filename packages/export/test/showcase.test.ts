@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import { showcaseGlobals, showcaseId, showcaseText } from '@clarity/core/markup/showcase';
+import type { AssociationInput } from '@clarity/core';
 import {
+  buildLegacy,
   compile,
   decodeV2,
   deployedLegacyPresets,
@@ -96,6 +98,79 @@ for (const style of styles) {
     );
   });
 }
+
+test('the showcase carries its links by the rules of every other perk', () => {
+  const perk = (hash: number, main = 'Text.', associated?: AssociationInput[]) => ({
+    hash,
+    name: `Perk ${hash}`,
+    type: 'Weapon Trait',
+    uploadedBy: 'test',
+    lastUpload: 1,
+    updateTracker: { descriptions: {} },
+    inLiveDatabase: true,
+    uploadToLive: true,
+    editor: { en: { main, secondary: '' } },
+    ...(associated ? { associated } : {}),
+  });
+  // 105 is the alias of 104, 106 is not published, 107 is empty, and 108 is not in this file.
+  const saved: AssociationInput[] = [
+    { hash: 103, kind: 'related' },
+    { hash: 105, kind: 'key-context' },
+    { hash: 104, kind: 'related' },
+    { hash: 106, kind: 'key-context' },
+    { hash: 107, kind: 'related' },
+    { hash: 108, kind: 'related' },
+    { hash: 102, kind: 'key-context' },
+    { hash: 101, kind: 'related' },
+  ];
+  const linked: LegacyInput = {
+    perks: {
+      1: perk(1, ''),
+      2: perk(2, ''),
+      3: perk(3, ''),
+      100: perk(100, 'Reader.', [
+        { hash: 103, kind: 'related' },
+        { hash: 104, kind: 'key-context' },
+        { hash: 108, kind: 'related' },
+        { hash: 102, kind: 'key-context' },
+        { hash: 101, kind: 'related' },
+      ]),
+      101: perk(101),
+      102: perk(102),
+      103: perk(103),
+      104: perk(104),
+      105: { hash: 105, aliasOf: 104, aliasKind: 'frame', name: 'Alias', type: 'Weapon Trait' },
+      107: perk(107, ''),
+      108: perk(108),
+    } as LegacyInput['perks'],
+    showcase: { name: 'Feature showcase', text: 'Sample.', associated: saved },
+  };
+  const shown = {
+    items: Object.fromEntries(
+      [100, 101, 102, 103, 104, 105, 107].map((hash) => [hash, { categoryId: 'example' }]),
+    ),
+    categories: [{ id: 'example' }],
+  };
+  const file = newStyleFile('example', 'structured');
+  file.data.categories = ['example'];
+  file.data.includeShowcase = true;
+  file.data.keys = ['name', 'references'];
+  const { expanded, file: encoded } = compile(linked, file, { catalog: shown });
+  const links = { buildsOn: [104, 102], references: [103, 101] };
+  expect(expanded!['100']).toMatchObject(links);
+  expect(expanded![showcaseId]).toMatchObject(links);
+  expect(decodeV2(encoded!)).toEqual(expanded);
+
+  // Without a list, or with the key switched off, the entry is as before. No other perk changes.
+  const plain = { ...linked, showcase: { name: 'Feature showcase', text: 'Sample.' } };
+  const without = compile(plain, file, { catalog: shown }).expanded!;
+  expect(Object.keys(without[showcaseId])).toEqual(['hash', 'name', 'descriptions']);
+  expect({ ...expanded, [showcaseId]: 0 }).toEqual({ ...without, [showcaseId]: 0 });
+  file.data.keys = ['name'];
+  expect(compile(linked, file, { catalog: shown }).expanded![showcaseId]).toEqual(without[showcaseId]);
+  for (const preset of legacyPresets)
+    expect(buildLegacy(linked, preset)).toEqual(buildLegacy({ perks: linked.perks }, preset));
+});
 
 test('the engine exports the showcase markup source it compiles', () => {
   expect(engineShowcaseText).toBe(showcaseText);

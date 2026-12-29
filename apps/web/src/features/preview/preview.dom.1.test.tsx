@@ -574,6 +574,101 @@ it('opens a hovered title once the pointer rests, at its latest point; Escape ke
 });
 
 
+it('leaves a tapped title open until the next tap', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
+  const host = document.createElement('div'),
+    root = createRoot(host);
+  document.body.append(host);
+  const touch = (type: string, target: Element, related: Element | null = null) => {
+    const event = new MouseEvent(type, { bubbles: true, relatedTarget: related });
+    Object.defineProperty(event, 'pointerType', { value: 'touch' });
+    target.dispatchEvent(event);
+  };
+  // As browsers send it: the finger leaves before the focus and the click of its tap.
+  const tap = (target: HTMLElement, focus: HTMLElement | null = target) =>
+    act(async () => {
+      touch('pointerover', target, document.body);
+      touch('pointerdown', target);
+      touch('pointerup', target);
+      touch('pointerout', target, document.body);
+      focus?.focus();
+      target.click();
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+  const title = [{ linesContent: [{ text: 'Body ' }, { text: 'link', link: 'https://a.test' }] }];
+  try {
+    await act(async () =>
+      root.render(
+        <>
+          <TitleAnchor part={{ text: 'Term', title }} />
+          <TitleAnchor part={{ title }}>
+            <button>Control</button>
+          </TitleAnchor>
+          <p>Plain</p>
+          <input />
+        </>,
+      ),
+    );
+    const anchor = host.querySelector<HTMLElement>('[aria-describedby]')!;
+    const [box, controlBox] = host.querySelectorAll<HTMLElement>('[role="tooltip"]');
+    const open = () => box.hasAttribute('data-open');
+    await tap(anchor);
+    expect(open()).toBe(true);
+    await tap(anchor);
+    expect(open()).toBe(false);
+    await tap(anchor);
+    // A link in the note takes the focus and keeps the note open; so does a scroll of the note.
+    await tap(box.querySelector('a')!);
+    box.dispatchEvent(new Event('scroll'));
+    expect(open()).toBe(true);
+    // Safari moves no focus for a tap on plain text.
+    await tap(host.querySelector('p')!, null);
+    expect(open()).toBe(false);
+    // The page may move the focus after a tap, as Feedback does. Then a mouse press elsewhere, Escape,
+    // or Tab closes the note too, wherever the focus is.
+    const input = host.querySelector('input')!;
+    const key = (name: string) =>
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+    for (const close of [
+      () => input.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })),
+      () => key('Escape'),
+      () => key('Tab'),
+    ]) {
+      await tap(anchor);
+      await act(async () => input.focus());
+      key('a');
+      expect(open()).toBe(true);
+      close();
+      expect(open()).toBe(false);
+    }
+    // The tap is over: the keyboard's own rule is back.
+    await act(async () => anchor.focus());
+    expect(open()).toBe(true);
+    await act(async () => input.focus());
+    expect(open()).toBe(false);
+    // Back from elsewhere, the closing tap brings the focus, which must not open the box again.
+    await tap(anchor);
+    await act(async () => input.focus());
+    await tap(anchor);
+    expect(open()).toBe(false);
+    // A control in the term keeps its taps: the note does not stay over what the tap did.
+    await tap(host.querySelector('button')!);
+    expect(controlBox.hasAttribute('data-open')).toBe(false);
+    // Removed while its note is open, a term leaves no listener behind.
+    const removed = vi.spyOn(document, 'removeEventListener');
+    await tap(anchor);
+    await act(async () => root.render(null));
+    expect(removed.mock.calls.map(([type]) => type)).toEqual(['pointerdown', 'keydown']);
+    removed.mockRestore();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+  }
+});
+
+
 it('hovers open again after Escape closed a keyboard-opened title', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers();
@@ -693,6 +788,19 @@ const pressed = () =>
     .filter((button) => button.getAttribute('aria-pressed') === 'true')
     .map((button) => button.textContent);
 
+
+it('keeps a note after a symbol in one element that can wrap', async () => {
+  const { lines } = parseMarkup(
+    'title Rounds (\nBody\n)\nGrants <void/><title Volatile Rounds [Rounds] /> and <void/>Void.',
+  );
+  await act(async () => root.render(<MarkupLines lines={lines} />));
+  const [note, plain] = host.querySelectorAll(`.${styles.iconGlue}`);
+  expect(note.classList.contains(styles.glueWraps)).toBe(true);
+  expect(note.querySelectorAll('[tabindex]')).toHaveLength(1);
+  expect(note.querySelector('[aria-hidden=true]')!.textContent).toBe('\u2060');
+  expect(plain.textContent).not.toContain('\u2060');
+  expect(plain.classList.contains(styles.glueWraps)).toBe(false);
+});
 
 it('groups a changed element icon and its touching grapheme in Compare', async () => {
   const before = parseMarkup('Hits with weapons deal extra damage.').lines;

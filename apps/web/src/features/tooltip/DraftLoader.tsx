@@ -32,6 +32,7 @@ import {
   type EditorDraft,
 } from '../../services/editorDrafts';
 import { hasAiAccess } from '../ai/AiDraft';
+import { originNote } from '../review/drafts/model';
 import { useAiHunks } from '../ai/hunkStore';
 import { phoneQuery, useMedia } from '../../ui/useMedia';
 import pageStyles from './TooltipPage.module.scss';
@@ -407,6 +408,7 @@ function DraftSummary({
   const changed = manifest
     ? manifestSourceChanged(draft, manifestDescription(manifestText(item, perks)))
     : sourceChanged(draft, compendium);
+  const origin = data && originNote(draft, data);
   const { tab, gid, range } = draft.source;
   // An update that leaves the base render as it is would show no difference: base and enhanced then.
   const comparison = useMemo(() => {
@@ -449,6 +451,13 @@ function DraftSummary({
             Written <When value={draft.createdAt} nowrap />
           </span>
         </div>
+        {origin && <p className={styles.note}>{origin}</p>}
+        {draft.question && (
+          <section aria-label="Open question">
+            <p className={styles.note}>Open question</p>
+            <p className={styles.why}>{draft.question}</p>
+          </section>
+        )}
         {update && (
           <section aria-label="Why the text changed">
             <p className={styles.note}>Why the text changed</p>

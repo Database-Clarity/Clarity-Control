@@ -1,11 +1,13 @@
+@use './controls';
+
 .viewport {
   position: relative;
-  overflow: auto;
   min-height: 0;
   height: 100%;
   // A definite height keeps the full virtual track out of ancestor sizing.
   contain: strict;
   container-type: inline-size;
+  @include controls.scroller;
 
   &:focus-visible {
     outline: 2px solid var(--accent-ink, currentColor);

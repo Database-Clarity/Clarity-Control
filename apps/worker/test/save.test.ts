@@ -94,6 +94,49 @@ it('saves an English-only showcase edit through the web enrichers and Worker', a
   }
 });
 
+it('saves a showcase draft with its associated tooltips once the publisher is version 3', async () => {
+  const hash = showcaseTooltipHash;
+  const base: Tooltip = {
+    ...tooltip(showcaseText),
+    hash,
+    custom: { name: showcaseName, categoryId: showcaseCategory },
+  };
+  const next: Tooltip = {
+    ...base,
+    text: {
+      en: {
+        ...base.text.en!,
+        text: showcaseText + '\nAnother example.',
+        updatedAt: new Date().toISOString(),
+      },
+    },
+    associated: [
+      { hash: 456, kind: 'key-context' },
+      { hash: 123, kind: 'related' },
+    ],
+  };
+  const body = { changes: [{ hash, base, next }], message: 'Edit showcase' };
+  publisherConfig.enabled = true;
+  try {
+    fixture.moveData({ [`tooltips/${hash}.json`]: base, '.publisher/PIN': { publisherVersion: 2 } });
+    const head = fixture.dataHead;
+    const refused = await fixture.request('/save', 'POST', body);
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error).toContain('once the installed publisher is version 3');
+    expect(fixture.dataHead).toBe(head);
+
+    fixture.moveData({ '.publisher/PIN': { publisherVersion: 3 } });
+    const saved = await fixture.request('/save', 'POST', body);
+    expect(saved.status, await saved.text()).toBe(200);
+    expect(fixture.current()[`tooltips/${hash}.json`]).toMatchObject({
+      associated: next.associated,
+      text: { en: { text: next.text.en!.text } },
+    });
+  } finally {
+    publisherConfig.enabled = false;
+  }
+});
+
 describe('atomic Current save', () => {
   async function plannedParts() {
     const ids = [123, 124];

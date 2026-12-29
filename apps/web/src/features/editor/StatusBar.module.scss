@@ -304,7 +304,6 @@
   z-index: 3;
   box-sizing: border-box;
   max-height: min(70%, 20rem);
-  overflow: auto;
   padding: 0.5rem 2.25rem 0.5rem 0.75rem;
   font-family: Arial, Helvetica, DestinySymbols, EditorPanelSymbols, sans-serif;
   font-size: 0.75rem;
@@ -312,6 +311,7 @@
   background: var(--raised);
   border-top: 1px solid var(--pop-edge);
   box-shadow: var(--shadow);
+  @include controls.scroller(2.25rem);
 
   ul {
     margin: 0.25rem 0;
@@ -386,6 +386,7 @@
   );
   padding: 0;
   overflow: hidden;
+  scrollbar-gutter: auto;
 
   .overlayHead {
     display: flex;
@@ -414,7 +415,7 @@
   .overlayBody {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: auto;
+    @include controls.scroller;
   }
 }
 

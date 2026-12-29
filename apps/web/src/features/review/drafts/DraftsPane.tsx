@@ -32,7 +32,14 @@ import review from '../Review.module.scss';
 import { DraftCounts, acceptedCount } from './DraftCounts';
 import { DraftSource } from './DraftSource';
 import { recordAccepted } from './decide';
-import { groupLabels, isDraftUpdate, withDraft, type DraftRow } from './model';
+import {
+  groupLabels,
+  isDraftUpdate,
+  originalName,
+  textBefore,
+  withDraft,
+  type DraftRow,
+} from './model';
 import { useDraftReview } from './store';
 import { useDraftsView } from './view';
 import styles from './Drafts.module.scss';
@@ -393,7 +400,7 @@ export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: 
 
 function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own: boolean }) {
   const { draft, hash } = row;
-  const update = isDraftUpdate(draft);
+  const original = originalName(draft, data);
   const manifest = manifestSourced(draft);
   const compendium = useCompendiumStore((state) => state.data);
   const perks = useSandboxPerkText();
@@ -409,8 +416,18 @@ function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own:
   const { before, after } = useMemo(() => withDraft(draft, data), [draft, data]);
   return (
     <section aria-label="Selected draft" className={review.detail}>
+      {draft.question && (
+        <section aria-label="Open question" className={styles.question}>
+          <p className={review.note}>Open question</p>
+          <p className={review.sentence}>{draft.question}</p>
+        </section>
+      )}
       <p className={review.sentence}>
-        {update ? draft.mismatchNote : 'First text for a tooltip that is still empty.'}
+        {isDraftUpdate(draft)
+          ? draft.mismatchNote
+          : original
+            ? `First text for a Prismatic copy, compared with the text of ${original}.`
+            : 'First text for a tooltip that is still empty.'}
       </p>
       <p className={`${review.note} ${styles.written}`}>
         {groupLabels[row.group]}. Written <When value={draft.createdAt} nowrap />
@@ -429,11 +446,11 @@ function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own:
       )}
       <div className={`${review.evidence} ${review.diffBody}`}>
         <DiffView
-          before={draft.basedOn ?? ''}
+          before={textBefore(draft)}
           after={draft.english}
           lang="en"
           hash={hash}
-          beforeLabel="Saved"
+          beforeLabel={original ?? 'Saved'}
           afterLabel="Draft"
           globals={globals}
           toggle={false}
