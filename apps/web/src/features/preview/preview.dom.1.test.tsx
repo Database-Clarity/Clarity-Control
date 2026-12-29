@@ -625,24 +625,42 @@ it('leaves a tapped title open until the next tap', async () => {
     // Safari moves no focus for a tap on plain text.
     await tap(host.querySelector('p')!, null);
     expect(open()).toBe(false);
-    // The page may move the focus after a tap, as Feedback does; a key hands it back to the keyboard.
-    await tap(anchor);
-    await act(async () => host.querySelector('input')!.focus());
+    // The page may move the focus after a tap, as Feedback does. Then a mouse press elsewhere, Escape,
+    // or Tab closes the note too, wherever the focus is.
+    const input = host.querySelector('input')!;
+    const key = (name: string) =>
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+    for (const close of [
+      () => input.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })),
+      () => key('Escape'),
+      () => key('Tab'),
+    ]) {
+      await tap(anchor);
+      await act(async () => input.focus());
+      key('a');
+      expect(open()).toBe(true);
+      close();
+      expect(open()).toBe(false);
+    }
+    // The tap is over: the keyboard's own rule is back.
+    await act(async () => anchor.focus());
     expect(open()).toBe(true);
-    await act(async () => {
-      anchor.focus();
-      anchor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
-      anchor.blur();
-    });
+    await act(async () => input.focus());
     expect(open()).toBe(false);
     // Back from elsewhere, the closing tap brings the focus, which must not open the box again.
     await tap(anchor);
-    await act(async () => host.querySelector('input')!.focus());
+    await act(async () => input.focus());
     await tap(anchor);
     expect(open()).toBe(false);
     // A control in the term keeps its taps: the note does not stay over what the tap did.
     await tap(host.querySelector('button')!);
     expect(controlBox.hasAttribute('data-open')).toBe(false);
+    // Removed while its note is open, a term leaves no listener behind.
+    const removed = vi.spyOn(document, 'removeEventListener');
+    await tap(anchor);
+    await act(async () => root.render(null));
+    expect(removed.mock.calls.map(([type]) => type)).toEqual(['pointerdown', 'keydown']);
+    removed.mockRestore();
   } finally {
     await act(async () => root.unmount());
     host.remove();

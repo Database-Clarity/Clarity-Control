@@ -21,26 +21,45 @@ const EDGE = 8;
 const GAP = 4;
 let shown: HTMLElement | null = null;
 let shownBy: HTMLElement | null = null;
+/** A tap opened the box, or went into it: then it stays when the focus moves on. */
+let tapped = false;
 
 type PopoverElement = HTMLElement & { showPopover?(): void; hidePopover?(): void };
 
-/** Safari moves no focus when plain text is tapped, so a blur alone would leave the box open. */
-function tapElsewhere(event: PointerEvent) {
-  if (event.pointerType === 'touch' && shown && !shownBy?.contains(event.target as Node))
-    closeTitlePopover(shown);
+/** Safari moves no focus when plain text is tapped, so a blur alone would leave any box open. */
+function pressElsewhere(event: PointerEvent) {
+  const closes = tapped || event.pointerType === 'touch';
+  if (closes && shown && !shownBy?.contains(event.target as Node)) closeTitlePopover(shown);
+}
+
+/** The keys that close a box with the focus in its term, wherever the focus is after a tap. */
+function pressKey(event: KeyboardEvent) {
+  const closes =
+    event.key === 'Tab' ||
+    // In the term, the term answers Escape itself.
+    (event.key === 'Escape' && !shownBy?.contains(event.target as Node));
+  if (tapped && shown && closes) closeTitlePopover(shown);
+}
+
+export const isTitlePopoverTapped = (box: HTMLElement) => tapped && shown === box;
+
+export function tapTitlePopover(box: HTMLElement) {
+  if (shown === box) tapped = true;
 }
 
 export function openTitlePopover(
   anchor: HTMLElement,
   box: HTMLElement,
   pointer?: { x: number; y: number },
-  tapped = false,
+  byTap = false,
 ) {
   // One at a time: a box still in its close grace gives way to the next one.
   if (shown && shown !== box) closeTitlePopover(shown);
   shown = box;
   shownBy = anchor;
-  document.addEventListener('pointerdown', tapElsewhere, true);
+  tapped = byTap;
+  document.addEventListener('pointerdown', pressElsewhere, true);
+  document.addEventListener('keydown', pressKey, true);
   // What the pointer is drawn as: the element under it, read before the box opens over anything.
   const drop = pointer
     ? pointerDrop(document.elementFromPoint?.(pointer.x, pointer.y) ?? anchor)
@@ -71,7 +90,7 @@ export function openTitlePopover(
     const rects = anchor.getClientRects();
     const first = rects[0] ?? anchor.getBoundingClientRect();
     // Below keeps clear of the finger that tapped the anchor, on whichever of its lines.
-    const rect = (tapped && rects[rects.length - 1]) || first;
+    const rect = (byTap && rects[rects.length - 1]) || first;
     const below = viewH - rect.bottom - POINTER_CLEARANCE - EDGE;
     const above = first.top - GAP - EDGE;
     const placeAbove = height > below && above > below;
@@ -95,7 +114,7 @@ export function openTitlePopover(
   // close grace over another anchor (the next row's finder marker) lets that anchor's hover through.
   // A box opened by a tap stays, and a tap on it must not press what it covers.
   const interactive =
-    tapped || box.scrollHeight > box.clientHeight + 1 || !!box.querySelector('a[href]');
+    byTap || box.scrollHeight > box.clientHeight + 1 || !!box.querySelector('a[href]');
   box.style.pointerEvents = interactive ? '' : 'none';
   box.style.top = `${top}px`;
 }
@@ -112,7 +131,9 @@ export function isTitlePopoverOpen(box: HTMLElement): boolean {
 export function closeTitlePopover(box: HTMLElement) {
   if (shown === box) {
     shown = shownBy = null;
-    document.removeEventListener('pointerdown', tapElsewhere, true);
+    tapped = false;
+    document.removeEventListener('pointerdown', pressElsewhere, true);
+    document.removeEventListener('keydown', pressKey, true);
   }
   const popover = box as PopoverElement;
   if (typeof popover.hidePopover === 'function') {
