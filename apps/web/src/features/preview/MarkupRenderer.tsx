@@ -18,7 +18,13 @@ import {
   type WrapPart,
 } from '../../../../../packages/core/src/markup/renderWrapping';
 import { HOVER_REST } from '../../ui/anchorPlacement';
-import { closeTitlePopover, isTitlePopoverOpen, openTitlePopover } from './titlePopover';
+import {
+  closeTitlePopover,
+  isTitlePopoverOpen,
+  isTitlePopoverTapped,
+  openTitlePopover,
+  tapTitlePopover,
+} from './titlePopover';
 import styles from './TooltipPreview.module.scss';
 
 export function classNames(names?: (string | undefined)[]) {
@@ -31,7 +37,8 @@ export function linkUrl(url: string): string | undefined {
 
 /**
  * A term with a tooltip: hover or focus opens its body as a top-layer popover (titlePopover.ts), Esc
- * closes it. The body stays rendered, so opening costs one placement and no React work.
+ * closes it. Opened by a tap, it stays until the next press, on the term or elsewhere, or a scroll.
+ * The body stays rendered, so opening costs one placement and no React work.
  */
 export function TitleAnchor({
   part,
@@ -54,10 +61,14 @@ export function TitleAnchor({
   const resting = useRef<ReturnType<typeof setTimeout>>();
   // Escape keeps it closed until the pointer leaves, as a native title does.
   const dismissed = useRef(false);
+  // What the tap under way does, from its press to its click. A control that is the term keeps its
+  // own taps. (Safari says that the click after a tap came from a mouse.)
+  const tap = useRef<'opens' | 'closes'>();
   // One stable function: it is also the scroll listener, since scrolling anything while the popover
-  // is open would leave a fixed box behind its anchor.
+  // is open would leave a fixed box behind its anchor. A finger may scroll a long box itself.
   const hide = useMemo(() => {
-    const close = () => {
+    const close = (event?: Event) => {
+      if (box.current && event?.target === box.current && isTitlePopoverTapped(box.current)) return;
       clearTimeout(leaving.current);
       clearTimeout(resting.current);
       window.removeEventListener('scroll', close, true);
@@ -70,7 +81,7 @@ export function TitleAnchor({
     if (!anchor.current || !box.current) return;
     // Open already (hovered, then pressed or focused): it stays where it is.
     if (isTitlePopoverOpen(box.current)) return;
-    openTitlePopover(anchor.current, box.current, pointer);
+    openTitlePopover(anchor.current, box.current, pointer, !pointer && tap.current === 'opens');
     window.addEventListener('scroll', hide, { capture: true, passive: true });
   };
   // The box opens once the mouse has rested HOVER_REST ms, where it is then (like a native title).
@@ -81,7 +92,14 @@ export function TitleAnchor({
     clearTimeout(resting.current);
     resting.current = setTimeout(() => open(hovered.current), HOVER_REST);
   };
-  useEffect(() => hide, [hide]);
+  useEffect(() => {
+    const element = box.current;
+    return () => {
+      hide();
+      // The ref is empty by now when the term is removed.
+      if (element) closeTitlePopover(element);
+    };
+  }, [hide]);
   return (
     <span
       ref={anchor}
@@ -96,18 +114,51 @@ export function TitleAnchor({
         rest(event);
       }}
       onPointerMove={rest}
-      // A short grace lets the pointer cross the gap below the anchor into the box.
-      onPointerLeave={() => {
+      onPointerDown={(event) => {
+        tap.current = undefined;
+        if (event.pointerType !== 'touch' || !box.current) return;
+        const target = event.target as Element;
+        if (box.current.contains(target)) {
+          tapTitlePopover(box.current);
+          return;
+        }
+        const control = target.closest('a, button:enabled');
+        if (control && event.currentTarget.contains(control)) return;
+        tap.current = isTitlePopoverOpen(box.current) ? 'closes' : 'opens';
+      }}
+      onPointerCancel={() => {
+        tap.current = undefined;
+      }}
+      // A short grace lets the pointer cross the gap below the anchor into the box. A finger leaves
+      // as it lifts, before the focus and the click of its tap: that closes nothing.
+      onPointerLeave={(event) => {
+        const kept = tap.current || (box.current && isTitlePopoverTapped(box.current));
+        if (event.pointerType === 'touch' && kept) return;
         hovered.current = undefined;
         dismissed.current = false;
         clearTimeout(resting.current);
         clearTimeout(leaving.current);
         leaving.current = setTimeout(hide, 150);
       }}
+      // Not left to the click, which a disabled button in the term does not send.
+      onPointerUp={() => {
+        if (tap.current === 'closes') hide();
+      }}
       // Pressed before the rest ends: at the pointer; keyboard focus and taps: at the anchor.
-      onFocus={() => open(hovered.current)}
-      onClick={() => open(hovered.current)}
-      onBlur={hide}
+      onFocus={() => {
+        if (tap.current !== 'closes') open(hovered.current);
+      }}
+      onClick={() => {
+        if (tap.current !== 'closes') open(hovered.current);
+        tap.current = undefined;
+      }}
+      // A tapped box stays when the focus moves on: a link in it takes the focus, and so does the
+      // comment field of a tapped mark in Feedback.
+      onBlur={(event) => {
+        // No click ends the tap on a disabled button.
+        if (!event.currentTarget.contains(event.relatedTarget)) tap.current = undefined;
+        if (!box.current || !isTitlePopoverTapped(box.current)) hide();
+      }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !box.current || !isTitlePopoverOpen(box.current)) return;
         // The term closes first; a host dialog would otherwise cancel on Escape's default action.

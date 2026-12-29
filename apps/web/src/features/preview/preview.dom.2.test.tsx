@@ -407,6 +407,26 @@ describe('title popover placement', () => {
     expect(popover.hasAttribute('data-open')).toBe(false);
   });
 
+  it('opens below the last line of a tapped term that wraps, or above its first', () => {
+    const lines = (top: number) => [rect(100, top, 600, 16), rect(20, top + 20, 60, 16)];
+    const { anchor, popover } = setup(rect(0, 0, 0, 0), { width: 200, height: 80 });
+    anchor.getClientRects = () => lines(100) as unknown as DOMRectList;
+    openTitlePopover(anchor, popover, undefined, true);
+    expect([popover.style.left, popover.style.top]).toEqual(['80px', '158px']);
+    expect(popover.style.pointerEvents).toBe('');
+    closeTitlePopover(popover);
+    anchor.getClientRects = () => lines(520) as unknown as DOMRectList;
+    openTitlePopover(anchor, popover, undefined, true);
+    expect(popover.style.top).toBe('436px');
+    // The keyboard opens it at the first line, and the mouse goes through it.
+    closeTitlePopover(popover);
+    anchor.getClientRects = () => lines(100) as unknown as DOMRectList;
+    openTitlePopover(anchor, popover);
+    expect(popover.style.top).toBe('138px');
+    expect(popover.style.pointerEvents).toBe('none');
+    closeTitlePopover(popover);
+  });
+
   it('flips to below-left of its anchor at the right edge', () => {
     const { anchor, popover } = setup(rect(740, 100, 50, 16), { width: 300, height: 80 });
     openTitlePopover(anchor, popover);

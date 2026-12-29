@@ -286,6 +286,14 @@ export function renderDom(lines, options = {}) {
             };
             window.addEventListener('scroll', schedule, options);
             window.addEventListener('resize', schedule, options);
+            // Safari moves no focus when plain text is tapped, so a blur alone would leave the note open.
+            // A scroll ends in no pointerup, and the note follows it. The event itself tells a tap in
+            // here from one elsewhere: a closed shadow root hides its target.
+            let inside;
+            wrapper.addEventListener('pointerup', event => { inside = event; }, options);
+            document.addEventListener('pointerup', event => {
+              if (event.pointerType === 'touch' && event !== inside) hide();
+            }, { signal: controller.signal });
             const anchored = root.closest('[data-perk-anchored]');
             anchored?.addEventListener('perk-close', hide, options);
             // A reference panel opening or closing in the same tooltip closes the note.
