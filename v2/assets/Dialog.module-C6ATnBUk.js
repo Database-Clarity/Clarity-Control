@@ -1,0 +1,1 @@
+const o="_dialog_1ln4p_1",_="_compact_1ln4p_144",t="_form_1ln4p_148",c="_hint_1ln4p_153",l="_header_1ln4p_176",e="_title_1ln4p_184",n="_body_1ln4p_197",s="_closeMark_1ln4p_201",p="_footer_1ln4p_205",a="_close_1ln4p_201",r="_closeText_1ln4p_262",d={dialog:o,compact:_,form:t,hint:c,header:l,title:e,body:n,closeMark:s,footer:p,close:a,closeText:r};export{d as s};
