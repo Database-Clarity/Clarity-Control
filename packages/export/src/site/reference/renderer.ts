@@ -286,6 +286,10 @@ export function renderDom(lines, options = {}) {
             };
             window.addEventListener('scroll', schedule, options);
             window.addEventListener('resize', schedule, options);
+            // Safari moves no focus when plain text is tapped, so a blur alone would leave the note open.
+            document.addEventListener('pointerdown', event => {
+              if (event.pointerType === 'touch' && !event.composedPath().includes(wrapper)) hide();
+            }, options);
             const anchored = root.closest('[data-perk-anchored]');
             anchored?.addEventListener('perk-close', hide, options);
             // A reference panel opening or closing in the same tooltip closes the note.

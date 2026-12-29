@@ -20,8 +20,15 @@ import {
 const EDGE = 8;
 const GAP = 4;
 let shown: HTMLElement | null = null;
+let shownBy: HTMLElement | null = null;
 
 type PopoverElement = HTMLElement & { showPopover?(): void; hidePopover?(): void };
+
+/** Safari moves no focus when plain text is tapped, so a blur alone would leave the box open. */
+function tapElsewhere(event: PointerEvent) {
+  if (event.pointerType === 'touch' && shown && !shownBy?.contains(event.target as Node))
+    closeTitlePopover(shown);
+}
 
 export function openTitlePopover(
   anchor: HTMLElement,
@@ -31,6 +38,8 @@ export function openTitlePopover(
   // One at a time: a box still in its close grace gives way to the next one.
   if (shown && shown !== box) closeTitlePopover(shown);
   shown = box;
+  shownBy = anchor;
+  document.addEventListener('pointerdown', tapElsewhere, true);
   // What the pointer is drawn as: the element under it, read before the box opens over anything.
   const drop = pointer
     ? pointerDrop(document.elementFromPoint?.(pointer.x, pointer.y) ?? anchor)
@@ -96,7 +105,10 @@ export function isTitlePopoverOpen(box: HTMLElement): boolean {
 }
 
 export function closeTitlePopover(box: HTMLElement) {
-  if (shown === box) shown = null;
+  if (shown === box) {
+    shown = shownBy = null;
+    document.removeEventListener('pointerdown', tapElsewhere, true);
+  }
   const popover = box as PopoverElement;
   if (typeof popover.hidePopover === 'function') {
     if (box.matches(':popover-open')) popover.hidePopover();

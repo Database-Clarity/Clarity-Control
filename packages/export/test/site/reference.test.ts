@@ -897,6 +897,23 @@ describe('a note opens at its word', () => {
     document.body.replaceChildren();
   });
 
+  test('stays open after a tap, until a tap on the word or elsewhere', () => {
+    const { term, tip } = setup('popover');
+    const wrapper = tip.querySelector<HTMLElement>('.clarity-term')!;
+    const note = tip.querySelector<HTMLElement>('.clarity-popover')!;
+    const tap = (target: HTMLElement) => {
+      pointer(target, 'pointerdown', 590, 210, 'touch');
+      // The finger leaves the word before its click.
+      if (target === term) pointer(wrapper, 'pointerleave', 590, 210, 'touch');
+      pointer(target, 'click', 590, 210, 'touch');
+      vi.advanceTimersByTime(1000);
+      return !note.hidden;
+    };
+    expect([tap(term), tap(term), tap(term), tap(note)]).toEqual([true, false, true, true]);
+    // No focus moves here, as in Safari when plain text is tapped.
+    expect(tap(document.body)).toBe(false);
+  });
+
   const hover = (x: number, y: number) => {
     const { term, tip } = setup('popover');
     const wrapper = term.parentElement!;
