@@ -91,8 +91,8 @@
 .recoveredBox {
   flex: none;
   max-height: 12rem;
-  overflow-y: auto;
   border-top: 1px solid var(--hair);
+  @include controls.scroller;
 }
 
 .listBox {

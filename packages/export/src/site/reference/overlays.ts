@@ -290,7 +290,7 @@ export function interactiveReferences(tip, group, bodies, { touchDemo = false, m
   tip.addEventListener('pointerdown', event => { lastPointer = event; }, options);
   tip.addEventListener('click', event => {
     if (!event.detail || !touchInput(event.pointerType ? event : lastPointer, touchDemo) ||
-        event.target.closest('a,button,input,select,textarea,.reference-panel')) return;
+        event.target.closest('a,button,.clarity-note,input,select,textarea,.reference-panel')) return;
     // Touch: give unclaimed points to the nearest tag within its 36 px band, including wrapped rows.
     let target, nearest = Infinity;
     for (const tag of tags) {
@@ -342,7 +342,7 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
   }
   host.addEventListener('pointerdown', event => { pointer = event; }, options);
   terms.forEach(term => {
-    if (!term.matches('button,a')) return;
+    if (!term.matches('.clarity-note,a')) return;
     term.addEventListener('click', event => {
       const touch = touchDemo || (event.detail > 0 && touchInput(event.pointerType ? event : pointer));
       if (term.matches('a') && !touch) return;
@@ -353,8 +353,7 @@ export function anchoredDetails(host, details, { touchDemo = false } = {}) {
       dismiss();
       opener = term;
       // A mouse click opens the note at the pointer; a tap or a key, at the word.
-      const word = term.getBoundingClientRect();
-      at = event.detail && !touch ? { x: event.clientX - word.left, y: event.clientY - word.top } : undefined;
+      at = event.detail && !touch ? notePoint(term, event.clientX, event.clientY) : undefined;
       const body = detail.cloneNode(true);
       body.querySelector('strong')?.remove();
       title.textContent = term.textContent;

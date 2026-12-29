@@ -38,6 +38,7 @@ export function Results({
       }}
       anchorElement={anchor}
       flush
+      bodyClassName={styles.body}
     >
       <div className={styles.results}>
         <div role="status" className={styles.status}>

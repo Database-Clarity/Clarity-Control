@@ -62,6 +62,8 @@
   // The fixed desktop frame supplies this slot's size. Restoring a suspended
   // document must not size the surrounding shell from its new editor contents.
   contain: size layout;
+  // The side pane's scroll bar uses the scroller's right padding (Layout .main).
+  --pane-bar: min(var(--scroll-bar, 0px), 1rem);
 }
 // Like the preview column's divider, the editor | Compendium one runs from the header to the
 // window's bottom: through the scroller's top and bottom padding (Layout .main).
@@ -672,7 +674,6 @@ $queue-needed: 56.9rem;
   z-index: 1;
   flex: none;
   min-width: 0;
-  max-height: 70%;
   overflow: auto;
   background: var(--col);
   border-top: 1px solid var(--line);
@@ -686,7 +687,6 @@ $queue-needed: 56.9rem;
 }
 .inlinePreview .rows {
   position: static;
-  max-height: none;
   margin-inline: 0;
   padding-inline: 0;
   background: transparent;

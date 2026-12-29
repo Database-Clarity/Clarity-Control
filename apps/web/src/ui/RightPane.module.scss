@@ -7,6 +7,8 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  // The body's scroll bar uses the page's padding beside the pane, where a page offers it.
+  margin-right: calc(-1 * var(--pane-bar, 0px));
 }
 
 .header {
@@ -17,6 +19,7 @@
   gap: 0.25rem;
   min-width: 0;
   min-height: 1.75rem;
+  margin-right: var(--pane-bar, 0px);
   overflow: hidden;
   white-space: nowrap;
   font-size: 0.8125rem;
@@ -113,8 +116,8 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
   padding-top: 0.125rem;
+  @include controls.scroller;
 }
 
 // Segmented: one bordered group, separators between choices, the chosen one filled (--sel) with

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import styles from './TooltipPreview.module.scss';
-import { act, type ReactNode } from 'react';
+import { act, type ComponentProps, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type EditorData, useDataStore } from '../../stores/data';
@@ -262,6 +262,46 @@ it('keeps the enhanced arrow, table structure, note body, and report display off
     const start = Number(part.dataset.o);
     expect(rendered.text.slice(start, start + part.textContent!.length)).toBe(part.textContent);
   }
+});
+
+
+it('counts a click on a symbol before a note as the start of the note', async () => {
+  const rendered = renderLines(
+    'title R (\nbody\n)\nFirst.\nGrants allies <void/><title Volatile Rounds [R] /> now.',
+    baseGlobals,
+  );
+  const taps: number[] = [];
+  const render: ComponentProps<typeof AnnotatedTooltip>['render'] = {
+    ...rendered,
+    viewed: hash,
+    item: {
+      owner: hash,
+      variant: 'enhanced',
+      langs: ['en'],
+      name: 'Symbols',
+      icon: '',
+      category: 'traits',
+      type: baseGlobals.type!,
+    },
+    lang: 'en',
+    seenLang: 'en',
+    fallback: false,
+    display: rendered.text,
+    rev: 'a'.repeat(16),
+    dataCommit: 'b'.repeat(40),
+  };
+  await mount(
+    <AnnotatedTooltip render={render} onTap={(_line, at) => taps.push(at)} onSelect={noop} />,
+  );
+  const held = host.querySelector(`.${styles.held}`)!;
+  const icon = held.querySelector(`.${styles.void}`)!;
+  // Browsers report the symbol itself, the box around it, or the word joiner beside it.
+  for (const node of [icon, icon.parentElement!, held, held.lastElementChild!.firstChild!]) {
+    Object.assign(document, { caretPositionFromPoint: () => ({ offsetNode: node, offset: 0 }) });
+    await act(async () => icon.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  }
+  Reflect.deleteProperty(document, 'caretPositionFromPoint');
+  expect(taps).toEqual(Array(4).fill(rendered.text.indexOf('Volatile')));
 });
 
 

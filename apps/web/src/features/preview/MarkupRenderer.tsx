@@ -257,6 +257,18 @@ const normalParts: RenderParts = (parts) =>
 const inertLinkParts: RenderParts = (parts) =>
   parts.map((part, index) => <PreviewSpan key={index} part={part} inertLinks />);
 
+/**
+ * Symbols at the start of a join that ends in a note or link. Safari breaks the line between the
+ * two even where no break is allowed; an invisible word joiner (U+2060) beside the symbols' box
+ * stops it. It is display only: hidden from screen readers, and never selected or copied.
+ */
+const HeldSymbols = ({ children }: { children: ReactNode }) => (
+  <span className={styles.held}>
+    <span>{children}</span>
+    <span aria-hidden="true">{'\u2060'}</span>
+  </span>
+);
+
 const hasInlineEnhancedArrow = (part: MarkupSpan) =>
   !part.title &&
   !part.link &&
@@ -314,9 +326,28 @@ export function renderWrappedParts(
       },
     );
   };
+  const join = (slices: (typeof runs)[number]['slices']) => {
+    const symbols = layout[slices[slices.length - 1].index].atomic
+      ? slices.findIndex(({ index }) => !layout[index].symbol)
+      : 0;
+    if (!symbols) return content(slices, true, true);
+    return (
+      <>
+        <HeldSymbols>{content(slices.slice(0, symbols), true, true)}</HeldSymbols>
+        {content(slices.slice(symbols), true, true)}
+      </>
+    );
+  };
   return runs.map(({ glued, slices }, index) =>
     glued ? (
-      <span key={index} className={styles.iconGlue}>
+      <span
+        key={index}
+        className={
+          slices.some((slice) => layout[slice.index].atomic)
+            ? `${styles.iconGlue} ${styles.glueWraps}`
+            : styles.iconGlue
+        }
+      >
         {symbolWrapEdges(layout, slices).map((edge, key) =>
           edge.glued ? (
             <span
@@ -327,7 +358,7 @@ export function renderWrappedParts(
                   : styles.iconJoin
               }
             >
-              {content(edge.slices, true, true)}
+              {join(edge.slices)}
             </span>
           ) : (
             <Fragment key={key}>{content(edge.slices, true)}</Fragment>
