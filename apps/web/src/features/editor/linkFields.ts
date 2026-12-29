@@ -5,6 +5,7 @@ import {
   type EditorState,
   type Extension,
   type SelectionRange,
+  type Text,
   type Transaction,
 } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
@@ -26,6 +27,8 @@ export interface OpenLink {
   focus: LinkFieldName | null;
   /** The fields an insertion left to fill in: shown empty over the placeholder in the text. */
   blank: Blank;
+  /** The whole text before the insertion that opened these fields: one undo brings it back. */
+  before?: Text;
   /** A new number each time it is asked for, so asking again moves the focus again. */
   request: number;
 }
@@ -33,7 +36,7 @@ export interface OpenLink {
 /** The user event of a field's edit. It joins the undo history like typing. */
 export const linkEdit = 'input.type.link';
 
-const open = StateEffect.define<{ pos: number; focus: LinkFieldName | null; blank: Blank }>();
+const open = StateEffect.define<{ pos: number } & Pick<OpenLink, 'focus' | 'blank' | 'before'>>();
 const close = StateEffect.define<null>();
 
 /** The link or title drawn as its text alone that touches the position. */
@@ -92,7 +95,7 @@ export function rememberPlaceholders(
 }
 
 /** Which fields of a link still hold their placeholder. */
-function unfilled(state: EditorState, link: LinkRange): Blank {
+export function unfilled(state: EditorState, link: LinkRange): Blank {
   const left = state.field(placeholders);
   const text = state.sliceDoc(link.openTo, link.closeFrom);
   const target = state.sliceDoc(link.target.from, link.target.to);
@@ -112,13 +115,14 @@ const linkFields = StateField.define<OpenLink | null>({
     for (const effect of tr.effects) {
       if (effect.is(close)) next = null;
       else if (effect.is(open)) {
-        const { pos, focus, blank } = effect.value;
+        const { pos, focus, blank, before } = effect.value;
         const link = editsInPopovers(tr.state) ? hiddenLinkAt(tr.state, pos) : null;
         const left = link && unfilled(tr.state, link);
         next = link && {
           link,
           focus,
           blank: { text: blank.text || left?.text, target: blank.target || left?.target },
+          before,
           request: ++requests,
         };
       }
@@ -151,7 +155,8 @@ export const openLinkEffect = (
   pos: number,
   blank: Blank = {},
   focus: LinkFieldName | null = blank.text ? 'text' : blank.target ? 'target' : null,
-) => open.of({ pos, blank, focus });
+  before?: Text,
+) => open.of({ pos, blank, focus, before });
 
 /** Closes the fields, in the transaction that also moves away. */
 export const closeLinkEffect = close.of(null);

@@ -391,7 +391,9 @@ export function insertItem(
       closeEffect.of(null),
       setStops.of({ ranges: keep ? [] : stops, end }),
       rememberPlaceholders(inserted, fields, kept),
-      ...(keep ? [] : stopEffects(inserted, first)),
+      ...(keep
+        ? []
+        : stopEffects(inserted, first, stops.length === 1 ? view.state.doc : undefined)),
     ],
     annotations: [Transaction.userEvent.of('input.complete'), isolateHistory.of('full')],
     scrollIntoView: true,

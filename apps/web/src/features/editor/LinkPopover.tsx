@@ -20,8 +20,16 @@ import {
   visibleArea,
 } from '../../ui/anchorPlacement';
 import { focusOnOpen } from '../../ui/focus';
+import { globalAggregates } from '../../services/globalsFlag';
 import { MarkupSnippet } from '../preview';
-import { closeLink, leaveLink, removeLink, writeLinkField, type OpenLink } from './linkFields';
+import {
+  closeLink,
+  leaveLink,
+  removeLink,
+  unfilled as placeholdersIn,
+  writeLinkField,
+  type OpenLink,
+} from './linkFields';
 import {
   addressNote,
   addressProblem,
@@ -29,6 +37,7 @@ import {
   resolveAddress,
   webAddress,
 } from './links';
+import { NewTitleFields } from './NewTitleFields';
 import {
   canOpen,
   openDefinition,
@@ -116,6 +125,13 @@ export function LinkPopover({
     [link.name, doc, host.globals],
   );
 
+  // A new title is made in the place of the title's field, for as long as this link is open.
+  const [making, setMaking] = useState<{ request: number; typed: string; typing: boolean }>();
+  const makes = isTitle && !readOnly && making?.request === open.request;
+  // A global's own page holds no titles of its own.
+  const hash = host.selfHash();
+  const canMake = isTitle && hash !== undefined && !globalAggregates.includes(hash);
+
   useLayoutEffect(() => {
     const field = open.focus === 'target' ? targetField.current : textField.current;
     if (!open.focus || !field) return;
@@ -126,6 +142,12 @@ export function LinkPopover({
     field.select();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once each time the link is opened.
   }, [open.focus, open.request]);
+
+  const back = useRef(false);
+  useLayoutEffect(() => {
+    if (back.current) focusOnOpen(targetField.current, surface.current);
+    back.current = false;
+  }, [makes]);
 
   // Focus never falls to the page when the link goes away under a focused field (undo).
   useLayoutEffect(() => {
@@ -214,7 +236,7 @@ export function LinkPopover({
       // Tab stays among the fields and buttons; Enter and Escape go back to the text.
       const stops = [
         ...(surface.current?.querySelectorAll<HTMLElement>(
-          'input, button:not([tabindex="-1"]), [role="group"]',
+          'input, textarea, button:not([tabindex="-1"]), [role="group"]',
         ) ?? []),
       ].filter(
         (stop) =>
@@ -265,99 +287,124 @@ export function LinkPopover({
       ref={surface}
       className={styles.popover}
       role="dialog"
-      aria-label={isTitle ? 'Title' : 'Link'}
+      aria-label={makes ? 'New title' : isTitle ? 'Title' : 'Link'}
+      tabIndex={-1}
       onKeyDown={keys}
     >
-      <Field
-        key={`text${link.from}:${open.request}`}
-        label="Text"
-        input={textField}
-        value={text}
-        stored={text}
-        restore={(stored) => writeLinkField(view, 'text', stored)}
-        blank={!!open.blank.text}
-        readOnly={readOnly}
-        write={(value) =>
-          writeLinkField(view, 'text', value)
-            ? null
-            : 'This text cannot hold tags, symbols, square brackets, or //.'
-        }
-      />
-      <Field
-        key={`target${link.from}:${open.request}`}
-        label={isTitle ? 'Title' : 'Address'}
-        input={targetField}
-        value={shownTarget}
-        stored={target}
-        restore={(stored) => writeLinkField(view, 'target', stored)}
-        blank={!!open.blank.target}
-        readOnly={readOnly}
-        choices={choices}
-        choicesLabel={isTitle ? 'Titles' : 'Variables with an address'}
-        listAtOnce={isTitle}
-        placeholder={isTitle ? 'Choose a title' : 'https://'}
-        write={writeTarget}
-        fit={() => placeNow.current()}
-        problem={problem}
-        note={isTitle || problem ? null : addressNote(target, globals)}
-        about={(name) => {
-          if (name === '') return null;
-          const chosen = name ?? (isTitle ? target : undefined);
-          if (isTitle && chosen) {
-            const found = resolveIn({ kind: 'title', name: chosen }, doc, host);
-            if (found.status !== 'found') return null;
-            return (
-              <div
-                className={styles.explanation}
-                role="group"
-                aria-label="Explanation"
-                tabIndex={-1}
-              >
-                <MarkupSnippet
-                  text={found.value ?? ''}
-                  lang={found.lang ?? host.lang}
-                  globals={globals}
-                />
-              </div>
-            );
+      {(!makes || open.blank.text) && (
+        <Field
+          key={`text${link.from}:${open.request}`}
+          label="Text"
+          input={textField}
+          value={text}
+          stored={text}
+          restore={(stored) => writeLinkField(view, 'text', stored)}
+          blank={!!open.blank.text}
+          readOnly={readOnly}
+          write={(value) =>
+            writeLinkField(view, 'text', value)
+              ? null
+              : 'This text cannot hold tags, symbols, square brackets, or //.'
           }
-          const stands = name
-            ? choices.find((item) => item.name === name)?.hint
-            : address !== target.trim()
-              ? address
-              : null;
-          return stands ? <p className={styles.address}>{stands}</p> : null;
-        }}
-      />
-      <div className={styles.actions}>
-        {isTitle ? (
-          definition &&
-          canOpen(definition, host) && (
-            <button
-              type="button"
-              onClick={() => {
-                closeLink(view);
-                openDefinition(view, definition, host);
-              }}
-            >
-              Go to definition
-            </button>
-          )
-        ) : (
-          <button
-            type="button"
-            disabled={problem !== null}
-            onClick={() => address && openUrl(address)}
-          >
-            Open address
-          </button>
-        )}
-        {!readOnly && (
-          <button type="button" onClick={() => removeLink(view)}>
-            {isTitle ? 'Remove title' : 'Remove link'}
-          </button>
-        )}
-      </div>
+        />
+      )}
+      {makes ? (
+        <NewTitleFields
+          view={view}
+          host={host}
+          words={placeholdersIn(state, link).text ? '' : text}
+          typed={making.typed}
+          typing={making.typing}
+          fit={() => placeNow.current()}
+          onBack={() => {
+            back.current = true;
+            setMaking(undefined);
+          }}
+        />
+      ) : (
+        <>
+          <Field
+            key={`target${link.from}:${open.request}`}
+            label={isTitle ? 'Title' : 'Address'}
+            input={targetField}
+            value={shownTarget}
+            stored={target}
+            restore={(stored) => writeLinkField(view, 'target', stored)}
+            blank={!!open.blank.target}
+            readOnly={readOnly}
+            choices={choices}
+            choicesLabel={isTitle ? 'Titles' : 'Variables with an address'}
+            listAtOnce={isTitle}
+            placeholder={isTitle ? 'Choose a title' : 'https://'}
+            write={writeTarget}
+            fit={() => placeNow.current()}
+            onNew={
+              canMake
+                ? (typed, typing) => setMaking({ request: open.request, typed, typing })
+                : undefined
+            }
+            problem={problem}
+            note={isTitle || problem ? null : addressNote(target, globals)}
+            about={(name) => {
+              if (name === '') return null;
+              const chosen = name ?? (isTitle ? target : undefined);
+              if (isTitle && chosen) {
+                const found = resolveIn({ kind: 'title', name: chosen }, doc, host);
+                if (found.status !== 'found') return null;
+                return (
+                  <div
+                    className={styles.explanation}
+                    role="group"
+                    aria-label="Explanation"
+                    tabIndex={-1}
+                  >
+                    <MarkupSnippet
+                      text={found.value ?? ''}
+                      lang={found.lang ?? host.lang}
+                      globals={globals}
+                    />
+                  </div>
+                );
+              }
+              const stands = name
+                ? choices.find((item) => item.name === name)?.hint
+                : address !== target.trim()
+                  ? address
+                  : null;
+              return stands ? <p className={styles.address}>{stands}</p> : null;
+            }}
+          />
+          <div className={styles.actions}>
+            {isTitle ? (
+              definition &&
+              canOpen(definition, host) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeLink(view);
+                    openDefinition(view, definition, host);
+                  }}
+                >
+                  Go to definition
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                disabled={problem !== null}
+                onClick={() => address && openUrl(address)}
+              >
+                Open address
+              </button>
+            )}
+            {!readOnly && (
+              <button type="button" onClick={() => removeLink(view)}>
+                {isTitle ? 'Remove title' : 'Remove link'}
+              </button>
+            )}
+          </div>
+        </>
+      )}
     </div>,
     document.body,
   );
@@ -383,6 +430,7 @@ function Field({
   choicesLabel,
   listAtOnce = false,
   fit,
+  onNew,
   about,
 }: {
   label: string;
@@ -406,6 +454,11 @@ function Field({
   listAtOnce?: boolean;
   /** Fits the popover again when the list opens, closes, or changes its length. */
   fit?(): void;
+  /**
+   * Makes a new title, where there is none for what the field holds: first in the list (`typing`),
+   * and under the field while the list is closed.
+   */
+  onNew?(typed: string, typing: boolean): void;
   /** What a choice, or the value in the text, stands for (nothing for an empty or refused draft). */
   about?(choice?: string): ReactNode;
 }) {
@@ -428,17 +481,28 @@ function Field({
   const listbox = useRef<HTMLUListElement>(null);
   useEffect(() => showActive(listbox.current), [active]);
 
-  const wanted = filter.trim().replace(/^#\{?/, '').toLowerCase();
-  const matching = (choices ?? []).filter((item) => item.name.toLowerCase().includes(wanted));
-  const showList = listed && !readOnly && matching.length > 0;
+  const offersNew = (name: string) =>
+    !!onNew &&
+    !readOnly &&
+    (name
+      ? !choices?.some((item) => item.name === name) && (name !== value || problem !== null)
+      : blank);
+  /** The list for what is typed: null is the new title. */
+  const rowsFor = (name: string, filter: string): (Choice | null)[] => {
+    const wanted = filter.trim().replace(/^#\{?/, '').toLowerCase();
+    const matching = (choices ?? []).filter((item) => item.name.toLowerCase().includes(wanted));
+    return offersNew(name.trim()) ? [null, ...matching] : matching;
+  };
+  const rows = rowsFor(draft, filter);
+  const showList = listed && !readOnly && rows.length > 0;
   const fitNow = useRef(fit);
   fitNow.current = fit;
-  useLayoutEffect(() => fitNow.current?.(), [showList, matching.length]);
+  useLayoutEffect(() => fitNow.current?.(), [showList, rows.length]);
   const openList = () => {
     if (!choices?.length || readOnly) return;
     setFilter('');
     setListed(true);
-    setActive(choices.findIndex((item) => item.name === draft.trim()));
+    setActive(rowsFor(draft, '').findIndex((item) => item?.name === draft.trim()));
   };
   const change = (next: string) => {
     setDraft(next);
@@ -447,19 +511,20 @@ function Field({
     setRefusal(reason);
     return reason;
   };
-  const choose = (choice: Choice) => {
+  const choose = (choice: Choice | null) => {
+    if (!choice) return onNew?.(draft.trim(), true);
     change(choice.name);
     setListed(false);
     input.current?.focus();
   };
   const keys = (event: KeyboardEvent) => {
     if (!choices?.length || event.nativeEvent.isComposing) return;
-    const picks = showList && matching[active];
+    const picks = showList ? rows[active] : undefined;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       const step = event.key === 'ArrowDown' ? 1 : -1;
       if (!showList) openList();
-      else setActive((active + step + matching.length) % matching.length);
-    } else if (event.key === 'Enter' && picks) choose(picks);
+      else setActive((active + step + rows.length) % rows.length);
+    } else if (event.key === 'Enter' && picks !== undefined) choose(picks);
     else if (showList && event.key === 'Escape') setListed(false);
     else return;
     event.preventDefault();
@@ -467,7 +532,7 @@ function Field({
   };
   // An empty field says nothing until something was typed: the placeholder asks for it. Neither
   // does a name being typed while the list has a match, whose meaning shows instead.
-  const matched = showList && active >= 0;
+  const matched = showList && !!rows[active];
   const reason = matched || (blank && !draft.trim()) ? null : (refusal ?? problem);
   const said = reason ?? (matched || !draft.trim() ? null : note);
 
@@ -509,7 +574,8 @@ function Field({
           onClick={() => listAtOnce && openList()}
           onKeyDown={(event) => {
             // A refused value is not lost to Enter: the field stays, with the reason.
-            if (event.key === 'Enter' && refusal && !matched) event.stopPropagation();
+            if (event.key === 'Enter' && refusal && !(showList && active >= 0))
+              event.stopPropagation();
             else keys(event);
           }}
           onChange={(event) => {
@@ -518,7 +584,14 @@ function Field({
             if (!choices?.length) return;
             // A web address needs no list; a name, or a title, filters it.
             setFilter(next);
-            setActive(next.trim() ? 0 : -1);
+            setActive(
+              next.trim()
+                ? Math.max(
+                    0,
+                    rowsFor(next, next).findIndex((item) => item),
+                  )
+                : -1,
+            );
             setListed(listAtOnce || (next.trim() !== '' && !next.includes('/')));
           }}
         />
@@ -543,18 +616,19 @@ function Field({
             aria-label={choicesLabel}
             onPointerDown={(event) => event.pointerType === 'mouse' && event.preventDefault()}
           >
-            {matching.map((item, index) => (
+            {rows.map((item, index) => (
               <li
-                key={item.name}
+                key={item?.name ?? ''}
                 id={`${id}-choice-${index}`}
                 role="option"
+                className={item ? undefined : styles.new}
                 aria-selected={index === active}
                 tabIndex={-1}
                 onPointerMove={(event) => event.pointerType === 'mouse' && setActive(index)}
                 onClick={() => choose(item)}
               >
-                <span>{item.name}</span>
-                <small>{item.own ? 'This tooltip' : 'Global'}</small>
+                <span>{item?.name ?? 'New title'}</span>
+                <small>{!item || item.own ? 'This tooltip' : 'Global'}</small>
               </li>
             ))}
           </ul>
@@ -565,7 +639,24 @@ function Field({
           {said}
         </p>
       )}
-      {about?.(showList ? matching[active]?.name : draft.trim() && !refusal ? undefined : '')}
+      {!showList && offersNew(draft.trim()) && (
+        <button
+          type="button"
+          className={styles.newButton}
+          onClick={() => onNew!(draft.trim(), false)}
+        >
+          New title
+        </button>
+      )}
+      {about?.(
+        showList
+          ? rows[active] === null
+            ? ''
+            : rows[active]?.name
+          : draft.trim() && !refusal
+            ? undefined
+            : '',
+      )}
     </div>
   );
 }

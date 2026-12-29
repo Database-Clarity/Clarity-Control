@@ -134,7 +134,12 @@ const own = (record: Record<string, string>, key: string) =>
  * stays as written, and an unknown import leaves nothing. With a `type`, the sections of other
  * tooltip types go, as they do for that type. References to `keep` stay as written.
  */
-function fillIn(text: string, globals: MarkupGlobals, type?: string, keep?: string): Rendered {
+export function fillIn(
+  text: string,
+  globals: MarkupGlobals,
+  type?: string,
+  keep?: string,
+): Rendered {
   let read: Rendered = {
     text,
     from: Array.from({ length: text.length }, (_, index) => index),
@@ -869,13 +874,14 @@ export function insertMarkup(
   if (view.compositionStarted || view.composing) return 'composing';
   const result = createMarkupTransaction(view.state, option, globals);
   if (result.rejection) return result.rejection;
-  const placeholder = view.state.selection.main.empty;
+  const { doc: before, selection } = view.state;
   view.dispatch(result.transaction);
   view.focus();
   // The new link's fields, on the first one to fill in (nothing opens where its code shows).
   if (option.kind === 'link' || option.kind === 'title') {
     const { from } = view.state.selection.main;
-    view.dispatch({ effects: openLinkEffect(from, { text: placeholder, target: true }) });
+    const blank = { text: selection.main.empty, target: true };
+    view.dispatch({ effects: openLinkEffect(from, blank, undefined, before) });
   }
   return 'inserted';
 }
