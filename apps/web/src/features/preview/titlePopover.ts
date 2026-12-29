@@ -34,6 +34,7 @@ export function openTitlePopover(
   anchor: HTMLElement,
   box: HTMLElement,
   pointer?: { x: number; y: number },
+  tapped = false,
 ) {
   // One at a time: a box still in its close grace gives way to the next one.
   if (shown && shown !== box) closeTitlePopover(shown);
@@ -67,10 +68,12 @@ export function openTitlePopover(
     left = placed.left;
     top = placed.top === 'auto' ? viewH - (placed.bottom as number) - height : placed.top;
   } else {
-    const rect = anchor.getClientRects()[0] ?? anchor.getBoundingClientRect();
-    // Below keeps clear of the finger that tapped the anchor.
+    const rects = anchor.getClientRects();
+    const first = rects[0] ?? anchor.getBoundingClientRect();
+    // Below keeps clear of the finger that tapped the anchor, on whichever of its lines.
+    const rect = (tapped && rects[rects.length - 1]) || first;
     const below = viewH - rect.bottom - POINTER_CLEARANCE - EDGE;
-    const above = rect.top - GAP - EDGE;
+    const above = first.top - GAP - EDGE;
     const placeAbove = height > below && above > below;
     const room = placeAbove ? above : below;
     if (height > room) {
@@ -85,12 +88,14 @@ export function openTitlePopover(
         : rect.left - width >= EDGE
           ? rect.left - width
           : Math.max(EDGE, Math.min(rect.left, viewW - width - EDGE));
-    top = placeAbove ? rect.top - GAP - height : rect.bottom + POINTER_CLEARANCE;
+    top = placeAbove ? first.top - GAP - height : rect.bottom + POINTER_CLEARANCE;
   }
   box.style.left = `${left}px`;
-  // A plain box (nothing to click, nothing to scroll) never takes the pointer: one still in its
+  // A plain box (nothing to click, nothing to scroll) does not take the mouse: one still in its
   // close grace over another anchor (the next row's finder marker) lets that anchor's hover through.
-  const interactive = box.scrollHeight > box.clientHeight + 1 || !!box.querySelector('a[href]');
+  // A box opened by a tap stays, and a tap on it must not press what it covers.
+  const interactive =
+    tapped || box.scrollHeight > box.clientHeight + 1 || !!box.querySelector('a[href]');
   box.style.pointerEvents = interactive ? '' : 'none';
   box.style.top = `${top}px`;
 }

@@ -75,7 +75,7 @@ export function TitleAnchor({
     if (!anchor.current || !box.current) return;
     // Open already (hovered, then pressed or focused): it stays where it is.
     if (isTitlePopoverOpen(box.current)) return;
-    openTitlePopover(anchor.current, box.current, pointer);
+    openTitlePopover(anchor.current, box.current, pointer, !pointer && !!tap.current);
     window.addEventListener('scroll', hide, { capture: true, passive: true });
   };
   // The box opens once the mouse has rested HOVER_REST ms, where it is then (like a native title).
@@ -86,7 +86,14 @@ export function TitleAnchor({
     clearTimeout(resting.current);
     resting.current = setTimeout(() => open(hovered.current), HOVER_REST);
   };
-  useEffect(() => hide, [hide]);
+  useEffect(() => {
+    const element = box.current;
+    return () => {
+      hide();
+      // The ref is empty by now when the term is removed.
+      if (element) closeTitlePopover(element);
+    };
+  }, [hide]);
   return (
     <span
       ref={anchor}
@@ -120,21 +127,25 @@ export function TitleAnchor({
         clearTimeout(leaving.current);
         leaving.current = setTimeout(hide, 150);
       }}
-      // Not left to the click, which a disabled button in the term does not send.
+      // Not left to the click, which a disabled button in the term does not send. The focus moves
+      // first: coming with the click, it would open the box again.
       onPointerUp={() => {
-        if (tap.current?.closes) hide();
+        if (!tap.current?.closes) return;
+        anchor.current?.focus({ preventScroll: true });
+        hide();
       }}
       // Pressed before the rest ends: at the pointer; keyboard focus and taps: at the anchor.
       onFocus={() => open(hovered.current)}
       onClick={() => {
         if (!tap.current?.closes) open(hovered.current);
       }}
-      onBlur={(event) => {
-        // A tapped link in the box takes the focus before its click.
-        if (tap.current && event.currentTarget.contains(event.relatedTarget)) return;
-        hide();
+      // After a tap, the next tap closes the box, not the focus: a tapped link in the box takes it,
+      // and so does the comment field of a tapped mark in Feedback.
+      onBlur={() => {
+        if (!tap.current) hide();
       }}
       onKeyDown={(event) => {
+        tap.current = undefined;
         if (event.key !== 'Escape' || !box.current || !isTitlePopoverOpen(box.current)) return;
         // The term closes first; a host dialog would otherwise cancel on Escape's default action.
         event.preventDefault();

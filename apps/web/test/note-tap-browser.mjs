@@ -38,7 +38,7 @@ async function reference(page) {
       ? route.fulfill({ contentType: 'text/javascript', body: rendererSource })
       : route.fulfill({
           contentType: 'text/html',
-          body: `<!doctype html><meta name="viewport" content="width=device-width"><style>${tooltipCss}</style><div id="tip" style="margin:60px 20px"></div><p id="plain">Plain text</p>`,
+          body: `<!doctype html><meta name="viewport" content="width=device-width"><style>${tooltipCss}</style><div id="tip" style="margin:320px 20px 60px"></div><p id="plain" style="margin-bottom:900px">Plain text</p>`,
         }),
   );
   await page.goto('http://reference.invalid/');
@@ -122,6 +122,27 @@ async function check(browser, label, open) {
   );
   assert.equal(await tap(plain), '', `${label}: a tap on plain text closes it`);
 
+  // Playwright can only swipe in Chromium.
+  const session =
+    browser.browserType().name() === 'chromium' ? await phone.newCDPSession(page) : undefined;
+  const swipe = async (x, y) => {
+    const touch = (type, dy) =>
+      session.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: dy === undefined ? [] : [{ x, y: y - dy }],
+      });
+    await touch('touchStart', 0);
+    for (let dy = 10; dy <= 150; dy += 10) await touch('touchMove', dy);
+    await touch('touchEnd');
+    return shown();
+  };
+  if (open === reference && session) {
+    await tap(word);
+    assert.equal(await swipe(300, 600), 'First', `${label}: the note follows a scrolled page`);
+    assert.ok((await page.evaluate(() => window.scrollY)) > 50, `${label}: the page scrolls`);
+    await tap(plain);
+  }
+
   if (open === preview) {
     await phone.route('https://example.com/**', (route) => route.fulfill({ body: 'opened' }));
     await tap(word);
@@ -129,22 +150,20 @@ async function check(browser, label, open) {
     assert.equal(opened.url(), 'https://example.com/', `${label}: a link in the note opens`);
     await opened.close();
     await page.bringToFront();
+    assert.equal(await tap(word), '', `${label}: one tap closes it after a visit to the link`);
+    await tap(word, 1);
+    assert.equal(
+      await tap(`${note}:popover-open`),
+      'Second',
+      `${label}: a tap on the note does not press what it covers`,
+    );
     await tap(plain);
-    // Playwright can only swipe in Chromium.
-    if (browser.browserType().name() === 'chromium') {
+    if (session) {
       assert.equal(await tap(word, 2), 'Line', `${label}: the long note opens`);
       const box = page.locator(`${note}:popover-open`);
       const { x, y } = await box.boundingBox();
-      const session = await phone.newCDPSession(page);
-      const touch = (type, dy) =>
-        session.send('Input.dispatchTouchEvent', {
-          type,
-          touchPoints: dy === undefined ? [] : [{ x: x + 30, y: y + 200 - dy }],
-        });
-      await touch('touchStart', 0);
-      for (let dy = 10; dy <= 150; dy += 10) await touch('touchMove', dy);
-      await touch('touchEnd');
-      assert.equal(await shown(), 'Line', `${label}: a swipe in a long note keeps it open`);
+      const swiped = await swipe(x + 30, y + 200);
+      assert.equal(swiped, 'Line', `${label}: a swipe in a long note keeps it open`);
       assert.ok((await box.evaluate((element) => element.scrollTop)) > 50, `${label}: it scrolls`);
     }
   }

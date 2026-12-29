@@ -606,6 +606,7 @@ it('leaves a tapped title open until the next tap', async () => {
             <button>Control</button>
           </TitleAnchor>
           <p>Plain</p>
+          <input />
         </>,
       ),
     );
@@ -623,6 +624,21 @@ it('leaves a tapped title open until the next tap', async () => {
     expect(open()).toBe(true);
     // Safari moves no focus for a tap on plain text.
     await tap(host.querySelector('p')!, null);
+    expect(open()).toBe(false);
+    // The page may move the focus after a tap, as Feedback does; a key hands it back to the keyboard.
+    await tap(anchor);
+    await act(async () => host.querySelector('input')!.focus());
+    expect(open()).toBe(true);
+    await act(async () => {
+      anchor.focus();
+      anchor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      anchor.blur();
+    });
+    expect(open()).toBe(false);
+    // Back from elsewhere, the closing tap brings the focus, which must not open the box again.
+    await tap(anchor);
+    await act(async () => host.querySelector('input')!.focus());
+    await tap(anchor);
     expect(open()).toBe(false);
     // A control in the term keeps its taps: the note does not stay over what the tap did.
     await tap(host.querySelector('button')!);
