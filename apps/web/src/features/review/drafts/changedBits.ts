@@ -26,9 +26,17 @@ export interface ChangedBit {
 
 const leadWords = 3;
 
-/** An arrow is an icon without text, and "1s → 0.5s" means nothing without it. */
-const spanText = (spans: readonly DiffSpan[]) =>
-  spans.map(({ text, classNames }) => text ?? (classNames?.includes('arrow') ? '→' : '')).join('');
+/**
+ * An arrow is an icon without text, and "1s → 0.5s" means nothing without it. A changed word with a
+ * note (`title`) brings the note along: the change may be in there, where only a hover shows it.
+ */
+const spanText = (spans: readonly DiffSpan[]): string =>
+  spans
+    .map(({ text, classNames, title, diffKind }) => {
+      const shown = text ?? (classNames?.includes('arrow') ? '→' : '');
+      return title && diffKind ? `${shown}: ${title.map(lineText).join(' ').trim()}` : shown;
+    })
+    .join('');
 function lineText(line: DiffLine | undefined): string {
   if (!line) return '';
   if (line.table)

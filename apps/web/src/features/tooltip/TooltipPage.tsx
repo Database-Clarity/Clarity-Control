@@ -1044,7 +1044,8 @@ function TooltipWorkspace({
       // As Draft with AI: changes against the text as it is now, each one to keep or reject.
       if (draft.basedOn !== savedEnglish || !editor || hunksOf(editor.state).hunks.length)
         return false;
-      const { model, english, styleGuideSha, createdAt, mismatchNote, references } = draft;
+      const { model, english, styleGuideSha, createdAt, mismatchNote, question, references } =
+        draft;
       const applied = applyProposal(
         editor,
         english,
@@ -1054,7 +1055,7 @@ function TooltipWorkspace({
             guideSha: styleGuideSha,
             proposed: english,
             changes: hunks.map(({ id, old, next }) => ({ id, old, new: next })),
-            stored: { createdAt, mismatchNote },
+            stored: { createdAt, mismatchNote, question },
           }),
         [addDraftReferences(references)],
       );
