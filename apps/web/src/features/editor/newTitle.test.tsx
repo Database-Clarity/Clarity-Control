@@ -35,7 +35,11 @@ afterEach(() => {
 });
 
 /** The real editor on a tooltip's text, with a part of it selected. */
-function open(value: string, selected = '', { hash = 99, lang = 'en' as Lang } = {}) {
+function open(
+  value: string,
+  selected = '',
+  { hash = 99, lang = 'en' as Lang, imports = {} as Record<string, string> } = {},
+) {
   const host = document.createElement('div');
   document.body.append(host);
   // jsdom lays nothing out: the popover's place is the browser check's.
@@ -46,7 +50,7 @@ function open(value: string, selected = '', { hash = 99, lang = 'en' as Lang } =
       <ClarityEditor
         value={value}
         lang={lang}
-        globals={globals}
+        globals={{ ...globals, imports }}
         tooltipHash={hash}
         onChange={() => {}}
       />,
@@ -116,6 +120,10 @@ describe('where the block goes', () => {
     // The comment takes the line break with it, so the parser reads `)Text.`.
     expect(place('title A (\na\n)/* b */\nText.')).toBeNull();
     expect(place('title A (\na\n)\n\nenhanced (\nText.')).not.toBeNull();
+    // This one takes the `)` of the section in it, and that one's `)` counts only without comments.
+    expect(place('A word.\n\ntitle Old (\nx\n\nenhanced (\nMore.\n)')).toBeNull();
+    expect(place('A word.\nenhanced (\nMore.\n) // check\nRest.')).toBeNull();
+    expect(place('A word.\n/* enhanced\nenhanced (\nMore. */\nRest.')).toBeNull();
   });
 
   it('leaves what the reader sees as it was', () => {
@@ -186,6 +194,19 @@ describe('from selected words', () => {
     expect(text(view)).toBe(doc);
   });
 
+  it('gives it to every line also after the first one got another title', () => {
+    const view = open('One here\ntwo there', 'here\ntwo');
+    reference(view);
+    press('Refill');
+    type(field('Title'), 'Refills');
+    press('New title');
+    type(field('Note'), 'N.');
+    press('Create title');
+    expect(text(view)).toBe(
+      'One <title here [Refills] />\n<title two [Refills] /> there\n\ntitle Refills (\nN.\n)',
+    );
+  });
+
   it('puts the caret into the new block, with what was typed', () => {
     const view = open('A word.\n\ntitle Own (\nx\n)', 'word');
     reference(view);
@@ -242,6 +263,31 @@ describe('from selected words', () => {
     press('Create title');
     act(() => void undo(view));
     expect(text(view)).toBe(before);
+  });
+
+  it('keeps what was typed when the words come last', () => {
+    const view = open('A  b.');
+    act(() => view.dispatch({ selection: { anchor: 2 } }));
+    reference(view);
+    press('New title');
+    type(field('Name'), 'Jolt');
+    type(field('Note'), 'A long note');
+    type(field('Text'), 'zap');
+    act(() => closeLink(view));
+    expect(text(view)).toBe('A <title zap [Name] /> b.');
+    act(() => void openLinkAtCaret(view));
+    press('New title');
+    expect([field('Name').value, field('Note').value]).toEqual(['Jolt', 'A long note']);
+  });
+
+  it('refuses the name of a title that an import brings', () => {
+    const view = open('A word.\nimport main from 8', 'word', {
+      imports: { '8': 'title Deep (\nx\n)' },
+    });
+    reference(view);
+    press('New title');
+    type(field('Name'), 'Deep');
+    expect(dialog().textContent).toContain('This tooltip already has a title named Deep.');
   });
 
   it('Back shows the titles again', () => {
@@ -325,6 +371,64 @@ it('one undo also takes back a reference from the suggestions', () => {
   expect(text(view)).toBe('A <title zapped [zapped] />\n\ntitle zapped (\nN.\n)');
   act(() => void undo(view));
   expect(text(view)).toBe('A <ti');
+});
+
+describe('in a snippet with more fields', () => {
+  /** `text` inserted at the end of "A ", its fields in `[…]`. */
+  const snippet = (written: string) => {
+    const view = open('A ');
+    const stops: { from: number; to: number }[] = [];
+    let insert = '';
+    for (const [index, part] of written.split('|').entries()) {
+      if (index % 2) stops.push({ from: insert.length, to: insert.length + part.length });
+      insert += part;
+    }
+    const item = {
+      id: 'snippet:x',
+      source: 'snippet',
+      category: 'Snippets',
+      label: 'x',
+      about: '',
+    };
+    act(
+      () =>
+        void insertItem(
+          view,
+          { ...item, preview: null, keys: '', from: 2, to: 2, insert, stops } as never,
+          { typed: true },
+        ),
+    );
+    return view;
+  };
+  const typeOn = (view: EditorView, words: string) =>
+    act(() => view.dispatch(view.state.replaceSelection(words)));
+
+  it('the new block is no part of the field before it', () => {
+    const view = snippet('<title |Text| [|Name|] /> deals |10|');
+    type(field('Text'), 'zap');
+    press('New title');
+    type(field('Note'), 'my note');
+    press('Create title');
+    expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe(
+      '10',
+    );
+    typeOn(view, '25');
+    expect(text(view)).toBe('A <title zap [zap] /> deals 25\n\ntitle zap (\nmy note\n)');
+  });
+
+  it('nor when the title is put on one of its fields', () => {
+    const view = snippet('|one| deals |two|');
+    reference(view);
+    press('New title');
+    type(field('Note'), 'my note');
+    press('Create title');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const selected = view.state.selection.main;
+    typeOn(view, 'X');
+    expect(text(view)).toContain('\n\ntitle one (\nmy note\n)');
+    expect(selected.empty ? 'caret' : 'field').toBe('field');
+    expect(text(view)).toBe('A <title one [one] /> deals X\n\ntitle one (\nmy note\n)');
+  });
 });
 
 it('a new title in a translation leaves the checks against English as they were', () => {

@@ -26,6 +26,7 @@ export function NewTitleFields({
   words,
   typed,
   typing,
+  fit,
   onBack,
 }: {
   view: EditorView;
@@ -36,6 +37,8 @@ export function NewTitleFields({
   typed: string;
   /** It was opened from the field's list, so an on-screen keyboard is already open. */
   typing: boolean;
+  /** Fits the popover again when the note or a reason changes its height. */
+  fit(): void;
   onBack(): void;
 }) {
   const id = useId();
@@ -52,11 +55,15 @@ export function NewTitleFields({
   });
   // An empty field says nothing until the title is to be created without it.
   const [asked, setAsked] = useState({ name: false, note: false });
+  const typedHere = useRef(false);
   const change = (next: Partial<typeof draft>) => {
-    const now = { ...draft, ...next };
-    setDraft(now);
-    unfinished.set(view, { words: key, ...now });
+    typedHere.current = true;
+    setDraft({ ...draft, ...next });
   };
+  // Also when the words change, under which it is found again.
+  useLayoutEffect(() => {
+    if (typedHere.current) unfinished.set(view, { words: key, ...draft });
+  }, [view, key, draft]);
 
   const doc = view.state.doc.toString();
   const name = writtenName(draft.name);
@@ -74,6 +81,8 @@ export function NewTitleFields({
     else focusOnOpen(field, field?.closest<HTMLElement>('[role="dialog"]'));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when it opens.
   }, []);
+
+  useLayoutEffect(() => fit());
 
   const create = (inNote: boolean) => {
     setAsked({ name: true, note: !inNote });

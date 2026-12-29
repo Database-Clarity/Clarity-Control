@@ -35,6 +35,8 @@ interface Stops {
 export const setStops = StateEffect.define<{ ranges: StopRange[]; end: number }>();
 const clearStops = StateEffect.define<null>();
 const activateStop = StateEffect.define<number>();
+/** Where a new title's block starts that comes in with the change: it is no part of a stop. */
+export const blockBehindStops = StateEffect.define<number>();
 
 export const stopsField = StateField.define<Stops | null>({
   create: () => null,
@@ -48,14 +50,22 @@ export const stopsField = StateField.define<Stops | null>({
     }
     if (!value) return value;
     const activated = transaction.effects.find((effect) => effect.is(activateStop));
+    const block = transaction.effects.find((effect) => effect.is(blockBehindStops))?.value as
+      number | undefined;
+    const endOf = (at: number) => {
+      const end = transaction.changes.mapPos(at, 1);
+      return block !== undefined && transaction.changes.mapPos(at, -1) <= block
+        ? Math.min(end, block)
+        : end;
+    };
     const ranges = transaction.docChanged
       ? value.ranges.map((range) => ({
           ...range,
           from: transaction.changes.mapPos(range.from, -1),
-          to: transaction.changes.mapPos(range.to, 1),
+          to: endOf(range.to),
         }))
       : value.ranges;
-    const end = transaction.docChanged ? transaction.changes.mapPos(value.end, 1) : value.end;
+    const end = transaction.docChanged ? endOf(value.end) : value.end;
     // Selecting somewhere outside every stop means the author has moved on.
     const main = transaction.state.selection.main;
     const inside = (index: number) =>

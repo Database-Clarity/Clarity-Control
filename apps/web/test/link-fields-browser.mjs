@@ -624,6 +624,22 @@ async function newTitleTouch() {
     await shot(large.page, 'new-phone-5-long');
     assert(box.y + box.height <= area.y + area.height, JSON.stringify([area, box]));
   });
+  await check(
+    'a note near the bottom of the window takes the popover above its words',
+    async () => {
+      await large.page.setViewportSize({ width: 390, height: 844 });
+      await reset(large.page, `${'Line.\n'.repeat(20)}Targets are jolted now.`);
+      await titleOn(large.page, 'jolted', 'tap');
+      await choice(large.page, 'New title').tap();
+      await field(large.page, 'Name').fill('Own name (');
+      await field(large.page, 'Note').fill('A line of the note.\n'.repeat(8));
+      await settle(large.page);
+      await inside(large.page);
+      const area = await dialog(large.page).boundingBox();
+      const box = await button(large.page, 'Back').boundingBox();
+      assert(box.y + box.height <= area.y + area.height, JSON.stringify([area, box]));
+    },
+  );
   await finish(large);
 }
 

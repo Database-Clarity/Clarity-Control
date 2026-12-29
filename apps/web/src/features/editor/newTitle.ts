@@ -1,11 +1,12 @@
 import { isolateHistory, undo } from '@codemirror/commands';
 import { ChangeSet, Transaction, type EditorState, type Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import { markupBlocks, markupCommentContext, validGlobalName } from '@clarity/core';
+import { extractBlocks, markupBlocks, markupCommentContext, validGlobalName } from '@clarity/core';
 import { closeLinkEffect, linkEdit, openLinkOf } from './linkFields';
 import { findLinks } from './links';
+import { fillIn } from './markupInsertion';
 import { resolveIn, type ReferenceHost } from './referenceActions';
-import { leaveStop, stopsField } from './suggest/stops';
+import { blockBehindStops, leaveStop, stopsField } from './suggest/stops';
 
 /**
  * A new title for this tooltip, made in the title's popover (NewTitleFields.tsx): its name, its
@@ -13,6 +14,14 @@ import { leaveStop, stopsField } from './suggest/stops';
  */
 
 const blockOpen = /^(?:title [A-z0-9 ]+|export .+|enhanced|catalyst|exotic perk) \(/gm;
+const sectionOpen = /^(?:enhanced|catalyst|exotic perk) \(/gm;
+
+/** Where a block opens that finds no `)`, and so takes in all that follows; -1 without one. */
+function neverClosed(text: string, opener: RegExp): number {
+  const end = [...markupBlocks(text, opener)].at(-1)?.to ?? 0;
+  const open = text.slice(end).search(opener);
+  return open < 0 ? -1 : end + open;
+}
 
 /**
  * Where a new title block goes: after the last title block, else at the end of the text, never in
@@ -21,9 +30,13 @@ const blockOpen = /^(?:title [A-z0-9 ]+|export .+|enhanced|catalyst|exotic perk)
 export function titleBlockPlace(text: string): { at: number; before: string } | null {
   const { text: clean, offsets, comments } = markupCommentContext(text);
   const blocks = [...markupBlocks(clean, blockOpen)];
+  // One that holds the next one's opening line has taken that one's `)`.
+  if (blocks.some(({ from, to }) => clean.slice(from + 1, to).search(blockOpen) >= 0)) return null;
+  // The renderer reads the sections before it takes the comments out.
+  const section = neverClosed(text, sectionOpen);
   const last = blocks.filter(({ from }) => clean.startsWith('title ', from)).pop();
   if (!last) {
-    if (clean.slice(blocks.at(-1)?.to ?? 0).search(blockOpen) >= 0) return null;
+    if (section >= 0 || neverClosed(clean, blockOpen) >= 0) return null;
     const newlines = /\n*$/.exec(text)![0].length;
     return { at: text.length, before: text.trim() ? '\n'.repeat(Math.max(0, 2 - newlines)) : '' };
   }
@@ -35,6 +48,7 @@ export function titleBlockPlace(text: string): { at: number; before: string } | 
     const end = text[to - 1] === '\n' ? to - 1 : to;
     if (from < at && at < end) at = end;
   }
+  if (section >= 0 && section < at) return null;
   // Text right under the last block stays right under this one: no blank line comes into it.
   return { at, before: /^\n[^\n]/.test(text.slice(at)) ? '\n' : '\n\n' };
 }
@@ -63,10 +77,13 @@ export function titleNameProblem(name: string, doc: string, host: ReferenceHost)
   // What a reference holds until its title is chosen (linkFields.ts).
   if (name === 'Name') return 'This name is reserved. Use another one.';
   const known = resolveIn({ kind: 'title', name }, doc, host);
-  if (known.status === 'missing') return null;
-  return known.scope === 'local'
+  if (known.status !== 'missing' && known.scope !== 'local')
+    return `There is already a global title named ${name}.`;
+  // An imported text can bring titles along.
+  const read = markupCommentContext(fillIn(doc, host.globals).text).text;
+  return known.status !== 'missing' || Object.hasOwn(extractBlocks(read, 'title'), name)
     ? `This tooltip already has a title named ${name}.`
-    : `There is already a global title named ${name}.`;
+    : null;
 }
 
 /** The note as it is written: empty lines around it are no part of it. */
@@ -112,14 +129,16 @@ export function createTitle(view: EditorView, name: string, note: string, inNote
   if (!open || !place || state.readOnly) return false;
   const inserted = open.before && backTo(state, open.before);
   const titles = [open.link];
-  // Words across lines were given one reference a line.
+  // Words across lines were given one reference a line. The others hold what they came with
+  // (`Name`) when this one's title was changed since.
   inserted?.again.iterChangedRanges((_from, _to, from, to) => {
     for (const link of findLinks(state.sliceDoc(from, to), from))
       if (
         link.name === 'title' &&
         link.from !== open.link.from &&
-        state.sliceDoc(link.target.from, link.target.to) ===
-          state.sliceDoc(open.link.target.from, open.link.target.to)
+        ['Name', state.sliceDoc(open.link.target.from, open.link.target.to)].includes(
+          state.sliceDoc(link.target.from, link.target.to),
+        )
       )
         titles.push(link);
   });
@@ -138,11 +157,8 @@ export function createTitle(view: EditorView, name: string, note: string, inNote
     ...(inserted?.steps ?? []),
     from.update({
       changes: inserted ? inserted.again.compose(changes) : changes,
-      ...(!stepping && {
-        selection: { anchor: caret },
-        effects: closeLinkEffect,
-        scrollIntoView: true,
-      }),
+      effects: stepping ? blockBehindStops.of(changes.mapPos(place.at, -1)) : closeLinkEffect,
+      ...(!stepping && { selection: { anchor: caret }, scrollIntoView: true }),
       annotations: [Transaction.userEvent.of(linkEdit), isolateHistory.of('full')],
     }),
   ]);

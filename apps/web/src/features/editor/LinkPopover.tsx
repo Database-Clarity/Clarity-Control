@@ -315,6 +315,7 @@ export function LinkPopover({
           words={placeholdersIn(state, link).text ? '' : text}
           typed={making.typed}
           typing={making.typing}
+          fit={() => placeNow.current()}
           onBack={() => {
             back.current = true;
             setMaking(undefined);
