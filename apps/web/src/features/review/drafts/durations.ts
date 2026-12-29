@@ -24,14 +24,14 @@ const phrase = new RegExp(
  */
 const other =
   /\b(?:after|if|when|without|hold|still|stand|once|not|no|cannot|again|cooldown|immune|requires?|prevents?|below|above|disabled|ha(?:s|ve) been)\b|n['’]t\b|\b(?:until|being|combat|one time|crouched|airborne|inactive|\w+(?<!\b(?:handl|lightn|follow))ing)$/i;
-/** "Aiming down sights for 2 seconds, you gain …": what the player has to do first. */
-const doing = /^\s*(?:\w+ly )?\w+ing\b/i;
+/** "While aiming down sights for 2 seconds, you gain …": what the player has to do first. */
+const doing = /^\s*(?:(?:\w+ly )?\w+ing|while|with|as long as)\b/i;
 /**
  * What may follow it: "for 2 seconds grants" and "for 1 second to load a round" tell what has to
  * happen first. After "to" only the one who gets it may stand.
  */
 const follows =
-  /^(?:$|[.,;:)\n]| (?:and|or|to (?:the|you|all|enem\w+|all\w+|target\w*|combat\w*)|in|on|upon|when|per|for each)\b| \()/;
+  /^(?:$|[.,;:)\n]| (?:and|or|to (?:the|you|all|enem\w+|all(?:y|ies)|target\w*|combat\w*)|in|on|upon|when|per|for each)\b| \()/;
 
 /** The text without the time phrases that say how long something lasts; unclear ones stay. */
 export const withoutDurations = (text: string) =>

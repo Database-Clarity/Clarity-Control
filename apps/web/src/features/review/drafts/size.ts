@@ -130,12 +130,14 @@ const isWord = /[\p{L}\d]/u;
 /** What stands before a value that begins a sentence or a line. */
 const starts = ['.', '¶', '•', undefined];
 /** Without one of them alone, the rest says the opposite, or more than it did. */
-const limits = /^(?:not|no|cannot|never|only|without|except)$/i;
-const joining = /^(?:,|but|and|or)$/i;
+const limits = /^(?:not|no|cannot|never|only|without|except|unless|\w+n['’]t)$/i;
+/** May go along with it: "do not", ", but not", "no longer". */
+const joining = /^(?:,|but|and|or|do|does|did|is|are|will|can|longer)$/i;
 
 /** Whether the words around a cut mean something else without it: another value, or no "not". */
 function misleads(left: string[], at: number, gone: string[], found: string | undefined): boolean {
   const before = left[at - 1];
+  const value = before === '%' ? left[at - 2] : before;
   return (
     // Another value stands in its place now: "for 11 seconds (17 with …)" became "for 17". Only
     // whole sentences or lines may go before a value.
@@ -143,6 +145,12 @@ function misleads(left: string[], at: number, gone: string[], found: string | un
       (isNumber.test(found) || found === '?') &&
       gone.some((word) => isNumber.test(word)) &&
       !(starts.includes(before) && starts.includes(gone.at(-1)))) ||
+    // The value before it now counts for another word: "5 Range and 10 Handling" became "5 Handling".
+    (value !== undefined &&
+      isNumber.test(value) &&
+      isWord.test(gone[0] ?? '') &&
+      gone.some((word) => isNumber.test(word)) &&
+      !starts.includes(gone.at(-1))) ||
     // The PvP value left its tag, and now counts for both.
     (gone.includes('pvp') && gone.lastIndexOf('<') > gone.lastIndexOf('>')) ||
     // A number lost its sign: `8?`, `10%`, `8+4`, `~8`.

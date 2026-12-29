@@ -137,6 +137,8 @@ it('takes no other time for a duration', () => {
   small('Damage a target to gain Jolt.', 'Damage a target for 3 seconds to gain Jolt.');
   small('When standing still, grants Jolt.', 'When standing still for 2 seconds, grants Jolt.');
   small('Aiming down sights, you gain it.', 'Aiming down sights for 2 seconds, you gain it.');
+  small('While Amplified, grants Jolt.', 'While Amplified for 2 seconds, grants Jolt.');
+  small('Stay in it to allow it.', 'Stay in it for 3 seconds to allow it.');
   small('Without taking damage, you heal.', 'Without taking damage for 5 seconds, you heal.');
   small(
     'for 5 seconds (7 with Echo of Persistance).',
@@ -181,6 +183,13 @@ it('takes a cut that gives a value another meaning for no mere cut', () => {
   expect(cut('Heals 8?', 'Heals 8')).toBe(false);
   expect(cut('Grants 10% damage.', 'Grants 10 damage.')).toBe(false);
   expect(cut('Does not stun Bosses.', 'Does stun Bosses.')).toBe(false);
+  expect(cut('These do not stack.', 'These stack.')).toBe(false);
+  expect(cut('These don’t stack.', 'These stack.')).toBe(false);
+  expect(cut('Casting no longer consumes it.', 'Casting consumes it.')).toBe(false);
+  expect(cut('Unless Amplified, heals.', 'Amplified, heals.')).toBe(false);
+  expect(cut('Grants 5 Range and 10 Handling.', 'Grants 5 Range.')).toBe(true);
+  expect(cut('Grants 5 Range and 10 Handling.', 'Grants 5 Handling.')).toBe(false);
+  expect(cut('15% Range and 10% Handling', '15% Handling')).toBe(false);
   expect(cut('Heals allies, but not enemies.', 'Heals allies and enemies.')).toBe(false);
   // Whole sentences and lines may go before a value.
   expect(cut('Grants 5 HP. 10 Range on kill.', '10 Range on kill.')).toBe(true);
