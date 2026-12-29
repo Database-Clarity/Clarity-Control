@@ -674,6 +674,7 @@ $symbol: 0.75rem;
 
 // Keep the touching ends of deleted fragments square at the protected grapheme edge.
 .iconGlue > .iconJoin:has(+ del) > del:last-child,
+.iconGlue > .iconJoin > .held:has(+ del) > :first-child > del:last-child,
 .iconGlue > del:has(+ .iconJoin > del:first-child) {
   padding-inline-end: 0;
   border-start-end-radius: 0;
@@ -681,6 +682,7 @@ $symbol: 0.75rem;
 }
 
 .iconGlue > .iconJoin:has(> del:last-child) + del,
+.iconGlue > .iconJoin > .held:has(> :first-child > del:last-child) + del,
 .iconGlue > del + .iconJoin > del:first-child {
   padding-inline-start: 0;
   border-start-start-radius: 0;

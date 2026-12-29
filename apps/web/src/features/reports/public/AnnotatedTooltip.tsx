@@ -74,7 +74,8 @@ function offsetOf(node: Node, offset: number): number | undefined {
   }
   const line = parent.closest<HTMLElement>('[data-line]');
   if (!line) return;
-  // In a symbol, or in the word joiner beside it, which are not in the text: where the next text starts.
+  // In a symbol, or in the word joiner beside it, which are not in the text: where the next text
+  // starts, or the start of the line when none follows.
   const point = document.createRange();
   point.setStart(node, offset);
   const next = pieces(line).find(
