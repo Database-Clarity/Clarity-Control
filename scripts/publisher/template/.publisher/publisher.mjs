@@ -28144,7 +28144,7 @@ var isNativeBaseEnhancedTestTarget = (repo2, branch) => repo2 === "Database-Clar
 var isProductionPublishTarget = (repo2, branch) => repo2 === "Database-Clarity/Live-Clarity-Database" && branch === "converter";
 function publishHoldsRelease(pin, repo2, branch) {
   const version2 = pinVersion(pin);
-  if (isProductionPublishTarget(repo2, branch)) return version2 >= 3 ? "production" : void 0;
+  if (isProductionPublishTarget(repo2, branch)) return version2 >= 4 ? "production" : void 0;
   if (isNativeBaseEnhancedTestTarget(repo2, branch)) return version2 >= 1 ? "test" : void 0;
 }
 var missingEnhancedEngineCapability = "The target converter is missing the native enhanced symbol engine capability. Install the compatible engine before publishing.";
