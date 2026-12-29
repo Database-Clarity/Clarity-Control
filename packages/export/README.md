@@ -6,8 +6,8 @@ It builds two kinds of file:
 
 - **Legacy files**: the eight formats the old converter made (`clarity`, `dim`, `crayon`,
   `foundry`, `lightGG`, `braytech`, `vaultZero`, `clarityV2`), byte for byte the same as the
-  held converter, with the armour set bonus changes below and the live Bungie-identical
-  row filter. The code in
+  held converter, with the armour set bonus and keyword changes below and the live
+  Bungie-identical row filter. The code in
   `src/converter/` is a copy of that converter (MIT, see `PROVENANCE.md` for where it came from
   and every change).
 - **Format v2 files**: what a project's config asks for (which tooltips, languages, and keys, and
@@ -73,6 +73,12 @@ Other sandbox perks stay out of the legacy files: their alias entries are skippe
 Set bonuses publish only to production, and only with the production file builder and publisher
 version 4 installed (`isHeldSetBonus` in core), so files built by the held converter never contain
 them.
+
+## Keywords
+
+The seven files at the old URLs leave out Clarity's keywords, such as Devour (owner 2026-12-29):
+the tooltips of the category `keyword`, which the published data calls `verbs`. A tooltip that
+imports a keyword's text still shows it. `clarityV2` and format v2 files have the keywords.
 
 ## Checks
 

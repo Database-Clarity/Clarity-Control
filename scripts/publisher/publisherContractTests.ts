@@ -66,6 +66,7 @@ import {
 } from '../../packages/core/src/index.js';
 import { LocalRepository, RefRace, requesterCredits, type Tree } from './git.js';
 import { ConsumerOutputRejected, Publisher, paths, type Options } from './publisher.js';
+import { comparePublishImpact } from './consumerOutput.js';
 import { createRequest } from './request.js';
 import { changesPublished } from './selection.js';
 import { runPipeline } from './pipeline.js';
@@ -3648,6 +3649,61 @@ export function registerPublisherContractTests(
     activateGlobalsFixture(seedPub);
     return dir;
   }
+
+  // The 7 old files leave out Clarity's keywords (owner 2026-12-29). Publishing one still counts.
+  async function publishKeyword(text: string) {
+    const f = await setup();
+    f.options.facts[3078132110] = { name: 'Devour', type: 'verbs' };
+    const keyword = {
+      ...f.tooltip,
+      hash: 3078132110,
+      text: { en: { ...f.tooltip.text.en!, text } },
+    };
+    const before = f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
+    f.change(D, { 'tooltips/3078132110.json': keyword });
+    const expected = { [keyword.hash]: await publishableHash(keyword) };
+    await f.request(A, [keyword.hash], expected);
+    await f.pub.run();
+    const result = (id: string) =>
+      f.pub.read<{ result: { status: string; error?: string } }>(
+        f.git.tree(f.git.head(D)!),
+        paths(id).log,
+      )!.result;
+    const live = () =>
+      f.pub.read<LegacyInput>(f.git.tree(f.git.head(L)!), 'liveDescriptions.json')!;
+    return { ...f, keyword, expected, before, result, live };
+  }
+  it('publishes a keyword, which only the new file shows, and has nothing left to publish', async () => {
+    const f = await publishKeyword('Kills heal you.');
+    f.assertDone();
+    expect(f.result(A).status).toBe('done');
+    const after = f.live();
+    expect(after.perks[3078132110]).toMatchObject({ type: 'verbs' });
+    const has = (preset: (typeof legacyPresets)[number]) =>
+      '3078132110' in JSON.parse(new TextDecoder().decode(buildLegacy(after, preset)));
+    expect(legacyPresets.filter(has)).toEqual(['clarityV2']);
+    // Review's list of output changes names the keyword, with the new format alone.
+    expect(comparePublishImpact(buildLegacy, f.before, after, new Set([3078132110]))).toEqual([
+      expect.objectContaining({
+        hash: 3078132110,
+        dependent: false,
+        descriptions: ['clarityV2'],
+      }),
+    ]);
+    await f.request(B, [f.keyword.hash], f.expected);
+    await f.pub.run();
+    f.assertDone(B);
+    expect(f.result(B).status).toBe('unchanged');
+    expect(f.live()).toEqual(after);
+  });
+  it('still refuses a keyword that would show no text', async () => {
+    const f = await publishKeyword('enhanced (\nShown.\n)');
+    expect(f.result(A)).toMatchObject({
+      status: 'rejected',
+      error: expect.stringMatching(/TextlessConsumerOutput.*3078132110/),
+    });
+    expect(f.live()).toEqual(f.before);
+  });
 
   async function setup(liveBranch = 'converter-v2-test') {
     const liveRef = `refs/heads/${liveBranch}`;

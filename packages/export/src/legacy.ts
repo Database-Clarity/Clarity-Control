@@ -3,7 +3,7 @@ import { customJsonStringify } from './converter/helpers.js';
 import { databaseConverter } from './converter/publisher.js';
 import { lowerInput } from './elementTags.js';
 import { isSetBonusPerk, withSetBonusType } from './setBonus.js';
-import type { PublishedShowcase } from '@clarity/core';
+import { currentCategoryKey, type PublishedShowcase } from '@clarity/core';
 
 /** The eight held presets, in the order the held converter builds them. */
 export const legacyPresets = [
@@ -52,6 +52,8 @@ export type LegacyOptions = {
   arrowFallback?: boolean;
   /** Refresh a retained URL using the historical selection for its preset. */
   retained?: true;
+  /** Also write Clarity's keywords: only for the publisher's check, which has to read every row. */
+  keywords?: true;
 };
 
 /** The file name of a preset at the old URLs, with its exact case (`lightGG.json`, `vaultZero.json`). */
@@ -95,7 +97,9 @@ export function bungieIdentical(
 
 /**
  * Builds one legacy file using the held converter format. Live files exclude Bungie-identical
- * rows. Set bonuses have the legacy type name `Armor Set Bonus` (see setBonus.ts).
+ * rows. Set bonuses have the legacy type name `Armor Set Bonus` (see setBonus.ts). The seven files
+ * at the old URLs leave out Clarity's keywords, such as Devour (owner 2026-12-29), but text that
+ * imports a keyword still resolves.
  * Throws if the preset is unknown or the input is invalid for it (bad references, missing imports).
  */
 export function buildLegacy(
@@ -105,17 +109,21 @@ export function buildLegacy(
 ): Uint8Array {
   if (!isLegacyPreset(preset)) throw new Error(`Unknown legacy preset: ${String(preset)}`);
   const identical = new Set([...(options.identical ?? [])].map(String));
+  const perks = withSetBonusType(
+    lowerInput(
+      input,
+      preset === 'clarityV2' ? (options.arrowFallback ? 'fallback' : undefined) : 'legacy',
+    ).perks,
+  );
   const output = databaseConverter(
     preset,
-    withSetBonusType(
-      lowerInput(
-        input,
-        preset === 'clarityV2' ? (options.arrowFallback ? 'fallback' : undefined) : 'legacy',
-      ).perks,
-    ),
+    perks,
     identical,
     options.retained === true && retainedLegacyIncludesBungieIdentical(preset),
   );
+  if (preset !== 'clarityV2' && !options.keywords)
+    for (const [hash, { type }] of Object.entries(expandAliases(perks)))
+      if (type && currentCategoryKey(type) === 'keyword') delete output[hash];
   const text = customJsonStringify(output, ['stat', 'multiplier', 'weaponTypes', 'classNames']);
   return encoder.encode(text);
 }
