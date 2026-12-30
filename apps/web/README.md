@@ -129,7 +129,14 @@ or symbol that is only added does not count, but the row names it, and a duratio
 changed words. A condition, a cooldown, or an interval ("after sprinting for 2 seconds") is no duration
 (`durations.ts`). **Accept**
 leaves the same local draft as loading it in the editor and keeping every change, and **Reject** does
-what rejecting every change does; a rejected first draft goes on the same list. A draft whose saved
+what rejecting every change does; a rejected first draft goes on the same list, and its record has one
+change, the whole text (its `guideSha` is all zeros: a first draft names its style guide by version only).
+**Note** (N, the archive's owner only) is the note on the whole draft, the same one as in the editor. It
+stays in this browser (`draftNotes.ts`) and goes along with the draft's record: at once with a rejection,
+with the save for an accepted draft. A note written after the rejection makes a new record of the same
+draft, so of the records with the same tooltip and `proposed` text the newest one counts. **Rejected** in
+the group filter lists what this account rejected, and takes one back into the list. Undo (U) and Redo (Y)
+go over all of these steps, also after a reload. A draft whose saved
 text changed since leaves the list, and one with an own unsaved edit opens in the editor. **Save N**
 opens the normal save window, and Saved then offers to include the ones that were saved.
 

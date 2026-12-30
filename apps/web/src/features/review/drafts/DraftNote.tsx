@@ -115,6 +115,8 @@ function NoteField({ draft, state, locked, onReject, close }: NoteProps & { clos
         maxLength={aiNoteLimit}
         value={note}
         placeholder="What should be different?"
+        // Writing goes on after what is there.
+        onFocus={({ target }) => target.setSelectionRange(note.length, note.length)}
         onChange={(event) => setStoredDraftNote(draft, event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
