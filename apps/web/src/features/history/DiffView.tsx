@@ -372,7 +372,7 @@ function EnhancedValue({
 }) {
   const noted = parts.some((part) => part.title);
   const value = (
-    <span className={styles.enhancedValue} data-sign={continues ? undefined : sign}>
+    <span className={styles.enhancedValue} data-sign={sign}>
       {!continues && <span className="sr-only">Enhanced </span>}
       {parts.map((part, index) =>
         // A value with a hover note of its own is named in that note.

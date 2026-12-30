@@ -64,6 +64,7 @@ it.each([
   ['a value that repeats as the next one', '{{5}{10}} to {{10}{20}}', '5 {10} to 10 {20}'],
   ['an arrow without another value', '{{15}{<enhanced/>15}} seconds', '{🡅}15 seconds'],
   ['text without spaces', '持续{{20}{<enhanced/>23}}秒。', '持续20 {🡅23}秒。'],
+  ['a decimal comma', '{{7,5}{<enhanced/>8}} Sekunden', '7,5 {🡅8} Sekunden'],
   ['an unknown value', '{{?}{<enhanced/>2}} seconds', '? {🡅2} seconds'],
 ])('pairs %s', (_case, text, shown) => {
   expect(compare(text).after).toEqual([shown]);
