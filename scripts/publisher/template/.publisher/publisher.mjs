@@ -27975,7 +27975,7 @@ var currentSaveStagingCapability = "currentSaveStagingV1";
 var currentSavePartBytes = 32 * 1024;
 var currentSaveMaxParts = 512;
 var currentSavePackedPartBytes = 64 * 1024;
-var currentSaveUnpackedBytes = 64 * 1024 * 1024;
+var currentSaveUnpackedBytes = 48 * 1024 * 1024;
 var currentSaveRowLength = 2 * 1024 * 1024;
 var currentSaveStartsPerHour = 120;
 var currentSaveStartWindow = 60 * 6e4;
@@ -36490,7 +36490,7 @@ var savedChanges = external_exports.object({
     (changes) => new Set(changes.map(({ hash: hash2 }) => hash2)).size === changes.length,
     "Duplicate tooltip hash"
   ),
-  message: external_exports.string().trim().min(1).max(500),
+  message: external_exports.string().trim().min(1).max(500).refine((text) => !text.includes("\0"), "Git takes no NUL character in a message"),
   // "No translation impact" (TR3): English wording changes keep their English revision.
   // Sent only when ticked; ignored for saves without such a change (checkEnglishRevision).
   noTranslationImpact: external_exports.boolean().optional(),
@@ -36716,16 +36716,18 @@ function unpacked(bytes) {
   try {
     return gunzipSync(bytes, { maxOutputLength: currentSaveUnpackedBytes });
   } catch {
-    throw new Error("The uploaded save is damaged, or unpacks to more than 64 MiB");
+    throw new Error("The uploaded save is damaged, or unpacks to more than 48 MiB");
   }
 }
+var maxFileBytes = 9e7;
 function parseSave(json9) {
   const save = JSON.parse(json9);
   for (const key of ["changes", "globals"])
-    for (const row of Array.isArray(save?.[key]) ? save[key] : []) {
+    for (const [index, row] of (Array.isArray(save?.[key]) ? save[key] : []).entries()) {
       if (JSON.stringify(row).length > currentSaveRowLength)
-        throw new Error("One change in the uploaded save is too large");
-      savedChangesSchema.parse({ message: "One row", changes: [], [key]: [row] });
+        throw new Error(`${key} ${index} in the uploaded save is too large`);
+      const checked = savedChangesSchema.safeParse({ message: "Row", changes: [], [key]: [row] });
+      if (!checked.success) throw new Error(`${key} ${index}: ${checked.error.message}`);
     }
   return savedChangesSchema.parse(save);
 }
@@ -36799,6 +36801,7 @@ async function drainCurrentSaves(pub) {
         let plan;
         let globals2 = [];
         let landed = tree;
+        let conflicts = "";
         try {
           const input2 = readSubmission(pub, head, id, started);
           const access = requireAccess(
@@ -36876,6 +36879,9 @@ async function drainCurrentSaves(pub) {
             if (cleared.get(hash2) !== "removal")
               throw new HttpError(422, clearedSaveMessage(hash2), { hash: hash2 });
           plan ??= validated;
+          if ("conflicts" in plan) conflicts = json2(plan);
+          if (Buffer.byteLength(conflicts) > maxFileBytes)
+            throw new Error("Too many of these tooltips changed meanwhile. Save fewer at once");
         } catch (error62) {
           if (!(error62 instanceof Error)) throw error62;
           plan = void 0;
@@ -36893,7 +36899,7 @@ async function drainCurrentSaves(pub) {
         }
         if (plan) {
           if ("conflicts" in plan) {
-            tree[currentSaveStagePaths.conflicts(id)] = pub.writeBlob(json2(plan));
+            tree[currentSaveStagePaths.conflicts(id)] = pub.writeBlob(conflicts);
             tree[currentSaveStagePaths.record(id)] = pub.writeBlob(json2({ ...outcome2, status: "conflicts" }));
           } else {
             if (Object.keys(plan.writes).length || globals2.length) {
