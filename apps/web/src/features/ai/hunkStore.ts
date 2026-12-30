@@ -153,13 +153,22 @@ function newSession(hash: number, started: ProposalStarted): ProposalSession {
   };
 }
 
-/** The changes of a stored draft that was started here before, undefined when it was not. */
-export function storedDraftChanges(hash: number, createdAt: string): number[] | undefined {
-  const session = useAiHunks
+const storedSession = (hash: number, createdAt: string) =>
+  useAiHunks
     .getState()
     .sessions[hash]?.filter(({ stored }) => stored?.createdAt === createdAt)
     .at(-1);
+
+/** The changes of a stored draft that was started here before, undefined when it was not. */
+export function storedDraftChanges(hash: number, createdAt: string): number[] | undefined {
+  const session = storedSession(hash, createdAt);
   return session && Object.keys(session.changes).map(Number);
+}
+
+/** A save makes the record of this draft by itself; with an undecided change it makes none. */
+export function recordComesWithSave(hash: number, createdAt: string): boolean {
+  const session = storedSession(hash, createdAt);
+  return !!session && Object.values(session.changes).every((change) => change.decision);
 }
 
 const clampNote = (note: string) => note.slice(0, aiNoteLimit);

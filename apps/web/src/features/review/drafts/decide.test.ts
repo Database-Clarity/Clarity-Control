@@ -288,6 +288,32 @@ it('sends the note beside the text that was saved instead of the draft', () => {
   ]);
   expect(rejectedDrafts()).toEqual({});
 });
+it('sends a note that was changed after an Undo, once own text is saved', () => {
+  const one = row(2674202880);
+  setStoredDraftNote(one.draft, 'First.');
+  review().reject(one);
+  review().undo(data);
+  setStoredDraftNote(one.draft, 'First. I write it myself.');
+  const saved = structuredClone(data);
+  saved.bundle.tooltips[one.hash]!.text.en!.text = 'My own text.';
+  archiveSavedProposals(new Map([[one.hash, 'My own text.']]));
+  sendLateNotes([one.draft], saved);
+  sendLateNotes([one.draft], saved);
+  expect(notes()).toEqual(['First.', 'First. I write it myself.']);
+});
+it.each([
+  ['A\nB\nC', 'A\nX\nC', 'A\nX', 'kept'],
+  ['A\nB\nC', 'A\nC', 'A\nB', 'undone'],
+  ['A\nB\nC', 'A\nC', 'A\nC\nD', 'kept'],
+  ['Head\nFor 5 s (7 with X).', 'Head\nFor 5 s', 'Mine\nFor 5 s (7 with X).', 'undone'],
+])('from %j to %j, saved as %j, is %s', (basedOn, english, text, decision) => {
+  const draft = { ...row(2674202880).draft, basedOn, english };
+  setStoredDraftNote(draft, 'Note.');
+  const saved = structuredClone(data);
+  saved.bundle.tooltips[draft.hash]!.text.en!.text = text;
+  sendLateNotes([draft], saved);
+  expect(records()).toMatchObject([{ changes: [{ decision }] }]);
+});
 it('never redoes a step on a draft that another one replaced', () => {
   const [first, second] = rows as [DraftRow, DraftRow];
   review().accept([first], data);

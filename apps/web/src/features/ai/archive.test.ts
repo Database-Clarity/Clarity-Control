@@ -152,6 +152,31 @@ describe('proposal archive post', () => {
     refuses.mockRestore();
   });
 
+  it('sends an older row that waits in the tab before a newer one that was stored', async () => {
+    request.mockRejectedValue(new Error('offline'));
+    const refuses = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    postArchivedProposal({ ...row, note: 'first' });
+    await vi.waitFor(() => expect(request).toHaveBeenCalled());
+    refuses.mockRestore();
+    const kept = vi.fn();
+    postArchivedProposal({ ...row, note: 'second' }, kept);
+    await vi.waitFor(() => expect(kept).toHaveBeenCalled());
+    await sendArchivedProposals();
+    request.mockClear();
+    request.mockImplementation(async () => stored());
+    await vi.waitFor(async () => {
+      await sendArchivedProposals();
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      request.mock.calls.map(
+        ([, init]) => (JSON.parse(String(init.body)) as ArchivedProposal).note,
+      ),
+    ).toEqual(['first', 'second']);
+  });
+
   it('posts nothing for anyone but the owner', async () => {
     useAuthStore.setState({
       ...originalAuth,

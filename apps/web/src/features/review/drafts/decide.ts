@@ -10,6 +10,7 @@ import { useDraftStore } from '../../../stores/drafts';
 import { draftNote, noteWaits } from '../../ai/draftNotes';
 import {
   postStoredDraft,
+  recordComesWithSave,
   recordDecisions,
   reopenChanges,
   startProposals,
@@ -110,12 +111,20 @@ export function unrejectDraft({ hash, createdAt }: EditorDraft): void {
   restoreDraftUpdate(hash, createdAt);
 }
 
+const linesOf = (text: string) => text.split('\n').filter((line) => /\S/.test(line));
+
 /** The record of a draft whose text was saved, as it is or reworded, when no session knows it. */
 function savedRecord(draft: EditorDraft, saved: string): ArchivedProposal {
   const { hash, model, styleGuideSha = unknownGuide, basedOn = '', english } = draft;
-  // Decided by what is in the saved text: nothing else says it any more.
-  const kept = (old: string, insert: string) =>
-    saved === english || (insert ? saved.includes(insert) : !saved.includes(old));
+  // Decided by the lines of the saved text: nothing else says it any more.
+  const there = new Set(linesOf(saved));
+  const kept = (old: string, insert: string) => {
+    const lines = linesOf(insert);
+    if (saved === english) return true;
+    return lines.length
+      ? lines.every((line) => there.has(line))
+      : !linesOf(old).some((line) => there.has(line));
+  };
   return {
     hash,
     model,
@@ -143,8 +152,7 @@ export function sendLateNotes(drafts: Iterable<EditorDraft>, data: EditorData): 
     const { hash, createdAt } = draft;
     if (!noteWaits(draft)) continue;
     if (rejectedDrafts()[hash] === createdAt) rejectDraft(draft);
-    // A session makes its own record with the save.
-    else if (!fitsSaved(draft, data) && !own[hash] && !storedDraftChanges(hash, createdAt))
+    else if (!fitsSaved(draft, data) && !own[hash] && !recordComesWithSave(hash, createdAt))
       postStoredDraft(draft, savedRecord(draft, savedEnglish(hash, data)));
   }
 }

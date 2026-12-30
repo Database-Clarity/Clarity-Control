@@ -70,10 +70,11 @@ async function waitingKeys(account: string): Promise<string[]> {
   const kept = await storage('readonly', (store) =>
     store.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`)),
   ).catch(() => undefined);
+  // A key begins with its time: the older record of a tooltip goes first, wherever it waits.
   return [
     ...((kept ?? []) as string[]),
     ...[...memory.keys()].filter((key) => key.startsWith(prefix)),
-  ];
+  ].sort();
 }
 const read = async (key: string) =>
   memory.get(key)?.row ??
