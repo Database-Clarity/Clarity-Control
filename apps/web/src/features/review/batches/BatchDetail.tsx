@@ -34,6 +34,7 @@ import { stampEnglish } from '../../../services/save/enrichers/metadata';
 import { itemFor } from '../../navigation/catalog';
 import { TooltipDiff } from '../../history/TooltipDiff';
 import { TooltipCompendiumCause } from '../CompendiumCause';
+import { Evidence } from '../Evidence';
 import { RawSwitch } from '../../history/DiffView';
 import {
   actor,
@@ -1129,6 +1130,9 @@ const MemberRow = memo(function MemberRow({
     [stale, member, current],
   );
   const missing = needed.filter((field) => !choices[field]);
+  // New English shows with the cell behind it; without new English, a changed cell is a change itself.
+  const showsCause =
+    !!view.upcoming.compendium && current?.text.en?.text !== view.upcoming.text.en?.text;
 
   async function write(action: () => Promise<unknown>) {
     if (pending) return;
@@ -1291,23 +1295,28 @@ const MemberRow = memo(function MemberRow({
       {error !== null && <Refusal error={error} names={names} />}
       {open && (
         <div className={styles.diff}>
-          <TooltipDiff
-            before={current}
-            current={view.upcoming}
-            item={item}
-            beforeLabel="Current"
-            afterLabel={`Upcoming · ${batch.name}`}
-            toggle={false}
-            compendium={
-              view.upcoming.compendium && current?.text.en?.text !== view.upcoming.text.en?.text ? (
+          <Evidence
+            plain={!current?.text.en?.text}
+            cell={
+              showsCause ? (
                 <TooltipCompendiumCause
                   before={current}
                   current={view.upcoming}
                   beforeName="the current version"
                 />
-              ) : undefined
+              ) : null
             }
-          />
+          >
+            <TooltipDiff
+              before={current}
+              current={view.upcoming}
+              item={item}
+              beforeLabel="Current"
+              afterLabel={`Upcoming · ${batch.name}`}
+              toggle={false}
+              compendium={showsCause ? false : undefined}
+            />
+          </Evidence>
         </div>
       )}
     </li>

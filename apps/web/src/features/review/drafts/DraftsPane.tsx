@@ -27,6 +27,7 @@ import {
   useSandboxPerkText,
 } from '../../manifest/manifestText';
 import { itemFor } from '../../navigation/catalog';
+import { Evidence } from '../Evidence';
 import { More } from '../More';
 import review from '../Review.module.scss';
 import { DraftCounts, acceptedCount } from './DraftCounts';
@@ -444,7 +445,10 @@ function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own:
           was written.
         </p>
       )}
-      <div className={`${review.evidence} ${review.diffBody}`}>
+      <Evidence
+        plain={!textBefore(draft)}
+        cell={manifest ? null : <DraftSource draft={draft} link={before.compendium} />}
+      >
         <DiffView
           before={textBefore(draft)}
           after={draft.english}
@@ -456,12 +460,7 @@ function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own:
           toggle={false}
         />
         <FieldChanges before={before} current={after} item={item} />
-      </div>
-      {!manifest && (
-        <div className={styles.source}>
-          <DraftSource draft={draft} link={before.compendium} />
-        </div>
-      )}
+      </Evidence>
     </section>
   );
 }

@@ -29,6 +29,7 @@ import { revertDraft } from '../history/revert';
 import { CompendiumChanges, FieldChanges } from '../history/TooltipDiff';
 import { itemFor, listName } from '../navigation/catalog';
 import { TooltipCompendiumCause } from './CompendiumCause';
+import { Evidence } from './Evidence';
 import { globalKey, publishedCell, type PendingGlobal } from './globalsPending';
 import {
   classifyTooltip,
@@ -415,21 +416,19 @@ export function TextChange({
     [raw, data, previousLanguage, hash],
   );
   return (
-    <div className={styles.diffBody}>
-      <DiffView
-        before={before}
-        after={after}
-        lang={lang}
-        hash={hash}
-        globals={globals}
-        previous={previous}
-        beforeLabel={beforeLabel}
-        afterLabel={afterLabel}
-        lead={lead}
-        mode={raw ? 'raw' : 'rendered'}
-        toggle={false}
-      />
-    </div>
+    <DiffView
+      before={before}
+      after={after}
+      lang={lang}
+      hash={hash}
+      globals={globals}
+      previous={previous}
+      beforeLabel={beforeLabel}
+      afterLabel={afterLabel}
+      lead={lead}
+      mode={raw ? 'raw' : 'rendered'}
+      toggle={false}
+    />
   );
 }
 
@@ -467,7 +466,7 @@ function AssociationChanges({
       .join('\n') || '(none)';
   const split = before.associated.length;
   return (
-    <section aria-label="Associated tooltips comparison" className={styles.diffBody}>
+    <section aria-label="Associated tooltips comparison">
       <DiffView
         before={lines(entries.slice(0, split))}
         after={lines(entries.slice(split))}
@@ -735,7 +734,15 @@ function WholeDetail({
           {entry.inactiveAliases.join(', ')}.
         </p>
       ) : null}
-      <div className={styles.evidence} data-global={pending ? '' : undefined}>
+      <Evidence
+        global={!!pending}
+        plain={!diffEvidence && kind !== 'Links changed' && kind !== 'Associations changed'}
+        cell={
+          user?.role === 'translator' ? undefined : showsCause ? (
+            <TooltipCompendiumCause before={live} current={entry.tooltip} />
+          ) : null
+        }
+      >
         {evidence}
         {live && kind !== 'Removed' && (
           <AssociationChanges
@@ -744,8 +751,7 @@ function WholeDetail({
             afterLabel={pending ? 'Saved' : savedLabel}
           />
         )}
-        {showsCause && <TooltipCompendiumCause before={live} current={entry.tooltip} />}
-      </div>
+      </Evidence>
       {raw && sourceReady && !rawLanguages.length && (
         <p className={styles.note}>Markup unchanged.</p>
       )}

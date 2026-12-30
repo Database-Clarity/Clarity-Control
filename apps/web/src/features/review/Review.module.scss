@@ -488,20 +488,25 @@
 
 // ---- the open change ----
 .detailHead {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
+  // The Rendered | Raw switch and its gap.
+  --switch: 8rem;
+  position: relative;
   padding-block: 0.625rem 1rem;
 }
 
-// The Rendered | Raw switch (R toggles it) at the detail's top right.
+// The Rendered | Raw switch (R toggles it) at the detail's top right. The lines above the evidence
+// stay clear of it, so the evidence below has the whole width.
 .rawToggle {
+  position: absolute;
+  inset: 0.625rem 0 auto auto;
   display: flex;
-  flex: none;
+}
+.detailHead:has(> .rawToggle) > .detail > :not(.evidence) {
+  margin-inline-end: var(--switch);
 }
 
 .detail {
-  flex: 1 1 auto;
+  max-width: 112rem;
   min-width: 0;
 
   h4 {
@@ -516,7 +521,6 @@
 }
 
 .sentence {
-  max-width: 44em;
   min-height: 1.4em;
   margin: 0;
   font-size: 0.875rem;
@@ -548,9 +552,9 @@
   }
 }
 
+// The text comparison, and the Compendium cell behind it (Evidence.tsx).
 .evidence {
   min-width: 0;
-  max-width: 61rem;
 
   :global([data-rendered-body]) {
     margin-bottom: 0.25rem;
@@ -567,13 +571,87 @@
   }
 }
 
-.single {
-  max-width: 30rem;
+// A text without a counterpart stays readable where two would stand side by side.
+.single,
+.evidence [data-single] {
+  max-width: 46rem;
 }
 
-// One diff body, capped so pair cells never stretch into empty wash.
-.diffBody {
-  max-width: 46rem;
+.cell {
+  margin-top: 0.75rem;
+
+  &:empty {
+    display: none;
+  }
+
+  > .updates {
+    margin-block: 0;
+  }
+}
+
+.beside {
+  display: none;
+}
+
+// A switch beside the evidence itself: the labels of the comparison share its line.
+.detailHead:has(> .rawToggle) .evidence:first-child [data-diff-view] > :first-child {
+  padding-inline-end: var(--switch);
+}
+
+// Wide: before, after, and the cell in three equal columns; a text without a counterpart and the
+// cell in halves. The cell's column keeps its place when a change has no cell or it still loads.
+@container (min-width: 60rem) {
+  .evidence[data-cell] {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+
+    &[data-plain] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      max-width: 94rem;
+    }
+  }
+
+  // A translator never sees a cell: two of the three columns at their widest.
+  .evidence:not([data-cell]) {
+    max-width: 75rem;
+  }
+
+  // In view beside a longer comparison.
+  .cell {
+    --cell-columns: minmax(0, 1fr);
+    position: sticky;
+    top: calc(var(--header-h, 37px) + 0.5rem);
+    margin-top: 0;
+
+    &:empty {
+      display: block;
+    }
+  }
+
+  .below {
+    display: none;
+  }
+
+  .beside {
+    display: block;
+
+    > .muted {
+      margin: 0 0 0.25rem;
+    }
+  }
+
+  // The switch is above the cell here, not above the comparison.
+  .detailHead:has(> .rawToggle) .evidence:first-child {
+    [data-diff-view] > :first-child {
+      padding-inline-end: 0;
+    }
+
+    > .cell {
+      padding-top: 2rem;
+    }
+  }
 }
 .kind {
   color: var(--text);
@@ -582,15 +660,8 @@
 
 .columns {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 30rem));
-  gap: 1rem;
-}
-
-@container (max-width: 40rem) {
-  .columns {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.5rem;
-  }
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 0.5rem 1rem;
 }
 
 .fold {
@@ -619,7 +690,6 @@
 
 // Raw markup: the only place markup appears; changed lines with one line of context.
 .rawBlock {
-  max-width: 61rem;
   margin-top: 0.75rem;
 
   > div + div {
@@ -875,11 +945,6 @@
 
   .sentence {
     font-size: 0.9375rem;
-  }
-
-  .single,
-  .columns {
-    max-width: none;
   }
 
   .bar {

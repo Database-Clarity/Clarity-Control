@@ -105,14 +105,18 @@ it('shows the saved cell as it is when no older copy is stored', async () => {
   }
 });
 
-it('keeps an unchanged cell closed, but not a link that moved', async () => {
+it('keeps an unchanged cell closed below the text and open beside it, but not a link that moved', async () => {
   await show(tooltip('B', link('Same')), ready(tooltip('A', link('Same'))), textChanged);
   expect(closed()?.open).toBe(false);
   expect(closed()?.querySelector('summary')?.textContent).toBe(
     'The Compendium cell is the same as in the published version',
   );
   expect(closed()?.querySelectorAll('[data-source-ref]')).toHaveLength(1);
-  expect(section()).toBeNull();
+  expect(section()?.textContent).toContain(
+    'The Compendium cell is the same as in the published version',
+  );
+  expect(section()?.querySelectorAll('[data-source-ref]')).toHaveLength(1);
+  expect(section()?.closest('details')).toBeNull();
   await show(tooltip('B', link('Same', 9)), ready(tooltip('A', link('Same'))), textChanged);
   expect(closed()?.querySelector('[data-source-ref]')).toBeNull();
   expect(host.querySelectorAll('[data-source-ref]')).toHaveLength(2);
@@ -130,6 +134,16 @@ it('shows nothing without a link, for another language, or before the published 
   none();
   await show(saved, { status: 'error', error: 'Offline' });
   none();
+});
+
+it("keeps the cell's place for a change without one, and a text without an older version apart", async () => {
+  const evidence = () => host.querySelector<HTMLElement>('[data-cell]');
+  await show(tooltip('B'), ready(tooltip('A')), textChanged);
+  expect(evidence()?.children).toHaveLength(2);
+  expect(evidence()?.lastElementChild?.childNodes).toHaveLength(0);
+  expect(evidence()?.dataset.plain).toBeUndefined();
+  await show(tooltip('B'), ready(null), { kind: 'New' });
+  expect(evidence()?.dataset.plain).toBe('');
 });
 
 it('shows nothing to translators', async () => {

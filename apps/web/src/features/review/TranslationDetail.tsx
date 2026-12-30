@@ -8,6 +8,7 @@ import { When } from '../../ui/When';
 import { itemFor, listName } from '../navigation/catalog';
 import type { Classification } from './kinds';
 import { laneComparison, type LaneEntry } from './lanes';
+import { Evidence } from './Evidence';
 import type { Published } from './published';
 import { PlainText, Sentence, TextChange } from './ReviewDetail';
 import styles from './Review.module.scss';
@@ -167,7 +168,7 @@ export function LaneDetail({
           Saved by {saved.updatedBy} · <When value={saved.updatedAt} />
         </p>
       )}
-      <div className={styles.evidence} data-global={signedIn && saved ? undefined : ''}>
+      <Evidence global={!signedIn || !saved}>
         <section lang={lang} aria-label={`${languageLabel(lang)} comparison`}>
           <h4>{languageLabel(lang)}</h4>
           {raw && change && change.source.before === change.source.after ? (
@@ -196,7 +197,7 @@ export function LaneDetail({
             )
           )}
         </section>
-      </div>
+      </Evidence>
     </section>
   );
 }
