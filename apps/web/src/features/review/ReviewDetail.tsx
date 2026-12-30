@@ -47,6 +47,8 @@ import { useDelayed } from './useDelayed';
 import styles from './Review.module.scss';
 
 const count = new Intl.NumberFormat('en');
+/** How long a row is open before Review asks who saved it last. */
+const lastSaverDelayMs = 400;
 const list = (words: string[]) =>
   words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')}, and ${words.at(-1)}`;
 
@@ -516,12 +518,19 @@ function WholeDetail({
     setSaved(undefined);
     if (!user?.role || pending) return;
     const controller = new AbortController();
-    void newestSave(entry.tooltip.hash, entry.name, controller.signal)
-      .catch(() => null)
-      .then((newest) => {
-        if (!controller.signal.aborted) setSaved(newest);
-      });
-    return () => controller.abort();
+    // Only for a row that stays open: each request keeps the server busy even after it is
+    // cancelled, so stepping through many rows would hold up everything asked for next.
+    const timer = window.setTimeout(() => {
+      void newestSave(entry.tooltip.hash, entry.name, controller.signal)
+        .catch(() => null)
+        .then((newest) => {
+          if (!controller.signal.aborted) setSaved(newest);
+        });
+    }, lastSaverDelayMs);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [entry.tooltip.hash, entry.name, text, pending, user]);
   const live = published?.status === 'ready' ? published.tooltip : undefined;
   const comparison = useMemo(
