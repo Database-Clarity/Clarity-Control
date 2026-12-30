@@ -279,7 +279,10 @@ type SlicePart = (source: MarkupSpan, slice: MarkupSpan, start: number) => Marku
 type MarkupAttributes = (
   block: MarkupLine | MarkupRow,
 ) => HTMLAttributes<HTMLDivElement | HTMLTableRowElement> | undefined;
+/** A comparison draws the enhanced value beside a base one itself, in one piece with its arrow. */
+const drawnWhole = (part: MarkupSpan & { enhanced?: string }) => !!part.enhanced;
 export function previewSymbol(part: MarkupSpan): WrapPart['symbol'] {
+  if (drawnWhole(part)) return undefined;
   if (part.classNames?.includes('arrow')) return 'arrow';
   if (
     (!part.text && !part.title && part.classNames?.length) ||
@@ -333,23 +336,23 @@ const hasInlineEnhancedArrow = (part: MarkupSpan) =>
   !part.link &&
   !part.classNames?.includes('enhancedArrow') &&
   part.text?.includes('🡅');
+/** The part with each arrow in its text as a span of its own. */
+export const splitArrows = (part: MarkupSpan, slicePart?: SlicePart): MarkupSpan[] =>
+  hasInlineEnhancedArrow(part)
+    ? enhancedArrowSlices(part.text!).map(({ from, to, arrow }) => {
+        const slice = textPart(part, from, to);
+        if (arrow) slice.classNames = ['enhancedArrow'];
+        return slicePart ? slicePart(part, slice, from) : slice;
+      })
+    : [part];
 
 export function renderWrappedParts(
   parts: MarkupSpan[],
   draw: RenderParts = normalParts,
   slicePart?: SlicePart,
 ) {
-  if (parts.some(hasInlineEnhancedArrow)) {
-    parts = parts.flatMap((part) =>
-      hasInlineEnhancedArrow(part)
-        ? enhancedArrowSlices(part.text!).map(({ from, to, arrow }) => {
-            const slice = textPart(part, from, to);
-            if (arrow) slice.classNames = ['enhancedArrow'];
-            return slicePart ? slicePart(part, slice, from) : slice;
-          })
-        : [part],
-    );
-  }
+  if (parts.some(hasInlineEnhancedArrow))
+    parts = parts.flatMap((part) => (drawnWhole(part) ? [part] : splitArrows(part, slicePart)));
   if (!parts.some(previewSymbol)) return draw(parts);
   const layout = parts.map((part) => ({
     text: part.text,

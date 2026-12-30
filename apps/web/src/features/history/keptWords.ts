@@ -1,6 +1,6 @@
 import type { MarkupLine } from '@clarity/core';
 import { diffWords } from '../../ui/diff/diffWords';
-import { lineChanged, type DiffSide } from './enhancedValues';
+import { lineChanged, spansOf, type DiffSide } from './enhancedValues';
 import { compact, type DiffLine, type DiffRow, type DiffSpan } from './renderedDiff';
 
 /** A piece of a span: part of a word, or a symbol in or beside one. */
@@ -11,6 +11,8 @@ interface Bit {
   text?: string;
   from: number;
   kept?: boolean;
+  /** Another value replaces it here, although the same value stands elsewhere in the text. */
+  replaced?: DiffSpan['diffKind'];
 }
 /** A word, or one punctuation mark. */
 interface Word {
@@ -22,6 +24,23 @@ interface Word {
 const PIECE = /\s+|[.,:;!"“”()]|(?:[^\s.,:;!"“”()]|[.,:](?=\d))+/g;
 const PUNCTUATION = /^[.,:;!"“”()]$/;
 
+/** A hover note: its words as one entry, and what each of them wears as entries of their own. */
+function noteDress(note: MarkupLine[], prefix = 'note'): string[] {
+  const words: string[] = [];
+  const dress = note.flatMap((line) =>
+    spansOf(line).flatMap(({ text, classNames, link, title }) => {
+      const at = `${prefix} ${words.join('').length}`;
+      if (text) words.push(text);
+      return [
+        ...[...(line.classNames ?? []), ...(classNames ?? [])].map((name) => `${at} ${name}`),
+        ...(link ? [`${at} link ${link}`] : []),
+        ...(title ? noteDress(title, at) : []),
+      ];
+    }),
+  );
+  return [`${prefix} ${words.join('')}`, ...dress];
+}
+
 function cutWords(line: DiffLine) {
   const words: Word[] = [];
   /** The pieces of each span, in order; the space between words is a plain string. */
@@ -32,7 +51,7 @@ function cutWords(line: DiffLine) {
       [...(line.classNames ?? []), ...(span.classNames ?? [])].filter((name) => name !== undefined),
     );
     if (span.link) dress.add(`link ${span.link}`);
-    if (span.title) dress.add(`note ${JSON.stringify(span.title)}`);
+    if (span.title) for (const entry of noteDress(span.title)) dress.add(entry);
     pieces.push(
       (span.text === undefined ? [undefined] : (span.text.match(PIECE) ?? [])).map((text) => {
         if (text !== undefined && !text.trim()) {
@@ -76,6 +95,14 @@ function keep(own: Word, other: Word) {
           );
 }
 
+/** One value in the place of another: both are marked. */
+function replace(old: Word[], now: Word[]) {
+  if (old.length !== 1 || now.length !== 1 || old[0].text === now[0].text) return;
+  if (![old[0], now[0]].every(({ text }) => /\d/.test(text))) return;
+  for (const bit of old[0].bits) bit.replaced = 'delete';
+  for (const bit of now[0].bits) bit.replaced = 'insert';
+}
+
 /** The line without the marks of its kept pieces. */
 function clear(line: DiffLine, pieces: (Bit | string)[][]): DiffLine {
   const spans = ((line.linesContent ?? []) as DiffSpan[]).flatMap((span, index): DiffSpan[] => {
@@ -93,7 +120,11 @@ function clear(line: DiffLine, pieces: (Bit | string)[][]): DiffLine {
       while (PUNCTUATION.test((own[to] as Bit).text!) && typeof own[to + step] === 'object')
         to += step;
       const kept = piece.kept && (own[to] as Bit).kept;
-      return { ...span, text: piece.text, diffKind: kept ? undefined : span.diffKind };
+      return {
+        ...span,
+        text: piece.text,
+        diffKind: piece.replaced ?? (kept ? undefined : span.diffKind),
+      };
     });
   });
   // A space keeps its mark only between two marked words.
@@ -118,7 +149,7 @@ export function keepWords<Side extends DiffSide>(diff: Side): Side {
   const after = [...diff.after];
   for (const [a, b] of diff.rows ?? []) {
     if (a === null || b === null || before[a].table || after[b].table) continue;
-    if (!lineChanged(before[a]) || !lineChanged(after[b])) continue;
+    if (!lineChanged(before[a]) && !lineChanged(after[b])) continue;
     const [old, now] = [cutWords(before[a]), cutWords(after[b])];
     const keys = ({ words }: typeof old) =>
       words
@@ -133,16 +164,22 @@ export function keepWords<Side extends DiffSide>(diff: Side): Side {
         )
         .join(' ');
     let [i, j] = [0, 0];
+    let gap = [0, 0];
+    const closeGap = () => replace(old.words.slice(gap[0], i), now.words.slice(gap[1], j));
     for (const { kind, text } of diffWords(keys(old), keys(now))) {
       const count = text.split(/\s+/).filter(Boolean).length;
-      if (kind === 'equal')
+      if (kind === 'equal') {
+        closeGap();
         for (let at = 0; at < count; at++) {
           keep(old.words[i + at], now.words[j + at]);
           keep(now.words[j + at], old.words[i + at]);
         }
+        gap = [i + count, j + count];
+      }
       if (kind !== 'insert') i += count;
       if (kind !== 'delete') j += count;
     }
+    closeGap();
     const lines = [clear(before[a], old.pieces), clear(after[b], now.pieces)];
     // Never leave a change without any mark.
     if (lines.some(lineChanged)) [before[a], after[b]] = lines;

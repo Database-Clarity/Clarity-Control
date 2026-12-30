@@ -19,6 +19,7 @@ import {
   MarkupLines,
   PreviewSpan,
   previewSymbol,
+  splitArrows,
   TitleAnchor,
   type PartBoundaries,
 } from '../preview/MarkupRenderer';
@@ -366,6 +367,21 @@ const keepsInk = (line: DiffLine) =>
 
 const enhancedNote: MarkupLine = { linesContent: [{ text: 'Enhanced' }] };
 
+/** The arrow with the first value after it, which no line break may part, and the rest. */
+function arrowHead(parts: MarkupSpan[]): { head: MarkupSpan[]; rest: MarkupSpan[] } {
+  const all = parts.flatMap((part) => splitArrows(part));
+  const [arrow, value, ...rest] = all;
+  const text = value?.text ?? '';
+  const first = value?.link || value?.title ? text : (/^[^|]*\|?/.exec(text)?.[0] ?? '');
+  if (!arrow.classNames?.includes('enhancedArrow') || !first || first.length > 24)
+    return { head: [], rest: all };
+  const more = text.slice(first.length);
+  return {
+    head: [arrow, { ...value, text: first }],
+    rest: more ? [{ ...value, text: more }, ...rest] : rest,
+  };
+}
+
 /** The enhanced value beside the base one: in the game's gold, and named on hover. */
 function EnhancedValue({
   parts,
@@ -380,13 +396,15 @@ function EnhancedValue({
   draw(part: MarkupSpan, key: number): ReactNode;
 }) {
   const noted = parts.some((part) => part.title);
+  // A value with a hover note of its own is named in that note.
+  const show = (part: MarkupSpan, index: number) =>
+    draw(part.title ? { ...part, title: [enhancedNote, ...part.title] } : part, index);
+  const { head, rest } = arrowHead(parts);
   const value = (
     <span className={styles.enhancedValue} data-sign={sign}>
       {!continues && <span className="sr-only">Enhanced </span>}
-      {parts.map((part, index) =>
-        // A value with a hover note of its own is named in that note.
-        draw(part.title ? { ...part, title: [enhancedNote, ...part.title] } : part, index),
-      )}
+      {head.length > 0 && <span className={styles.whole}>{head.map(show)}</span>}
+      {rest.map(show)}
     </span>
   );
   if (noted) return value;

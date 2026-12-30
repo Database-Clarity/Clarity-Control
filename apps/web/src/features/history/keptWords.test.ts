@@ -5,7 +5,7 @@ import { presentDiff, renderedDiff, type DiffLine } from './renderedDiff';
 
 const globals = {
   variables: '',
-  titles: 'title One (\nFirst\n)\ntitle Two (\nSecond\n)',
+  titles: 'title One (\nVoid\n)\ntitle Two (\nSecond\n)\ntitle Tagged (\n<void Void />\n)',
   imports: {},
 };
 /** `[-removed]` and `[+added]`; `*` is a symbol. */
@@ -60,6 +60,24 @@ it('marks both sides where one thing replaces another on the same words', () => 
       `Gain ${now} now.`,
       '',
     ]);
+});
+
+it('compares hover notes the same way', () => {
+  expect(compare('Gain <title Kills [One] /> now.', 'Gain <title Kills [Tagged] /> now.')).toEqual([
+    'Gain Kills now.',
+    'Gain [+Kills] now.',
+    'new',
+  ]);
+});
+
+it('marks a replaced value even when the same value stands on another line', () => {
+  expect(
+    compare('Bounce by 15% now.\nOther words.', 'Bounce by 34% now.\nOther words by 15%.'),
+  ).toEqual([
+    'Bounce by [-15%] now.\nOther words.',
+    'Bounce by [+34%] now.\nOther words [+by 15%.]',
+    ',new',
+  ]);
 });
 
 it('marks only the words that change beside a new tag', () => {

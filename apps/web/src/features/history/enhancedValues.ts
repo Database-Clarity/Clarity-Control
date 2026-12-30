@@ -74,7 +74,8 @@ function mergeValue(base: Value, enhanced: Value): DiffSpan[] {
   if (textOf(base.spans) !== textOf(enhanced.spans)) {
     const next = [...enhanced.arrow, ...enhanced.spans];
     const kind = base.spans.at(-1)!.diffKind;
-    const space: DiffSpan = { text: ' ' };
+    // No line break between the two.
+    const space: DiffSpan = { text: '\u00a0' };
     if (kind && kind === next[0].diffKind) space.diffKind = kind;
     return [...base.arrow, ...base.spans, space, ...wear(next)];
   }

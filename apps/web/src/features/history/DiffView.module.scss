@@ -217,6 +217,18 @@
   }
 }
 
+.whole {
+  white-space: nowrap;
+  // A word joiner: without it the line may break in front of the arrow's box.
+  &::before {
+    content: '\2060';
+  }
+  // Not its hover note.
+  [role='tooltip'] {
+    white-space: normal;
+  }
+}
+
 .foot {
   margin: 0.25rem 0 0;
   font-size: 0.75rem;

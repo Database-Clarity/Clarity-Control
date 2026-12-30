@@ -13,6 +13,7 @@ const read = (line: DiffLine) => {
     text += part;
   }
   return text
+    .replaceAll('\u00a0', ' ')
     .replace(/\}\{/g, '')
     .replace(/\}\]\[[-+]\{/g, '')
     .replace(/\]\[[-+]/g, '');
