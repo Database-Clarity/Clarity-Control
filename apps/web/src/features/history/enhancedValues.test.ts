@@ -208,12 +208,16 @@ it('lets a reader learn every change of the enhanced version', () => {
       for (const c of lines)
         for (const d of lines) check(`{{${a}}{${b}}}\nLasts 3s.`, `{{${c}}{${d}}}\nLasts 3s.`);
   // Two such lines, which the two versions can pair in different ways.
+  const joined = ['Grants 5% range. Reload is faster.', 'Grants 5% range.\nReload is faster.'];
   const either = () => {
-    const line = () => pick([...lines, 'Grants 5% speed.', 'Grants range.']);
+    const line = () => pick([...lines, ...joined, 'Grants 5% speed.', 'Grants range.']);
     return `{{${line()}}{${line()}}}`;
   };
   for (let round = 0; round < 300; round++)
     check(`${either()}\n${either()}`, `${either()}\n${either()}`);
+  // Only Enhanced splits or joins a line, and the base text changes elsewhere.
+  for (const [from, to] of [joined, [...joined].reverse()])
+    check(`Lasts 5s.\nenhanced (\n${from}\n)`, `Lasts 6s.\nenhanced (\n${to}\n)`);
   expect(rows).toBeGreaterThan(500);
 });
 

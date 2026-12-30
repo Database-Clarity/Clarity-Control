@@ -57,9 +57,12 @@ function readBack(line: DiffLine) {
           .map(({ sign }) => sign)
           .join('')
           .match(/\d[\d.,]*|(?<!\d)\?/g)?.length ?? 1;
-      const values = new RegExp(`🡅?(?:${VALUE}[|/–-]){${count - 1}}${VALUE}$`, 'u');
-      const dropped = values.exec(kept.map(({ sign }) => sign).join(''))?.[0] ?? '';
-      kept.length -= [...dropped].length;
+      const values = new RegExp(`(?:🡅 ?)?(?:${VALUE}[|/–-]){${count - 1}}${VALUE}$`, 'u');
+      const text = kept
+        .map(({ sign, word }, at) => (word === kept[at - 1]?.word ? sign : ` ${sign}`))
+        .join('');
+      const dropped = values.exec(text)?.[0] ?? '';
+      kept.length -= [...dropped.replace(/ /g, '')].length;
     }
     kept.push(glyph);
   });
@@ -77,7 +80,7 @@ function readBack(line: DiffLine) {
 }
 
 /**
- * The enhanced rows with a mark that a reader cannot learn of: not listed below, and no shown row
+ * The enhanced rows with a change that a reader cannot learn of: not listed below, and no shown row
  * reads back to exactly the same words, look, arrows, line style, sides, and marks.
  */
 export function unreadRows(
@@ -103,14 +106,21 @@ export function unreadRows(
     text: key(cells(diff, row)),
     marked: cells(seen, row).some(marked),
   }));
-  const rows = enhanced.rows!.filter((row) => cells(enhanced, row).some(marked));
+  const rows = enhanced.rows!.filter((row) => {
+    const [a, b] = cells(enhanced, row);
+    if (marked(a) || marked(b)) return true;
+    // A split or a join marks only the break: the two sides differ, or one of them is missing.
+    return a && b ? readBack(a).text !== readBack(b).text : !!(a ?? b);
+  });
   return {
     rows: rows.length,
     unread: rows
       .filter((row) => {
         if (frame === 'base' && rest.includes(row)) return false;
         const text = key(cells(enhanced, row));
-        return !shown.some((it) => it.marked && it.text === text);
+        return !shown.some(
+          (it) => it.text === text && (it.marked || !cells(enhanced, row).some(marked)),
+        );
       })
       .map((row) =>
         cells(enhanced, row)

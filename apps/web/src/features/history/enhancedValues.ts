@@ -199,7 +199,7 @@ export const lineChanged = (line?: DiffLine) =>
  * The comparison with the enhanced values in place, each with the mark of its own version's
  * comparison. A row is merged only if it can be read back: without the base values that have an
  * enhanced one beside them, it is exactly the enhanced row, on the same sides. `rest` holds the
- * other enhanced rows that change, or whose base row does.
+ * other enhanced rows that change, stand on one side only, or have a base row that changes.
  * With `frame` "enhanced" the enhanced lines are kept, and the base values join them.
  */
 export function withEnhancedValues(
@@ -245,9 +245,13 @@ export function withEnhancedValues(
       }
       return false;
     }
-    return inks.some(
-      ({ side, index, pair }) =>
-        lineChanged(enhanced[side][index]) || (pair && lineChanged(base[side][pair.base])),
+    // A line that was split off or joined stands on one side without a mark of its own.
+    return (
+      inks.length === 1 ||
+      inks.some(
+        ({ side, index, pair }) =>
+          lineChanged(enhanced[side][index]) || (pair && lineChanged(base[side][pair.base])),
+      )
     );
   });
   const inkedLines = [...own.before, ...own.after].filter((line) => !isBlank(line)).length;
