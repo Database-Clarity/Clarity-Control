@@ -98,6 +98,8 @@ function mergeValue(base: Value, enhanced: Value): DiffSpan[] | undefined {
     return [...base.arrow, ...base.spans, space, ...wear(next)];
   }
   if (lookOf(base.spans) !== lookOf(enhanced.spans)) return;
+  // The base arrow would hide that the enhanced version has none.
+  if (base.arrow.length && !enhanced.arrow.length) return;
   const spans: DiffSpan[] = [];
   for (const [index, span] of base.spans.entries()) {
     // A hover note can hold the value: the note then shows both.
@@ -116,6 +118,8 @@ function mergeValue(base: Value, enhanced: Value): DiffSpan[] | undefined {
 /** The base line with both values, for two versions with the same words. */
 function mergeLine(base: DiffLine, enhanced: DiffLine): DiffLine | undefined {
   if (base.table || enhanced.table) return;
+  const lineLook = ({ classNames }: DiffLine) => JSON.stringify(classNames ?? []);
+  if (lineLook(base) !== lineLook(enhanced)) return;
   const [a, b] = [cut(base), cut(enhanced)];
   // An arrow in front of plain words has no value to stand beside.
   const loose = ({ values, rest }: typeof a) =>
@@ -213,12 +217,18 @@ export function withEnhancedValues(
     };
   };
   const [before, after] = [merge('before'), merge('after')];
+  const rest = (enhanced.rows ?? []).filter(
+    ([a, b]) => (before.changed(a) || after.changed(b)) && !(before.isShown(a) && after.isShown(b)),
+  );
+  // The enhanced lines are the ones shown, so these rows keep them whole, with all their marks.
+  if (frame === 'enhanced')
+    for (const [a, b] of rest) {
+      if (a !== null) before.lines[a] = own.before[a];
+      if (b !== null) after.lines[b] = own.after[b];
+    }
   return {
     diff: { before: before.lines, after: after.lines, rows: own.rows },
-    rest: (enhanced.rows ?? []).filter(
-      ([a, b]) =>
-        (before.changed(a) || after.changed(b)) && !(before.isShown(a) && after.isShown(b)),
-    ),
+    rest,
     /** Every line of the kept version stands beside its other version. */
     complete: before.complete && after.complete,
   };

@@ -109,6 +109,30 @@ it('never drops a change that only the enhanced version styles', () => {
   expect(compare(text('Fast.'), text('{{Fast}{<yellow Fast />}}.')).rest).toHaveLength(1);
 });
 
+it('keeps every mark where only the enhanced version changes', () => {
+  const shown = (before: string, after: string) => {
+    const { diff } = withEnhancedValues(
+      presentDiff(renderedDiff(before, after, globals)),
+      enhancedDiff(before, after, globals),
+      'enhanced',
+    );
+    return [diff.before.map(read), diff.after.map(read)];
+  };
+  expect(shown('Lasts 5s. Extra text.', 'Lasts 5s.{{ Extra text.}{}}')).toEqual([
+    ['Lasts 5s. [-Extra text.]'],
+    ['Lasts 5s.'],
+  ]);
+  expect(shown('Deals {{big}{big}} damage.', 'Deals {{big}{huge}} damage.')).toEqual([
+    ['Deals [-big] damage.'],
+    ['Deals [+huge] damage.'],
+  ]);
+  // A style of the whole line.
+  expect(shown('Deals 5 now.', '{{}{<yellow/>}}Deals 5 now.')).toEqual([
+    ['[-Deals 5 now.]'],
+    ['[+Deals 5 now.]'],
+  ]);
+});
+
 it('keeps a multiplication sign with its value', () => {
   expect(compare('Deals {{×1.5}{×2}} damage, x{{2}{3}} stacks.').before).toEqual([
     'Deals ×1.5 {×2} damage, x2 {x3} stacks.',
