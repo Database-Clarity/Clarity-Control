@@ -835,6 +835,13 @@
   }
 }
 
+// Narrower still, all of its buttons fit only without their keys, which work all the same.
+@container (max-width: 36rem) {
+  .bar[data-decision-bar] kbd {
+    display: none;
+  }
+}
+
 .advanceLine {
   position: absolute;
   inset: 0 0 auto 0;

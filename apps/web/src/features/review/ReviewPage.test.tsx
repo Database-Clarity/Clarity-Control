@@ -1253,6 +1253,26 @@ it('Enter includes the open change and moves on after the pause; U undoes and re
   expect(open()).toBe('Tooltip 10');
   expect(ticked(10)).toBe(false);
   expect(counts()).toEqual([3, 0]);
+  // Redo includes them again, in the same order, until something new is decided.
+  await press('y');
+  expect(open()).toBe('Tooltip 10');
+  expect([ticked(10), ticked(20)]).toEqual([true, false]);
+  await act(async () => {
+    for (const shiftKey of [true, false])
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, shiftKey, bubbles: true }),
+      );
+  });
+  expect(open()).toBe('Tooltip 20');
+  expect([ticked(10), ticked(20)]).toEqual([true, false]);
+  expect(button('Redo Y').disabled).toBe(false);
+  await press('u');
+  await press('Enter');
+  expect(button('Redo Y').disabled).toBe(true);
+  await press('Escape');
+  await press('u');
+  expect(open()).toBe('Tooltip 10');
+  expect(counts()).toEqual([3, 0]);
   // On an included change the button reads Remove.
   await act(async () =>
     host.querySelector<HTMLInputElement>('input[data-review-toggle="10"]')!.click(),

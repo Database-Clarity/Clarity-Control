@@ -2,7 +2,15 @@ import { create } from 'zustand';
 import type { Drafts } from '../../services/draftStorage';
 import { useDraftStore } from '../../stores/drafts';
 import { postArchivedProposal, type ArchivedProposal } from './archive';
-import { rejectDraftUpdate, restoreDraftUpdate } from './rejectedDrafts';
+import {
+  draftNote,
+  noteGoes,
+  noteSent,
+  setStoredDraftNote,
+  useStoredDraftNote,
+  type DraftRef,
+} from './draftNotes';
+import { rejectDraftUpdate, rejectedDrafts, restoreDraftUpdate } from './rejectedDrafts';
 
 /** Both note fields stop here (the Worker refuses longer ones with 413). */
 export const aiNoteLimit = 500;
@@ -28,21 +36,24 @@ export interface ProposalSession {
   model: string;
   guideSha: string;
   proposed: string;
-  /** A note on the whole draft. */
+  /** A note on the whole draft; a stored draft's is in draftNotes.ts. */
   note: string;
   changes: Readonly<Record<number, ProposalChange>>;
   /** Set when the changes came from a stored draft update, not a model run in this tab. */
   stored?: StoredDraft;
-  /** A stored draft undone completely was archived; it stays here in case Ctrl+Z reopens it. */
-  rejected?: boolean;
+  /**
+   * A stored draft undone completely was archived with these notes; it stays here in case Ctrl+Z
+   * reopens it.
+   */
+  rejected?: string;
 }
 
 export type ProposalSessions = Readonly<Record<number, readonly ProposalSession[]>>;
 
 export interface StoredDraft {
   createdAt: string;
-  /** What was mismatched and why the text changed. */
-  mismatchNote: string;
+  /** What was mismatched and why the text changed; a first draft has none. */
+  mismatchNote?: string;
   /** What its writer asks the owner to decide. */
   question?: string;
 }
@@ -62,7 +73,7 @@ export interface ProposalStarted {
  *
  * It also holds each draft run's notes and change records until Save stores them (S6). Notes are
  * session state like the changes themselves: a reload keeps the ordinary unsaved draft but not the
- * notes (listed OPEN in the S6 report).
+ * notes (listed OPEN in the S6 report). Only the note on a whole stored draft survives one.
  */
 export const useAiHunks = create<{
   counts: Readonly<Record<number, number>>;
@@ -94,13 +105,18 @@ export function useChangeNote(hunkId: number): string {
 
 /** The latest draft run's note on the whole draft, '' when there is none. */
 export function useDraftNote(hash: number): string {
-  return useAiHunks((state) => state.sessions[hash]?.at(-1)?.note ?? '');
+  const session = useAiHunks((state) => state.sessions[hash]?.at(-1));
+  const stored = useStoredDraftNote(session && refOf(session));
+  return session?.stored ? stored : (session?.note ?? '');
 }
 
 /** The stored draft being decided, undefined for a model run in this tab. */
 export function useStoredDraft(hash: number): StoredDraft | undefined {
   return useAiHunks((state) => state.sessions[hash]?.at(-1)?.stored);
 }
+
+const refOf = ({ hash, stored }: ProposalSession) =>
+  stored && { hash, createdAt: stored.createdAt };
 
 let nextRun = 1;
 /** Runs stored already, so a queued save that lands later stores none of them again. */
@@ -137,13 +153,22 @@ function newSession(hash: number, started: ProposalStarted): ProposalSession {
   };
 }
 
-/** The changes of a stored draft that was started here before, undefined when it was not. */
-export function storedDraftChanges(hash: number, createdAt: string): number[] | undefined {
-  const session = useAiHunks
+const storedSession = (hash: number, createdAt: string) =>
+  useAiHunks
     .getState()
     .sessions[hash]?.filter(({ stored }) => stored?.createdAt === createdAt)
     .at(-1);
+
+/** The changes of a stored draft that was started here before, undefined when it was not. */
+export function storedDraftChanges(hash: number, createdAt: string): number[] | undefined {
+  const session = storedSession(hash, createdAt);
   return session && Object.keys(session.changes).map(Number);
+}
+
+/** A save makes the record of this draft by itself; with an undecided change it makes none. */
+export function recordComesWithSave(hash: number, createdAt: string): boolean {
+  const session = storedSession(hash, createdAt);
+  return !!session && Object.values(session.changes).every((change) => change.decision);
 }
 
 const clampNote = (note: string) => note.slice(0, aiNoteLimit);
@@ -177,14 +202,19 @@ export function setDraftNote(hash: number, note: string): void {
   const list = sessions[hash];
   if (!list?.length) return;
   const last = list[list.length - 1]!;
+  const stored = refOf(last);
+  if (stored) return setStoredDraftNote(stored, text);
   if (last.note === text) return;
   useAiHunks.setState({
     sessions: { ...sessions, [hash]: [...list.slice(0, -1), { ...last, note: text }] },
   });
 }
 
-/** A Keep/Reject brought its hunks back (Ctrl+Z): their fate is reopened, and a redo restores it. */
-export function reopenChanges(ids: readonly number[]): void {
+/**
+ * A Keep/Reject brought its hunks back (Ctrl+Z): their fate is reopened, and a redo restores it.
+ * A rejected stored draft is listed again, unless it is about to be rejected anew (`relist`).
+ */
+export function reopenChanges(ids: readonly number[], relist = true): void {
   const { sessions } = useAiHunks.getState();
   const reopened = new Set(ids);
   const listed: ProposalSession[] = [];
@@ -204,7 +234,7 @@ export function reopenChanges(ids: readonly number[]): void {
         }
         if (!edited) return session;
         changed = true;
-        if (session.rejected) listed.push(session);
+        if (session.rejected !== undefined && relist) listed.push(session);
         return { ...session, changes };
       }),
     ]),
@@ -238,7 +268,7 @@ export function recoverDecisions(ids: readonly number[], redone = false): void {
         if (!edited) return session;
         changed = true;
         const recoveredSession = { ...session, changes };
-        if (redone && session.rejected && undoneCompletely(recoveredSession))
+        if (redone && session.rejected !== undefined && undoneCompletely(recoveredSession))
           rejected.push(recoveredSession);
         return recoveredSession;
       }),
@@ -264,8 +294,22 @@ function archivedRow(session: ProposalSession, saved: string): ArchivedProposal 
       decision: change.decision!,
       note: change.note.trim(),
     })),
-    note: session.note.trim(),
+    note: (session.stored ? draftNote(refOf(session)!) : session.note).trim(),
   };
+}
+
+const notesOf = ({ note, changes }: ArchivedProposal) =>
+  JSON.stringify([note, ...changes.map((change) => change.note)]);
+
+function post(session: ProposalSession, row: ArchivedProposal) {
+  const stored = refOf(session);
+  if (stored) postStoredDraft(stored, row);
+  else postArchivedProposal(row);
+}
+/** The record of a stored draft carries its note. */
+export function postStoredDraft(draft: DraftRef, row: ArchivedProposal) {
+  noteGoes(draft, row.note);
+  postArchivedProposal(row, () => noteSent(draft, row.note));
 }
 
 const undoneCompletely = (session: ProposalSession) =>
@@ -317,6 +361,14 @@ export function recordDecisions(
     ]),
   );
   if (!changed) return;
+  // A rejected draft that the editor loaded again and kept, also in part, is not rejected any more.
+  if (decision === 'kept') {
+    const listed = rejectedDrafts();
+    for (const hash of touched)
+      for (const { stored } of next[hash]!)
+        if (stored && listed[hash] === stored.createdAt)
+          restoreDraftUpdate(Number(hash), stored.createdAt);
+  }
   // Every change undone and at least one note: send it now, with the English as it is now (the
   // brief's main case: the person explains what the draft got wrong). Otherwise it waits for Save.
   // A stored draft undone completely goes with or without a note: no Save may ever follow, and it
@@ -342,30 +394,28 @@ export function recordDecisions(
     useAiHunks.setState({ sessions: next });
     return;
   }
-  const remaining = new Set(posted);
+  const records = new Map(posted.map((session) => [session, archivedRow(session, english)]));
   useAiHunks.setState({
     sessions: Object.fromEntries(
       Object.entries(next).flatMap(([hash, list]) => {
         const kept = list.flatMap((session) =>
-          !remaining.has(session)
+          !records.has(session)
             ? [session]
             : session.stored
-              ? [{ ...session, rejected: true }]
+              ? [{ ...session, rejected: notesOf(records.get(session)!) }]
               : [],
         );
         return kept.length ? [[hash, kept]] : [];
       }),
     ),
   });
-  for (const session of posted) {
+  for (const [session, row] of records) {
     if (session.stored) {
       rejectDraftUpdate(session.hash, session.stored.createdAt);
-      if (session.rejected) continue;
-    }
-    const row = archivedRow(session, english);
-    if (!row) continue;
-    if (!session.stored) archived.add(session.run);
-    postArchivedProposal(row);
+      // Rejected again after an Undo: only another note is worth another record.
+      if (session.rejected === notesOf(row!)) continue;
+    } else archived.add(session.run);
+    post(session, row!);
   }
 }
 
@@ -382,7 +432,7 @@ export function archiveSavedProposals(
 ): void {
   const { sessions } = useAiHunks.getState();
   const next = { ...sessions };
-  const rows: ArchivedProposal[] = [];
+  const rows: [ProposalSession, ArchivedProposal][] = [];
   for (const [hash, text] of saved) {
     const list = sessions[hash] ?? [];
     const done = new Set<number>();
@@ -392,9 +442,11 @@ export function archiveSavedProposals(
       const row = archivedRow(session, text);
       if (!row) continue;
       done.add(run);
-      if (archived.has(run) || (now.rejected && undoneCompletely(now))) continue;
+      if (archived.has(run) || (now.rejected !== undefined && undoneCompletely(now))) continue;
+      // A first draft that was accepted proposed no change: only a note on it is worth a record.
+      if (session.stored && session.stored.mismatchNote === undefined && !row.note) continue;
       archived.add(run);
-      rows.push(row);
+      rows.push([session, row]);
     }
     if (!done.size) continue;
     const waiting = list.filter(({ run }) => !done.has(run));
@@ -402,9 +454,9 @@ export function archiveSavedProposals(
     else delete next[hash];
   }
   useAiHunks.setState({ sessions: next });
-  for (const row of rows) {
+  for (const [session, row] of rows) {
     try {
-      postArchivedProposal(row);
+      post(session, row);
     } catch {
       // Fire-and-forget: the archive never blocks or fails a save.
     }

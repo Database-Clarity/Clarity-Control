@@ -104,6 +104,7 @@ import { EditorPaneHeader } from './EditorPaneHeader';
 import { AiDraft, hasAiAccess } from '../ai/AiDraft';
 import { applyProposal, hunksOf } from '../ai/hunks';
 import { startProposal } from '../ai/hunkStore';
+import { recordAccepted } from '../review/drafts/decide';
 import { useUpcoming } from './UpcomingSwitch';
 import type { BatchDestination } from './batchDestination';
 import batchStyles from './BatchDestination.module.scss';
@@ -1083,6 +1084,8 @@ function TooltipWorkspace({
         ]);
       } else edit(activeBase, 'en', draft.english, author);
     }
+    // A note that Review took on this draft goes along with the save.
+    recordAccepted([draft]);
     return true;
   };
 
