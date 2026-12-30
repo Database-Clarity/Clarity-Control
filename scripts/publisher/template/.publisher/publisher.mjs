@@ -27975,7 +27975,8 @@ var currentSaveStagingCapability = "currentSaveStagingV1";
 var currentSavePartBytes = 32 * 1024;
 var currentSaveMaxParts = 512;
 var currentSavePackedPartBytes = 64 * 1024;
-var currentSaveUnpackedBytes = 128 * 1024 * 1024;
+var currentSaveUnpackedBytes = 64 * 1024 * 1024;
+var currentSaveRowLength = 2 * 1024 * 1024;
 var currentSaveStartsPerHour = 120;
 var currentSaveStartWindow = 60 * 6e4;
 var currentSaveStageLifetime = 24 * 60 * 6e4;
@@ -36715,7 +36716,24 @@ function unpacked(bytes) {
   try {
     return gunzipSync(bytes, { maxOutputLength: currentSaveUnpackedBytes });
   } catch {
-    throw new Error("The uploaded save is damaged, or unpacks to more than 128 MiB");
+    throw new Error("The uploaded save is damaged, or unpacks to more than 64 MiB");
+  }
+}
+function parseSave(json9) {
+  const save = JSON.parse(json9);
+  for (const key of ["changes", "globals"])
+    for (const row of Array.isArray(save?.[key]) ? save[key] : []) {
+      if (JSON.stringify(row).length > currentSaveRowLength)
+        throw new Error("One change in the uploaded save is too large");
+      savedChangesSchema.parse({ message: "One row", changes: [], [key]: [row] });
+    }
+  return savedChangesSchema.parse(save);
+}
+function wordsOf(error62) {
+  try {
+    return error62.message.slice(0, 2e3);
+  } catch {
+    return "The uploaded save is not valid";
   }
 }
 function readSubmission(pub, head, id, record3) {
@@ -36738,9 +36756,7 @@ function readSubmission(pub, head, id, record3) {
   }
   const bytes = Buffer.concat(chunks);
   if (sha2564(bytes) !== intent.digest) throw new Error("Staged Current save content changed");
-  return savedChangesSchema.parse(
-    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(unpacked(bytes)))
-  );
+  return parseSave(new TextDecoder("utf-8", { fatal: true }).decode(unpacked(bytes)));
 }
 function requestIds(tree) {
   return Object.keys(tree).flatMap((path) => {
@@ -36870,7 +36886,7 @@ async function drainCurrentSaves(pub) {
             json2({
               ...outcome2,
               status: "failed",
-              error: error62.message.slice(0, 2e3),
+              error: wordsOf(error62),
               ...refused.success && { details: refused.data }
             })
           );
