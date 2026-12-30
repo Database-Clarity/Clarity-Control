@@ -1,6 +1,8 @@
 import {
   currentSaveIntent,
   currentSaveMaxParts,
+  currentSavePackedMaxParts,
+  currentSavePackedVersion,
   currentSaveStartsPerHour,
   currentSaveStartWindow,
   currentSaveStageInput,
@@ -59,10 +61,14 @@ export async function stageCurrentSave(request: Request, github: GitHub, user: I
   }
   if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed');
   if (!exporter.publisherEnabled()) throw new HttpError(503, 'Publisher is not enabled');
-  const input = await body(request, currentSaveStageInput, 48 * 1024);
+  const input = await body(request, currentSaveStageInput, 96 * 1024);
   const id = input.requestId;
   const requester = { id: user.id, login: user.login };
-  if (('part' in input ? input.part + 1 : input.parts) > currentSaveMaxParts) {
+  const packed = 'packed' in input;
+  const parts = 'part' in input ? input.part + 1 : input.parts;
+  /** Comes with the request that queues the save. */
+  const digest = 'digest' in input ? input.digest : undefined;
+  if (parts > (packed ? currentSavePackedMaxParts : currentSaveMaxParts)) {
     console.warn('Current save staging guard', { guard: 'part ceiling', requesterId: user.id });
     throw new HttpError(
       413,
@@ -76,7 +82,7 @@ export async function stageCurrentSave(request: Request, github: GitHub, user: I
   }
   for (let attempt = 0; attempt < 3; attempt++) {
     const state = await snapshot(github, user, id, true);
-    if (state.publisherVersion < 1)
+    if (state.publisherVersion < (packed ? currentSavePackedVersion : 1))
       throw new HttpError(422, 'Update the installed publisher before landing these edits');
     const record = state.record;
     if (record && record.status !== 'uploading')
@@ -112,11 +118,11 @@ export async function stageCurrentSave(request: Request, github: GitHub, user: I
             deletions.push(paths.part(active.requestId, part));
         }
       }
-      next = { status: 'uploading', parts: input.part + 1, requester, updatedAt };
       files[paths.part(id, input.part)] = input.content;
-    } else {
-      if (!record || record.parts !== input.parts)
-        throw new HttpError(409, 'Save parts are missing. Retry from your drafts.');
+    } else if (record?.parts !== parts)
+      throw new HttpError(409, 'Save parts are missing. Retry from your drafts.');
+    if (digest === undefined) next = { status: 'uploading', parts, requester, updatedAt };
+    else {
       const intent = currentSaveIntent.parse({
         version: 1,
         requestId: id,
@@ -124,8 +130,8 @@ export async function stageCurrentSave(request: Request, github: GitHub, user: I
         repo: `${github.env.GITHUB_OWNER}/${github.env.GITHUB_REPO}`,
         branch: github.env.DATA_BRANCH,
         sourceCommit: state.head,
-        parts: input.parts,
-        digest: input.digest,
+        parts,
+        digest,
       });
       const payload = stableStringify(intent);
       const signature = await crypto.subtle.sign(
@@ -135,7 +141,7 @@ export async function stageCurrentSave(request: Request, github: GitHub, user: I
       );
       next = {
         status: 'queued',
-        parts: input.parts,
+        parts,
         requester,
         updatedAt,
         envelope: { payload, sig: btoa(String.fromCharCode(...new Uint8Array(signature))) },
@@ -151,11 +157,11 @@ export async function stageCurrentSave(request: Request, github: GitHub, user: I
       await github.commit(
         state.head,
         files,
-        'part' in input ? 'Stage Current save part' : 'Queue Current save',
+        digest === undefined ? 'Stage Current save part' : 'Queue Current save',
         user,
         { baseTree: state.tree, deletions },
       );
-      return 'part' in input ? json({ accepted: input.part }) : json({ queued: true }, 202);
+      return digest === undefined ? json({ accepted: parts - 1 }) : json({ queued: true }, 202);
     } catch (error) {
       if (!(error instanceof RefRace)) throw error;
     }

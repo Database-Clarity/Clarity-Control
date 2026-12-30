@@ -274,9 +274,9 @@ export async function saveCurrent({
                   },
                 });
               },
-              () => {
-                beforeWrite();
-                queued = true;
+              (queueing) => {
+                if (queueing) beforeWrite();
+                queued = queueing;
               },
               onSafe,
             ).catch((error: unknown) => {

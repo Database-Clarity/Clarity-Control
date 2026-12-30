@@ -150,11 +150,16 @@ it('asks for the note of a large save only with its last part', async () => {
     if (init?.method !== 'POST')
       return Response.json({ status: 'failed', error: 'Refused', details: { hash: 123 } });
     order.push(searchParams.has('note') ? 'last' : 'part');
-    const { part } = JSON.parse(String(init.body)) as { part?: number };
-    return part === undefined ? answer(202, { queued: true }) : Response.json({ accepted: part });
+    const { part, digest } = JSON.parse(String(init.body)) as { part: number; digest?: string };
+    return digest ? answer(202, { queued: true }) : Response.json({ accepted: part });
   });
   const id = '01KDA0000000000000000000AA';
-  const big = { ...tooltip, text: { en: { ...tooltip.text.en!, text: 'x'.repeat(40_000) } } };
+  // Random, so that it needs three parts even when it is packed.
+  const text = Buffer.from(crypto.getRandomValues(new Uint8Array(65_000)));
+  const big = {
+    ...tooltip,
+    text: { en: { ...tooltip.text.en!, text: text.toString('hex') + text.toString('base64') } },
+  };
   await expect(
     stageCurrentSave(
       id,

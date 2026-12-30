@@ -1,15 +1,17 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { z } from 'zod';
 import {
   clearsEnglish,
   currentSaveIntent,
-  currentSavePartBytes,
+  currentSavePackedPartBytes,
   currentSavePath,
   currentSaveStageLifetime,
   currentSaveRefusal,
   currentSaveStagePaths as paths,
   currentSaveStageRecord,
   currentSaveStagingCapability,
+  currentSaveUnpackedBytes,
   currentSaveUploadUsage,
   permissionsSchema,
   publishOpIdSchema,
@@ -41,6 +43,16 @@ export const pinSchema = z.object({
   capabilities: z.array(z.string()),
 });
 
+/** The JSON of an upload, packed or plain: JSON never starts with the two bytes of a gzip. */
+function unpacked(bytes: Buffer): Buffer {
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;
+  try {
+    return gunzipSync(bytes, { maxOutputLength: currentSaveUnpackedBytes });
+  } catch {
+    throw new Error('The uploaded save is damaged, or unpacks to more than 128 MiB');
+  }
+}
+
 function readSubmission(
   pub: Publisher,
   head: string,
@@ -66,27 +78,26 @@ function readSubmission(
   )
     throw new Error('Staged Current save source identity changed');
 
-  const source = pub.git.tree(intent.sourceCommit);
-  const staged = currentSaveStageRecord.parse(pub.read(source, paths.record(id)));
-  if (
-    staged.status !== 'uploading' ||
-    staged.parts !== intent.parts ||
-    stableStringify(staged.requester) !== stableStringify(intent.requester)
-  )
-    throw new Error('Staged Current save manifest does not match its source');
+  // The last part of a packed upload arrives with this signature, so it is not in `sourceCommit`.
+  // The signed digest covers every part, wherever it is read.
+  const tree = pub.git.tree(head);
   const chunks: Buffer[] = [];
   for (let part = 0; part < intent.parts; part++) {
-    const raw = pub.read(source, paths.part(id, part));
+    const raw = pub.read(tree, paths.part(id, part));
     if (typeof raw !== 'string') throw new Error('Missing staged Current save part');
     const bytes = Buffer.from(raw, 'base64');
-    if (!bytes.length || bytes.length > currentSavePartBytes || bytes.toString('base64') !== raw)
+    if (
+      !bytes.length ||
+      bytes.length > currentSavePackedPartBytes ||
+      bytes.toString('base64') !== raw
+    )
       throw new Error('Invalid staged Current save part');
     chunks.push(bytes);
   }
   const bytes = Buffer.concat(chunks);
   if (sha256(bytes) !== intent.digest) throw new Error('Staged Current save content changed');
   return savedChangesSchema.parse(
-    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
+    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(unpacked(bytes))),
   );
 }
 

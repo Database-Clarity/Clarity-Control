@@ -10,8 +10,10 @@
  * 1: everything up to the editable showcase and reference upload stamps (the names below).
  * 2: a grouped perk keeps its published row until its main entry publishes (joined perks).
  * 3: the Feature showcase carries its associated tooltips.
+ * 4: taken by the production release (`agents/production-release`).
+ * 5: a large save may arrive packed (currentSaveStage.ts).
  */
-export const publisherVersion = 3;
+export const publisherVersion = 5;
 
 /**
  * The names version 1 declares. PINs built before the version (such as the live install a7b4f31bb, runtime

@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   globalAggregateHash,
@@ -12,7 +13,7 @@ import { applyGlobalToData, createConflictStore, useConflictStore } from '../../
 import { useDataStore } from '../../stores/data';
 import { useDraftStore } from '../../stores/drafts';
 import { clearSavedOverlay } from '../../stores/savedOverlay';
-import type { Change, Me } from '../api';
+import { UnauthorizedError, type Change, type Me } from '../api';
 import { newGlobalBase } from '../draftKeys';
 import type { SaveReceipt } from '../draftStorage';
 import { libraryDrafts, savedGlobals } from '../globalDrafts';
@@ -450,7 +451,8 @@ describe('one Save', () => {
     );
     expect(await save()).toMatchObject({ kind: 'saved', commit });
     expect(calls.some(({ path }) => path === '/save')).toBe(false);
-    const sent = JSON.parse(atob(calls[0]!.body!.content)) as { globals: unknown[] };
+    const packed = Buffer.from(calls[0]!.body!.content, 'base64');
+    const sent = JSON.parse(gunzipSync(packed).toString()) as { globals: unknown[] };
     expect(sent).toMatchObject({
       changes: [{ hash: 124 }],
       globals: expect.arrayContaining([
@@ -494,6 +496,8 @@ describe('one Save', () => {
       return 'digest' in body ? { queued: true } : { accepted: body.part };
     });
     const saving = save();
+    // Packing the save takes real time.
+    await vi.waitFor(() => expect(refused).toBe(1));
     await vi.advanceTimersByTimeAsync(30_000);
     expect(useSaveState.getState().progress).toMatchObject({ phase: 'waiting', retryAt });
     await vi.advanceTimersByTimeAsync(70_000);
@@ -557,6 +561,17 @@ describe('one Save', () => {
     expect(useDraftStore.getState().drafts).toEqual({});
   });
 
+  it('keeps nothing of a large save that an expired sign-in refused', async () => {
+    vi.stubGlobal('indexedDB', {});
+    write.mockClear();
+    draft({ [damage.id]: { base: document, next: named('Harm') } });
+    serve(() => Response.json({ error: 'Sign in' }, { status: 401 }));
+    await expect(save()).rejects.toBeInstanceOf(UnauthorizedError);
+    expect((write.mock.calls.at(-1) as unknown[])[2]).toBeUndefined();
+    // Only the save itself: it was surely not queued, so nobody asks what became of it.
+    expect(calls.map(({ body }) => body?.packed)).toEqual([true]);
+  });
+
   it('clears the one stored receipt when Retry learns the unanswered save was refused', async () => {
     vi.stubGlobal('indexedDB', {});
     const receipts = new Map<string, unknown>();
@@ -607,7 +622,6 @@ describe('one Save', () => {
       },
     );
     const saving = save();
-    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
     useDraftStore.setState(({ drafts }) => ({
       drafts: { ...drafts, 123: { base: before, next: tooltip(123, 'Deals #Damage more!!') } },
     }));
@@ -625,7 +639,6 @@ describe('one Save', () => {
     });
     stage({ status: 'saved', commit, savedAt: Date.now() }, {});
     const saving = save();
-    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
     useDraftStore.setState(({ drafts: { [damage.id]: kept } }) => ({
       drafts: { [damage.id]: kept! },
     }));

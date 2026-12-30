@@ -52,6 +52,16 @@ selection, a scheduled batch, or a staged save do not go live or save either. No
 Before such a rollback, let the queue finish, and unschedule each batch that holds the showcase.
 Afterwards, ignore the message's advice to discard the draft: that would drop the associated tooltips.
 
+Publisher version 4 is reserved for the production release (`agents/production-release`).
+
+Publisher version 5 lands a large save that the page packed: the gzip of the same JSON, in parts of
+64 KB, the last of which comes with the signature. The signed digest covers the packed bytes. Plain
+uploads land as before. The Worker takes a packed upload only when the installed PIN is version 5,
+and the page then sends plain parts, also to an older Worker. So the publisher, the Worker, and the
+site can go live in any order, and each can be rolled back alone. Before the publisher goes back
+below version 5, let the queue finish: an older one records a packed save that waits as failed, and
+its drafts are kept.
+
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the
 latest confirmed pair, its receipt and request blob OIDs,

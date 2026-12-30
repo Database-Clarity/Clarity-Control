@@ -2385,7 +2385,7 @@ describe('scheduled batches (simulator)', () => {
       env: { ...process.env, PUBLISHER_DIST: dist },
     });
     const pin = JSON.parse(readFileSync(join(dist, 'PIN'), 'utf8'));
-    expect(pin.publisherVersion).toBe(3);
+    expect(pin.publisherVersion).toBe(5);
     // The runtime still reads these names; the live install a7b4f31bb declares exactly these.
     expect(pin.capabilities).toEqual([
       'elementTags',
