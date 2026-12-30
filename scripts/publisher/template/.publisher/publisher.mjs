@@ -27974,6 +27974,8 @@ init_schemas3();
 var currentSaveStagingCapability = "currentSaveStagingV1";
 var currentSavePartBytes = 32 * 1024;
 var currentSaveMaxParts = 512;
+var currentSavePackedPartBytes = 64 * 1024;
+var currentSaveUnpackedBytes = 128 * 1024 * 1024;
 var currentSaveStartsPerHour = 120;
 var currentSaveStartWindow = 60 * 6e4;
 var currentSaveStageLifetime = 24 * 60 * 6e4;
@@ -27986,15 +27988,21 @@ var requester2 = external_exports.object({
   id: external_exports.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   login: external_exports.string().regex(/^[a-z0-9][a-z0-9-]{0,38}$/i)
 }).strict();
+var upload = (maxBytes) => external_exports.object({
+  requestId: publishOpIdSchema,
+  part: ordinal,
+  content: external_exports.string().min(4).max(Math.ceil(maxBytes / 3) * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(
+    (content) => content.length % 4 === 0 && content.length / 4 * 3 - (content.endsWith("==") ? 2 : Number(content.endsWith("="))) <= maxBytes
+  ),
+  globals
+}).strict();
 var currentSaveStageInput = external_exports.union([
-  external_exports.object({
-    requestId: publishOpIdSchema,
-    part: ordinal,
-    content: external_exports.string().min(4).max(Math.ceil(currentSavePartBytes / 3) * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(
-      (content) => content.length % 4 === 0 && content.length / 4 * 3 - (content.endsWith("==") ? 2 : Number(content.endsWith("="))) <= currentSavePartBytes
-    ),
-    globals
-  }).strict(),
+  // `digest` comes with the last part.
+  upload(currentSavePackedPartBytes).extend({
+    packed: external_exports.literal(true),
+    digest: digest3.optional()
+  }),
+  upload(currentSavePartBytes),
   external_exports.object({ requestId: publishOpIdSchema, parts: ordinal.min(1), digest: digest3, globals }).strict()
 ]);
 var currentSaveIntent = external_exports.object({
@@ -36314,6 +36322,7 @@ function validateScheduleMembers(hashes, files, pushed, checkUnpublished = true)
 // scripts/publisher/currentSave.ts
 init_zod();
 import { createHash as createHash5, createPublicKey, verify } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 
 // apps/worker/src/save.ts
 init_zod();
@@ -36701,6 +36710,14 @@ var pinSchema = external_exports.object({
   publisherVersion: external_exports.unknown().optional(),
   capabilities: external_exports.array(external_exports.string())
 });
+function unpacked(bytes) {
+  if (bytes[0] !== 31 || bytes[1] !== 139) return bytes;
+  try {
+    return gunzipSync(bytes, { maxOutputLength: currentSaveUnpackedBytes });
+  } catch {
+    throw new Error("The uploaded save is damaged, or unpacks to more than 128 MiB");
+  }
+}
 function readSubmission(pub, head, id, record3) {
   const { payload, sig } = record3.envelope;
   const key = createPublicKey(pub.options.publicKey);
@@ -36709,23 +36726,20 @@ function readSubmission(pub, head, id, record3) {
   const intent = currentSaveIntent.parse(JSON.parse(payload));
   if (stableStringify(intent) !== payload || intent.requestId !== id || intent.repo !== pub.options.repo || intent.branch !== pub.options.dataBranch || intent.parts !== record3.parts || stableStringify(intent.requester) !== stableStringify(record3.requester) || !pub.git.ancestor(intent.sourceCommit, head))
     throw new Error("Staged Current save source identity changed");
-  const source2 = pub.git.tree(intent.sourceCommit);
-  const staged = currentSaveStageRecord.parse(pub.read(source2, currentSaveStagePaths.record(id)));
-  if (staged.status !== "uploading" || staged.parts !== intent.parts || stableStringify(staged.requester) !== stableStringify(intent.requester))
-    throw new Error("Staged Current save manifest does not match its source");
+  const tree = pub.git.tree(head);
   const chunks = [];
   for (let part = 0; part < intent.parts; part++) {
-    const raw = pub.read(source2, currentSaveStagePaths.part(id, part));
+    const raw = pub.read(tree, currentSaveStagePaths.part(id, part));
     if (typeof raw !== "string") throw new Error("Missing staged Current save part");
     const bytes2 = Buffer.from(raw, "base64");
-    if (!bytes2.length || bytes2.length > currentSavePartBytes || bytes2.toString("base64") !== raw)
+    if (!bytes2.length || bytes2.length > currentSavePackedPartBytes || bytes2.toString("base64") !== raw)
       throw new Error("Invalid staged Current save part");
     chunks.push(bytes2);
   }
   const bytes = Buffer.concat(chunks);
   if (sha2564(bytes) !== intent.digest) throw new Error("Staged Current save content changed");
   return savedChangesSchema.parse(
-    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
+    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(unpacked(bytes)))
   );
 }
 function requestIds(tree) {

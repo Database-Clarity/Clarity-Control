@@ -56,11 +56,11 @@ Publisher version 4 is reserved for the production release (`agents/production-r
 
 Publisher version 5 lands a large save that the page packed: the gzip of the same JSON, in parts of
 64 KB, the last of which comes with the signature. The signed digest covers the packed bytes. Plain
-uploads land as before. The Worker takes a packed upload only when the installed PIN is version 5,
-and the page then sends plain parts, also to an older Worker. So the publisher, the Worker, and the
-site can go live in any order, and each can be rolled back alone. Before the publisher goes back
-below version 5, let the queue finish: an older one records a packed save that waits as failed, and
-its drafts are kept.
+uploads land as before. The Worker refuses a packed upload unless the installed PIN is version 5 or
+later, before it stores anything. The page then sends plain parts, and it does the same with an
+older Worker. So the publisher, the Worker, and the site can go live in any order, and each can be
+rolled back alone. Before the publisher goes back below version 5, let the queue finish: an older
+one records a waiting packed save as failed. Its drafts are kept.
 
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the
@@ -296,8 +296,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `040764dab975c5fffa11326cba368deea7350297` (v2).
-Runtime SHA-256: `c93bf82e01a40389d900f5ed80135d2c95d9137fcc251357940b2f836635efba`.
+Current template source: `1b174e4d78d54c353c7fda2d4875fec492be9578` (v2).
+Runtime SHA-256: `db6d69427944a1be11d52f377b3043e0da1ade4fe705c266a71527417a366583`.
 
 Publisher version 1 lowers `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
