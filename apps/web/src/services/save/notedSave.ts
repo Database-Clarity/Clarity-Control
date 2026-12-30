@@ -35,7 +35,8 @@ const lineSchema = z.union([
 
 /**
  * Posts a save and gives back its answer as any other request does. `onSafe(false)` takes the
- * words back: the save was refused, and the page has to say so or send it again.
+ * words back: the save was refused or its answer was lost, and the page has to say so or send it
+ * again.
  */
 export async function postSave(
   path: string,
@@ -56,6 +57,7 @@ export async function postSave(
   let answer: { status: number; date: string } | undefined;
   for (let done = false; !done;) {
     const chunk = await reader.read().catch(() => {
+      onSafe(false);
       // Each browser names a lost connection differently here: errorMessage knows this one.
       throw new TypeError('Failed to fetch');
     });
@@ -67,7 +69,10 @@ export async function postSave(
       else onSafe(true);
     }
   }
-  if (!answer) throw new TypeError('Failed to fetch');
+  if (!answer) {
+    onSafe(false);
+    throw new TypeError('Failed to fetch');
+  }
   if (answer.status >= 400) {
     onSafe(false);
     // The open page tells the person: the next visit does not repeat it.

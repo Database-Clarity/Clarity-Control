@@ -561,6 +561,37 @@ describe('one Save', () => {
     expect(useDraftStore.getState().drafts).toEqual({});
   });
 
+  it('keeps the drafts when Cloudflare stops every try, and lands them at the next Retry', async () => {
+    const { setTimeout: later } = globalThis;
+    vi.stubGlobal('setTimeout', (run: () => void) => later(run, 0));
+    draft({ [damage.id]: { base: document, next: named('Harm') } });
+    openDraftSaveReview();
+    const review = useSaveState.getState().review!;
+    const again = () =>
+      saveCurrent({
+        prepared: review.changes,
+        review,
+        data: useDataStore.getState().data!,
+        message: 'Save',
+        noTranslationImpact: false,
+        sameSession: () => true,
+        accountChanged: () => false,
+      });
+    let stopped = true;
+    serve(({ path, body }) => {
+      if (path.startsWith('https://raw')) return stored(damage.id, named('Harm'));
+      if (stopped) return new Response('Error 1102', { status: body ? 503 : 404 });
+      return body ? { queued: true } : { status: 'saved', commit, savedAt: Date.now() };
+    });
+    expect(await again()).toMatchObject({ kind: 'failed' });
+    expect(useDraftStore.getState().drafts[damage.id]).toBeDefined();
+    const sent = calls.flatMap(({ body }) => (body ? [body.requestId] : []));
+    expect(sent).toEqual([sent[0], sent[0], sent[0]]);
+    stopped = false;
+    expect(await again()).toMatchObject({ kind: 'saved', commit });
+    expect(useDraftStore.getState().drafts).toEqual({});
+  });
+
   it('does not send an older text again when the draft changed after an unanswered try', async () => {
     draft({ [damage.id]: { base: document, next: named('Harm') } });
     openDraftSaveReview();

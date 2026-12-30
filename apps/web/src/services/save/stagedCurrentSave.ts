@@ -25,9 +25,10 @@ import { postSave } from './notedSave';
 
 const rawSource = 'https://raw.githubusercontent.com/Database-Clarity/Live-Clarity-Database';
 const route = '/save/stage';
+const outcomeOf = (requestId: string) => `${route}?requestId=${encodeURIComponent(requestId)}`;
 
 export async function readCurrentSaveOutcome(requestId: string) {
-  const response = await apiRequest(`${route}?requestId=${encodeURIComponent(requestId)}`);
+  const response = await apiRequest(outcomeOf(requestId));
   if (!response.ok) return failure(response);
   return currentSaveOutcome.parse(await response.json());
 }
@@ -116,6 +117,33 @@ let packs = typeof CompressionStream !== 'undefined';
 const gzip = (json: string) =>
   new Response(new Response(json).body!.pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
 
+const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 2000));
+
+/**
+ * Sends the request that queues a save, up to three times. Cloudflare can stop the Worker in the
+ * middle of it (error 1102), before or after the save was queued. The answer then breaks off, or is
+ * a page of Cloudflare, which a browser may report as no answer at all. The same request with the
+ * same id goes out again only when nothing `isQueued`, and the Worker queues an id once. Gives back
+ * the answer, or undefined when an earlier try queued the save after all.
+ */
+async function sendUntilAnswered(
+  send: () => Promise<Response>,
+  isQueued: () => Promise<boolean>,
+): Promise<Response | undefined> {
+  for (let left = 2; ; left--) {
+    const response = await send().catch((error: unknown) => {
+      if (!left || !(error instanceof TypeError)) throw error;
+    });
+    if (response) {
+      const own = response.headers.get('Content-Type')?.startsWith('application/json');
+      if (own || response.status < 500 || !left)
+        return left < 2 && response.status === 409 && (await isQueued()) ? undefined : response;
+    }
+    await pause();
+    if (await isQueued()) return undefined;
+  }
+}
+
 /**
  * Uploads a large save, queues it, and waits until the publisher has landed it. `queueing(true)`
  * comes before the request that queues it, and `queueing(false)` when that one surely did not.
@@ -177,16 +205,27 @@ export async function stageCurrentSave(
       throw new Error('The save parts arrived out of order. Retry from your drafts.');
     progress(Math.floor((changes.length * (part + 1)) / parts));
   }
-  checkSession();
-  queueing(true);
   // The last request: every part is there, and the publisher lands the save without this page.
   const queue = JSON.stringify(
     packed ? { ...upload(parts - 1), digest } : { requestId, parts, digest, ...globals },
   );
-  const response = await postSave(route, queue, changes.map(changeKey), onSafe, requestId);
-  if (response.status === 401 || response.status === 429) queueing(false);
-  if (older(response, parts - 1)) return { kind: 'stage' };
-  z.object({ queued: z.literal(true) }).parse(await accepted(response));
+  const response = await sendUntilAnswered(
+    async () => {
+      checkSession();
+      queueing(true);
+      return postSave(route, queue, changes.map(changeKey), onSafe, requestId);
+    },
+    async () => {
+      checkSession();
+      const known = await apiRequest(outcomeOf(requestId));
+      return known.ok || (known.status !== 404 && failure(known));
+    },
+  );
+  if (response) {
+    if (response.status === 401 || response.status === 429) queueing(false);
+    if (older(response, parts - 1)) return { kind: 'stage' };
+    z.object({ queued: z.literal(true) }).parse(await accepted(response));
+  }
   progress(null);
   return landing(requestId, hashes, ids, checkSession);
 }
@@ -200,7 +239,7 @@ export async function earlierSave(
   changes: Change[],
   proceed: () => boolean,
 ): Promise<SaveResult | undefined> {
-  const response = await apiRequest(`${route}?requestId=${encodeURIComponent(requestId)}`);
+  const response = await apiRequest(outcomeOf(requestId));
   if (response.status === 404) return undefined;
   if (!response.ok) return failure(response);
   const result = await landing(
@@ -242,7 +281,7 @@ async function landing(
     }
     if (result.status === 'conflicts')
       return { kind: 'conflicts', conflicts: await readStagedConflicts(result.head, requestId) };
-    await new Promise<void>((resolve) => setTimeout(resolve, 2000));
+    await pause();
   }
   throw new Error(
     'These edits are still landing. Your drafts will clear when the save is confirmed.',
