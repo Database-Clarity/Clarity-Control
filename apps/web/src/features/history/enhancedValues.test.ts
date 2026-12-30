@@ -1,13 +1,7 @@
 import { expect, it } from 'vitest';
-import { keepWords } from './keptWords';
-import {
-  diffOutputSnapshot,
-  enhancedDiff,
-  presentDiff,
-  renderedDiff,
-  type DiffLine,
-} from './renderedDiff';
+import { enhancedDiff, presentDiff, renderedDiff, type DiffLine } from './renderedDiff';
 import { spansOf, withEnhancedValues } from './enhancedValues';
+import { unreadRows } from './readBack.testSupport';
 
 const globals = { variables: '', titles: '', imports: {} };
 /** `[-removed]`, `[+added]`, and `{enhanced}`. */
@@ -168,7 +162,7 @@ it('marks the words of a line that only the enhanced version drops or adds', () 
   expect(shown(dropped, kept).after.map(read)).toContain('[+Extra line.]');
 });
 
-it('shows a mark for every marked line of the enhanced comparison', () => {
+it('lets a reader learn every change of the enhanced version', () => {
   let seed = 11;
   const pick = (from: string[]) => {
     seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
@@ -196,45 +190,31 @@ it('shows a mark for every marked line of the enhanced comparison', () => {
     );
     return `${style}Deals ${value} ${word} now.${tail}\n${line}\ntitle G (\nFast 5\n)`;
   };
-  const marked = (line?: DiffLine) =>
-    !!line && spansOf(line).some((span) => span.diffKind && span.text?.trim() !== '');
-  const letters = (line?: DiffLine) =>
-    line &&
-    spansOf(line)
-      .map((span) => span.text?.replace(/[^\p{L}]/gu, ''))
-      .join('');
-  const hidden: string[] = [];
-  let checked = 0;
+  let rows = 0;
+  const check = (before: string, after: string) => {
+    const result = unreadRows(before, after, globals);
+    rows += result.rows;
+    expect(result.unread, `${before}\n→\n${after}`).toEqual([]);
+  };
   for (let round = 0; round < 300; round++) {
-    const [base, enhanced] = [make(), make()].map((made, index, both) =>
-      index ? change(both[0], 2) : made,
-    );
-    const texts = [
-      text(base, enhanced),
-      text(round % 2 ? base : change(base, 1), change(enhanced, 1)),
-    ] as const;
-    const { output: changes } = diffOutputSnapshot(...texts, globals);
-    const frame = changes.base ? 'base' : 'enhanced';
-    const own = enhancedDiff(...texts, globals);
-    const merged = withEnhancedValues(presentDiff(renderedDiff(...texts, globals)), own, frame);
-    const shown = keepWords(merged.diff);
-    for (const row of own.rows!) {
-      const [a, b] = [own.before[row[0] ?? -1], own.after[row[1] ?? -1]];
-      if (!marked(a) && !marked(b)) continue;
-      checked++;
-      const lines =
-        frame === 'enhanced'
-          ? [shown.before[row[0] ?? -1], shown.after[row[1] ?? -1]]
-          : [
-              ...shown.before.filter((line) => letters(line) === letters(a)),
-              ...shown.after.filter((line) => letters(line) === letters(b)),
-            ];
-      if (!lines.some(marked) && !(frame === 'base' && merged.rest.includes(row)))
-        hidden.push(texts.join('\n→\n'));
-    }
+    const base = make();
+    const enhanced = change(base, 2);
+    check(text(base, enhanced), text(round % 2 ? base : change(base, 1), change(enhanced, 1)));
   }
-  expect(checked).toBeGreaterThan(200);
-  expect(hidden).toEqual([]);
+  // A line that a version may lack before or after, while its value changes in the other one.
+  const lines = ['', 'Grants 5% range.', 'Grants 6% range.'];
+  for (const a of lines)
+    for (const b of lines)
+      for (const c of lines)
+        for (const d of lines) check(`{{${a}}{${b}}}\nLasts 3s.`, `{{${c}}{${d}}}\nLasts 3s.`);
+  // Two such lines, which the two versions can pair in different ways.
+  const either = () => {
+    const line = () => pick([...lines, 'Grants 5% speed.', 'Grants range.']);
+    return `{{${line()}}{${line()}}}`;
+  };
+  for (let round = 0; round < 300; round++)
+    check(`${either()}\n${either()}`, `${either()}\n${either()}`);
+  expect(rows).toBeGreaterThan(500);
 });
 
 it('keeps a multiplication sign with its value', () => {
