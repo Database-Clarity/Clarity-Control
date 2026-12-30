@@ -88,10 +88,12 @@ it('asks again with the next data after a failed download, but not after a block
   loadSymbols('beside data');
   await settled();
   vi.doMock('./symbolPictures', () => ({ symbolPictures: { arc: 'data:image/webp;base64,AA' } }));
-  loadSymbols('beside data');
-  await settled();
-  showSymbols();
-  expect(drawn()).toBe('url(data:image/webp;base64,AA)');
+  // The failed download may still be under way: ask until it is over.
+  await vi.waitFor(() => {
+    loadSymbols('beside data');
+    showSymbols();
+    expect(drawn()).toBe('url(data:image/webp;base64,AA)');
+  });
 
   document.documentElement.removeAttribute('style');
   loadSymbols('beside data');
