@@ -95,6 +95,7 @@ it('sends a larger save in packed parts, and queues it with the last one', async
 
 it.each([
   ['an older Worker', 400],
+  ['an older Worker, for which the part is too large,', 413],
   ['a Worker with an older publisher', 422],
 ])('sends plain parts to %s, now and in later saves', async (_label, status) => {
   refuse = ({ packed }) => (packed ? status : undefined);

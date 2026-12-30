@@ -164,7 +164,7 @@ export async function stageCurrentSave(
    * then stages the save again, and it goes in plain parts.
    */
   const older = ({ status }: Response, part: number) => {
-    if (!packed || part || (status !== 400 && status !== 422)) return false;
+    if (!packed || part || ![400, 413, 422].includes(status)) return false;
     packs = false;
     return true;
   };
