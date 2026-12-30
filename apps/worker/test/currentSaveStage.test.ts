@@ -83,6 +83,25 @@ it('queues a packed save that fits one part with a single commit', async () => {
   expect(f.commits).toHaveLength(1);
 });
 
+it('lets a packed save of one request replace an upload, and keeps the hourly limit', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  f.moveData({ '.publisher/PIN': { publisherVersion: 5 } });
+  expect((await f.request(route, 'POST', { requestId, part: 0, content })).status).toBe(200);
+  const save = { part: 0, content: packedContent, packed: true, digest };
+  const next = newUlid();
+  expect((await f.request(route, 'POST', { requestId: next, ...save })).status).toBe(202);
+  expect(f.current()[paths.record(requestId)]).toBeUndefined();
+  expect(f.current()[paths.part(requestId, 0)]).toBeUndefined();
+  expect(f.current()[paths.record(next)]).toMatchObject({ status: 'queued' });
+  const starts = Array<number>(currentSaveStartsPerHour).fill(Date.now() - 1_000);
+  f.moveData({ [paths.usage(1)]: { active: null, starts } });
+  const head = f.dataHead;
+  const refused = await f.request(route, 'POST', { requestId: newUlid(), ...save });
+  expect(refused.status).toBe(429);
+  expect(await refused.json()).toMatchObject({ details: { retryAt: expect.any(Number) } });
+  expect(f.dataHead).toBe(head);
+});
+
 it('takes packed parts only in order, and queues with the last one', async () => {
   f.moveData({ '.publisher/PIN': { publisherVersion: 5 } });
   const send = async (part: number, more = {}) =>

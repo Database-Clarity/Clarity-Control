@@ -561,6 +561,33 @@ describe('one Save', () => {
     expect(useDraftStore.getState().drafts).toEqual({});
   });
 
+  it('does not send an older text again when the draft changed after an unanswered try', async () => {
+    draft({ [damage.id]: { base: document, next: named('Harm') } });
+    openDraftSaveReview();
+    const review = useSaveState.getState().review!;
+    const again = () =>
+      saveCurrent({
+        prepared: review.changes,
+        review,
+        data: useDataStore.getState().data!,
+        message: 'Save',
+        noTranslationImpact: false,
+        sameSession: () => true,
+        accountChanged: () => false,
+      });
+    serve(({ body }) =>
+      Response.json({ error: 'Kept moving' }, { status: body ? 409 : 404 }),
+    );
+    expect(await again()).toMatchObject({ kind: 'failed', error: 'Kept moving' });
+    draft({ [damage.id]: { base: document, next: named('Newer') } });
+    calls.length = 0;
+    expect(await again()).toMatchObject({
+      kind: 'failed',
+      error: expect.stringContaining('changed or discarded in another tab'),
+    });
+    expect(calls.map(({ body }) => !!body)).toEqual([false]);
+  });
+
   it('keeps nothing of a large save that an expired sign-in refused', async () => {
     vi.stubGlobal('indexedDB', {});
     write.mockClear();

@@ -19,8 +19,10 @@ export const currentSaveMaxParts = 512;
 export const currentSavePackedVersion = 5;
 export const currentSavePackedPartBytes = 64 * 1024;
 export const currentSavePackedMaxParts = 256;
-/** What a packed upload may unpack to: far more than every tooltip in one save. */
-export const currentSaveUnpackedBytes = 128 * 1024 * 1024;
+/** What a packed upload may unpack to: four times a save of every tooltip there is. */
+export const currentSaveUnpackedBytes = 64 * 1024 * 1024;
+/** One change of a packed upload, as JSON: 20 times the largest one there is. */
+export const currentSaveRowLength = 2 * 1024 * 1024;
 export const currentSaveStartsPerHour = 120;
 export const currentSaveStartWindow = 60 * 60_000;
 export const currentSaveStageLifetime = 24 * 60 * 60_000;

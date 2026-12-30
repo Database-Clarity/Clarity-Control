@@ -113,8 +113,8 @@ async function accepted(response: Response) {
 /** False once the server refused a packed upload: it, or the installed publisher, is older. */
 let packs = typeof CompressionStream !== 'undefined';
 
-const gzip = (bytes: BlobPart) =>
-  new Response(new Response(bytes).body!.pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+const gzip = (json: string) =>
+  new Response(new Response(json).body!.pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
 
 /**
  * Uploads a large save, queues it, and waits until the publisher has landed it. `queueing(true)`
@@ -141,8 +141,7 @@ export async function stageCurrentSave(
   // Sent in encoded parts, which apiRequest cannot check.
   assertCopiesLoaded(json);
   const packed = packs;
-  const plain = new TextEncoder().encode(json);
-  const bytes = packed ? new Uint8Array(await gzip(plain)) : plain;
+  const bytes = packed ? new Uint8Array(await gzip(json)) : new TextEncoder().encode(json);
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('');

@@ -8,6 +8,7 @@ import {
   currentSavePath,
   currentSaveStageLifetime,
   currentSaveRefusal,
+  currentSaveRowLength,
   currentSaveStagePaths as paths,
   currentSaveStageRecord,
   currentSaveStagingCapability,
@@ -49,7 +50,31 @@ function unpacked(bytes: Buffer): Buffer {
   try {
     return gunzipSync(bytes, { maxOutputLength: currentSaveUnpackedBytes });
   } catch {
-    throw new Error('The uploaded save is damaged, or unpacks to more than 128 MiB');
+    throw new Error('The uploaded save is damaged, or unpacks to more than 64 MiB');
+  }
+}
+
+/**
+ * Zod describes every mistake it finds, and a small upload can unpack to millions of bad rows. So
+ * the rows are checked one by one first, and the first bad one ends it.
+ */
+function parseSave(json: string) {
+  const save = JSON.parse(json);
+  for (const key of ['changes', 'globals'])
+    for (const row of Array.isArray(save?.[key]) ? save[key] : []) {
+      if (JSON.stringify(row).length > currentSaveRowLength)
+        throw new Error('One change in the uploaded save is too large');
+      savedChangesSchema.parse({ message: 'One row', changes: [], [key]: [row] });
+    }
+  return savedChangesSchema.parse(save);
+}
+
+/** The words of an error. Those of a very long list of mistakes do not fit a string. */
+function wordsOf(error: Error) {
+  try {
+    return error.message.slice(0, 2000);
+  } catch {
+    return 'The uploaded save is not valid';
   }
 }
 
@@ -96,9 +121,7 @@ function readSubmission(
   }
   const bytes = Buffer.concat(chunks);
   if (sha256(bytes) !== intent.digest) throw new Error('Staged Current save content changed');
-  return savedChangesSchema.parse(
-    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(unpacked(bytes))),
-  );
+  return parseSave(new TextDecoder('utf-8', { fatal: true }).decode(unpacked(bytes)));
 }
 
 function requestIds(tree: Tree) {
@@ -246,7 +269,7 @@ export async function drainCurrentSaves(pub: Publisher) {
             json({
               ...outcome,
               status: 'failed',
-              error: error.message.slice(0, 2000),
+              error: wordsOf(error),
               ...(refused.success && { details: refused.data }),
             }),
           );

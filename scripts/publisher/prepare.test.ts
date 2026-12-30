@@ -582,18 +582,21 @@ describe('offline staged Current saves', () => {
     for (const form of [undefined, pack]) {
       const f = await stagedCurrentFixture(36, true, undefined, form);
       if (form) expect(f.parts).toBe(parts);
+      const commit = vi.spyOn(f.git, 'commit');
       await drainCurrentSaves(f.pub);
       const result = f.read(currentPaths.record(S)) as { status: string; commit: string };
       expect(result.status).toBe('saved');
       expect(f.read(currentPaths.part(S, 0))).toBeUndefined();
       const files = Object.entries(f.git.tree(result.commit));
-      landed.push(files.filter(([path]) => path.startsWith('tooltips/')));
+      // The commit of the save, and not the one with its receipt.
+      const [, , message, credits] = commit.mock.calls[0]!;
+      landed.push([files.filter(([path]) => path.startsWith('tooltips/')), message, credits]);
       for (const { hash, next } of f.edits) expect(f.read(`tooltips/${hash}.json`)).toEqual(next);
     }
     expect(landed[1]).toEqual(landed[0]);
   });
 
-  const damaged = 'The uploaded save is damaged, or unpacks to more than 128 MiB';
+  const damaged = 'The uploaded save is damaged, or unpacks to more than 64 MiB';
   it.each<[string, boolean, (json: Buffer) => Buffer, string]>([
     ['another digest', false, gzipSync, 'Staged Current save content changed'],
     ['a cut gzip', true, (json) => gzipSync(json).subarray(0, -20), damaged],
@@ -603,17 +606,29 @@ describe('offline staged Current saves', () => {
       (json) => Buffer.concat([gzipSync(json).subarray(0, -8), Buffer.alloc(8, 1)]),
       damaged,
     ],
-    ['one byte too much inside', true, () => gzipSync(Buffer.alloc(2 ** 27 + 1, 32)), damaged],
+    ['one byte too much inside', true, () => gzipSync(Buffer.alloc(2 ** 26 + 1, 32)), damaged],
     [
       'too much in two gzips together',
       true,
       () => {
-        const half = gzipSync(Buffer.alloc(2 ** 26 + 1, 32));
+        const half = gzipSync(Buffer.alloc(2 ** 25 + 1, 32));
         return Buffer.concat([half, half]);
       },
       damaged,
     ],
     ['no JSON inside', true, () => gzipSync('Hello'), 'JSON'],
+    [
+      'millions of bad rows',
+      true,
+      () => gzipSync(`{"message":"x","changes":[${'{},'.repeat(2 ** 21)}{}]}`),
+      'expected number',
+    ],
+    [
+      'one endless row',
+      true,
+      () => gzipSync(`{"message":"x","changes":[{"next":[${'{},'.repeat(2 ** 20)}{}]}]}`),
+      'One change in the uploaded save is too large',
+    ],
   ])('lands nothing from a packed upload with %s', async (_label, digest, pack, error) => {
     const f = await stagedCurrentFixture(2, digest, undefined, pack);
     await drainCurrentSaves(f.pub);
@@ -626,7 +641,10 @@ describe('offline staged Current saves', () => {
   });
 
   it('lands nothing from packed parts in another order, or without one of them', async () => {
-    for (const change of ['swapped', 'missing']) {
+    for (const [change, error] of [
+      ['swapped', 'Staged Current save content changed'],
+      ['missing', 'Missing staged Current save part'],
+    ]) {
       const f = await stagedCurrentFixture(36, true, undefined, (json) =>
         gzipSync(json, { level: 0 }),
       );
@@ -634,7 +652,7 @@ describe('offline staged Current saves', () => {
       if (change === 'missing') f.change({}, [second]);
       else f.change({ [first]: f.read(second), [second]: f.read(first) });
       await drainCurrentSaves(f.pub);
-      expect(f.read(currentPaths.record(S))).toMatchObject({ status: 'failed' });
+      expect(f.read(currentPaths.record(S))).toMatchObject({ status: 'failed', error });
       expect(f.read('tooltips/123.json')).toEqual(f.edits[0]!.base);
     }
   });
