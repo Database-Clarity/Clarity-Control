@@ -40,6 +40,7 @@ saved copy compared, the saved copy alone when no older one is stored, or that b
 the text, this is one closed line). It reads only stored copies, and translators do not see it.
 Raw markup (R, remembered per device) shows the changed source lines. The bar: Include (Enter or
 Space; Remove when included) moves to the next change after the Compendium's auto-advance pause (Esc stays), Skip (S), Undo (U),
+Redo (Y; Ctrl+Z, Ctrl+Shift+Z, and Ctrl+Y work too), which another choice ends,
 and "Restore live text as draft" (a confirm; nothing is saved or published). Up/Down, the list's
 own keys, and the phone's ‹ › walk the shown rows without wrapping; P publishes; / finds.
 
@@ -67,7 +68,7 @@ is unchanged; a caught-up or different marker, or removal of the tooltip, retire
 Changed saved text is still compared by digest and becomes pending. A full page
 reload clears this memory; no cross-session persistence is promised. The latest
 success/error notice survives route remounts until the next attempt or account/role
-change. Server acknowledgments remain valid across account changes. Inclusions and Undo reset
+change. Server acknowledgments remain valid across account changes. Inclusions, Undo, and Redo reset
 when the account or publish access changes. An outstanding request keeps its lock until settlement.
 Hashing aborts submission
 if the page unmounts, identity changes, or saved data is replaced before the request.

@@ -9,6 +9,7 @@ import {
 import { apiRequest } from '../../services/apiAuth';
 import { sessionToken } from '../../services/session';
 import { useAuthStore } from '../../stores/auth';
+import { rememberRejectedAt } from './draftNotes';
 
 /**
  * Stored draft updates this account rejected completely (tooltip hash -> the draft's `createdAt`).
@@ -83,8 +84,11 @@ function store(rejected: RejectedDrafts) {
   void syncRejectedDrafts();
 }
 
-export const rejectDraftUpdate = (hash: number, createdAt: string) =>
+export function rejectDraftUpdate(hash: number, createdAt: string) {
+  if (rejectedDrafts()[hash] === createdAt) return;
+  rememberRejectedAt({ hash, createdAt });
   store({ ...rejectedDrafts(), [hash]: createdAt });
+}
 
 /** Ctrl+Z reopened the draft: it is listed again. A rejection of another draft stays. */
 export function restoreDraftUpdate(hash: number, createdAt: string) {

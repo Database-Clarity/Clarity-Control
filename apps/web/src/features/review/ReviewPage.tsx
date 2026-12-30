@@ -45,6 +45,7 @@ import {
 } from './lanes';
 import { More } from './More';
 import { neededGlobals, rowIdentity } from './globalsPending';
+import { historyKey } from './historyKeys';
 import {
   classifyRows,
   classifyTooltip,
@@ -194,6 +195,7 @@ export function ReviewPage() {
   const versions = useReviewQueue((state) => state.versions);
   const account = useReviewQueue((state) => state.account);
   const decisions = useReviewQueue((state) => state.decisions);
+  const undone = useReviewQueue((state) => state.undone);
   const message = useReviewQueue((state) => state.message);
   const collapsed = useReviewQueue((state) => state.collapsed);
   const leftovers = useReviewQueue((state) => state.leftovers);
@@ -564,9 +566,9 @@ export function ReviewPage() {
     const next = nextEntry();
     if (next) selectRow(rowKey(next));
   };
-  const undo = () => {
+  const replay = (step: 'undo' | 'redo') => {
     if (pushing) return;
-    const key = useReviewQueue.getState().undo(inFlight);
+    const key = useReviewQueue.getState()[step](inFlight);
     if (key === undefined) return;
     stopPause();
     if (ordered.some((row) => rowKey(row) === key)) selectRow(key);
@@ -723,7 +725,7 @@ export function ReviewPage() {
   const actions = useRef({
     decide,
     skip,
-    undo,
+    replay,
     askToPublish,
     selectIndex,
     raw,
@@ -734,7 +736,7 @@ export function ReviewPage() {
   actions.current = {
     decide,
     skip,
-    undo,
+    replay,
     askToPublish,
     selectIndex,
     raw,
@@ -749,9 +751,15 @@ export function ReviewPage() {
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (event.defaultPrevented || workspaceShortcutsBlocked(event)) return;
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || pushing) return;
       // The Saved list's keys never act on it while another view is shown.
-      if (otherView.current) return;
+      if (pushing || otherView.current) return;
+      const past = historyKey(event);
+      if (past) {
+        event.preventDefault();
+        if (!event.repeat) actions.current.replay(past);
+        return;
+      }
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       const control = !!target?.closest(
@@ -783,9 +791,9 @@ export function ReviewPage() {
         if (next) selectRow(rowKey(next));
         return;
       }
-      if (lower === 'u') {
+      if (lower === 'u' || lower === 'y') {
         event.preventDefault();
-        run.undo();
+        run.replay(lower === 'u' ? 'undo' : 'redo');
         return;
       }
       if (lower === 'r') {
@@ -959,6 +967,26 @@ export function ReviewPage() {
       </LoadBoundary>
     );
 
+  const past = mayPublish && (
+    <>
+      <button
+        type="button"
+        title="Undo (U, Ctrl+Z)"
+        disabled={!decisions.length || pushing}
+        onClick={() => replay('undo')}
+      >
+        Undo <kbd>U</kbd>
+      </button>
+      <button
+        type="button"
+        title="Redo (Y, Ctrl+Y, Ctrl+Shift+Z)"
+        disabled={!undone.length || pushing}
+        onClick={() => replay('redo')}
+      >
+        Redo <kbd>Y</kbd>
+      </button>
+    </>
+  );
   // A global's earlier text is restored from its own page's History.
   const restore = current && !current.part?.pending && !current.lane && (
     <RestoreLive
@@ -1227,20 +1255,12 @@ export function ReviewPage() {
                   Raw
                 </button>
                 <More>
-                  {mayPublish && (
-                    <button type="button" disabled={!decisions.length || pushing} onClick={undo}>
-                      Undo
-                    </button>
-                  )}
+                  {past}
                   {restore}
                 </More>
               </>
             ) : (
-              mayPublish && (
-                <button type="button" disabled={!decisions.length || pushing} onClick={undo}>
-                  Undo <kbd>U</kbd>
-                </button>
-              )
+              past
             )}
             <span className="sr-only" role="status">
               {message?.text}

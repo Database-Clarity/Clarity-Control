@@ -45,9 +45,11 @@ const click = (label: RegExp) =>
     button(label).click();
     await pause();
   });
-const press = (key: string, repeat = false) =>
+const press = (key: string, repeat = false, more: KeyboardEventInit = {}) =>
   act(async () => {
-    document.body.dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true }));
+    (document.activeElement ?? document.body).dispatchEvent(
+      new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true, ...more }),
+    );
     await pause();
   });
 const title = () => host.querySelector('h2')?.textContent;
@@ -137,6 +139,7 @@ beforeEach(async () => {
     loading: false,
     error: null,
     steps: [],
+    undone: [],
     message: '',
     collapsed: new Set(),
   });
@@ -174,8 +177,20 @@ it('decides by keys as Saved does, moves on by itself, and names the open draft 
   await press('u');
   expect(Number(param('draft'))).toBe(first);
   expect(drafts()).toEqual({});
+  // Redo does both again.
+  await press('y');
+  expect(drafts()[first]).toBeDefined();
+  await press('z', false, { ctrlKey: true, shiftKey: true });
+  expect(rejectedDrafts()[second]).toBeDefined();
+  await press('z', false, { ctrlKey: true });
+  expect(rejectedDrafts()).toEqual({});
+  await press('y', false, { ctrlKey: true });
+  expect(rejectedDrafts()[second]).toBeDefined();
+  expect(button(/^Redo/).disabled).toBe(true);
+  // The rejected row is gone, so the one after it is open.
+  await waitFor(() => expect(Number(param('draft'))).toBe(third));
   await press('e');
-  expect(router.state.location.pathname).toBe(`/t/${first}`);
+  expect(router.state.location.pathname).toBe(`/t/${third}`);
 });
 it('asks before it accepts all shown rows, leaves out the ones that need a call, and undoes in one step', async () => {
   await open();
@@ -376,4 +391,66 @@ it('shows the question of a first draft and its difference from the original, al
   expect(detail.textContent).toContain('Also cures you.');
   expect(host.textContent).not.toContain('Accept all');
   expect(host.textContent).toContain('3 need your call');
+});
+
+const asOwner = () =>
+  useAuthStore.setState({
+    user: { id: 1, login: 'fixture', role: 'maintainer', aiArchive: true } as never,
+  });
+const field = () => document.querySelector<HTMLTextAreaElement>('textarea');
+const write = (text: string) =>
+  act(async () => {
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    set.call(field(), text);
+    field()!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+it('takes a note with N, rejects with it on Enter, and goes on; no other key acts meanwhile', async () => {
+  asOwner();
+  await open();
+  await settled();
+  const first = Number(param('draft'));
+  await press('n');
+  expect(document.activeElement).toBe(field());
+  for (const key of ['x', 's', 'u', 'y', 'e', 'n', 'ArrowDown']) await press(key);
+  await press('z', false, { ctrlKey: true });
+  expect([Number(param('draft')), rejectedDrafts(), drafts()]).toEqual([first, {}, {}]);
+  await write('Too long.');
+  // Escape keeps it, and the row says so.
+  await press('Escape');
+  expect(field()).toBeNull();
+  expect(host.querySelector(`[data-draft-row="${first}"] [aria-label="Has a note"]`)).toBeTruthy();
+  expect(host.querySelector('[aria-label="Your note"]')!.textContent).toContain('Too long.');
+  await press('n');
+  expect(field()!.value).toBe('Too long.');
+  await press('Enter', false, { shiftKey: true });
+  expect(rejectedDrafts()).toEqual({});
+  await press('Enter');
+  expect(rejectedDrafts()[first]).toBeDefined();
+  expect(field()).toBeNull();
+  expect(Number(param('draft'))).not.toBe(first);
+});
+it('shows the rejected drafts in the filter, and takes one back', async () => {
+  asOwner();
+  await open();
+  await settled();
+  const first = Number(param('draft'));
+  await press('x');
+  const group = host.querySelector<HTMLSelectElement>('select[aria-label="Group"]')!;
+  expect([...group.options].at(-1)!.text).toBe('Rejected (1)');
+  await act(async () => router.navigate('/review?view=drafts&draftSize=rejected'));
+  await waitFor(() => expect(Number(param('draft'))).toBe(first));
+  expect(host.textContent).not.toContain('Accept all');
+  expect(button(/^Reject/).disabled).toBe(true);
+  await press('Enter');
+  expect(rejectedDrafts()).toEqual({});
+  expect(host.textContent).toContain('No draft is rejected.');
+  await press('u');
+  expect(rejectedDrafts()[first]).toBeDefined();
+});
+it('offers notes to nobody but the owner', async () => {
+  await open();
+  await settled();
+  await press('n');
+  expect(field()).toBeNull();
+  expect(() => button(/^Note/)).toThrow();
 });

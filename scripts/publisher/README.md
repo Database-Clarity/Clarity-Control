@@ -52,6 +52,20 @@ selection, a scheduled batch, or a staged save do not go live or save either. No
 Before such a rollback, let the queue finish, and unschedule each batch that holds the showcase.
 Afterwards, ignore the message's advice to discard the draft: that would drop the associated tooltips.
 
+Publisher version 4 is reserved for the production release (`agents/production-release`).
+
+Publisher version 5 lands a large save that the page packed: the gzip of the same JSON, in parts of
+64 KB, the last of which comes with the signature. The signed digest covers the packed bytes. Plain
+uploads land as before. One change may be up to 2 MiB of JSON, and a packed save may unpack to 48
+MiB. The Worker refuses a packed upload unless the installed PIN is version 5 or later, before it
+stores anything. The page then sends plain parts, and it does the same with an older Worker, until
+it is loaded again. Install the publisher first, then the Worker, then the site, and roll back in
+the reverse order. Each part also works alone with older ones, but then the page can say "safe to
+close" for a moment before it learns that it has to send plain parts. A save whose page closes in
+that moment does not land. Its drafts are kept, and the next visit reports it. Before the publisher
+goes back below version 5, let the queue finish: an older one records a waiting packed save as
+failed, and its drafts are kept too.
+
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the
 latest confirmed pair, its receipt and request blob OIDs,
@@ -286,8 +300,8 @@ The plain Node 24 runtime includes packages/core and has no runtime npm dependen
 source HEAD. Commit source first, then build/commit the generated files so the source pin
 identifies the exact implementation. Do not edit generated publisher.mjs by hand.
 
-Current template source: `040764dab975c5fffa11326cba368deea7350297` (v2).
-Runtime SHA-256: `c93bf82e01a40389d900f5ed80135d2c95d9137fcc251357940b2f836635efba`.
+Current template source: `bc106a2e3d7290baa81dcf04cd6e7b84cead0f49` (v2).
+Runtime SHA-256: `d35c8eb0ad2b078e370c094c48b163c3723a57a54c7e0e4c251bf9073f9a3b2b`.
 
 Publisher version 1 lowers `<exotic … />` to the compatible
 `yellow` consumer style, including comment-split keywords. While publishing is enabled,
