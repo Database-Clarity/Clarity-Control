@@ -737,11 +737,7 @@ function WholeDetail({
       <Evidence
         global={!!pending}
         plain={!diffEvidence && kind !== 'Links changed' && kind !== 'Associations changed'}
-        cell={
-          user?.role === 'translator' ? undefined : showsCause ? (
-            <TooltipCompendiumCause before={live} current={entry.tooltip} />
-          ) : null
-        }
+        cell={showsCause && <TooltipCompendiumCause before={live} current={entry.tooltip} />}
       >
         {evidence}
         {live && kind !== 'Removed' && (

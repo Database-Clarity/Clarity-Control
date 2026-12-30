@@ -1298,13 +1298,13 @@ const MemberRow = memo(function MemberRow({
           <Evidence
             plain={!current?.text.en?.text}
             cell={
-              showsCause ? (
+              showsCause && (
                 <TooltipCompendiumCause
                   before={current}
                   current={view.upcoming}
                   beforeName="the current version"
                 />
-              ) : null
+              )
             }
           >
             <TooltipDiff

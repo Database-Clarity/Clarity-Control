@@ -125,7 +125,8 @@ A row published before that holds `<arc/>Jolt`. It stays as it is until its tool
 again. A change that only adds tags is not a pending change, because the legacy files stay the
 same: publishing the row anyway writes the tags and keeps its upload date.
 
-Going back never breaks the legacy files: every engine since 12 November 2026 lowers tags for them.
+Going back never breaks the tags in the legacy files: every engine since 12 November 2026 lowers
+them. An engine from before commit 040764dab writes Clarity's keywords into those files again.
 Once a row in `liveDescriptions.json` holds a tag, two things stop publishing, and nothing wrong is
 written:
 

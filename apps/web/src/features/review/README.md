@@ -37,10 +37,9 @@ pane (60rem) the Compendium cell stands beside the text, in a narrower one below
 empty for a change without a cell, so nothing moves from one change to the next.
 With changed or new English, `CompendiumCause` shows the linked Compendium cell: the published and the
 saved copy compared, the saved copy alone when no older one is stored, or that both are the same (below
-the text, this is one closed line). It reads only stored copies, and translators do not see it. Raw
-markup (R, remembered per
-device) shows the changed source lines. The bar: Include (Enter or Space; Remove when included)
-moves to the next change after the Compendium's auto-advance pause (Esc stays), Skip (S), Undo (U),
+the text, this is one closed line). It reads only stored copies, and translators do not see it.
+Raw markup (R, remembered per device) shows the changed source lines. The bar: Include (Enter or
+Space; Remove when included) moves to the next change after the Compendium's auto-advance pause (Esc stays), Skip (S), Undo (U),
 and "Restore live text as draft" (a confirm; nothing is saved or published). Up/Down, the list's
 own keys, and the phone's ‹ › walk the shown rows without wrapping; P publishes; / finds.
 

@@ -447,7 +447,7 @@ function DraftDetail({ row, data, own }: { row: DraftRow; data: EditorData; own:
       )}
       <Evidence
         plain={!textBefore(draft)}
-        cell={manifest ? null : <DraftSource draft={draft} link={before.compendium} />}
+        cell={!manifest && <DraftSource draft={draft} link={before.compendium} />}
       >
         <DiffView
           before={textBefore(draft)}

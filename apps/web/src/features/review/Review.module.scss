@@ -11,7 +11,7 @@
   --main-pad: clamp(1rem, 3vw, 2rem);
   // The shell assigns this width. Keep the route out of ancestor inline sizing.
   contain: inline-size layout;
-  container-type: inline-size;
+  container: review-page / inline-size;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -606,7 +606,7 @@
 
 // Wide: before, after, and the cell in three equal columns; a text without a counterpart and the
 // cell in halves. The cell's column keeps its place when a change has no cell or it still loads.
-@container (min-width: 60rem) {
+@container review-page (min-width: 60rem) {
   .evidence[data-cell] {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);

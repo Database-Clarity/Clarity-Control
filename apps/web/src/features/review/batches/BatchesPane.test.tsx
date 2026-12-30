@@ -23,19 +23,24 @@ vi.mock('../../../ui/Dialog', () => ({
     title: string;
   }) => createElement('div', { 'data-dialog': title }, children, footer),
 }));
-vi.mock('../../history/TooltipDiff', () => ({
+vi.mock('../../history/TooltipDiff', async (original) => ({
+  ...(await original<typeof import('../../history/TooltipDiff')>()),
   TooltipDiff: ({
     before,
     current,
     beforeLabel,
     afterLabel,
+    compendium,
   }: {
     before: Tooltip | null;
     current: Tooltip;
     beforeLabel: string;
     afterLabel: string;
+    compendium?: ReactNode;
   }) =>
     createElement('div', {
+      // Without another place for the cell, the comparison shows a changed one itself.
+      'data-own-cell': compendium === undefined ? '' : undefined,
       'data-diff': `${before?.text.en?.text ?? 'none'} -> ${current.text.en?.text ?? ''}`,
       'data-labels': `${beforeLabel} → ${afterLabel}`,
     }),
@@ -475,6 +480,41 @@ describe('Review → Batches', () => {
     } finally {
       delete current[10]!.compendium;
       useDataStore.setState({ copies: 'ready' });
+    }
+  });
+
+  it('shows a changed cell once beside new English, and keeps no place for it with translators', async () => {
+    const link = (plain: string): CompendiumLink => ({
+      gid: '1',
+      rowKey: 'Rampage',
+      snapshot: { plain, runs: [{ text: plain }] },
+      snapshotAt: stamp.updatedAt,
+    });
+    const base = { ...current[10]!, compendium: link('Damage 10') };
+    fixture.setCurrent(10, structuredClone(base));
+    current[10]!.compendium = base.compendium;
+    const { batch } = await call('/batches', { name: 'December patch' });
+    await call(`/batches/${batch.id}/save`, {
+      revision: batch.revision,
+      changes: [
+        { hash: 10, base, next: { ...tooltip(10, 'Ten, new'), compendium: link('Damage 20') } },
+      ],
+    });
+    try {
+      for (const role of ['maintainer', 'translator'] as const) {
+        const view = await mount(role);
+        await view.settle(() => !!view.button('Expand all'));
+        await view.click('Expand all');
+        await view.settle(() => !!view.host.querySelector('[data-diff]'));
+        const seen = role === 'maintainer' ? 1 : 0;
+        const count = (selector: string) => view.host.querySelectorAll(selector).length;
+        expect(count('[data-member="10"] [data-cell]')).toBe(seen);
+        expect(count('section[aria-label="Styled Compendium diff"]')).toBe(seen);
+        expect(count('[data-own-cell]')).toBe(0);
+        await view.unmount();
+      }
+    } finally {
+      delete current[10]!.compendium;
     }
   });
 

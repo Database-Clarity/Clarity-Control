@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useAuthStore } from '../../stores/auth';
 import styles from './Review.module.scss';
 
 /**
@@ -12,22 +13,23 @@ export function Evidence({
   global,
 }: {
   children: ReactNode;
-  /** The cell, or null where this change has none; undefined where nobody ever sees one. */
+  /** Where this change has none, its place stays empty; a translator never sees one. */
   cell?: ReactNode;
   /** The text stands alone, without an older version to compare it with. */
   plain?: boolean;
   /** No saver line above the text. */
   global?: boolean;
 }) {
+  const cells = useAuthStore((state) => state.user?.role !== 'translator');
   return (
     <div
       className={styles.evidence}
-      data-cell={cell === undefined ? undefined : ''}
+      data-cell={cells ? '' : undefined}
       data-plain={plain ? '' : undefined}
       data-global={global ? '' : undefined}
     >
       <div>{children}</div>
-      {cell !== undefined && <div className={styles.cell}>{cell}</div>}
+      {cells && <div className={styles.cell}>{cell}</div>}
     </div>
   );
 }
