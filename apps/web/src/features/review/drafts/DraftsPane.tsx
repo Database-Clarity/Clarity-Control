@@ -12,6 +12,7 @@ import {
 import { openDraftSaveReview } from '../../../services/save/openReview';
 import { useSaveState } from '../../../services/save/state';
 import type { EditorData } from '../../../stores/data';
+import { useDraftStore } from '../../../stores/drafts';
 import { InlineAlert } from '../../../ui/InlineAlert';
 import { workspaceShortcutsBlocked } from '../../../ui/interaction';
 import { When } from '../../../ui/When';
@@ -136,11 +137,12 @@ export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: 
     if (rows) recordAccepted(rows.filter((row) => stateOf(row) === 'accepted').map((r) => r.draft));
   }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A reload in the middle of a note, or before its record was made, leaves the note to be sent.
+  // A note is left to be sent by a reload before its record was made, and by a save of other text.
   const mayNote = useMayNote();
+  const hydrated = useDraftStore((state) => state.hydrated);
   useEffect(() => {
-    if (mayNote && all && data) sendLateNotes(all.values(), data);
-  }, [mayNote, all, !data]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (mayNote && hydrated && all && data) sendLateNotes(all.values(), data);
+  }, [mayNote, hydrated, all, data]);
 
   // The URL names the open draft, so a reload comes back to it.
   const { asked: named } = view;

@@ -29,7 +29,8 @@ export interface ArchivedProposal {
  * daily limit loses none. Without storage they wait in this tab.
  */
 const waitingKey = (account: string) => `ai-archive:user:${account}:`;
-const memory = new Map<string, ArchivedProposal>();
+const memory = new Map<string, Waiting>();
+type Waiting = { row: ArchivedProposal; onKept?: (() => void) | undefined };
 let sequence = 0;
 const newKey = (account: string, hash: number) =>
   `${waitingKey(account)}${Date.now()}-${String(++sequence).padStart(6, '0')}-${Math.random().toString(36).slice(2)}-${hash}`;
@@ -52,14 +53,17 @@ async function storage<T>(
   }
 }
 
-async function keep(rows: readonly (readonly [string, ArchivedProposal])[]) {
+async function keep(rows: ReadonlyMap<string, Waiting>) {
   try {
     await storage('readwrite', (store) => {
-      for (const [key, row] of rows) store.put(row, key);
+      for (const [key, { row }] of rows) store.put(row, key);
     });
   } catch {
-    for (const [key, row] of rows) memory.set(key, row);
+    // A reload would lose these: they are safe only once the Worker has them.
+    for (const [key, waiting] of rows) memory.set(key, waiting);
+    return;
   }
+  for (const { onKept } of rows.values()) onKept?.();
 }
 async function waitingKeys(account: string): Promise<string[]> {
   const prefix = waitingKey(account);
@@ -72,10 +76,13 @@ async function waitingKeys(account: string): Promise<string[]> {
   ];
 }
 const read = async (key: string) =>
-  memory.get(key) ??
+  memory.get(key)?.row ??
   ((await storage('readonly', (store) => store.get(key))) as ArchivedProposal | undefined);
 async function forget(key: string) {
-  if (!memory.delete(key)) await storage('readwrite', (store) => void store.delete(key));
+  const waiting = memory.get(key);
+  if (!waiting) return void (await storage('readwrite', (store) => void store.delete(key)));
+  memory.delete(key);
+  waiting.onKept?.();
 }
 
 /** Sent, refused for good (with the reason), or to be sent again later. */
@@ -163,22 +170,21 @@ export function sendArchivedProposals(): Promise<void> {
   return running;
 }
 
-let incoming: (readonly [string, ArchivedProposal, (() => void)?])[] = [];
+let incoming = new Map<string, Waiting>();
 /**
  * Only the owner's browser posts (the `/me` flag); the Worker refuses everyone else anyway.
- * `onKept` runs once the row waits in this browser: from then on it is not lost.
+ * `onKept` runs once a reload cannot lose the row: this browser stored it, or the Worker has it.
  */
 export function postArchivedProposal(row: ArchivedProposal, onKept?: () => void): void {
   const { user } = useAuthStore.getState();
   if (user?.aiArchive !== true) return;
-  incoming.push([newKey(String(user.id), row.hash), row, onKept]);
-  if (incoming.length > 1) return;
+  incoming.set(newKey(String(user.id), row.hash), { row, onKept });
+  if (incoming.size > 1) return;
   // The rows of one save are stored together.
   queueMicrotask(() => {
     const rows = incoming;
-    incoming = [];
-    void keep(rows.map(([key, row]) => [key, row] as const))
-      .then(() => rows.forEach(([, , kept]) => kept?.()))
+    incoming = new Map();
+    void keep(rows)
       .then(() => running)
       .then(sendArchivedProposals);
   });

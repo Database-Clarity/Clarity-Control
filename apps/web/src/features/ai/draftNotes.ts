@@ -77,13 +77,19 @@ export const useStoredDraftNote = (draft: DraftRef | undefined): string =>
   useSyncExternalStore(subscribe, () => (draft ? draftNote(draft) : ''));
 export const setStoredDraftNote = (draft: DraftRef, note: string) => change(draft, { note });
 
-/** A record with this note is on its way to the archive. */
+/** The notes of records that this tab made, until they are safe; a reload forgets them. */
+const going = new Map<string, string>();
+const goingId = (draft: DraftRef) => `${storageKey()}:${idOf(draft)}`;
+export const noteGoes = (draft: DraftRef, note: string) => void going.set(goingId(draft), note);
+
+/** A record with this note is safe: it waits in this browser's queue, or the archive has it. */
 export function noteSent(draft: DraftRef, sent: string) {
+  if (going.get(goingId(draft)) === sent) going.delete(goingId(draft));
   if ((memos()[idOf(draft)]?.sent ?? '') !== sent) change(draft, { sent });
 }
 /** No record has the note as it is now. */
 export const noteWaits = (draft: DraftRef): boolean =>
-  draftNote(draft).trim() !== (memos()[idOf(draft)]?.sent ?? '');
+  draftNote(draft).trim() !== (going.get(goingId(draft)) ?? memos()[idOf(draft)]?.sent ?? '');
 
 export const rejectedAt = (draft: DraftRef): number | undefined => memos()[idOf(draft)]?.rejectedAt;
 export const rememberRejectedAt = (draft: DraftRef) => change(draft, { rejectedAt: Date.now() });

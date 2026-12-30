@@ -2,7 +2,14 @@ import { create } from 'zustand';
 import type { Drafts } from '../../services/draftStorage';
 import { useDraftStore } from '../../stores/drafts';
 import { postArchivedProposal, type ArchivedProposal } from './archive';
-import { draftNote, noteSent, setStoredDraftNote, useStoredDraftNote } from './draftNotes';
+import {
+  draftNote,
+  noteGoes,
+  noteSent,
+  setStoredDraftNote,
+  useStoredDraftNote,
+  type DraftRef,
+} from './draftNotes';
 import { rejectDraftUpdate, restoreDraftUpdate } from './rejectedDrafts';
 
 /** Both note fields stop here (the Worker refuses longer ones with 413). */
@@ -287,7 +294,13 @@ const notesOf = ({ note, changes }: ArchivedProposal) =>
 
 function post(session: ProposalSession, row: ArchivedProposal) {
   const stored = refOf(session);
-  postArchivedProposal(row, stored && (() => noteSent(stored, row.note)));
+  if (stored) postStoredDraft(stored, row);
+  else postArchivedProposal(row);
+}
+/** The record of a stored draft carries its note. */
+export function postStoredDraft(draft: DraftRef, row: ArchivedProposal) {
+  noteGoes(draft, row.note);
+  postArchivedProposal(row, () => noteSent(draft, row.note));
 }
 
 const undoneCompletely = (session: ProposalSession) =>

@@ -132,6 +132,26 @@ describe('proposal archive post', () => {
     expect(request).toHaveBeenCalledTimes(3);
   });
 
+  it('calls a row kept once it is stored, and without storage only once the Worker has it', async () => {
+    request.mockRejectedValue(new Error('offline'));
+    const kept = vi.fn();
+    postArchivedProposal(row, kept);
+    await vi.waitFor(() => expect(kept).toHaveBeenCalledTimes(1));
+    const refuses = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const inTab = vi.fn();
+    request.mockClear();
+    postArchivedProposal(row, inTab);
+    await vi.waitFor(() => expect(request).toHaveBeenCalled());
+    await sendArchivedProposals();
+    expect(inTab).not.toHaveBeenCalled();
+    request.mockImplementation(async () => stored());
+    await sendArchivedProposals();
+    await vi.waitFor(() => expect(inTab).toHaveBeenCalledTimes(1));
+    refuses.mockRestore();
+  });
+
   it('posts nothing for anyone but the owner', async () => {
     useAuthStore.setState({
       ...originalAuth,

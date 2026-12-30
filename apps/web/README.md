@@ -133,8 +133,11 @@ what rejecting every change does; a rejected first draft goes on the same list, 
 change, the whole text (its `guideSha` is all zeros: a first draft names its style guide by version only).
 **Note** (N, the archive's owner only) is the note on the whole draft, the same one as in the editor. It
 stays in this browser (`draftNotes.ts`) and goes along with the draft's record: at once with a rejection,
-with the save for an accepted draft. A note written after the rejection makes a new record of the same
-draft, so of the records with the same tooltip and `proposed` text the newest one counts. **Rejected** in
+with the save for an accepted draft. If other text is saved instead, the note goes with that text once
+Drafts is open, and each change counts as kept if its text is in there. A note written after the rejection
+makes a new record of the same draft. Of the records with the same tooltip and `proposed` text, the newest
+one gives the decision and the note on the draft; the notes inside `changes` count from every one of them,
+because a later record can lack them. Taking a rejection back sends nothing. **Rejected** in
 the group filter lists what this account rejected, and takes one back into the list. Undo (U) and Redo (Y)
 go over all of these steps, also after a reload. A draft whose saved
 text changed since leaves the list, and one with an own unsaved edit opens in the editor. **Save N**

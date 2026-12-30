@@ -47,7 +47,7 @@ beforeEach(() => {
   });
   useDraftStore.setState({ hydrated: true, drafts: {} });
   useAiHunks.setState({ counts: {}, sessions: {} });
-  useDraftReview.setState({ steps: [], undone: [], message: '' });
+  useDraftReview.setState({ drafts: null, steps: [], undone: [], message: '' });
 });
 afterEach(() => useSaveState.setState({ inFlight: false }));
 
@@ -123,7 +123,7 @@ it('never replaces an edit of the person, and leaves one alone that was made aft
   edit(later, 'Accepted, then reworded');
   review().undo(data);
   expect(Object.keys(drafts()).sort()).toEqual([String(mine.hash), String(later.hash)].sort());
-  expect(review().message).toBe('Undone: 2 drafts. 1 saved or edited since stayed as they are.');
+  expect(review().message).toBe('Undone: 2 drafts. Changed since, so left alone: 1.');
 });
 /** What a new page starts from: the stores are empty, the tab's and the browser's storage are not. */
 async function reload() {
@@ -166,7 +166,7 @@ it('never accepts again over a text that was saved since', () => {
   now.bundle.tooltips[one.hash]!.text.en!.text = 'Saved by another person';
   review().undo(now);
   expect(drafts()).toEqual({});
-  expect(review().message).toBe(`Nothing undone: ${one.name} saved or edited since.`);
+  expect(review().message).toBe(`Nothing undone: ${one.name} changed since.`);
 });
 it('puts a rejected draft on the account list and archives it as rejecting every change does', () => {
   const update = row(2674202880);
@@ -269,6 +269,39 @@ it('keeps the note of an undecided draft for itself, and sends one that a save l
   ]);
   expect(useAiHunks.getState().sessions).toEqual({});
 });
+it('sends the note beside the text that was saved instead of the draft', () => {
+  const one = row(2674202880);
+  setStoredDraftNote(one.draft, 'I wrote it myself.');
+  const saved = structuredClone(data);
+  saved.bundle.tooltips[one.hash]!.text.en!.text = 'My own text.';
+  const own = { [one.hash]: {} as never };
+  useDraftStore.setState({ drafts: own });
+  sendLateNotes([one.draft], saved);
+  expect(post).not.toHaveBeenCalled();
+  useDraftStore.setState({ drafts: {} });
+  // Not safe yet: the same tab still makes no second record.
+  post.mockImplementation(() => {});
+  sendLateNotes([one.draft], saved);
+  sendLateNotes([one.draft], saved);
+  expect(records()).toMatchObject([
+    { note: 'I wrote it myself.', saved: 'My own text.', changes: [{ decision: 'undone' }] },
+  ]);
+  expect(rejectedDrafts()).toEqual({});
+});
+it('never redoes a step on a draft that another one replaced', () => {
+  const [first, second] = rows as [DraftRow, DraftRow];
+  review().accept([first], data);
+  review().undo(data);
+  const newer = { ...first.draft, createdAt: '2027-01-01T00:00:00Z', english: 'Newer.' };
+  useDraftReview.setState({ drafts: new Map([...byHash(), [first.hash, newer]]) });
+  review().redo(data);
+  expect(drafts()).toEqual({});
+  expect(review().message).toBe(`Nothing redone: ${first.name} changed since.`);
+  review().reject(second);
+  review().undo(data);
+  review().redo(data);
+  expect(rejectedDrafts()).toEqual({ [second.hash]: second.draft.createdAt });
+});
 it('does again what Undo took back, until something new is decided', () => {
   const [first, second, third] = rows as [DraftRow, DraftRow, DraftRow];
   review().accept([first], data);
@@ -291,7 +324,7 @@ it('does again what Undo took back, until something new is decided', () => {
   review().undo(data);
   useDraftStore.getState().edit(data.bundle.tooltips[third.hash]!, 'en', 'My own words', 'fixture');
   review().redo(data);
-  expect(review().message).toBe('Redone: 2 drafts. 1 saved or edited since stayed as they are.');
+  expect(review().message).toBe('Redone: 2 drafts. Changed since, so left alone: 1.');
   expect(review().refusal?.text).toBe(review().message);
   expect(drafts()[third.hash]!.next.text.en!.text).toBe('My own words');
 });

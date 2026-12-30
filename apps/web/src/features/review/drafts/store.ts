@@ -86,9 +86,14 @@ export const useDraftReview = create<DraftsState>((set, get) => {
     return taken;
   };
   /** Decides these rows as a step of this kind did; says which of them it still could. */
-  const decide = (kind: Step['kind'], rows: readonly DecidedDraft[], data: EditorData) => {
+  const decide = (kind: Step['kind'], all: readonly DecidedDraft[], data: EditorData) => {
+    if (kind === 'takenBack') return takeBack(all, data);
+    // Refresh can bring another draft for the same tooltip: nobody decided that one.
+    const now = get().drafts;
+    const rows = all.filter(
+      ({ hash, draft }) => (now?.get(hash) ?? draft).createdAt === draft.createdAt,
+    );
     if (kind === 'accepted') return accept(rows, data);
-    if (kind === 'takenBack') return takeBack(rows, data);
     const { drafts } = useDraftStore.getState();
     const done = rows.filter(
       (row) =>
@@ -112,9 +117,9 @@ export const useDraftReview = create<DraftsState>((set, get) => {
     const word = undoing ? 'undone' : 'redone';
     const kept = rows.length - done.length;
     const message = !done.length
-      ? `Nothing ${word}: ${named(rows)} saved or edited since.`
+      ? `Nothing ${word}: ${named(rows)} changed since.`
       : `${undoing ? 'Undone' : 'Redone'}: ${named(rows)}.` +
-        (kept ? ` ${number.format(kept)} saved or edited since stayed as they are.` : '');
+        (kept ? ` Changed since, so left alone: ${number.format(kept)}.` : '');
     set({ message, refusal: kept ? { text: message } : undefined });
     return rows[0]!.hash;
   };

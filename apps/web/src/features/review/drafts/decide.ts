@@ -7,14 +7,15 @@ import type { EditorDraft } from '../../../services/editorDrafts';
 import { useAuthStore } from '../../../stores/auth';
 import type { EditorData } from '../../../stores/data';
 import { useDraftStore } from '../../../stores/drafts';
-import { noteWaits } from '../../ai/draftNotes';
+import { draftNote, noteWaits } from '../../ai/draftNotes';
 import {
-  archiveSavedProposals,
+  postStoredDraft,
   recordDecisions,
   reopenChanges,
   startProposals,
   storedDraftChanges,
 } from '../../ai/hunkStore';
+import type { ArchivedProposal } from '../../ai/archive';
 import { changeId, lineEdits } from '../../ai/lineDiff';
 import { rejectedDrafts, restoreDraftUpdate } from '../../ai/rejectedDrafts';
 import { tooltipFor } from '../../navigation/catalogItem';
@@ -109,17 +110,41 @@ export function unrejectDraft({ hash, createdAt }: EditorDraft): void {
   restoreDraftUpdate(hash, createdAt);
 }
 
-/** Sends the notes that were written after their draft was decided and its record was sent. */
+/** The record of a draft whose text was saved, as it is or reworded, when no session knows it. */
+function savedRecord(draft: EditorDraft, saved: string): ArchivedProposal {
+  const { hash, model, styleGuideSha = unknownGuide, basedOn = '', english } = draft;
+  // Decided by what is in the saved text: nothing else says it any more.
+  const kept = (old: string, insert: string) =>
+    saved === english || (insert ? saved.includes(insert) : !saved.includes(old));
+  return {
+    hash,
+    model,
+    guideSha: styleGuideSha,
+    proposed: english,
+    saved,
+    changes: lineEdits(basedOn, english).map(({ old, insert }) => ({
+      old,
+      new: insert,
+      decision: kept(old, insert) ? 'kept' : 'undone',
+      note: '',
+    })),
+    note: draftNote(draft).trim(),
+  };
+}
+
+/**
+ * Sends the notes that no record has: written after a rejection, or on a draft whose tooltip was
+ * saved, with its text or another one, without a record.
+ */
 export function sendLateNotes(drafts: Iterable<EditorDraft>, data: EditorData): void {
-  if (useAuthStore.getState().user?.aiArchive !== true) return;
+  const { drafts: own, hydrated } = useDraftStore.getState();
+  if (!hydrated || useAuthStore.getState().user?.aiArchive !== true) return;
   for (const draft of drafts) {
-    const { hash, createdAt, english } = draft;
+    const { hash, createdAt } = draft;
     if (!noteWaits(draft)) continue;
     if (rejectedDrafts()[hash] === createdAt) rejectDraft(draft);
-    // Accepted, saved as it is, and the page was left before its record was made.
-    else if (savedEnglish(hash, data) === english && !useDraftStore.getState().drafts[hash]) {
-      recordAccepted([draft]);
-      archiveSavedProposals(new Map([[hash, english]]));
-    }
+    // A session makes its own record with the save.
+    else if (!fitsSaved(draft, data) && !own[hash] && !storedDraftChanges(hash, createdAt))
+      postStoredDraft(draft, savedRecord(draft, savedEnglish(hash, data)));
   }
 }
