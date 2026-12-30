@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { enhancedDiff, presentDiff, renderedDiff, type DiffLine } from './renderedDiff';
+import { keepWords } from './keptWords';
+import {
+  diffOutputSnapshot,
+  enhancedDiff,
+  presentDiff,
+  renderedDiff,
+  type DiffLine,
+} from './renderedDiff';
 import { spansOf, withEnhancedValues } from './enhancedValues';
 
 const globals = { variables: '', titles: '', imports: {} };
@@ -109,28 +116,125 @@ it('never drops a change that only the enhanced version styles', () => {
   expect(compare(text('Fast.'), text('{{Fast}{<yellow Fast />}}.')).rest).toHaveLength(1);
 });
 
-it('keeps every mark where only the enhanced version changes', () => {
-  const shown = (before: string, after: string) => {
+it.each([
+  // A: a word that only Enhanced removes or replaces.
+  ['Lasts 5s. Extra text.', 'Lasts 5s.{{ Extra text.}{}}', 'Lasts 5s. [-Extra text.]', 'Lasts 5s.'],
+  [
+    'Deals {{big}{big}} hits.',
+    'Deals {{big}{huge}} hits.',
+    'Deals [-big] hits.',
+    'Deals [+huge] hits.',
+  ],
+  // B: a style of the whole line.
+  ['Deals 5 now.', '{{}{<yellow/>}}Deals 5 now.', '[-Deals 5 now.]', '[+Deals 5 now.]'],
+  // C: an arrow.
+  ['Has {{<enhanced/>5}{<enhanced/>5}}.', 'Has {{<enhanced/>5}{5}}.', 'Has [-🡅]5.', 'Has 5.'],
+])(
+  'keeps every mark where only the enhanced version changes: %s → %s',
+  (before, after, old, now) => {
     const { diff } = withEnhancedValues(
       presentDiff(renderedDiff(before, after, globals)),
       enhancedDiff(before, after, globals),
       'enhanced',
     );
-    return [diff.before.map(read), diff.after.map(read)];
+    expect([diff.before.map(read), diff.after.map(read)]).toEqual([[old], [now]]);
+  },
+);
+
+it('lists such a change below when the base line changes too', () => {
+  expect(compare('Deals {{5}{6}} now.', '{{}{<yellow/>}}Deals {{7}{6}} now.').rest).toEqual([
+    ['[-Deals 6 now.]', '[+Deals 6 now.]'],
+  ]);
+  expect(
+    compare('Has {{<enhanced/>5}{<enhanced/>5}} for 3s.', 'Has {{<enhanced/>5}{5}} for 4s.').rest,
+  ).toHaveLength(1);
+});
+
+it('marks the words of a line that only the enhanced version drops or adds', () => {
+  const dropped = 'Deals 5 damage.\n{{Extra line.}{}}';
+  const kept = 'Deals 5 damage.\nExtra line.';
+  // The base changes elsewhere: the line is listed below.
+  const other = (text: string) => text.replace('5', '6');
+  expect(compare(kept, other(dropped)).rest).toEqual([['[-Extra line.]', null]]);
+  expect(compare(dropped, other(kept)).rest).toEqual([[null, '[+Extra line.]']]);
+  // Only Enhanced changes: the line itself has the mark, and not only its break.
+  const shown = (before: string, after: string) =>
+    withEnhancedValues(
+      presentDiff(renderedDiff(before, after, globals)),
+      enhancedDiff(before, after, globals),
+      'enhanced',
+    ).diff;
+  expect(shown(kept, dropped).before.map(read)).toContain('[-Extra line.]');
+  expect(shown(dropped, kept).after.map(read)).toContain('[+Extra line.]');
+});
+
+it('shows a mark for every marked line of the enhanced comparison', () => {
+  let seed = 11;
+  const pick = (from: string[]) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return from[(seed >>> 16) % from.length];
   };
-  expect(shown('Lasts 5s. Extra text.', 'Lasts 5s.{{ Extra text.}{}}')).toEqual([
-    ['Lasts 5s. [-Extra text.]'],
-    ['Lasts 5s.'],
-  ]);
-  expect(shown('Deals {{big}{big}} damage.', 'Deals {{big}{huge}} damage.')).toEqual([
-    ['Deals [-big] damage.'],
-    ['Deals [+huge] damage.'],
-  ]);
-  // A style of the whole line.
-  expect(shown('Deals 5 now.', '{{}{<yellow/>}}Deals 5 now.')).toEqual([
-    ['[-Deals 5 now.]'],
-    ['[+Deals 5 now.]'],
-  ]);
+  const parts = [
+    ['', '', '', '<yellow/>', '<center/>'],
+    ['5', '6', '7', '5%', '5% [3%]', '<enhanced/>6', '<enhanced/>5', '5|6', '<bold 5 />'],
+    ['damage', 'damage', 'big damage', '<yellow damage />', '<title damage [G] />'],
+    ['', '', ' Extra text.', ' Lasts 5s.'],
+    ['', 'Extra line.', 'Grants 5 Range.', 'Grants 6 Range.'],
+  ];
+  const make = () => parts.map(pick);
+  const change = (from: string[], times: number) => {
+    const next = [...from];
+    for (; times > 0; times--) {
+      const at = Number(pick(['0', '1', '2', '3', '4']));
+      next[at] = pick(parts[at]);
+    }
+    return next;
+  };
+  const text = (base: string[], enhanced: string[]) => {
+    const [style, value, word, tail, line] = base.map((part, index) =>
+      part === enhanced[index] ? part : `{{${part}}{${enhanced[index]}}}`,
+    );
+    return `${style}Deals ${value} ${word} now.${tail}\n${line}\ntitle G (\nFast 5\n)`;
+  };
+  const marked = (line?: DiffLine) =>
+    !!line && spansOf(line).some((span) => span.diffKind && span.text?.trim() !== '');
+  const letters = (line?: DiffLine) =>
+    line &&
+    spansOf(line)
+      .map((span) => span.text?.replace(/[^\p{L}]/gu, ''))
+      .join('');
+  const hidden: string[] = [];
+  let checked = 0;
+  for (let round = 0; round < 300; round++) {
+    const [base, enhanced] = [make(), make()].map((made, index, both) =>
+      index ? change(both[0], 2) : made,
+    );
+    const texts = [
+      text(base, enhanced),
+      text(round % 2 ? base : change(base, 1), change(enhanced, 1)),
+    ] as const;
+    const { output: changes } = diffOutputSnapshot(...texts, globals);
+    const frame = changes.base ? 'base' : 'enhanced';
+    const own = enhancedDiff(...texts, globals);
+    const merged = withEnhancedValues(presentDiff(renderedDiff(...texts, globals)), own, frame);
+    const shown = keepWords(merged.diff);
+    for (const row of own.rows!) {
+      const [a, b] = [own.before[row[0] ?? -1], own.after[row[1] ?? -1]];
+      if (!marked(a) && !marked(b)) continue;
+      checked++;
+      const lines =
+        frame === 'enhanced'
+          ? [shown.before[row[0] ?? -1], shown.after[row[1] ?? -1]]
+          : [
+              ...shown.before.filter((line) => letters(line) === letters(a)),
+              ...shown.after.filter((line) => letters(line) === letters(b)),
+            ];
+      if (!lines.some(marked) && !(frame === 'base' && merged.rest.includes(row)))
+        hidden.push(texts.join('\n→\n'));
+    }
+  }
+  expect(checked).toBeGreaterThan(200);
+  expect(hidden).toEqual([]);
 });
 
 it('keeps a multiplication sign with its value', () => {

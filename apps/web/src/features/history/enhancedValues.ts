@@ -181,11 +181,16 @@ const isBlank = (line?: DiffLine) =>
   !line || spansOf(line).every((span) => span.text?.trim() === '' && !span.link && !span.title);
 export const lineChanged = (line?: DiffLine) =>
   !!line && (!!line.diffKind || spansOf(line).some((span) => span.diffKind));
+/** A mark on a word or symbol, not only on the line break. */
+const wordChanged = (line?: DiffLine) =>
+  !!line && spansOf(line).some((span) => span.diffKind && span.text?.trim() !== '');
 
 /**
  * The comparison with the enhanced values in place. A line whose enhanced version differs only in
  * values shows both, each with the mark of its own version's comparison. `rest` holds the enhanced
  * rows that this cannot show: changed lines that only Enhanced has, or that have other words there.
+ * One rule stands above the merge: where the enhanced row has a mark and the merged one has none,
+ * the enhanced row is shown whole, without merged values. So no change is ever hidden.
  * With `frame` "enhanced" the enhanced lines are kept, and the base values join them.
  */
 export function withEnhancedValues(
@@ -196,7 +201,8 @@ export function withEnhancedValues(
   const own = { base, enhanced }[frame];
   const merge = (side: 'before' | 'after') => {
     const lines = [...own[side]];
-    const shown = new Set<number>();
+    // The line that shows each merged enhanced line.
+    const shown = new Map<number, number>();
     // Enhanced lines with other words, whose base line changed.
     const differ = new Set<number>();
     for (const pair of pairLines(base[side], enhanced[side])) {
@@ -204,7 +210,7 @@ export function withEnhancedValues(
       if (line) {
         const kept = pair[frame];
         lines[kept] = { ...own[side][kept], linesContent: line.linesContent };
-        shown.add(pair.enhanced);
+        shown.set(pair.enhanced, kept);
       } else if (lineChanged(base[side][pair.base])) differ.add(pair.enhanced);
     }
     return {
@@ -214,18 +220,31 @@ export function withEnhancedValues(
         index === null || shown.has(index) || isBlank(enhanced[side][index]),
       changed: (index: number | null) =>
         index !== null && (lineChanged(enhanced[side][index]) || differ.has(index)),
+      line: (index: number | null) => lines[shown.get(index ?? -1) ?? -1],
+      unmerge: (index: number | null) => {
+        const kept = shown.get(index ?? -1);
+        if (kept !== undefined) lines[kept] = own[side][kept];
+      },
     };
   };
   const [before, after] = [merge('before'), merge('after')];
-  const rest = (enhanced.rows ?? []).filter(
-    ([a, b]) => (before.changed(a) || after.changed(b)) && !(before.isShown(a) && after.isShown(b)),
-  );
-  // The enhanced lines are the ones shown, so these rows keep them whole, with all their marks.
-  if (frame === 'enhanced')
-    for (const [a, b] of rest) {
-      if (a !== null) before.lines[a] = own.before[a];
-      if (b !== null) after.lines[b] = own.after[b];
+  const hidden = ([a, b]: DiffRow) =>
+    (wordChanged(enhanced.before[a ?? -1]) || wordChanged(enhanced.after[b ?? -1])) &&
+    !wordChanged(before.line(a)) &&
+    !wordChanged(after.line(b));
+  const rest: DiffRow[] = [];
+  for (const row of enhanced.rows ?? []) {
+    const [a, b] = row;
+    if (!before.changed(a) && !after.changed(b)) continue;
+    const whole = hidden(row);
+    if (before.isShown(a) && after.isShown(b) && !whole) continue;
+    rest.push(row);
+    // With the enhanced lines kept, the row stands whole in its own place.
+    if (whole || frame === 'enhanced') {
+      before.unmerge(a);
+      after.unmerge(b);
     }
+  }
   return {
     diff: { before: before.lines, after: after.lines, rows: own.rows },
     rest,
