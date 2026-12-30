@@ -115,7 +115,9 @@ Keep the A5 engine in place during rollback while any stored intermediate contai
 
 The publisher keeps element tags such as `<arc Jolt />` in `liveDescriptions.json`. The engine reads
 them: format v2 names the element of the words, and the legacy files get today's `<arc/>Jolt`.
-Install the engine that attests `elementTags: true` first, then the publisher. The publisher
+Install the engine that attests `elementTags: true` first, then the publisher. That engine must also
+keep Clarity's keywords out of the seven legacy files (built from commit 040764dab or later). Nothing
+refuses an older one: it would write the keywords into those files without an error. The publisher
 requires the attestation, bound to the engine and PIN blobs at the target head, as soon as a row of
 the candidate holds a tag, so the wrong order is refused and writes nothing.
 
