@@ -174,6 +174,27 @@
   }
 }
 
+// The enhanced value beside the base one: the game's gold on every part of it, also inside a mark.
+.enhancedValue {
+  color: var(--tp-arrow);
+  background-color: var(--enhanced-bg);
+  border-radius: 2px;
+  // Not the note of a value: that keeps the colours of a note.
+  span:not([role='tooltip'], [role='tooltip'] *),
+  a {
+    color: inherit;
+  }
+  > :global(.sr-only) {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  // Without an arrow in the markup: the gold edge that marks the enhanced side elsewhere.
+  &[data-sign='plain'] {
+    padding-inline-start: 0.375rem;
+    box-shadow: var(--enhanced-bar);
+  }
+}
+
 .foot {
   margin: 0.25rem 0 0;
   font-size: 0.75rem;

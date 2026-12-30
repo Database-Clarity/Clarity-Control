@@ -14,16 +14,17 @@ import { tooltipImports } from '../../services/tooltipImports';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/RightPane';
 import { SkeletonBoundary } from '../../ui/Skeleton';
-import { diffWords } from '../../ui/diff/diffWords';
 import { previewDrafts } from '../conflicts/previewDrafts';
 import {
   MarkupLines,
   PreviewSpan,
   previewSymbol,
+  TitleAnchor,
   type PartBoundaries,
 } from '../preview/MarkupRenderer';
 import preview from '../preview/TooltipPreview.module.scss';
 import { useRawDiff } from './diffPreference';
+import { lineChanged, spansOf, withEnhancedValues, type DiffSide as Side } from './enhancedValues';
 import { rawDiff, type RawLine } from './rawDiff';
 import { variantGlobals, type DiffLine, type DiffRow, type DiffSpan } from './renderedDiff';
 import type { SourceMarker } from './sourceOnlyChanges';
@@ -350,20 +351,42 @@ function Folded({
   return <>{parts}</>;
 }
 
-/** Changed spans of a line (its content and table cells). */
-function spansOf(line: DiffLine): DiffSpan[] {
-  return [
-    ...((line.linesContent ?? []) as DiffSpan[]),
-    ...(line.table ?? []).flatMap((row) =>
-      (row.rowContent ?? []).flatMap((cell) => cell.cellContent as DiffSpan[]),
-    ),
-  ];
-}
-const lineChanged = (line?: DiffLine) =>
-  !!line && (!!line.diffKind || spansOf(line).some((span) => span.diffKind));
 /** A line that keeps unchanged ink: its own break changed (a join or split), not the whole line. */
 const keepsInk = (line: DiffLine) =>
   !line.table && spansOf(line).some((span) => !span.diffKind && span.text?.trim());
+
+const enhancedNote: MarkupLine = { linesContent: [{ text: 'Enhanced' }] };
+
+/** The enhanced value beside the base one: in the game's gold, and named on hover. */
+function EnhancedValue({
+  parts,
+  sign,
+  continues,
+  draw,
+}: {
+  parts: MarkupSpan[];
+  sign: DiffSpan['enhanced'];
+  /** The rest of a value that a mark or a line wrap cut. */
+  continues: boolean;
+  draw(part: MarkupSpan, key: number): ReactNode;
+}) {
+  const noted = parts.some((part) => part.title);
+  const value = (
+    <span className={styles.enhancedValue} data-sign={continues ? undefined : sign}>
+      {!continues && <span className="sr-only">Enhanced </span>}
+      {parts.map((part, index) =>
+        // A value with a hover note of its own is named in that note.
+        draw(part.title ? { ...part, title: [enhancedNote, ...part.title] } : part, index),
+      )}
+    </span>
+  );
+  if (noted) return value;
+  return (
+    <TitleAnchor part={{ title: [enhancedNote] }} focusable={false}>
+      {value}
+    </TitleAnchor>
+  );
+}
 
 function Parts({
   parts,
@@ -383,21 +406,40 @@ function Parts({
     if (last && last.kind === kind) last.parts.push(part);
     else groups.push({ kind, parts: [part] });
   }
-  return groups.map((group, i) => {
-    // Plain text already inherits the preview font and colour. Only semantic
-    // spans need PreviewSpan's classes, link policy, and interactive title tree.
-    // Inside a symbol run the adjacent-mark selectors also need to see unchanged text.
-    const content = group.parts.map((part, p) =>
-      !part.classNames?.length && !part.link && !part.title ? (
-        inSymbolRun && !group.kind && part.text ? (
-          <span key={p}>{part.text}</span>
-        ) : (
-          part.text
-        )
+  // Plain text already inherits the preview font and colour. Only semantic
+  // spans need PreviewSpan's classes, link policy, and interactive title tree.
+  // Inside a symbol run the adjacent-mark selectors also need to see unchanged text.
+  const draw = (part: MarkupSpan, key: number, kind?: DiffSpan['diffKind']) =>
+    !part.classNames?.length && !part.link && !part.title ? (
+      inSymbolRun && !kind && part.text ? (
+        <span key={key}>{part.text}</span>
       ) : (
-        <PreviewSpan key={p} part={part} />
-      ),
+        part.text
+      )
+    ) : (
+      <PreviewSpan key={key} part={part} noteParts={plainParts} />
     );
+  let previous = boundaries?.before as DiffSpan | undefined;
+  return groups.map((group, i) => {
+    const content: ReactNode[] = [];
+    for (let from = 0, to; from < group.parts.length; from = to) {
+      const { enhanced } = group.parts[from] as DiffSpan;
+      to = from + 1;
+      while (to < group.parts.length && (group.parts[to] as DiffSpan).enhanced === enhanced) to++;
+      const run = group.parts.slice(from, to);
+      if (enhanced)
+        content.push(
+          <EnhancedValue
+            key={from}
+            parts={run}
+            sign={enhanced}
+            continues={!!previous?.enhanced}
+            draw={draw}
+          />,
+        );
+      else content.push(...run.map((part, index) => draw(part, from + index, group.kind)));
+      previous = run.at(-1);
+    }
     if (group.kind === 'delete') return <del key={i}>{content}</del>;
     if (group.kind !== 'insert') return <Fragment key={i}>{content}</Fragment>;
     const continuesBefore =
@@ -425,82 +467,10 @@ export const diffParts = (
 ) => <Parts parts={parts} inSymbolRun={inSymbolRun} boundaries={boundaries} />;
 const plainParts = (parts: MarkupSpan[]) => <Parts parts={parts} plain />;
 
-type Rendered = ReturnType<typeof useRenderedDiff>['result'];
-type Side = Pick<Rendered, 'before' | 'after' | 'rows'>;
-
 const rowsOf = (diff: Side): DiffRow[] =>
   diff.rows ?? diff.after.map((_, index) => [diff.before[index] ? index : null, index]);
 const rowChanged = (diff: Side, [a, b]: DiffRow) =>
   a === null || b === null || lineChanged(diff.before[a]) || lineChanged(diff.after[b]);
-const rowLines = (diff: Side, [a, b]: DiffRow) => [
-  a === null ? undefined : diff.before[a],
-  b === null ? undefined : diff.after[b],
-];
-
-const rowMarks = (diff: Side, row: DiffRow) =>
-  JSON.stringify(
-    rowLines(diff, row).map(
-      (line) =>
-        line && [
-          line.diffKind,
-          spansOf(line)
-            .filter((span) => span.diffKind && (span.text === undefined || span.text.trim()))
-            .map(({ diffKind, text, classNames, link }) => [
-              diffKind,
-              text?.trim(),
-              classNames,
-              link,
-            ]),
-        ],
-    ),
-  );
-
-/** Compare corresponding rows in order, allowing the two variants to render different numbers. */
-function enhancedChanges(base: Side, enhanced: Side) {
-  const baseRows = rowsOf(base);
-  const enhancedRows = rowsOf(enhanced);
-  const keys = (diff: Side, rows: DiffRow[]) =>
-    rows
-      .map((row) =>
-        encodeURIComponent(
-          JSON.stringify(
-            rowLines(diff, row).map(
-              (line) =>
-                line &&
-                spansOf(line)
-                  .map((span) => span.text ?? '')
-                  .join('')
-                  .replace(/🡅/g, '')
-                  .replace(/\d+(?:[.,]\d+)*/g, '#')
-                  .replace(/\s+/g, ' ')
-                  .trim(),
-            ),
-          ),
-        ),
-      )
-      .join(' ');
-  const matching = new Map<number, DiffRow>();
-  let a = 0;
-  let b = 0;
-  for (const change of diffWords(keys(base, baseRows), keys(enhanced, enhancedRows))) {
-    const count = change.text.trim().split(/\s+/).filter(Boolean).length;
-    if (change.kind === 'equal') {
-      for (let i = 0; i < count; i++) matching.set(b++, baseRows[a++]);
-    } else if (change.kind === 'delete') a += count;
-    else b += count;
-  }
-  let differently = false;
-  const rows = enhancedRows.filter((row, index) => {
-    if (!rowChanged(enhanced, row)) return false;
-    const baseRow = matching.get(index);
-    if (!baseRow) return true;
-    if (rowMarks(base, baseRow) === rowMarks(enhanced, row)) return false;
-    differently ||= rowChanged(base, baseRow);
-    return true;
-  });
-  return rows.length ? { diff: enhanced, rows, differently } : undefined;
-}
-
 function RenderedView({
   before,
   after,
@@ -551,15 +521,20 @@ export function RenderedDiffView({
   const output = result.output;
   const enhancedOnly =
     sides === 'both' && !!result.enhanced && !!output && !output.base && output.enhanced;
-  const shown: Side = enhancedOnly ? result.enhanced! : result;
-  const rows = rowsOf(shown);
-  // For a two-sided comparison only Enhanced changes missing from Base need a second view.
-  const extra = useMemo(() => {
-    const enhanced = result.enhanced;
-    if (!enhanced || enhancedOnly || sides !== 'both') return undefined;
-    return enhancedChanges(result, enhanced);
+  // Both versions in one text: the enhanced values stand beside the base ones. A text with one side
+  // keeps two full versions when Enhanced drops or rewords a line, so no line reads as shared.
+  const merged = useMemo(() => {
+    const { enhanced } = result;
+    if (!enhanced) return undefined;
+    const both = withEnhancedValues(result, enhanced, enhancedOnly ? 'enhanced' : 'base');
+    const lines = result.before.length + result.after.length;
+    return sides === 'both' || (lines && both.complete) ? both : undefined;
   }, [result, enhancedOnly, sides]);
-  const additionalVariant = sides === 'both' ? undefined : result.enhanced;
+  const shown: Side = merged?.diff ?? result;
+  const rows = rowsOf(shown);
+  // Enhanced lines with no place in the text above.
+  const extra = result.enhanced && merged && !enhancedOnly ? merged.rest : [];
+  const additionalVariant = merged ? undefined : result.enhanced;
   const anyMarks = rows.some((row) => rowChanged(shown, row));
   const markupOnly =
     sides === 'both' && before !== after && (output ? !output.base && !output.enhanced : !anyMarks);
@@ -583,7 +558,7 @@ export function RenderedDiffView({
         ? 'Enhanced only'
         : output.base && !output.enhanced
           ? 'Base only'
-          : extra
+          : extra.length
             ? undefined
             : 'Base and Enhanced';
   const plain = sides !== 'both' || markupOnly;
@@ -633,11 +608,12 @@ export function RenderedDiffView({
       list.map((row, index) => <Fragment key={index}>{render(row, same(row))}</Fragment>)
     );
   };
-  const oneSide = (diff: Side) => {
-    const lines = sides === 'removed' ? diff.before : diff.after;
+  const oneSide = (diff: Side, list = rowsOf(diff)) => {
+    const removed = sides === 'removed';
+    const lines = removed ? diff.before : diff.after;
     return body(
       { after: lines, before: [] },
-      lines.map((_, index) => [null, index]),
+      list.map((row) => [null, removed ? row[0] : row[1]]),
       true,
       false,
     );
@@ -681,15 +657,21 @@ export function RenderedDiffView({
             {oneSide(additionalVariant)}
           </>
         )}
-        {extra && (
+        {extra.length > 0 && (
           <>
             <p className={styles.enhancedHead}>
               <span aria-hidden="true">↑ </span>
               <span>
-                {extra.differently ? 'Enhanced changes differently' : 'Enhanced also changes'}
+                {sides !== 'both'
+                  ? 'Enhanced also has'
+                  : extra.some((row) => rowChanged(result.enhanced!, row))
+                    ? 'Enhanced also changes'
+                    : 'Enhanced does not change'}
               </span>
             </p>
-            {body(extra.diff, extra.rows, false, false)}
+            {sides === 'both'
+              ? body(result.enhanced!, extra, false, false)
+              : oneSide(result.enhanced!, extra)}
           </>
         )}
         {foot.length > 0 && (

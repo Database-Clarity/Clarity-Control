@@ -1,0 +1,198 @@
+import type { MarkupLine } from '@clarity/core';
+import { compareRenders } from '../preview/compare';
+import { compact, type DiffLine, type DiffRow, type DiffSpan } from './renderedDiff';
+
+export interface DiffSide {
+  before: DiffLine[];
+  after: DiffLine[];
+  rows?: DiffRow[];
+}
+
+/** A number, or the `?` that stands for an unknown one. Some languages group digits by a space. */
+const NUMBER = String.raw`(?:(?<![\p{L}\d%])[~+−-])?(?:\d+(?:[.,]\d+|[\u00a0\u202f]\d{3})*|\?)\??`;
+const NUMBERS = new RegExp(NUMBER, 'gu');
+/** The number as it reads: with its unit (`5%`, `7s`) and the brackets of a PvP value. */
+const VALUES = new RegExp(String.raw`(\[?${NUMBER}(?:%|\p{Script=Latin}{1,2}(?!\p{L}))?\]?)`, 'u');
+/** What joins the values of a list or a range. */
+const JOINT = /^[|/–-]$/;
+
+const isArrow = (span: DiffSpan) => span.text === '🡅';
+const textOf = (spans: DiffSpan[]) => spans.map((span) => span.text).join('');
+
+/** The words of a line: numbers read `#`, and the enhanced arrow is left out. */
+const wordsOf = (line: MarkupLine): string =>
+  line.table
+    ? JSON.stringify(line.table)
+    : (line.linesContent ?? [])
+        .map(({ text, classNames, link, title }) => {
+          const words = text?.replace(/🡅/gu, '').replace(NUMBERS, '#');
+          return words !== undefined && !link && !title
+            ? words
+            : JSON.stringify([words ?? classNames, link, title?.map(wordsOf)]);
+        })
+        .join('')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+/** A value (or a link or hover note, which can hold one), with the text and the arrow before it. */
+interface Value {
+  text: DiffSpan[];
+  arrow: DiffSpan[];
+  spans: DiffSpan[];
+}
+function cut(line: DiffLine) {
+  const values: Value[] = [];
+  let text: DiffSpan[] = [];
+  let arrow: DiffSpan[] = [];
+  const add = (span: DiffSpan, value: boolean) => {
+    if (value) {
+      values.push({ text, arrow, spans: [span] });
+      [text, arrow] = [[], []];
+    } else if (isArrow(span) || (arrow.length && span.text?.trim() === '')) arrow.push(span);
+    else {
+      text.push(...arrow, span);
+      arrow = [];
+    }
+  };
+  for (const span of (line.linesContent ?? []) as DiffSpan[])
+    if (span.text === undefined || span.link || span.title) add(span, !!(span.link || span.title));
+    else
+      for (const run of span.text.split(/(🡅)/u))
+        run.split(VALUES).forEach((part, index) => {
+          if (part) add({ ...span, text: part }, index % 2 === 1);
+        });
+  return { values, rest: [...text, ...arrow] };
+}
+
+/** The base value, then the enhanced one. A value that is the same in both stands once. */
+function mergeValue(base: Value, enhanced: Value): DiffSpan[] {
+  const wear = (spans: DiffSpan[]) =>
+    spans.map((span) => ({
+      ...span,
+      enhanced: enhanced.arrow.length ? ('arrow' as const) : ('plain' as const),
+    }));
+  if (textOf(base.spans) !== textOf(enhanced.spans)) {
+    const next = [...enhanced.arrow, ...enhanced.spans];
+    const kind = base.spans.at(-1)!.diffKind;
+    const space: DiffSpan = { text: ' ' };
+    if (kind && kind === next[0].diffKind) space.diffKind = kind;
+    return [...base.arrow, ...base.spans, space, ...wear(next)];
+  }
+  return [
+    ...(base.arrow.length ? base.arrow : wear(enhanced.arrow)),
+    ...base.spans.map((span, index) => {
+      // A hover note can hold the value: the note then shows both.
+      const other = enhanced.spans[index];
+      if (!span.title || !other?.title) return span;
+      const title = span.title.map((line, at) => mergeLine(line, other.title![at]) ?? line);
+      return { ...span, title, diffKind: span.diffKind ?? other.diffKind };
+    }),
+  ];
+}
+
+/** The base line with both values, for two versions with the same words. */
+function mergeLine(base: DiffLine, enhanced: DiffLine): DiffLine | undefined {
+  if (base.table || enhanced.table) return;
+  const [a, b] = [cut(base), cut(enhanced)];
+  // An arrow in front of plain words has no value to stand beside.
+  const loose = ({ values, rest }: typeof a) =>
+    [...values.flatMap(({ text }) => text), ...rest].filter(isArrow).length;
+  if (a.values.length !== b.values.length || loose(a) !== loose(b)) return;
+  const merged: DiffSpan[] = [];
+  for (let from = 0, to; from < a.values.length; from = to) {
+    // A list with one arrow stays whole (3|6 🡅4|8); an arrow of its own starts a new pair.
+    to = from + 1;
+    while (JOINT.test(textOf(a.values[to]?.text ?? [])) && !b.values[to].arrow.length) to++;
+    const whole = (values: Value[]): Value => ({
+      ...values[from],
+      spans: values
+        .slice(from, to)
+        .flatMap(({ text, arrow, spans }, index) =>
+          index ? [...text, ...arrow, ...spans] : spans,
+        ),
+    });
+    const value = mergeValue(whole(a.values), whole(b.values));
+    merged.push(...a.values[from].text, ...value);
+    // The mark of the base value ends with it: no lone marked dot after the enhanced one.
+    const last = value.at(-1)!;
+    const next = a.values[to]?.text ?? a.rest;
+    const dot = /^[^\s\p{L}\p{N}]+/u.exec(next[0]?.text ?? '')?.[0];
+    if (last.enhanced && !last.diffKind && dot) {
+      const [span] = next.splice(0, 1);
+      const more = span.text!.slice(dot.length);
+      next.unshift({ ...span, text: dot, diffKind: undefined });
+      if (more) next.splice(1, 0, { ...span, text: more });
+    }
+  }
+  return { ...base, linesContent: compact([...merged, ...a.rest]) };
+}
+
+/** The lines of two versions, paired by their words as the preview's Compare view pairs lines. */
+function pairLines(base: DiffLine[], enhanced: DiffLine[]) {
+  const lines = (side: DiffLine[]) =>
+    side.map((line): MarkupLine => ({ linesContent: [{ text: wordsOf(line) }] }));
+  const [a, b] = [lines(base), lines(enhanced)];
+  return compareRenders(a, b, true).lines.flatMap(({ kind, line, baseLine }) =>
+    baseLine
+      ? [{ same: kind === 'same', base: a.indexOf(baseLine), enhanced: b.indexOf(line) }]
+      : [],
+  );
+}
+
+/** The spans of a line (its content and table cells). */
+export const spansOf = (line: DiffLine): DiffSpan[] => [
+  ...((line.linesContent ?? []) as DiffSpan[]),
+  ...(line.table ?? []).flatMap((row) =>
+    (row.rowContent ?? []).flatMap((cell) => cell.cellContent as DiffSpan[]),
+  ),
+];
+const isBlank = (line?: DiffLine) =>
+  !line || spansOf(line).every((span) => span.text?.trim() === '' && !span.link && !span.title);
+export const lineChanged = (line?: DiffLine) =>
+  !!line && (!!line.diffKind || spansOf(line).some((span) => span.diffKind));
+
+/**
+ * The comparison with the enhanced values in place. A line whose enhanced version differs only in
+ * values shows both, each with the mark of its own version's comparison. `rest` holds the enhanced
+ * rows that this cannot show: changed lines that only Enhanced has, or that have other words there.
+ * With `frame` "enhanced" the enhanced lines are kept, and the base values join them.
+ */
+export function withEnhancedValues(
+  base: DiffSide,
+  enhanced: DiffSide,
+  frame: 'base' | 'enhanced' = 'base',
+) {
+  const own = { base, enhanced }[frame];
+  const merge = (side: 'before' | 'after') => {
+    const lines = [...own[side]];
+    const shown = new Set<number>();
+    // Enhanced lines with other words, whose base line changed.
+    const differ = new Set<number>();
+    for (const pair of pairLines(base[side], enhanced[side])) {
+      const line = pair.same && mergeLine(base[side][pair.base], enhanced[side][pair.enhanced]);
+      if (line) {
+        const kept = pair[frame];
+        lines[kept] = { ...own[side][kept], linesContent: line.linesContent };
+        shown.add(pair.enhanced);
+      } else if (lineChanged(base[side][pair.base])) differ.add(pair.enhanced);
+    }
+    return {
+      lines,
+      complete: lines.every((line, index) => isBlank(line) || line !== own[side][index]),
+      isShown: (index: number | null) =>
+        index === null || shown.has(index) || isBlank(enhanced[side][index]),
+      changed: (index: number | null) =>
+        index !== null && (lineChanged(enhanced[side][index]) || differ.has(index)),
+    };
+  };
+  const [before, after] = [merge('before'), merge('after')];
+  return {
+    diff: { before: before.lines, after: after.lines, rows: own.rows },
+    rest: (enhanced.rows ?? []).filter(
+      ([a, b]) =>
+        (before.changed(a) || after.changed(b)) && !(before.isShown(a) && after.isShown(b)),
+    ),
+    /** Every line of the kept version stands beside its other version. */
+    complete: before.complete && after.complete,
+  };
+}
