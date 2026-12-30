@@ -7,6 +7,8 @@ import { useRejectedDrafts } from '../../ai/rejectedDrafts';
 import {
   draftState,
   matchesDraft,
+  rejectedGroup,
+  rejectedRows,
   waitingDrafts,
   type DraftFilter,
   type DraftRow,
@@ -19,23 +21,31 @@ export const draftParam = 'draft';
 const filterParams = { query: 'draftFind', group: 'draftSize', category: 'draftCategory' } as const;
 
 const none: DraftRow[] = [];
-/** The header, the list, and the page share one computed list. */
-let last: { key: readonly unknown[]; rows: DraftRow[] } | undefined;
+/** The header, the list, and the page share the computed lists. */
+let last: { key: readonly unknown[]; waiting: DraftRow[]; rejected: DraftRow[] } | undefined;
 function rowsOf(
   data: EditorData,
   drafts: ReadonlyMap<number, EditorDraft>,
   rejected: Readonly<Record<string, string>>,
-): DraftRow[] {
+) {
   const key = [data, drafts, rejected];
   if (!last || last.key.some((part, at) => part !== key[at]))
-    last = { key, rows: waitingDrafts(data, drafts, rejected) };
-  return last.rows;
+    last = {
+      key,
+      waiting: waitingDrafts(data, drafts, rejected),
+      rejected: rejectedRows(data, drafts, rejected),
+    };
+  return last;
 }
 
 export interface DraftsView {
   data: EditorData | null;
   /** Every draft that waits; null until they are read. */
   rows: readonly DraftRow[] | null;
+  /** What this account rejected, newest first. */
+  rejected: readonly DraftRow[];
+  /** The filter shows the rejected ones instead of the waiting ones. */
+  onRejected: boolean;
   /** The ones the filter shows. */
   matching: readonly DraftRow[];
   /** Those outside collapsed groups, as the keys walk them. */
@@ -79,22 +89,27 @@ export function useDraftsView(): DraftsView {
   const collapsed = useDraftReview((state) => state.collapsed);
   const rejected = useRejectedDrafts();
   const [params, setParams] = useSearchParams();
-  const rows = data && drafts ? rowsOf(data, drafts, rejected) : null;
+  const lists = data && drafts ? rowsOf(data, drafts, rejected) : null;
   const query = params.get(filterParams.query) ?? '';
   const group = params.get(filterParams.group) ?? '';
   const category = params.get(filterParams.category) ?? '';
   const filter = useMemo(() => ({ query, group, category }), [query, group, category]);
+  const onRejected = group === rejectedGroup;
+  const listed = (onRejected ? lists?.rejected : lists?.waiting) ?? none;
   const matching = useMemo(
-    () => (rows ? rows.filter((row) => matchesDraft(row, filter)) : none),
-    [rows, filter],
+    () => listed.filter((row) => matchesDraft(row, filter)),
+    [listed, filter],
   );
   const shown = useMemo(
-    () => matching.filter((row) => !collapsed.has(row.group)),
-    [matching, collapsed],
+    () => (onRejected ? matching : matching.filter((row) => !collapsed.has(row.group))),
+    [matching, collapsed, onRejected],
   );
   const stateOf = useCallback(
-    (row: DraftRow) => draftState(row, local[row.hash], data!),
-    [local, data],
+    (row: DraftRow) =>
+      rejected[row.hash] === row.draft.createdAt
+        ? 'rejected'
+        : draftState(row, local[row.hash], data!),
+    [local, data, rejected],
   );
   const asked = params.get(draftParam);
   const current = useMemo(() => openRow(shown, asked, stateOf), [shown, asked, stateOf]);
@@ -109,7 +124,9 @@ export function useDraftsView(): DraftsView {
     );
   return {
     data,
-    rows,
+    rows: lists?.waiting ?? null,
+    rejected: lists?.rejected ?? none,
+    onRejected,
     matching,
     shown,
     current,

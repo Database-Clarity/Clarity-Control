@@ -37,6 +37,8 @@ interface ReviewQueueState {
   versions: ReadonlyMap<RowKey, string>;
   account: string | null;
   decisions: readonly Decision[];
+  /** What Redo does again, the next one last. A new choice ends it. */
+  undone: readonly Decision[];
   message: ReviewMessage | undefined;
   collapsed: ReadonlySet<string>;
   /** Migration leftovers are hidden until the list's "Show". */
@@ -49,6 +51,7 @@ interface ReviewQueueState {
   toggle(hash: number): void;
   decide(entry: PendingTooltip): void;
   undo(inFlight: ReadonlySet<number>): RowKey | undefined;
+  redo(inFlight: ReadonlySet<number>): RowKey | undefined;
   showMessage(entry: PendingTooltip, text: string): void;
   /** Adds every hash when any is missing, otherwise removes them all (a group's checkbox). */
   toggleAll(hashes: readonly number[]): void;
@@ -118,7 +121,8 @@ function indexOf(entries: PendingTooltip[]) {
 }
 
 function reconcile(state: ReviewQueueState, entries: PendingTooltip[]) {
-  if (!state.versions.size && !state.decisions.length && !state.message) return { entries };
+  if (!state.versions.size && !state.decisions.length && !state.undone.length && !state.message)
+    return { entries };
   const { byKey: index } = indexOf(entries);
   return {
     entries,
@@ -147,6 +151,8 @@ function retainRows(
     [...state.versions].filter(([key, version]) => !paired.has(key) && valid({ key, version })),
   );
   if (versions.size !== state.versions.size) writeVersions(state.account, versions);
+  const standing = (decisions: readonly Decision[]) =>
+    decisions.filter((decision) => valid(decision) && (!decision.mate || valid(decision.mate)));
   const selected = new Set<number>();
   if (entries && versions.size) {
     const { byKey } = indexOf(entries);
@@ -158,9 +164,8 @@ function retainRows(
   return {
     versions,
     selected: selected.size ? selected : empty,
-    decisions: state.decisions.filter(
-      (decision) => valid(decision) && (!decision.mate || valid(decision.mate)),
-    ),
+    decisions: standing(state.decisions),
+    undone: standing(state.undone),
     message: state.message && valid(state.message) ? state.message : undefined,
   };
 }
@@ -254,12 +259,49 @@ function writeCollapsed(collapsed: ReadonlySet<string>) {
   }
 }
 
+/** Undo and Redo: puts the ticks of the last decision back, or sets them again. */
+function replay(
+  state: ReviewQueueState,
+  from: 'decisions' | 'undone',
+  inFlight: ReadonlySet<number>,
+): (Partial<ReviewQueueState> & { message: ReviewMessage }) | undefined {
+  const last = state[from].at(-1);
+  if (state.account === null || !last || !state.entries) return undefined;
+  const entry = indexOf(state.entries).byKey.get(last.key);
+  const mate = last.mate && indexOf(state.entries).byKey.get(last.mate.key);
+  if (
+    !entry ||
+    entry.savedVersion !== last.version ||
+    entry.unpublishable ||
+    inFlight.has(entry.tooltip.hash) ||
+    (last.mate &&
+      (!mate ||
+        mate.savedVersion !== last.mate.version ||
+        mate.unpublishable ||
+        inFlight.has(mate.tooltip.hash)))
+  )
+    return undefined;
+  const undoing = from === 'decisions';
+  const to = undoing ? 'undone' : 'decisions';
+  return {
+    ...updatePicks(state, mate ? [entry, mate] : [entry], undoing ? last.was : !last.was),
+    [from]: state[from].slice(0, -1),
+    [to]: [...state[to], last],
+    message: {
+      key: last.key,
+      version: last.version,
+      text: `${mate ? `${entry.name} and ${mate.name}` : entry.name}: ${undoing ? 'undone' : 'redone'}.`,
+    },
+  };
+}
+
 export const useReviewQueue = create<ReviewQueueState>((set, get) => ({
   entries: null,
   selected: empty,
   versions: noVersions,
   account: null,
   decisions: [],
+  undone: [],
   message: undefined,
   collapsed: readCollapsed(),
   leftovers: 'hidden',
@@ -300,6 +342,7 @@ export const useReviewQueue = create<ReviewQueueState>((set, get) => ({
             ...(mate ? { mate: { key: rowKey(mate), version: mate.savedVersion! } } : {}),
           },
         ],
+        undone: [],
         message: {
           key,
           version,
@@ -311,33 +354,14 @@ export const useReviewQueue = create<ReviewQueueState>((set, get) => ({
       };
     }),
   undo: (inFlight) => {
-    const state = get();
-    const last = state.decisions.at(-1);
-    if (state.account === null || !last || !state.entries) return undefined;
-    const entry = indexOf(state.entries).byKey.get(last.key);
-    const mate = last.mate && indexOf(state.entries).byKey.get(last.mate.key);
-    if (
-      !entry ||
-      entry.savedVersion !== last.version ||
-      entry.unpublishable ||
-      inFlight.has(entry.tooltip.hash) ||
-      (last.mate &&
-        (!mate ||
-          mate.savedVersion !== last.mate.version ||
-          mate.unpublishable ||
-          inFlight.has(mate.tooltip.hash)))
-    )
-      return undefined;
-    set({
-      ...updatePicks(state, mate ? [entry, mate] : [entry], last.was),
-      decisions: state.decisions.slice(0, -1),
-      message: {
-        key: last.key,
-        version: last.version,
-        text: `${mate ? `${entry.name} and ${mate.name}` : entry.name}: undone.`,
-      },
-    });
-    return last.key;
+    const next = replay(get(), 'decisions', inFlight);
+    if (next) set(next);
+    return next?.message.key;
+  },
+  redo: (inFlight) => {
+    const next = replay(get(), 'undone', inFlight);
+    if (next) set(next);
+    return next?.message.key;
   },
   showMessage: (entry, text) => {
     if (entry.savedVersion !== undefined)
@@ -347,21 +371,24 @@ export const useReviewQueue = create<ReviewQueueState>((set, get) => ({
     set((state) =>
       state.account === null || !state.entries || !hashes.length
         ? state
-        : updatePicks(
-            state,
-            pickGroup(state.entries, hashes, !hashes.every((hash) => state.selected.has(hash))),
-            !hashes.every((hash) => state.selected.has(hash)),
-          ),
+        : {
+            ...updatePicks(
+              state,
+              pickGroup(state.entries, hashes, !hashes.every((hash) => state.selected.has(hash))),
+              !hashes.every((hash) => state.selected.has(hash)),
+            ),
+            undone: [],
+          },
     ),
   includeAll: (hashes) =>
     set((state) =>
       state.account === null || !state.entries || hashes.every((hash) => state.selected.has(hash))
         ? state
-        : updatePicks(state, pickGroup(state.entries, hashes, true), true),
+        : { ...updatePicks(state, pickGroup(state.entries, hashes, true), true), undone: [] },
     ),
   clearSelection: () => {
     writeVersions(get().account, noVersions);
-    set({ versions: noVersions, selected: empty, decisions: [], message: undefined });
+    set({ versions: noVersions, selected: empty, decisions: [], undone: [], message: undefined });
   },
   removePublished: (entries) => {
     const sent = new Map(entries.map((entry) => [rowKey(entry), entry.savedVersion]));
@@ -435,7 +462,15 @@ function syncAccount({ user, loading }: ReturnType<typeof useAuthStore.getState>
   if (versions.size !== stored.size) writeVersions(account, versions);
   if (accountKnown && state.versions.size) writeVersions(account, noVersions);
   accountKnown = true;
-  const next = { ...state, account, versions, selected: empty, decisions: [], message: undefined };
+  const next = {
+    ...state,
+    account,
+    versions,
+    selected: empty,
+    decisions: [],
+    undone: [],
+    message: undefined,
+  };
   useReviewQueue.setState(state.entries ? { ...next, ...reconcile(next, state.entries) } : next);
 }
 useAuthStore.subscribe(syncAccount);
@@ -447,7 +482,7 @@ subscribeSavedRows((saved) => {
   const state = useReviewQueue.getState();
   const tracked = (key: RowKey) =>
     state.versions.has(key) ||
-    state.decisions.some((row) => row.key === key || row.mate?.key === key) ||
+    [...state.decisions, ...state.undone].some((row) => row.key === key || row.mate?.key === key) ||
     state.message?.key === key;
   const bundle = useDataStore.getState().data?.bundle;
   // A translator's row stands for its own language of the saved entry.

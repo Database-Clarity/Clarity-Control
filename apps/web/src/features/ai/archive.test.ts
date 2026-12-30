@@ -68,10 +68,32 @@ describe('proposal archive post', () => {
       open--;
       return stored();
     });
-    rows(60).forEach(postArchivedProposal);
+    rows(60).forEach((one) => postArchivedProposal(one));
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(60));
     expect(most).toBe(3);
     expect(sentHashes().sort((a, b) => a - b)).toEqual(rows(60).map(({ hash }) => hash));
+  });
+
+  it('sends the records of one tooltip in their order, one after the other', async () => {
+    const seen: string[] = [];
+    let slow = true;
+    request.mockImplementation(async (_path, init) => {
+      const { hash, note } = JSON.parse(init.body) as ArchivedProposal;
+      // The first request takes longest: a later record must not pass it.
+      if (slow) {
+        slow = false;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      seen.push(`${hash} ${note}`);
+      return stored();
+    });
+    const kept = vi.fn();
+    for (const note of ['first', 'second', 'third'])
+      postArchivedProposal({ ...row, hash: 7, note }, kept);
+    postArchivedProposal({ ...row, hash: 8, note: 'other' });
+    await vi.waitFor(() => expect(seen).toHaveLength(4));
+    expect(seen.filter((one) => one.startsWith('7'))).toEqual(['7 first', '7 second', '7 third']);
+    expect(kept).toHaveBeenCalledTimes(3);
   });
 
   it.each([
@@ -80,7 +102,7 @@ describe('proposal archive post', () => {
     ['no connection', () => Promise.reject(new TypeError('offline'))],
   ])('keeps every row after %s and sends it later', async (_what, answer) => {
     request.mockImplementation(answer);
-    expect(() => rows(10).forEach(postArchivedProposal)).not.toThrow();
+    expect(() => rows(10).forEach((one) => postArchivedProposal(one))).not.toThrow();
     await vi.waitFor(() => expect(request).toHaveBeenCalled());
     await sendArchivedProposals();
     // It stops at once instead of asking for every row.
@@ -100,7 +122,7 @@ describe('proposal archive post', () => {
         ? Response.json({ error: 'The draft is over 8 KB' }, { status: 413 })
         : stored(),
     );
-    rows(3).forEach(postArchivedProposal);
+    rows(3).forEach((one) => postArchivedProposal(one));
     await vi.waitFor(() =>
       expect(useSaveNotice.getState().notice).toBe(
         'Saved 3 tooltips. The AI archive refused the record of 2 (The draft is over 8 KB). The saved text is not affected.',

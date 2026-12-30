@@ -31,8 +31,9 @@ export interface ArchivedProposal {
 const waitingKey = (account: string) => `ai-archive:user:${account}:`;
 const memory = new Map<string, ArchivedProposal>();
 let sequence = 0;
-const newKey = (account: string) =>
-  `${waitingKey(account)}${Date.now()}-${String(++sequence).padStart(6, '0')}-${Math.random().toString(36).slice(2)}`;
+const newKey = (account: string, hash: number) =>
+  `${waitingKey(account)}${Date.now()}-${String(++sequence).padStart(6, '0')}-${Math.random().toString(36).slice(2)}-${hash}`;
+const hashIn = (key: string) => key.slice(key.lastIndexOf('-') + 1);
 
 async function storage<T>(
   mode: IDBTransactionMode,
@@ -107,15 +108,24 @@ async function sendWaiting(account: string): Promise<void> {
   const refused: string[] = [];
   let left = true;
   for (let keys = await waitingKeys(account); keys.length && left;) {
+    const sending = new Set<string>();
+    // The newest record of a tooltip counts, so those of one tooltip go one after the other.
+    const take = () => {
+      const at = keys.findIndex((key) => !sending.has(hashIn(key)));
+      return at < 0 ? undefined : keys.splice(at, 1)[0];
+    };
     const sendNext = async () => {
-      for (let key = keys.shift(); key !== undefined && left; key = keys.shift()) {
+      for (let key = take(); key !== undefined && left; key = take()) {
         if (!mayArchive(account)) return void (left = false);
+        sending.add(hashIn(key));
         const row = await read(key);
-        if (!row) continue;
-        const sent = await send(row);
-        if (sent === 'later') return void (left = false);
-        if (sent !== 'stored') refused.push(`${row.hash} (${sent.refused})`);
-        await forget(key);
+        if (row) {
+          const sent = await send(row);
+          if (sent === 'later') return void (left = false);
+          if (sent !== 'stored') refused.push(`${row.hash} (${sent.refused})`);
+          await forget(key);
+        }
+        sending.delete(hashIn(key));
       }
     };
     await Promise.all(Array.from({ length: atOnce }, sendNext));
@@ -153,18 +163,22 @@ export function sendArchivedProposals(): Promise<void> {
   return running;
 }
 
-let incoming: (readonly [string, ArchivedProposal])[] = [];
-/** Only the owner's browser posts (the `/me` flag); the Worker refuses everyone else anyway. */
-export function postArchivedProposal(row: ArchivedProposal): void {
+let incoming: (readonly [string, ArchivedProposal, (() => void)?])[] = [];
+/**
+ * Only the owner's browser posts (the `/me` flag); the Worker refuses everyone else anyway.
+ * `onKept` runs once the row waits in this browser: from then on it is not lost.
+ */
+export function postArchivedProposal(row: ArchivedProposal, onKept?: () => void): void {
   const { user } = useAuthStore.getState();
   if (user?.aiArchive !== true) return;
-  incoming.push([newKey(String(user.id)), row]);
+  incoming.push([newKey(String(user.id), row.hash), row, onKept]);
   if (incoming.length > 1) return;
   // The rows of one save are stored together.
   queueMicrotask(() => {
     const rows = incoming;
     incoming = [];
-    void keep(rows)
+    void keep(rows.map(([key, row]) => [key, row] as const))
+      .then(() => rows.forEach(([, , kept]) => kept?.()))
       .then(() => running)
       .then(sendArchivedProposals);
   });
