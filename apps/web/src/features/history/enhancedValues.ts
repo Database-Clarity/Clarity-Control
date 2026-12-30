@@ -9,7 +9,7 @@ export interface DiffSide {
 }
 
 /** A number, or the `?` that stands for an unknown one. Some languages group digits by a space. */
-const NUMBER = String.raw`(?:(?<![\p{L}\d%])[~+−-])?(?:\d+(?:[.,]\d+|[\u00a0\u202f]\d{3})*|\?)\??`;
+const NUMBER = String.raw`(?:(?<![\p{L}\d%])[~+−×x-])?(?:\d+(?:[.,]\d+|[\u00a0\u202f]\d{3})*|\?)\??`;
 const NUMBERS = new RegExp(NUMBER, 'gu');
 /** The number as it reads: with its unit (`5%`, `7s`) and the brackets of a PvP value. */
 const VALUES = new RegExp(String.raw`(\[?${NUMBER}(?:%|\p{Script=Latin}{1,2}(?!\p{L}))?\]?)`, 'u');
@@ -18,6 +18,21 @@ const JOINT = /^[|/–-]$/;
 
 const isArrow = (span: DiffSpan) => span.text === '🡅';
 const textOf = (spans: DiffSpan[]) => spans.map((span) => span.text).join('');
+
+/** How words look, without their spaces and arrows: a merged line shows them in the base form. */
+const lookOf = (spans: DiffSpan[]) =>
+  JSON.stringify(
+    compact(
+      spans
+        .filter((span) => !isArrow(span))
+        .map(({ text, classNames, link }) => ({
+          text: text?.replace(/\s+/g, ''),
+          classNames: classNames?.length ? classNames : undefined,
+          link,
+        }))
+        .filter(({ text }) => text !== ''),
+    ),
+  );
 
 /** The words of a line: numbers read `#`, and the enhanced arrow is left out. */
 const wordsOf = (line: MarkupLine): string =>
@@ -64,8 +79,11 @@ function cut(line: DiffLine) {
   return { values, rest: [...text, ...arrow] };
 }
 
-/** The base value, then the enhanced one. A value that is the same in both stands once. */
-function mergeValue(base: Value, enhanced: Value): DiffSpan[] {
+/**
+ * The base value, then the enhanced one. A value that is the same in both stands once. Undefined
+ * where it reads the same and looks different.
+ */
+function mergeValue(base: Value, enhanced: Value): DiffSpan[] | undefined {
   const wear = (spans: DiffSpan[]) =>
     spans.map((span) => ({
       ...span,
@@ -79,16 +97,20 @@ function mergeValue(base: Value, enhanced: Value): DiffSpan[] {
     if (kind && kind === next[0].diffKind) space.diffKind = kind;
     return [...base.arrow, ...base.spans, space, ...wear(next)];
   }
-  return [
-    ...(base.arrow.length ? base.arrow : wear(enhanced.arrow)),
-    ...base.spans.map((span, index) => {
-      // A hover note can hold the value: the note then shows both.
-      const other = enhanced.spans[index];
-      if (!span.title || !other?.title) return span;
-      const title = span.title.map((line, at) => mergeLine(line, other.title![at]) ?? line);
-      return { ...span, title, diffKind: span.diffKind ?? other.diffKind };
-    }),
-  ];
+  if (lookOf(base.spans) !== lookOf(enhanced.spans)) return;
+  const spans: DiffSpan[] = [];
+  for (const [index, span] of base.spans.entries()) {
+    // A hover note can hold the value: the note then shows both.
+    const note = enhanced.spans[index]?.title;
+    if (!span.title || !note) {
+      spans.push(span);
+      continue;
+    }
+    const title = span.title.map((line, at) => mergeLine(line, note[at]));
+    if (!title.every((line) => line !== undefined)) return;
+    spans.push({ ...span, title, diffKind: span.diffKind ?? enhanced.spans[index].diffKind });
+  }
+  return [...(base.arrow.length ? base.arrow : wear(enhanced.arrow)), ...spans];
 }
 
 /** The base line with both values, for two versions with the same words. */
@@ -99,6 +121,9 @@ function mergeLine(base: DiffLine, enhanced: DiffLine): DiffLine | undefined {
   const loose = ({ values, rest }: typeof a) =>
     [...values.flatMap(({ text }) => text), ...rest].filter(isArrow).length;
   if (a.values.length !== b.values.length || loose(a) !== loose(b)) return;
+  const words = ({ values, rest }: typeof a) => [...values.map(({ text }) => text), rest];
+  const enhancedWords = words(b);
+  if (words(a).some((text, index) => lookOf(text) !== lookOf(enhancedWords[index]))) return;
   const merged: DiffSpan[] = [];
   for (let from = 0, to; from < a.values.length; from = to) {
     // A list with one arrow stays whole (3|6 🡅4|8); an arrow of its own starts a new pair.
@@ -113,6 +138,7 @@ function mergeLine(base: DiffLine, enhanced: DiffLine): DiffLine | undefined {
         ),
     });
     const value = mergeValue(whole(a.values), whole(b.values));
+    if (!value) return;
     merged.push(...a.values[from].text, ...value);
     // The mark of the base value ends with it: no lone marked dot after the enhanced one.
     const last = value.at(-1)!;

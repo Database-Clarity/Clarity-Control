@@ -1,6 +1,7 @@
 import { useState, type ComponentProps, type CSSProperties } from 'react';
 import {
   compareDiffOutput,
+  enhancedDiff,
   presentDiff,
   renderedDiff,
   variantGlobals,
@@ -229,40 +230,28 @@ const enhancedValues = (base: number, value: number) =>
     `title demoHaste (\nReloads {{${base}%}{${value}%}} faster.\n)`,
   ].join('\n');
 function DiffDemo({ kind }: { kind: string }) {
-  const a =
-    kind === 'Enhanced'
-      ? 'Base damage.\nenhanced (\nEnhanced damage 20%.\n)'
-      : kind === 'Enhanced values'
-        ? enhancedValues(20, 24)
-        : kind === 'New tag'
-          ? 'Kinetic Damage does not trigger it.\n<solar Solar /> Damage does.'
-          : kind === 'Insertion'
-            ? ''
-            : kind === 'Folded'
-              ? Array(14).fill(before).join('\n')
-              : before;
-  const b =
-    kind === 'Source only'
-      ? `${a}\n// Source-only change`
-      : kind === 'Enhanced'
-        ? 'Base damage.\nenhanced (\nEnhanced damage 25%.\n)'
-        : kind === 'Enhanced values'
-          ? enhancedValues(21, 25)
-          : kind === 'New tag'
-            ? '<kinetic Kinetic /> Damage does not trigger it.\nSolar Damage does.'
-            : kind === 'Deletion'
-              ? ''
-              : kind === 'Unchanged'
-                ? a
-                : kind === 'Folded'
-                  ? `${a}\n${after}`
-                  : after;
+  const lines = Array(14).fill(before).join('\n');
+  const texts: Record<string, [before: string, after: string]> = {
+    Insertion: ['', after],
+    Deletion: [before, ''],
+    Unchanged: [before, before],
+    Folded: [lines, `${lines}\n${after}`],
+    'Source only': [before, `${before}\n// Source-only change`],
+    Enhanced: [
+      'Base damage.\nenhanced (\nEnhanced damage 20%.\n)',
+      'Base damage.\nenhanced (\nEnhanced damage 25%.\n)',
+    ],
+    'Enhanced values': [enhancedValues(20, 24), enhancedValues(21, 25)],
+    'New tag': [
+      'Kinetic Damage does not trigger it.\n<solar Solar /> Damage does.',
+      '<kinetic Kinetic /> Damage does not trigger it.\nSolar Damage does.',
+    ],
+  };
+  const [a, b] = texts[kind] ?? [before, after];
   const result = {
     ...presentDiff(renderedDiff(a, b, globals)),
     output: compareDiffOutput(a, b, globals),
-    enhanced: kind.startsWith('Enhanced')
-      ? presentDiff(renderedDiff(a, b, variantGlobals(globals, true)))
-      : undefined,
+    enhanced: kind.startsWith('Enhanced') ? enhancedDiff(a, b, globals) : undefined,
   };
   return (
     <RenderedDiffView

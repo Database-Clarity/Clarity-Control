@@ -27,8 +27,9 @@ const PUNCTUATION = /^[.,:;!"“”()]$/;
 /** A hover note: its words as one entry, and what each of them wears as entries of their own. */
 function noteDress(note: MarkupLine[], prefix = 'note'): string[] {
   const words: string[] = [];
-  const dress = note.flatMap((line) =>
-    spansOf(line).flatMap(({ text, classNames, link, title }) => {
+  const dress = note.flatMap((line, index) => {
+    if (index) words.push('\n');
+    return spansOf(line).flatMap(({ text, classNames, link, title }) => {
       const at = `${prefix} ${words.join('').length}`;
       if (text) words.push(text);
       return [
@@ -36,8 +37,8 @@ function noteDress(note: MarkupLine[], prefix = 'note'): string[] {
         ...(link ? [`${at} link ${link}`] : []),
         ...(title ? noteDress(title, at) : []),
       ];
-    }),
-  );
+    });
+  });
   return [`${prefix} ${words.join('')}`, ...dress];
 }
 
@@ -187,7 +188,7 @@ export function keepWords<Side extends DiffSide>(diff: Side): Side {
   return { ...diff, before, after };
 }
 
-const wordsOf = (line: DiffLine) =>
+const plainWords = (line: DiffLine) =>
   cutWords(line)
     .words.map(({ text }) => text)
     .filter((text) => text && !PUNCTUATION.test(text));
@@ -203,8 +204,8 @@ export function onlySide(diff: DiffSide, [a, b]: DiffRow): 'old' | 'new' | undef
   const now = diff.after[b];
   if (lineChanged(old) === lineChanged(now)) return undefined;
   const [quiet, marked] = lineChanged(now) ? [old, now] : [now, old];
-  const left = wordsOf(marked);
-  const said = wordsOf(quiet).every((word) => {
+  const left = plainWords(marked);
+  const said = plainWords(quiet).every((word) => {
     const at = left.indexOf(word);
     if (at >= 0) left.splice(at, 1);
     return at >= 0;

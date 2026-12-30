@@ -387,12 +387,14 @@ function EnhancedValue({
   parts,
   sign,
   continues,
+  inNote,
   draw,
 }: {
   parts: MarkupSpan[];
   sign: DiffSpan['enhanced'];
   /** The rest of a value that a mark or a line wrap cut. */
   continues: boolean;
+  inNote?: boolean;
   draw(part: MarkupSpan, key: number): ReactNode;
 }) {
   const noted = parts.some((part) => part.title);
@@ -407,7 +409,8 @@ function EnhancedValue({
       {rest.map(show)}
     </span>
   );
-  if (noted) return value;
+  // Inside a hover note, a note of its own would close the one it stands in.
+  if (noted || inNote) return value;
   return (
     <TitleAnchor part={{ title: [enhancedNote] }} focusable={false}>
       {value}
@@ -418,11 +421,13 @@ function EnhancedValue({
 function Parts({
   parts,
   plain,
+  inNote,
   inSymbolRun,
   boundaries,
 }: {
   parts: MarkupSpan[];
   plain?: boolean;
+  inNote?: boolean;
   inSymbolRun?: boolean;
   boundaries?: PartBoundaries;
 }) {
@@ -444,7 +449,7 @@ function Parts({
         part.text
       )
     ) : (
-      <PreviewSpan key={key} part={part} noteParts={plainParts} />
+      <PreviewSpan key={key} part={part} noteParts={noteParts} />
     );
   let previous = boundaries?.before as DiffSpan | undefined;
   return groups.map((group, i) => {
@@ -461,6 +466,7 @@ function Parts({
             parts={run}
             sign={enhanced}
             continues={!!previous?.enhanced}
+            inNote={inNote}
             draw={draw}
           />,
         );
@@ -493,6 +499,7 @@ export const diffParts = (
   boundaries?: PartBoundaries,
 ) => <Parts parts={parts} inSymbolRun={inSymbolRun} boundaries={boundaries} />;
 const plainParts = (parts: MarkupSpan[]) => <Parts parts={parts} plain />;
+const noteParts = (parts: MarkupSpan[]) => <Parts parts={parts} plain inNote />;
 
 const rowsOf = (diff: Side): DiffRow[] =>
   diff.rows ?? diff.after.map((_, index) => [diff.before[index] ? index : null, index]);
@@ -586,7 +593,7 @@ export function RenderedDiffView({
         ? 'Enhanced only'
         : output.base && !output.enhanced
           ? 'Base only'
-          : extra.length
+          : extra.length || !output.enhanced
             ? undefined
             : 'Base and Enhanced';
   const plain = sides !== 'both' || markupOnly;

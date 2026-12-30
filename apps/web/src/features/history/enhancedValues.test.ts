@@ -96,3 +96,21 @@ it('leaves lines with other words, and lines of Enhanced alone, to the part belo
     complete: false,
   });
 });
+
+it('never drops a change that only the enhanced version styles', () => {
+  // Beside another change, the enhanced line is listed below.
+  expect(
+    compare(
+      'Deals {{damage}{damage}} for {{5}{6}}s.',
+      'Deals {{damage}{<yellow damage />}} for {{7}{6}}s.',
+    ).rest,
+  ).toEqual([['Deals [-damage] for 6s.', 'Deals [+damage] for 6s.']]);
+  const text = (note: string) => `Gain <title Haste [G_x] />.\ntitle G_x (\n${note}\n)`;
+  expect(compare(text('Fast.'), text('{{Fast}{<yellow Fast />}}.')).rest).toHaveLength(1);
+});
+
+it('keeps a multiplication sign with its value', () => {
+  expect(compare('Deals {{×1.5}{×2}} damage, x{{2}{3}} stacks.').before).toEqual([
+    'Deals ×1.5 {×2} damage, x2 {x3} stacks.',
+  ]);
+});

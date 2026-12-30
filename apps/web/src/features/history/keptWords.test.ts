@@ -70,6 +70,15 @@ it('compares hover notes the same way', () => {
   ]);
 });
 
+it('sees a line break that a hover note gains', () => {
+  const text = (gap: string, value: number) =>
+    `Gain <title Haste [G_x] /> for ${value}s.\ntitle G_x (\nOne.${gap}Two.\n)`;
+  expect(compare(text('\n', 5), text('\n\n', 6)).slice(0, 2)).toEqual([
+    'Gain [-Haste] for [-5s.]',
+    'Gain [+Haste] for [+6s.]',
+  ]);
+});
+
 it('marks a replaced value even when the same value stands on another line', () => {
   expect(
     compare('Bounce by 15% now.\nOther words.', 'Bounce by 34% now.\nOther words by 15%.'),
