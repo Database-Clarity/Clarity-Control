@@ -24,6 +24,8 @@ interface DraftsState extends Steps {
   error: string | null;
   /** What the last press did. */
   message: string;
+  /** Said for a moment: rows that Undo or Redo left as they are. */
+  refusal: { text: string } | undefined;
   collapsed: ReadonlySet<string>;
   load(again?: boolean): Promise<void>;
   accept(rows: readonly DecidedDraft[], data: EditorData): void;
@@ -65,7 +67,7 @@ const saving = () => useSaveState.getState().inFlight;
 
 export const useDraftReview = create<DraftsState>((set, get) => {
   const step = (kind: Step['kind'], rows: readonly DecidedDraft[], message: string) => {
-    set({ message });
+    set({ message, refusal: undefined });
     // A new decision ends what Redo could do.
     if (rows.length) keep({ steps: [...get().steps, { kind, rows }], undone: [] });
   };
@@ -109,12 +111,11 @@ export const useDraftReview = create<DraftsState>((set, get) => {
     keep(undoing ? { steps: left, undone: moved } : { steps: moved, undone: left });
     const word = undoing ? 'undone' : 'redone';
     const kept = rows.length - done.length;
-    set({
-      message: !done.length
-        ? `${named(rows)} saved or edited since: nothing ${word}.`
-        : `${undoing ? 'Undone' : 'Redone'}: ${named(rows)}.` +
-          (kept ? ` ${number.format(kept)} saved or edited since stayed as they are.` : ''),
-    });
+    const message = !done.length
+      ? `Nothing ${word}: ${named(rows)} saved or edited since.`
+      : `${undoing ? 'Undone' : 'Redone'}: ${named(rows)}.` +
+        (kept ? ` ${number.format(kept)} saved or edited since stayed as they are.` : '');
+    set({ message, refusal: kept ? { text: message } : undefined });
     return rows[0]!.hash;
   };
   return {
@@ -125,6 +126,7 @@ export const useDraftReview = create<DraftsState>((set, get) => {
     steps: [],
     undone: [],
     message: '',
+    refusal: undefined,
     collapsed: readCollapsed(),
     async load(again = false) {
       if (get().loading || (!again && get().drafts)) return;
@@ -184,5 +186,6 @@ useAuthStore.subscribe((state, previous) => {
   useDraftReview.setState({
     ...(drafts ? storedSteps(drafts) : { steps: [], undone: [] }),
     message: '',
+    refusal: undefined,
   });
 });

@@ -85,10 +85,10 @@ export function DraftNote({
 }
 
 const hints: Record<DraftState, string> = {
-  waiting: 'Read before the draft is written again. It also goes along if you accept.',
-  accepted: 'Read before the next draft is written. It goes along when you save.',
-  own: 'Read before the draft is written again.',
-  rejected: 'Read before the draft is written again. It is sent when you close this.',
+  waiting: 'An agent reads this before it writes the draft again. It is also sent if you accept.',
+  accepted: 'An agent reads this before it writes the next draft. It is sent when you save.',
+  own: 'An agent reads this before it writes the draft again. It is sent once you decide.',
+  rejected: 'An agent reads this before it writes the draft again. It is sent when you close it.',
 };
 
 function NoteField({ draft, state, locked, onReject, close }: NoteProps & { close(): void }) {

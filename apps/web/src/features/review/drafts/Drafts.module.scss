@@ -80,12 +80,28 @@
 .noted {
   display: inline-flex;
   flex: none;
-  align-self: center;
   color: var(--text2);
 
   svg {
     width: 0.75rem;
     height: 0.75rem;
+  }
+}
+
+// What Undo or Redo left as it is, in place of the counts where the bar has no room to say it.
+.refusal {
+  display: none;
+  font-size: 0.75rem;
+  line-height: 1.15;
+}
+
+@container review-page (max-width: 44rem) {
+  .refusal {
+    display: inline;
+
+    + .counted {
+      display: none;
+    }
   }
 }
 
@@ -240,15 +256,23 @@
   flex-wrap: wrap;
 }
 
-.name {
+// The name gives way to its note's mark, and both stay on the line.
+.title {
+  display: flex;
   flex: 1 0 auto;
+  align-items: center;
+  gap: 0.375rem;
   max-width: 100%;
+}
+
+.name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.head:has([data-state]) .name {
+.head:has([data-state]) .title {
   flex-shrink: 1;
   min-width: 0;
 }

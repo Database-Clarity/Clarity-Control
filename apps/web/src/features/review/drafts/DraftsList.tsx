@@ -169,8 +169,10 @@ const Row = memo(function Row({
         }}
       >
         <span className={styles.head}>
-          <span className={styles.name}>{name}</span>
-          <NoteMark draft={draft} />
+          <span className={styles.title}>
+            <span className={styles.name}>{name}</span>
+            <NoteMark draft={draft} />
+          </span>
           <small className={queue.kind} data-state={word && state}>
             {word ?? category.label}
           </small>

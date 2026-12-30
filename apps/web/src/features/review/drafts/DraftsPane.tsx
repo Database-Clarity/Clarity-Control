@@ -70,7 +70,14 @@ export const DraftsHeader = memo(function DraftsHeader({ phone = false }: { phon
     const timer = window.setTimeout(() => setSeen(last), 6000);
     return () => window.clearTimeout(timer);
   }, [last, seen]);
-  const rejected = phone && last !== seen && last?.kind === 'rejected' ? last.rows[0] : undefined;
+  const refusal = useDraftReview((state) => state.refusal);
+  useEffect(() => {
+    if (!refusal) return;
+    const timer = window.setTimeout(() => useDraftReview.setState({ refusal: undefined }), 8000);
+    return () => window.clearTimeout(timer);
+  }, [refusal]);
+  const rejected =
+    phone && !refusal && last !== seen && last?.kind === 'rejected' ? last.rows[0] : undefined;
   return (
     <>
       {rejected && data ? (
@@ -89,7 +96,10 @@ export const DraftsHeader = memo(function DraftsHeader({ phone = false }: { phon
         </p>
       ) : (
         <p className={review.counts}>
-          {rows && <DraftCounts total={rows.length} accepted={accepted} />}
+          {refusal && <span className={styles.refusal}>{refusal.text}</span>}
+          <span className={styles.counted}>
+            {rows && <DraftCounts total={rows.length} accepted={accepted} />}
+          </span>
         </p>
       )}
       <span className={review.summaryEnd}>
@@ -340,7 +350,7 @@ export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: 
           )}
         </section>
         {steps.length + undone.length > 0 && (
-          <footer className={review.bar} aria-label="Decide">
+          <footer className={review.bar} aria-label="Decide" data-decision-bar>
             {past}
             {said}
             <span className={review.barEnd}>

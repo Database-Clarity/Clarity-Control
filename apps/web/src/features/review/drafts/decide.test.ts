@@ -166,7 +166,7 @@ it('never accepts again over a text that was saved since', () => {
   now.bundle.tooltips[one.hash]!.text.en!.text = 'Saved by another person';
   review().undo(now);
   expect(drafts()).toEqual({});
-  expect(review().message).toBe(`${one.name} saved or edited since: nothing undone.`);
+  expect(review().message).toBe(`Nothing undone: ${one.name} saved or edited since.`);
 });
 it('puts a rejected draft on the account list and archives it as rejecting every change does', () => {
   const update = row(2674202880);
@@ -292,6 +292,7 @@ it('does again what Undo took back, until something new is decided', () => {
   useDraftStore.getState().edit(data.bundle.tooltips[third.hash]!, 'en', 'My own words', 'fixture');
   review().redo(data);
   expect(review().message).toBe('Redone: 2 drafts. 1 saved or edited since stayed as they are.');
+  expect(review().refusal?.text).toBe(review().message);
   expect(drafts()[third.hash]!.next.text.en!.text).toBe('My own words');
 });
 it('lists the rejected drafts, newest first, and takes one back as a step', async () => {
