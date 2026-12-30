@@ -25,6 +25,7 @@ import {
 import preview from '../preview/TooltipPreview.module.scss';
 import { useRawDiff } from './diffPreference';
 import { lineChanged, spansOf, withEnhancedValues, type DiffSide as Side } from './enhancedValues';
+import { keepWords, onlySide } from './keptWords';
 import { rawDiff, type RawLine } from './rawDiff';
 import { variantGlobals, type DiffLine, type DiffRow, type DiffSpan } from './renderedDiff';
 import type { SourceMarker } from './sourceOnlyChanges';
@@ -297,14 +298,22 @@ function Break({ kind }: { kind: 'insert' | 'delete' }) {
 function Row({
   same,
   oneSided,
+  once,
   children,
 }: {
   same: boolean;
   oneSided?: boolean;
+  /** The one side that a narrow comparison shows of this row (default: both). */
+  once?: 'old' | 'new';
   children: ReactNode;
 }) {
   return (
-    <div className={styles.row} data-same={same || undefined} data-single={oneSided || undefined}>
+    <div
+      className={styles.row}
+      data-same={same || undefined}
+      data-single={oneSided || undefined}
+      data-once={once}
+    >
       {children}
     </div>
   );
@@ -530,11 +539,12 @@ export function RenderedDiffView({
     const lines = result.before.length + result.after.length;
     return sides === 'both' || (lines && both.complete) ? both : undefined;
   }, [result, enhancedOnly, sides]);
-  const shown: Side = merged?.diff ?? result;
+  const shown = useMemo<Side>(() => keepWords(merged?.diff ?? result), [merged, result]);
+  const enhanced = useMemo(() => result.enhanced && keepWords(result.enhanced), [result]);
   const rows = rowsOf(shown);
   // Enhanced lines with no place in the text above.
-  const extra = result.enhanced && merged && !enhancedOnly ? merged.rest : [];
-  const additionalVariant = merged ? undefined : result.enhanced;
+  const extra = enhanced && merged && !enhancedOnly ? merged.rest : [];
+  const additionalVariant = merged ? undefined : enhanced;
   const anyMarks = rows.some((row) => rowChanged(shown, row));
   const markupOnly =
     sides === 'both' && before !== after && (output ? !output.base && !output.enhanced : !anyMarks);
@@ -579,6 +589,7 @@ export function RenderedDiffView({
       <div
         className={styles.cell}
         data-side={plain ? undefined : side}
+        data-unmarked={!lineChanged(source) || undefined}
         data-blank={blank || undefined}
       >
         <div className={styles.line}>
@@ -596,7 +607,11 @@ export function RenderedDiffView({
     const render = (row: DiffRow, canFold: boolean) => {
       const rowMarkers = markersOf(row);
       return (
-        <Row same={canFold || !!rowMarkers} oneSided={plain && sides !== 'both'}>
+        <Row
+          same={canFold || !!rowMarkers}
+          oneSided={plain && sides !== 'both'}
+          once={plain ? undefined : onlySide(diff, row)}
+        >
           {line(diff, row, 'old')}
           {line(diff, row, 'new', rowMarkers)}
         </Row>
@@ -664,14 +679,12 @@ export function RenderedDiffView({
               <span>
                 {sides !== 'both'
                   ? 'Enhanced also has'
-                  : extra.some((row) => rowChanged(result.enhanced!, row))
+                  : extra.some((row) => rowChanged(enhanced!, row))
                     ? 'Enhanced also changes'
                     : 'Enhanced does not change'}
               </span>
             </p>
-            {sides === 'both'
-              ? body(result.enhanced!, extra, false, false)
-              : oneSide(result.enhanced!, extra)}
+            {sides === 'both' ? body(enhanced!, extra, false, false) : oneSide(enhanced!, extra)}
           </>
         )}
         {foot.length > 0 && (

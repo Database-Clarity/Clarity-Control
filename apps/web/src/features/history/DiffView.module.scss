@@ -80,14 +80,16 @@
   }
 }
 
-// Narrow: one column. An unchanged row shows its line once; a changed row its old cell directly
-// above its new cell.
+// Narrow: one column. An unchanged row shows its line once, and so does a row that only gains or
+// only loses something; any other changed row shows its old cell directly above its new cell.
 .row {
   min-width: 0;
   > .cell[data-empty] {
     display: none;
   }
-  &[data-same] > .cell:first-child {
+  &[data-same] > .cell:first-child,
+  &[data-once='new'] > .cell:first-child,
+  &[data-once='old'] > .cell:last-child {
     display: none;
   }
 }
@@ -126,8 +128,16 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     column-gap: 1rem;
     > .cell[data-empty],
-    &[data-same] > .cell:first-child {
+    &[data-same] > .cell:first-child,
+    &[data-once='new'] > .cell:first-child,
+    &[data-once='old'] > .cell:last-child {
       display: flex;
+    }
+    // A side without a mark has no tint. In one column such a line stays only when its words went
+    // to another line, and there the tint tells old from new.
+    &:not([data-same]) > .cell[data-unmarked] {
+      background: none;
+      box-shadow: none;
     }
   }
 }

@@ -234,11 +234,13 @@ function DiffDemo({ kind }: { kind: string }) {
       ? 'Base damage.\nenhanced (\nEnhanced damage 20%.\n)'
       : kind === 'Enhanced values'
         ? enhancedValues(20, 24)
-        : kind === 'Insertion'
-          ? ''
-          : kind === 'Folded'
-            ? Array(14).fill(before).join('\n')
-            : before;
+        : kind === 'New tag'
+          ? 'Kinetic Damage does not trigger it.\n<solar Solar /> Damage does.'
+          : kind === 'Insertion'
+            ? ''
+            : kind === 'Folded'
+              ? Array(14).fill(before).join('\n')
+              : before;
   const b =
     kind === 'Source only'
       ? `${a}\n// Source-only change`
@@ -246,13 +248,15 @@ function DiffDemo({ kind }: { kind: string }) {
         ? 'Base damage.\nenhanced (\nEnhanced damage 25%.\n)'
         : kind === 'Enhanced values'
           ? enhancedValues(21, 25)
-          : kind === 'Deletion'
-            ? ''
-            : kind === 'Unchanged'
-              ? a
-              : kind === 'Folded'
-                ? `${a}\n${after}`
-                : after;
+          : kind === 'New tag'
+            ? '<kinetic Kinetic /> Damage does not trigger it.\nSolar Damage does.'
+            : kind === 'Deletion'
+              ? ''
+              : kind === 'Unchanged'
+                ? a
+                : kind === 'Folded'
+                  ? `${a}\n${after}`
+                  : after;
   const result = {
     ...presentDiff(renderedDiff(a, b, globals)),
     output: compareDiffOutput(a, b, globals),
@@ -623,6 +627,7 @@ export const liveEntries: GalleryEntry[] = [
       'Folded',
       'Enhanced',
       'Enhanced values',
+      'New tag',
       'Source only',
       'Loading',
       'Unavailable',
