@@ -96,12 +96,28 @@
 }
 
 @container review-page (max-width: 44rem) {
+  // At most as tall as the buttons, so that the page does not move for it.
   .refusal {
-    display: inline;
+    display: -webkit-box;
+    margin-block: -0.25rem;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
 
     + .counted {
       display: none;
     }
+  }
+}
+
+@media (max-width: 700px) {
+  // The counts wrap beside the two buttons: what Undo refused then takes the same room.
+  .beside.beside {
+    flex-basis: 7rem;
+  }
+
+  .refusal {
+    -webkit-line-clamp: 3;
   }
 }
 

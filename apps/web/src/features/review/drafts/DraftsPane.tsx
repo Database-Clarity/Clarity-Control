@@ -95,7 +95,7 @@ export const DraftsHeader = memo(function DraftsHeader({ phone = false }: { phon
           </button>
         </p>
       ) : (
-        <p className={review.counts}>
+        <p className={`${review.counts} ${styles.beside}`}>
           {refusal && <span className={styles.refusal}>{refusal.text}</span>}
           <span className={styles.counted}>
             {rows && <DraftCounts total={rows.length} accepted={accepted} />}
@@ -415,7 +415,7 @@ export const DraftsMain = memo(function DraftsMain({ phone = false }: { phone?: 
         )}
         {state === 'own' ? (
           <button type="button" className={review.include} onClick={run.edit}>
-            Open your edit <kbd>E</kbd>
+            {phone ? 'Open edit' : 'Open your edit'} <kbd>E</kbd>
           </button>
         ) : (
           <button
