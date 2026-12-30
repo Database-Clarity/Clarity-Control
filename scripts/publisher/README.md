@@ -56,14 +56,15 @@ Publisher version 4 is reserved for the production release (`agents/production-r
 
 Publisher version 5 lands a large save that the page packed: the gzip of the same JSON, in parts of
 64 KB, the last of which comes with the signature. The signed digest covers the packed bytes. Plain
-uploads land as before. The Worker refuses a packed upload unless the installed PIN is version 5 or
-later, before it stores anything. The page then sends plain parts, and it does the same with an
-older Worker, until it is loaded again. Install the publisher first, then the Worker, then the site,
-and roll back in the reverse order. Each part also works alone with older ones, but then the page can
-say "safe to close" for a moment before it learns that it has to send plain parts. A save whose page
-closes in that moment does not land. Its drafts are kept, and the next visit reports it. Before the
-publisher goes back below version 5, let the queue finish: an older one records a waiting packed
-save as failed, and its drafts are kept too.
+uploads land as before. One change may be up to 2 MiB of JSON, and a packed save may unpack to 48
+MiB. The Worker refuses a packed upload unless the installed PIN is version 5 or later, before it
+stores anything. The page then sends plain parts, and it does the same with an older Worker, until
+it is loaded again. Install the publisher first, then the Worker, then the site, and roll back in
+the reverse order. Each part also works alone with older ones, but then the page can say "safe to
+close" for a moment before it learns that it has to send plain parts. A save whose page closes in
+that moment does not land. Its drafts are kept, and the next visit reports it. Before the publisher
+goes back below version 5, let the queue finish: an older one records a waiting packed save as
+failed, and its drafts are kept too.
 
 The serialized pipeline exposes `production_push` and `publication` from its `publish` step.
 One receipt/RECORD identity path handles publication and recovery. `result.json` retains the

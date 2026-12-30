@@ -245,7 +245,7 @@ export async function saveCurrent({
           stageId = asked.stageId;
           return known;
         }
-        // It never arrived: what was not checked while that was open is checked now.
+        // It never arrived, or failed as a whole: check now what was not checked while that was open.
         const outdated = asked && outdatedReview(review, chunk);
         if (outdated) throw new Error(outdated);
         if (owner && (stageId || parts.length === 1)) {

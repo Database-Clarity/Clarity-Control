@@ -50,9 +50,12 @@ function unpacked(bytes: Buffer): Buffer {
   try {
     return gunzipSync(bytes, { maxOutputLength: currentSaveUnpackedBytes });
   } catch {
-    throw new Error('The uploaded save is damaged, or unpacks to more than 64 MiB');
+    throw new Error('The uploaded save is damaged, or unpacks to more than 48 MiB');
   }
 }
+
+/** GitHub refuses a file of 100 MB, and then no later save or publish could go on. */
+const maxFileBytes = 90_000_000;
 
 /**
  * Zod describes every mistake it finds, and a small upload can unpack to millions of bad rows. So
@@ -61,10 +64,11 @@ function unpacked(bytes: Buffer): Buffer {
 function parseSave(json: string) {
   const save = JSON.parse(json);
   for (const key of ['changes', 'globals'])
-    for (const row of Array.isArray(save?.[key]) ? save[key] : []) {
+    for (const [index, row] of (Array.isArray(save?.[key]) ? save[key] : []).entries()) {
       if (JSON.stringify(row).length > currentSaveRowLength)
-        throw new Error('One change in the uploaded save is too large');
-      savedChangesSchema.parse({ message: 'One row', changes: [], [key]: [row] });
+        throw new Error(`${key} ${index} in the uploaded save is too large`);
+      const checked = savedChangesSchema.safeParse({ message: 'Row', changes: [], [key]: [row] });
+      if (!checked.success) throw new Error(`${key} ${index}: ${checked.error.message}`);
     }
   return savedChangesSchema.parse(save);
 }
@@ -173,6 +177,7 @@ export async function drainCurrentSaves(pub: Publisher) {
         let plan: Awaited<ReturnType<typeof planSaveChanges>> | undefined;
         let globals: GlobalPlan[] = [];
         let landed = tree;
+        let conflicts = '';
         try {
           const input = readSubmission(pub, head, id, started);
           const access = requireAccess(
@@ -259,6 +264,9 @@ export async function drainCurrentSaves(pub: Publisher) {
             if (cleared.get(hash) !== 'removal')
               throw new HttpError(422, clearedSaveMessage(hash), { hash });
           plan ??= validated;
+          if ('conflicts' in plan) conflicts = json(plan);
+          if (Buffer.byteLength(conflicts) > maxFileBytes)
+            throw new Error('Too many of these tooltips changed meanwhile. Save fewer at once');
         } catch (error) {
           if (!(error instanceof Error)) throw error;
           plan = undefined;
@@ -276,7 +284,7 @@ export async function drainCurrentSaves(pub: Publisher) {
         }
         if (plan) {
           if ('conflicts' in plan) {
-            tree[paths.conflicts(id)] = pub.writeBlob(json(plan));
+            tree[paths.conflicts(id)] = pub.writeBlob(conflicts);
             tree[paths.record(id)] = pub.writeBlob(json({ ...outcome, status: 'conflicts' }));
           } else {
             if (Object.keys(plan.writes).length || globals.length) {

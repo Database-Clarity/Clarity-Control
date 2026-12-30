@@ -596,7 +596,7 @@ describe('offline staged Current saves', () => {
     expect(landed[1]).toEqual(landed[0]);
   });
 
-  const damaged = 'The uploaded save is damaged, or unpacks to more than 64 MiB';
+  const damaged = 'The uploaded save is damaged, or unpacks to more than 48 MiB';
   it.each<[string, boolean, (json: Buffer) => Buffer, string]>([
     ['another digest', false, gzipSync, 'Staged Current save content changed'],
     ['a cut gzip', true, (json) => gzipSync(json).subarray(0, -20), damaged],
@@ -606,12 +606,12 @@ describe('offline staged Current saves', () => {
       (json) => Buffer.concat([gzipSync(json).subarray(0, -8), Buffer.alloc(8, 1)]),
       damaged,
     ],
-    ['one byte too much inside', true, () => gzipSync(Buffer.alloc(2 ** 26 + 1, 32)), damaged],
+    ['one byte too much inside', true, () => gzipSync(Buffer.alloc(48 * 2 ** 20 + 1, 32)), damaged],
     [
       'too much in two gzips together',
       true,
       () => {
-        const half = gzipSync(Buffer.alloc(2 ** 25 + 1, 32));
+        const half = gzipSync(Buffer.alloc(24 * 2 ** 20 + 1, 32));
         return Buffer.concat([half, half]);
       },
       damaged,
@@ -621,13 +621,33 @@ describe('offline staged Current saves', () => {
       'millions of bad rows',
       true,
       () => gzipSync(`{"message":"x","changes":[${'{},'.repeat(2 ** 21)}{}]}`),
-      'expected number',
+      'changes 0: [',
     ],
     [
       'one endless row',
       true,
       () => gzipSync(`{"message":"x","changes":[{"next":[${'{},'.repeat(2 ** 20)}{}]}]}`),
-      'One change in the uploaded save is too large',
+      'changes 0 in the uploaded save is too large',
+    ],
+    [
+      'a NUL character in its message',
+      true,
+      (json) => gzipSync(json.toString().replace('Rename shared', 'Rename\\u0000shared')),
+      'NUL character',
+    ],
+    [
+      'more conflicts than a file on GitHub can hold',
+      true,
+      () => {
+        const associated = JSON.stringify(Array.from({ length: 1000 }, (_, index) => index + 4));
+        const row = (hash: number) => {
+          const tooltip = `{"hash":${hash},"text":{},"associated":${associated}}`;
+          return `{"hash":${hash},"base":${tooltip},"next":${tooltip}}`;
+        };
+        const rows = Array.from({ length: 1000 }, (_, index) => row(5_000 + index));
+        return gzipSync(`{"message":"x","changes":[${rows}]}`);
+      },
+      'Save fewer at once',
     ],
   ])('lands nothing from a packed upload with %s', async (_label, digest, pack, error) => {
     const f = await stagedCurrentFixture(2, digest, undefined, pack);
@@ -638,6 +658,24 @@ describe('offline staged Current saves', () => {
     });
     for (const { hash, base } of f.edits) expect(f.read(`tooltips/${hash}.json`)).toEqual(base);
     expect(f.read(currentPaths.part(S, 0))).toBeUndefined();
+  });
+
+  it('records a refusal whose words cannot be read', async () => {
+    const f = await stagedCurrentFixture();
+    const error = new Error();
+    Object.defineProperty(error, 'message', {
+      get() {
+        throw new RangeError('Invalid string length');
+      },
+    });
+    vi.spyOn(f.pub, 'aliasesAt').mockImplementation(() => {
+      throw error;
+    });
+    await drainCurrentSaves(f.pub);
+    expect(f.read(currentPaths.record(S))).toMatchObject({
+      status: 'failed',
+      error: 'The uploaded save is not valid',
+    });
   });
 
   it('lands nothing from packed parts in another order, or without one of them', async () => {
