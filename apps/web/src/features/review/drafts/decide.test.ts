@@ -4,7 +4,12 @@ import type { EditorData } from '../../../stores/data';
 import { useAuthStore } from '../../../stores/auth';
 import { useDraftStore } from '../../../stores/drafts';
 import { useSaveState } from '../../../services/save/state';
-import { archiveSavedProposals, useAiHunks } from '../../ai/hunkStore';
+import {
+  archiveSavedProposals,
+  recordDecisions,
+  storedDraftChanges,
+  useAiHunks,
+} from '../../ai/hunkStore';
 import { rejectedDrafts } from '../../ai/rejectedDrafts';
 import { setStoredDraftNote } from '../../ai/draftNotes';
 import { recordAccepted, sendLateNotes } from './decide';
@@ -313,6 +318,20 @@ it.each([
   saved.bundle.tooltips[draft.hash]!.text.en!.text = text;
   sendLateNotes([draft], saved);
   expect(records()).toMatchObject([{ changes: [{ decision }] }]);
+});
+it.each([0, 1])('records a rejected draft as kept once the editor keeps it (%i)', (first) => {
+  const one = first ? rows.at(-1)! : row(2674202880);
+  setStoredDraftNote(one.draft, 'First.');
+  review().reject(one);
+  // Loaded in the editor: "Keep all changes", with another note.
+  setStoredDraftNote(one.draft, 'First. Good after all.');
+  recordDecisions(storedDraftChanges(one.hash, one.draft.createdAt)!, 'kept', one.draft.english);
+  expect(rejectedDrafts()).toEqual({});
+  sendLateNotes([one.draft], data);
+  expect(notes()).toEqual(['First.']);
+  archiveSavedProposals(new Map([[one.hash, one.draft.english]]));
+  expect(notes()).toEqual(['First.', 'First. Good after all.']);
+  for (const { decision } of records()[1]!.changes) expect(decision).toBe('kept');
 });
 it('never redoes a step on a draft that another one replaced', () => {
   const [first, second] = rows as [DraftRow, DraftRow];

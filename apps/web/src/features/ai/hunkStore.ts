@@ -10,7 +10,7 @@ import {
   useStoredDraftNote,
   type DraftRef,
 } from './draftNotes';
-import { rejectDraftUpdate, restoreDraftUpdate } from './rejectedDrafts';
+import { rejectDraftUpdate, rejectedDrafts, restoreDraftUpdate } from './rejectedDrafts';
 
 /** Both note fields stop here (the Worker refuses longer ones with 413). */
 export const aiNoteLimit = 500;
@@ -361,6 +361,14 @@ export function recordDecisions(
     ]),
   );
   if (!changed) return;
+  // A rejected draft that the editor loaded again and kept, also in part, is not rejected any more.
+  if (decision === 'kept') {
+    const listed = rejectedDrafts();
+    for (const hash of touched)
+      for (const { stored } of next[hash]!)
+        if (stored && listed[hash] === stored.createdAt)
+          restoreDraftUpdate(Number(hash), stored.createdAt);
+  }
   // Every change undone and at least one note: send it now, with the English as it is now (the
   // brief's main case: the person explains what the draft got wrong). Otherwise it waits for Save.
   // A stored draft undone completely goes with or without a note: no Save may ever follow, and it
