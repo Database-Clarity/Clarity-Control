@@ -85,7 +85,7 @@ export function DraftNote({
 }
 
 const hints: Record<DraftState, string> = {
-  waiting: 'An agent reads this before it writes the draft again. It is also sent if you accept.',
+  waiting: 'Sent when you accept or reject. An agent reads it before it writes the draft again.',
   accepted: 'An agent reads this before it writes the next draft. It is sent when you save.',
   own: 'An agent reads this before it writes the draft again. It is sent once your edit is saved.',
   rejected: 'An agent reads this before it writes the draft again. It is sent when you close it.',
