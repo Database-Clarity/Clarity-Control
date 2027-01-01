@@ -1450,7 +1450,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                   )}
                 </div>
               ))}
-              <p className={styles.muted}>Use links that will still work in a few weeks.</p>
+              <p className={styles.muted}>Use links that will still work in a few months.</p>
               {draft.links.length < 2 && draft.links[0]?.trim() && (
                 <button
                   type="button"
