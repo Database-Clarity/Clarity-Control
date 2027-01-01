@@ -4,13 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import {
-  showcaseCategory,
-  showcaseName,
-  showcaseTooltipHash,
-  type Lang,
-  type Tooltip,
-} from '@clarity/core';
+import { showcaseCategory, showcaseName, showcaseTooltipHash, type Lang, type Tooltip } from '@clarity/core';
 import type { PreviewColumnProps } from '../preview';
 import {
   createBatchFixture,
@@ -252,7 +246,7 @@ async function mount(
   // the condition, by time (400 empty turns pass in some 20 ms), then a few more turns so effects
   // it starts also land.
   const settle = async (done: () => boolean = () => true) => {
-    for (const end = Date.now() + 2_000; Date.now() < end && !done();)
+    for (const end = Date.now() + 2_000; Date.now() < end && !done(); )
       await act(async () => {
         await new Promise<void>((resolve) => setImmediate(resolve));
       });
@@ -321,13 +315,10 @@ it('uses the same Upcoming showcase source for Base, Enhanced, and Compare', asy
   const { batch } = await call('/batches', { name: 'Showcase' });
   await call(`/batches/${batch.id}/save`, {
     revision: batch.revision,
-    changes: [
-      {
-        hash,
-        base: current[hash],
-        next: { ...current[hash], text: tooltip(hash, source).text },
-      },
-    ],
+    changes: [{
+      hash, base: current[hash],
+      next: { ...current[hash], text: tooltip(hash, source).text },
+    }],
   });
   const page = await mount('maintainer', `/t/${hash}`);
   try {
@@ -373,14 +364,10 @@ it('closes the reserved editor route when the session loses maintainer access', 
     await act(async () =>
       useAuthStore.setState({ user: { id: 2, login: 'editor', role: 'editor', languages: [] } }),
     );
-    expect(page.host.querySelector('h1')?.textContent).toBe(
-      `Tooltip ${showcaseTooltipHash} not found`,
-    );
+    expect(page.host.querySelector('h1')?.textContent).toBe(`Tooltip ${showcaseTooltipHash} not found`);
     expect(page.preview()).toBeNull();
     await act(async () => useAuthStore.setState({ user: null }));
-    expect(page.host.querySelector('h1')?.textContent).toBe(
-      `Tooltip ${showcaseTooltipHash} not found`,
-    );
+    expect(page.host.querySelector('h1')?.textContent).toBe(`Tooltip ${showcaseTooltipHash} not found`);
     expect(page.preview()).toBeNull();
   } finally {
     await page.dispose();
@@ -445,9 +432,7 @@ it('switches the preview between current and the batch future state', async () =
     });
     await act(async () => refreshBatches());
     await page.settle(() => page.host.textContent?.includes('Scheduled') === true);
-    expect(page.line()).toMatch(
-      /^December patch · Scheduled · Thu 3 Dec( 2026)? \d\d:00( · 16:00)? UTC$/,
-    );
+    expect(page.line()).toMatch(/^December patch · Scheduled · Thu 3 Dec( 2026)? \d\d:00( · 16:00)? UTC$/);
 
     // Current saved moved under the batch: the line names the stale field.
     const { useDataStore } = await import('../../stores/data');
