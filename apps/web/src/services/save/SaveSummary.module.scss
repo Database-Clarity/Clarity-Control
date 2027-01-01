@@ -35,6 +35,24 @@
   color: var(--text);
   white-space: nowrap;
 }
+.groupTitle button {
+  display: flex;
+  align-items: center;
+  min-height: 1.75rem;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+
+  &:focus-visible {
+    @include controls.focus-ring;
+  }
+  @include theme.mobile-or-coarse {
+    min-height: var(--tap);
+  }
+}
 .count {
   margin-left: 0.25rem;
   font-weight: 400;

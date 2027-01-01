@@ -1,13 +1,21 @@
+import type { Tooltip } from '@clarity/core';
 import { create } from 'zustand';
 import { useAuthStore } from '../../stores/auth';
+import { useDraftStore } from '../../stores/drafts';
 import type { PendingTooltip } from './model';
 
 /**
  * The texts accepted in Drafts, per tooltip: Saved offers to include exactly the ones that were
- * saved. Kept in this tab for this account, also over a reload.
+ * saved, and the save menu does not ask to read them again. Kept in this tab for this account,
+ * also over a reload.
  */
-const key = 'clarity-review-accepted:v1';
-type Accepted = Readonly<Record<string, string>>;
+const key = 'clarity-review-accepted:v2';
+export interface AcceptedDraft {
+  text: string;
+  /** Only while the accepted edit is unsaved: what it was accepted over, and its associations. */
+  unsaved?: { before: string; associated: Tooltip['associated'] };
+}
+type Accepted = Readonly<Record<string, AcceptedDraft>>;
 
 function read(account: string): Accepted {
   try {
@@ -29,11 +37,13 @@ function accepted(): Accepted {
 }
 
 /** Remembers accepted texts; `undefined` forgets one that was taken back. */
-export function rememberAccepted(texts: Iterable<readonly [hash: number, text?: string]>): void {
+export function rememberAccepted(
+  texts: Iterable<readonly [hash: number, draft?: AcceptedDraft]>,
+): void {
   const next = { ...accepted() };
-  for (const [hash, text] of texts)
-    if (text === undefined) delete next[hash];
-    else next[hash] = text;
+  for (const [hash, draft] of texts)
+    if (draft === undefined) delete next[hash];
+    else next[hash] = draft;
   const account = accountId();
   useAccepted.setState({ account, texts: next });
   try {
@@ -45,6 +55,21 @@ export function rememberAccepted(texts: Iterable<readonly [hash: number, text?: 
   }
 }
 
+/** The draft accepted for this tooltip, while the edit it became is not saved. */
+export const acceptedDraft = (hash: number): AcceptedDraft | undefined => {
+  const draft = accepted()[hash];
+  return draft?.unsaved && draft;
+};
+
+// A later edit of a tooltip whose accepted one was saved or discarded is a new edit.
+useDraftStore.subscribe(({ drafts }, { drafts: before }) => {
+  if (drafts === before) return;
+  const gone = Object.entries(accepted()).filter(
+    ([hash, { unsaved }]) => unsaved && before[hash] && !drafts[hash],
+  );
+  if (gone.length) rememberAccepted(gone.map(([hash, { text }]) => [Number(hash), { text }]));
+});
+
 /** The waiting changes whose saved English is the text accepted in Drafts. */
 export function useSavedFromDrafts(entries: readonly PendingTooltip[]): readonly PendingTooltip[] {
   const account = useAuthStore((state) => state.user?.id);
@@ -55,7 +80,10 @@ export function useSavedFromDrafts(entries: readonly PendingTooltip[]): readonly
   return Object.keys(known).length
     ? entries.filter(
         ({ tooltip, part, lane }) =>
-          !part && !lane && known[tooltip.hash] === tooltip.text.en?.text && known[tooltip.hash],
+          !part &&
+          !lane &&
+          known[tooltip.hash]?.text &&
+          known[tooltip.hash]?.text === tooltip.text.en?.text,
       )
     : [];
 }

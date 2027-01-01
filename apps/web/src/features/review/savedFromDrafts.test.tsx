@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { useAuthStore } from '../../stores/auth';
 import type { PendingTooltip } from './model';
-import { rememberAccepted, useSavedFromDrafts } from './savedFromDrafts';
+import { useDraftStore } from '../../stores/drafts';
+import { acceptedDraft, rememberAccepted, useSavedFromDrafts } from './savedFromDrafts';
 
 const entry = (hash: number, text: string, more: Partial<PendingTooltip> = {}) =>
   ({ tooltip: { hash, text: { en: { text } }, associated: [] }, ...more }) as PendingTooltip;
@@ -29,9 +30,9 @@ it('names exactly the waiting changes whose saved text was accepted in Drafts', 
   expect(found).toEqual([]);
   await act(async () => {
     rememberAccepted([
-      [1, 'Accepted'],
-      [3, 'Accepted'],
-      [4, 'Taken back'],
+      [1, { text: 'Accepted' }],
+      [3, { text: 'Accepted' }],
+      [4, { text: 'Taken back' }],
     ]);
     rememberAccepted([[4]]);
   });
@@ -43,4 +44,16 @@ it('names exactly the waiting changes whose saved text was accepted in Drafts', 
   expect(found).toEqual([]);
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
+});
+
+it('forgets what a draft was accepted over once its edit is saved or discarded', () => {
+  useAuthStore.setState({ user: { id: 1, login: 'one', role: 'editor' } as never });
+  useDraftStore.setState({ drafts: { 7: {} as never } });
+  const draft = { text: 'Accepted', unsaved: { before: 'Saved', associated: [] } };
+  rememberAccepted([[7, draft]]);
+  expect(acceptedDraft(7)).toEqual(draft);
+  useDraftStore.setState({ drafts: {} });
+  // A new edit of the same tooltip is not compared with the old draft.
+  useDraftStore.setState({ drafts: { 7: {} as never } });
+  expect(acceptedDraft(7)).toBeUndefined();
 });

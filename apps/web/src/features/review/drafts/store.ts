@@ -77,7 +77,14 @@ export const useDraftReview = create<DraftsState>((set, get) => {
   };
   const accept = (rows: readonly DecidedDraft[], data: EditorData) => {
     const taken = acceptDrafts(rows, data);
-    rememberAccepted(taken.map(({ hash, draft }) => [hash, draft.english]));
+    const { drafts } = useDraftStore.getState();
+    rememberAccepted(
+      taken.map(({ hash, draft }) => {
+        const { base, next } = drafts[hash]!;
+        const unsaved = { before: base.text.en?.text ?? '', associated: next.associated };
+        return [hash, { text: draft.english, unsaved }];
+      }),
+    );
     return taken;
   };
   const takeBack = (rows: readonly DecidedDraft[], data: EditorData) => {
