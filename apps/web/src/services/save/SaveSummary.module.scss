@@ -179,6 +179,10 @@
   .hash {
     display: none;
   }
+  // The word says what the row is: it takes a second line before it is cut.
+  .word {
+    white-space: normal;
+  }
 }
 .open {
   flex: none;
