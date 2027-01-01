@@ -75,6 +75,7 @@ import { useReportBase } from './feedbackRoutes';
 import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
+import { touchQuery, useMedia } from '../../../ui/useMedia';
 import { counterpartOf, reportVersion } from './versions';
 import { compareReportMarks, projectSharedMark } from './compareMarks';
 import { feedbackCategoryLabel } from './feedbackFinderCatalog';
@@ -540,9 +541,27 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     document.querySelector<HTMLElement>(`.${styles.annotatable} [data-line]`)?.focus();
   };
 
+  // A mark on words identical in Base and Enhanced defaults to "Both" (no single-version source,
+  // anchored on the primary rendition so the server and editor treat it as applying to both).
+  const resolveMark = useCallback(
+    (range: Mark, target?: ReportRender): { range: Mark; target?: ReportRender } => {
+      if (!render || !target || !pairHasDiff || !pairBase || !pairEnhanced || !pairDiff)
+        return { range, target };
+      const side: 'base' | 'enhanced' = target.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
+      const mapped = projectSharedMark(pairDiff.comparison, pairBase, pairEnhanced, side, range);
+      if (!mapped) return { range, target };
+      return {
+        range: target.viewed === render.viewed ? range : mapped,
+        target: undefined,
+      };
+    },
+    [render, pairHasDiff, pairBase, pairEnhanced, pairDiff],
+  );
+
   const mark = useCallback(
-    (range: Mark, target?: ReportRender) => {
+    (rawRange: Mark, rawTarget?: ReportRender) => {
       if (!render || busyRef.current) return;
+      const { range, target } = resolveMark(rawRange, rawTarget);
       const source = target && { viewed_hash: target.viewed, variant: target.item.variant };
       const viewed = target?.viewed ?? render.viewed;
       setDraft((current) => {
@@ -577,7 +596,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         return { ...current, notes: result.notes };
       });
     },
-    [render],
+    [render, resolveMark],
   );
 
   const onTap = useCallback(
@@ -620,15 +639,21 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
           (n) => owns(n) && n.mark && n.mark.start < end && start < n.mark.end,
         );
         if (hit) {
+          const resolved = resolveMark({ start, end }, target);
+          const nextSource = resolved.target
+            ? { viewed_hash: resolved.target.viewed, variant: resolved.target.item.variant }
+            : hit.source;
           updateNotes((notes) =>
-            notes.map((n) => (n.id === hit.id ? { ...n, mark: { start, end } } : n)),
+            notes.map((n) =>
+              n.id === hit.id ? { ...n, mark: resolved.range, source: nextSource } : n,
+            ),
           );
           return;
         }
       }
       mark({ start, end }, target);
     },
-    [render, draft.notes, mark, updateNotes],
+    [render, draft.notes, mark, resolveMark, updateNotes],
   );
 
   const onLineKey = useCallback(
@@ -1115,7 +1140,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const sendRef = useRef(send);
   sendRef.current = send;
 
-  const isCoarse = useMemo(() => coarse(), []);
+  const isTouch = useMedia(touchQuery);
 
   const renderContent = () => {
     if (loadingTooltip) return null;
@@ -1198,7 +1223,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
               </button>
             </div>
             {guideOpen && (
-              <HighlightGuide id={guideId} touch={isCoarse} onClose={() => closeGuide(true)} />
+              <HighlightGuide id={guideId} touch={isTouch} onClose={() => closeGuide(true)} />
             )}
             {refreshed && <InlineAlert>{notice}</InlineAlert>}
             {!hasPublishedLanguage(r) && (
@@ -1310,9 +1335,9 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                   : undefined;
                 let versionInfo:
                   | {
-                      side: 'base' | 'enhanced';
+                      choice: 'both' | 'base' | 'enhanced';
                       shared: boolean;
-                      onSwitch?: (side: 'base' | 'enhanced') => void;
+                      onSwitch?: (choice: 'both' | 'base' | 'enhanced') => void;
                     }
                   | undefined;
                 if (pairHasDiff && pairBase && pairEnhanced && pairDiff && note.mark && sourceRender) {
@@ -1326,30 +1351,45 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                     note.mark,
                   );
                   const shared = mapped !== undefined;
+                  const choice: 'both' | 'base' | 'enhanced' =
+                    shared && !note.source ? 'both' : side;
+                  const markFor = (targetSide: 'base' | 'enhanced') =>
+                    targetSide === side ? note.mark! : mapped!;
                   versionInfo = {
-                    side,
+                    choice,
                     shared,
-                    onSwitch:
-                      mapped
-                        ? (nextSide) => {
-                            if (nextSide === side) return;
-                            const target = nextSide === 'base' ? pairBase : pairEnhanced;
+                    onSwitch: mapped
+                      ? (next) => {
+                          if (next === choice) return;
+                          if (next === 'both') {
+                            const primarySide: 'base' | 'enhanced' =
+                              r.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
                             updateNotes((notes) =>
                               notes.map((n) =>
                                 n.id === note.id
-                                  ? {
-                                      ...n,
-                                      mark: mapped,
-                                      source: {
-                                        viewed_hash: target.viewed,
-                                        variant: target.item.variant,
-                                      },
-                                    }
+                                  ? { ...n, mark: markFor(primarySide), source: undefined }
                                   : n,
                               ),
                             );
+                            return;
                           }
-                        : undefined,
+                          const target = next === 'base' ? pairBase : pairEnhanced;
+                          updateNotes((notes) =>
+                            notes.map((n) =>
+                              n.id === note.id
+                                ? {
+                                    ...n,
+                                    mark: markFor(next),
+                                    source: {
+                                      viewed_hash: target.viewed,
+                                      variant: target.item.variant,
+                                    },
+                                  }
+                                : n,
+                            ),
+                          );
+                        }
+                      : undefined,
                   };
                 }
                 return (
@@ -1714,9 +1754,9 @@ function NoteRow({
   note: DraftNote;
   quote?: string;
   version?: {
-    side: 'base' | 'enhanced';
+    choice: 'both' | 'base' | 'enhanced';
     shared: boolean;
-    onSwitch?: (side: 'base' | 'enhanced') => void;
+    onSwitch?: (choice: 'both' | 'base' | 'enhanced') => void;
   };
   error?: string;
   onChange(next: Partial<DraftNote>): void;
@@ -1733,8 +1773,8 @@ function NoteRow({
       <div className={styles.noteBody}>
         <div className={styles.noteHeader}>
           {version && !version.shared && (
-            <span className={styles.versionTag} data-version={version.side}>
-              {version.side === 'base' ? 'Base' : 'Enhanced'}
+            <span className={styles.versionTag} data-version={version.choice}>
+              {version.choice === 'base' ? 'Base' : 'Enhanced'}
             </span>
           )}
           <p className={styles.quote}>
@@ -1753,24 +1793,18 @@ function NoteRow({
         {version?.shared && version.onSwitch && (
           <div className={styles.versionRow} role="group" aria-label={`Version for note ${n}`}>
             <span className={styles.versionRowLabel}>Version:</span>
-            <button
-              type="button"
-              className={styles.versionChoice}
-              data-version="base"
-              aria-pressed={version.side === 'base'}
-              onClick={() => version.onSwitch?.('base')}
-            >
-              Base
-            </button>
-            <button
-              type="button"
-              className={styles.versionChoice}
-              data-version="enhanced"
-              aria-pressed={version.side === 'enhanced'}
-              onClick={() => version.onSwitch?.('enhanced')}
-            >
-              Enhanced
-            </button>
+            {(['both', 'base', 'enhanced'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                className={styles.versionChoice}
+                data-version={option}
+                aria-pressed={version.choice === option}
+                onClick={() => version.onSwitch?.(option)}
+              >
+                {option === 'both' ? 'Both' : option === 'base' ? 'Base' : 'Enhanced'}
+              </button>
+            ))}
           </div>
         )}
         <label className={styles.visuallyHidden} htmlFor={`field-${note.id}`}>

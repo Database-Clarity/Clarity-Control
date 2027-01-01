@@ -416,8 +416,8 @@ export function ReportCompare({
                 </span>
               </p>
               <p className={styles.compareKeyHint}>
-                Mark Base or Enhanced words to target that version. For shared words, pick Base or
-                Enhanced on your note.
+                Mark a Base or Enhanced part for that version only. Other words count for both, or
+                pick one on your note.
               </p>
             </>
           ) : (

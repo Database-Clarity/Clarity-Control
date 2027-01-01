@@ -109,8 +109,8 @@ export function HighlightGuide({
       </div>
       <p className={styles.guideCue}>
         {touch
-          ? 'In the tooltip: tap a line, tap a word to narrow it, or select text.'
-          : 'In the tooltip: click a line, drag over words, or Tab and press Enter (Shift+←/→ narrows).'}
+          ? 'Tap a line, or hold and drag over words.'
+          : 'Click a line, or drag over words. Keyboard: Tab to a line and press Enter.'}
       </p>
       <span className={styles.visuallyHidden} role="status" aria-live="polite">
         {status}

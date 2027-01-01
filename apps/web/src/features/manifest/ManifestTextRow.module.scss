@@ -46,9 +46,11 @@
     padding-inline: 0;
   }
 }
+// Calm highlight for enhanced-only Bungie text: normal text colour (>= 10:1 in both themes) with
+// the shared gold underline from ArmsDiff.module.scss and a light tint, no black box.
 .enhanced {
-  color: var(--enhanced);
-  background-color: var(--enhanced-bg);
+  color: inherit;
+  background-color: color-mix(in srgb, var(--enhanced) 12%, transparent);
 }
 .text {
   margin: 0;

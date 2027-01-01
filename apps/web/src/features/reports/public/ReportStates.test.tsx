@@ -221,7 +221,7 @@ describe('report form states', () => {
     const noteItems = [...host.querySelectorAll('li[id^="note-"]')];
     expect(noteItems[0].textContent).toContain('Base');
     expect(noteItems[1].textContent).toContain('Enhanced');
-    // Marking shared text lets the visitor choose Base or Enhanced on the note.
+    // Marking shared text starts on "Both" (no single-version source), and lets the visitor pick Both, Base, or Enhanced.
     const sharedWord = [
       ...(compare()?.querySelectorAll<HTMLElement>('[data-report-base][data-report-enhanced]') ??
         []),
@@ -230,11 +230,30 @@ describe('report form states', () => {
     await until(() => draftOf()?.notes.length === 3, 'third note on shared text');
     const versionGroup = host.querySelector('[aria-label="Version for note 3"]')!;
     expect(versionGroup).not.toBeNull();
-    const enhancedChoice = [...versionGroup.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Enhanced',
-    )!;
-    await act(async () => enhancedChoice.click());
-    expect(enhancedChoice.getAttribute('aria-pressed')).toBe('true');
+    const versionBtn = (label: string) =>
+      [...versionGroup.querySelectorAll('button')].find((button) => button.textContent === label)!;
+    expect(versionBtn('Both').getAttribute('aria-pressed')).toBe('true');
+    expect(versionBtn('Base').getAttribute('aria-pressed')).toBe('false');
+    expect(versionBtn('Enhanced').getAttribute('aria-pressed')).toBe('false');
+    // Also mark a fourth shared word ("damage.") left on Both to verify omitted source.
+    const sharedTail = [
+      ...(compare()?.querySelectorAll<HTMLElement>('[data-report-base][data-report-enhanced]') ??
+        []),
+    ].find((node) => node.textContent?.includes('damage'))!;
+    await act(async () => sharedTail.click());
+    await until(() => draftOf()?.notes.length === 4, 'fourth note on shared text');
+    expect(
+      [...host.querySelector('[aria-label="Version for note 4"]')!.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Both')!
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    // Switch note 3 to Base, then Enhanced.
+    await act(async () => versionBtn('Base').click());
+    expect(versionBtn('Base').getAttribute('aria-pressed')).toBe('true');
+    expect(draftOf().notes[2].source).toEqual({ viewed_hash: 100, variant: 'base' });
+    await act(async () => versionBtn('Enhanced').click());
+    expect(versionBtn('Enhanced').getAttribute('aria-pressed')).toBe('true');
+    expect(draftOf().notes[2].source).toEqual({ viewed_hash: 101, variant: 'enhanced' });
     for (const field of host.querySelectorAll<HTMLTextAreaElement>('textarea[id^="field-"]'))
       await typeInto(field, 'Verify this amount.');
     await act(async () => host.querySelector('form')!.requestSubmit());
@@ -255,8 +274,14 @@ describe('report form states', () => {
           source: { viewed_hash: 101, variant: 'enhanced' },
           anchor: { exact: 'Grants' },
         },
+        {
+          anchor: { exact: 'damage.' },
+        },
       ],
     });
+    expect(
+      (submitted[0] as { notes: Array<{ source?: unknown }> }).notes[3].source,
+    ).toBeUndefined();
   });
   it('leaves the primary arm markable when the counterpart is unavailable', async () => {
     const pair = {
