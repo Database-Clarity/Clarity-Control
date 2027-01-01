@@ -1416,9 +1416,39 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                   })}
                 </div>
               ) : (
-                <p className={styles.muted}>
-                  Sign in to attach screenshots; video links work for everyone.
-                </p>
+                <div className={styles.attachGate}>
+                  <div className={styles.attachGateText}>
+                    <p className={styles.attachGateTitle}>
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <rect
+                          x="1.5"
+                          y="3"
+                          width="13"
+                          height="10"
+                          rx="1.5"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.3"
+                        />
+                        <circle cx="5.25" cy="6.25" r="1.1" fill="currentColor" />
+                        <path
+                          d="M2.5 11.5 6 8l2.5 2.5 2-2 3 3"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.3"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      Screenshots need a sign-in
+                    </p>
+                    <p className={styles.muted}>
+                      Sign in to attach up to 3 screenshots. Your notes are kept, and video links
+                      work for everyone.
+                    </p>
+                  </div>
+                  {apiUrl && <ReportIdentityButton inForm={styles.attachSignIn} />}
+                </div>
               )}
               {errors.screenshots && (
                 <p className={styles.error} role="alert">

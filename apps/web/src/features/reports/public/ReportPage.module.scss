@@ -694,6 +694,52 @@ img.icon {
   gap: 0.375rem;
 }
 
+// Signed-out screenshot slot: explains the requirement right where screenshots attach.
+.attachGate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0.625rem;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+}
+
+.attachGateText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1875rem;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.attachGateTitle {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--text);
+
+  svg {
+    flex: none;
+    width: 1em;
+    height: 1em;
+    color: var(--text2);
+  }
+}
+
+.attachSignIn {
+  @include controls.button;
+  flex: none;
+
+  @include theme.mobile {
+    scroll-margin-bottom: calc(var(--tap) + 1.5rem);
+  }
+}
+
 .shot {
   width: 100%;
   min-width: 0;

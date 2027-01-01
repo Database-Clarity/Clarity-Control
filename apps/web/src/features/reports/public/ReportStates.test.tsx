@@ -284,6 +284,8 @@ describe('report form states', () => {
       'input[id$="-source"]': 'https://example.com/patch',
     };
     await renderForm('/report/100?lang=en');
+    expect(host.textContent).toContain('Screenshots need a sign-in');
+    expect(host.textContent).toContain('video links work for everyone');
     await markFirstLine();
     for (const [selector, text] of Object.entries(written)) await typeInto(field(selector), text);
     await act(async () => signIn()!.click());
