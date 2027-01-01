@@ -63,6 +63,7 @@ it('keeps grouped aliases and reconciles a projection with the live selectable i
     ['a', [100]],
     ['b', [100]],
   ]);
+  expect(sections[2].label).toBe('Weapon parts');
   expect(sections[2].rows).toEqual([{ hash: 103 }]);
   expect(
     finderSections(entries, { ...catalog, generatorCommit: 'd'.repeat(40) }, projection)

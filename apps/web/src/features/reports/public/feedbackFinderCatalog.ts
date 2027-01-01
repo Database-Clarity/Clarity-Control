@@ -14,13 +14,22 @@ export interface Entry {
 
 export const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
+const feedbackCategoryLabels: Readonly<Record<string, string>> = {
+  'attachment-effect': 'Weapon parts',
+  'part-with-effects': 'Weapon parts',
+};
+
+/** Category label for the Feedback site; the Control site keeps its own names. */
+export const feedbackCategoryLabel = (id: string, fallback?: string): string =>
+  feedbackCategoryLabels[id] ?? fallback ?? categoryDisplay(id).label;
+
 /** Aliases with the same name, variant, and owner lead to one selectable row. */
 export function pickerEntries(catalog: ReportCatalog): Entry[] {
   const seen = new Map<string, Entry>();
   for (const [key, item] of Object.entries(catalog.items)) {
     const hash = Number(key);
     if (hash <= 3 || !item.name.trim()) continue;
-    const category = categoryDisplay(item.category).label;
+    const category = feedbackCategoryLabel(item.category);
     const id = `${item.owner}|${item.variant}|${item.name}|${item.category}`;
     if (seen.get(id)?.hash === item.owner) continue;
     seen.set(id, {
@@ -75,7 +84,13 @@ export function finderSections(
         ?.map((group) => ({ ...group, rows: keep(group.rows) }))
         .filter(({ rows }) => rows.length);
       const rows = keep(section.rows ?? []);
-      if (groups?.length || rows.length) sections.set(section.id, { ...section, groups, rows });
+      if (groups?.length || rows.length)
+        sections.set(section.id, {
+          ...section,
+          label: feedbackCategoryLabel(section.id, section.label),
+          groups,
+          rows,
+        });
     }
   }
   for (const entry of entries) {
@@ -84,7 +99,7 @@ export function finderSections(
     const info = id === exoticWeaponsSpec.id ? exoticWeaponsSpec : categoryDisplay(id);
     const section = sections.get(id) ?? {
       id,
-      label: info.label,
+      label: feedbackCategoryLabel(id, info.label),
       heading: info.group,
       order: info.order,
     };

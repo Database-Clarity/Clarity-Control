@@ -76,6 +76,7 @@ import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
 import { counterpartOf, reportVersion } from './versions';
+import { feedbackCategoryLabel } from './feedbackFinderCatalog';
 import { ReportCompare } from './ReportCompare';
 import { loadSymbols, showSymbols } from '../../preview/loadSymbols';
 
@@ -1116,7 +1117,10 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       notice?.startsWith('The tooltip changed.') ||
       notice?.startsWith('The tooltip data was refreshed.');
     const sendNotice = refreshed ? errors.form : (notice ?? errors.form);
-    const category = categorySpecs[r.item.category]?.label ?? r.item.type;
+    const category = feedbackCategoryLabel(
+      r.item.category,
+      categorySpecs[r.item.category]?.label ?? r.item.type,
+    );
     const status =
       phase === 'refreshing'
         ? 'Checking the latest tooltip…'

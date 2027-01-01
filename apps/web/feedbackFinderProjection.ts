@@ -12,7 +12,10 @@ import { presentGeneratorCatalog } from './src/services/generatorCatalog';
 import { generatorSource } from './src/services/generatorSource';
 import { categorySchema, itemsSchema } from './src/services/generatorSchema';
 import { reportCatalogSchema, reportCatalogUrl } from './src/services/reportCatalog';
-import { pickerEntries } from './src/features/reports/public/feedbackFinderCatalog';
+import {
+  feedbackCategoryLabel,
+  pickerEntries,
+} from './src/features/reports/public/feedbackFinderCatalog';
 import type {
   FinderProjection,
   ProjectedSection,
@@ -92,7 +95,7 @@ export async function projectFeedbackFinder(): Promise<FinderProjection> {
       const grouping = groupedSection(section, data);
       const common = {
         id: section.id,
-        label: section.label,
+        label: feedbackCategoryLabel(section.id, section.label),
         heading: heading.name,
         order: section.order,
       };
