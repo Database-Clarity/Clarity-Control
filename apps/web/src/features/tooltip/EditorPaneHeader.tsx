@@ -378,8 +378,9 @@ function DesktopToolRow({
   reserveDraft: reserve = false,
   loading,
 }: Parameters<typeof EditorPaneHeader>[0]) {
-  // With a version open the line is at its fullest: the first edit must not move the text.
-  const reserveDraft = reserve || (!!activeOverride && !reason);
+  // With a version open, or the draft buttons, the line is at its fullest: Discard has its place, on
+  // the line or in More, before the first edit brings it.
+  const reserveDraft = reserve || (!reason && (!!activeOverride || !!draftLoader));
   const { marks: marked, shown: marksShown } = useHeaderMarks(markHash, lang);
   const right = useRef<HTMLSpanElement>(null);
   const copy = useRef<HTMLSpanElement>(null);
@@ -443,18 +444,6 @@ function DesktopToolRow({
           <span className={styles.dot} style={{ visibility: 'hidden' }} aria-hidden="true" />
         )
       )}
-      {(draft || reserveDraft) && !inMore.has('discard') && (
-        <span data-spill="discard">
-          {draft ? (
-            <DiscardConfirm className={styles.ghost} saving={saving} onDiscard={onDiscard} />
-          ) : (
-            <span className={styles.ghost} style={{ visibility: 'hidden' }} aria-hidden="true">
-              Discard
-            </span>
-          )}
-        </span>
-      )}
-      {draftLoader}
       {reason && (
         // The status bar under the editor says the whole sentence; the badge only names the state
         // (its tooltip has the sentence too), so the same words are not on screen twice.
@@ -473,6 +462,19 @@ function DesktopToolRow({
         </span>
       )}
       {markupTools}
+      {/* What comes and goes with a draft stands last on this side: no other button moves for it. */}
+      {draftLoader}
+      {(draft || reserveDraft) && !inMore.has('discard') && (
+        <span data-spill="discard">
+          {draft ? (
+            <DiscardConfirm className={styles.ghost} saving={saving} onDiscard={onDiscard} />
+          ) : (
+            <span className={styles.ghost} style={{ visibility: 'hidden' }} aria-hidden="true">
+              Discard
+            </span>
+          )}
+        </span>
+      )}
       {queue}
       <span
         ref={right}
