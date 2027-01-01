@@ -218,6 +218,37 @@ $column: 44rem;
   }
 }
 
+// Removes a whole note: a framed button in the danger colours, at the end of the note's row.
+.removeButton {
+  @include controls.button;
+  flex: none;
+  gap: 0.3125rem;
+  margin-left: auto;
+  padding-inline: 0.5rem;
+  color: var(--danger);
+  background: var(--alert-bg);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--alert-edge));
+  white-space: nowrap;
+
+  svg {
+    flex: none;
+    width: 1em;
+    height: 1em;
+  }
+
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      color: var(--danger2);
+      background: color-mix(in srgb, var(--danger) 18%, var(--alert-bg));
+      border-color: var(--danger);
+    }
+
+    &:active:not(:disabled) {
+      background: color-mix(in srgb, var(--danger) 28%, var(--alert-bg));
+    }
+  }
+}
+
 .select {
   @include controls.field;
   padding-right: 0.25rem;

@@ -1652,7 +1652,17 @@ function NoteRow({
               {targeted ? 'Mark it in the tooltip' : 'Mark again'}
             </button>
           )}
-          <button type="button" className={styles.textButton} onClick={onRemove}>
+          <button type="button" className={styles.removeButton} onClick={onRemove}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M2.5 4h11M6 4V2.5h4V4M4 4l.75 9.5h6.5L12 4M6.75 6.5v4.5M9.25 6.5v4.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
             Remove note
           </button>
         </div>
