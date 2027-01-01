@@ -980,3 +980,28 @@ it('looks in every category when the chosen one has no match, and keeps the choi
   expect(rows()).toEqual([]);
   expect(note()!.textContent).toBe('No tooltips match “zzz”.');
 });
+
+it('names the open item in the closed field and marks it in the list', async () => {
+  const base = catalog.items['100'];
+  const other = { ...base, owner: 200, name: 'Other Perk' };
+  stubFetch((url) => new Response(`Unexpected ${url}`, { status: 404 }), {
+    catalog: { ...catalog, items: { 100: base, 200: other } },
+    tooltip,
+  });
+  const { ReportPicker } = await import('./ReportPicker');
+  const router = createMemoryRouter(
+    [{ path: '/feedback/:hash', element: <ReportPicker embedded /> }],
+    { initialEntries: ['/feedback/100'] },
+  );
+  await act(async () => root.render(<RouterProvider router={router} />));
+  const field = () => host.querySelector<HTMLInputElement>('input[aria-label="Tooltip"]')!;
+  await until(() => field()?.disabled === false, 'the Finder');
+  expect(field().value).toBe('Base Perk');
+  expect(host.querySelector('[aria-label="Show the list"]')).not.toBeNull();
+  await act(async () => field().click());
+  expect(field().value).toBe('');
+  expect(field().placeholder).toBe('Base Perk');
+  const current = host.querySelector('[role="option"][aria-selected="true"]');
+  expect(current?.textContent).toContain('Base Perk');
+  expect(current?.hasAttribute('data-active')).toBe(true);
+});

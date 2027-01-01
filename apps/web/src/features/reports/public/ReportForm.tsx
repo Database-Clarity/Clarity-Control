@@ -79,9 +79,9 @@ import { counterpartOf, reportVersion } from './versions';
 import { ReportCompare } from './ReportCompare';
 import { loadSymbols, showSymbols } from '../../preview/loadSymbols';
 
-// The original Bungie text stays deferred and uses the existing reserved space.
+// Bungie's original text loads after the form has painted, into its reserved space.
 const loadExtras = () => import('./FormExtras');
-const BungieDisclosure = lazy(() => loadExtras().then((m) => ({ default: m.BungieDisclosure })));
+const BungieOriginal = lazy(() => loadExtras().then((m) => ({ default: m.BungieOriginal })));
 
 // Mount inside the skeleton boundary so optional requests wait for the real content to paint.
 function AfterFormPaint({ onPaint }: { onPaint: () => void }) {
@@ -1234,7 +1234,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                 {painted && (
                   <LoadBoundary what="Bungie’s text">
                     <Suspense fallback={null}>
-                      <BungieDisclosure viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
+                      <BungieOriginal viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
                     </Suspense>
                   </LoadBoundary>
                 )}

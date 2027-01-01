@@ -472,13 +472,10 @@ img.icon {
   }
 }
 
-// The Original Bungie text row: its 0.5rem margin and one collapsed row.
+// Bungie's original text: its heading and about three lines, so little moves when it arrives.
 .bungieSlot {
   display: flow-root;
-  min-height: 2.25rem;
-  @include theme.mobile-or-coarse {
-    min-height: calc(0.5rem + var(--tap));
-  }
+  min-height: 6.5rem;
 }
 
 .annotatable {
