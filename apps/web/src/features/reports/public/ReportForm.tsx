@@ -535,6 +535,8 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   // The Re-mark note the next mark reconnects to ("Mark again"); the first one by default.
   const retarget = useRef<string | null>(null);
   const [targeted, setTargeted] = useState<string | null>(null);
+  // Notes whose single-version choice was explicitly picked by the visitor via the Version switch.
+  const chosenVersion = useRef(new Set<string>());
   const markAgain = (id: string) => {
     retarget.current = id;
     setTargeted(id);
@@ -556,6 +558,60 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       };
     },
     [render, pairHasDiff, pairBase, pairEnhanced, pairDiff],
+  );
+
+  // Locate a note's mark on `rendition`, including shared notes whose explicit version is the other arm.
+  const noteSpanOn = useCallback(
+    (note: DraftNote, rendition: ReportRender): Mark | undefined => {
+      if (!render || !note.mark) return undefined;
+      if ((note.source?.viewed_hash ?? render.viewed) === rendition.viewed) return note.mark;
+      if (!pairHasDiff || !pairBase || !pairEnhanced || !pairDiff) return undefined;
+      const noteSide: 'base' | 'enhanced' =
+        (note.source?.viewed_hash ?? render.viewed) === pairEnhanced.viewed ? 'enhanced' : 'base';
+      const targetSide: 'base' | 'enhanced' =
+        rendition.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
+      if (noteSide === targetSide) return undefined;
+      return projectSharedMark(pairDiff.comparison, pairBase, pairEnhanced, noteSide, note.mark);
+    },
+    [render, pairHasDiff, pairBase, pairEnhanced, pairDiff],
+  );
+
+  // Recompute `{ mark, source }` when an existing note's range moves (touch selection or Shift+arrows).
+  // Keeps an explicit Base/Enhanced pick on shared text; clears an implicit one when moving onto shared text.
+  const updatedMarkFor = useCallback(
+    (note: DraftNote, range: Mark, target?: ReportRender) => {
+      const resolved = resolveMark(range, target);
+      if (resolved.target) {
+        return {
+          mark: resolved.range,
+          source: { viewed_hash: resolved.target.viewed, variant: resolved.target.item.variant },
+        };
+      }
+      if (
+        chosenVersion.current.has(note.id) &&
+        note.source &&
+        render &&
+        pairBase &&
+        pairEnhanced &&
+        pairDiff
+      ) {
+        if (note.source.viewed_hash === render.viewed) {
+          return { mark: resolved.range, source: note.source };
+        }
+        const primarySide: 'base' | 'enhanced' =
+          render.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
+        const mapped = projectSharedMark(
+          pairDiff.comparison,
+          pairBase,
+          pairEnhanced,
+          primarySide,
+          resolved.range,
+        );
+        if (mapped) return { mark: mapped, source: note.source };
+      }
+      return { mark: resolved.range, source: undefined };
+    },
+    [resolveMark, render, pairBase, pairEnhanced, pairDiff],
   );
 
   const mark = useCallback(
@@ -626,8 +682,6 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     (range: Mark, extend: boolean, target?: ReportRender) => {
       if (!render || busyRef.current) return;
       const rendition = target ?? render;
-      const owns = (note: DraftNote) =>
-        (note.source?.viewed_hash ?? render.viewed) === rendition.viewed;
       const line = lineAt(rendition.lines, range.start);
       // Trim selection whitespace so a quote never starts or ends with a space.
       let { start, end } = range;
@@ -635,17 +689,15 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       while (end > start && /\s/.test(rendition.display[end - 1])) end--;
       if (end <= start || !line) return;
       if (extend) {
-        const hit = draft.notes.find(
-          (n) => owns(n) && n.mark && n.mark.start < end && start < n.mark.end,
-        );
+        const hit = draft.notes.find((n) => {
+          const span = noteSpanOn(n, rendition);
+          return span !== undefined && span.start < end && start < span.end;
+        });
         if (hit) {
-          const resolved = resolveMark({ start, end }, target);
-          const nextSource = resolved.target
-            ? { viewed_hash: resolved.target.viewed, variant: resolved.target.item.variant }
-            : hit.source;
+          const next = updatedMarkFor(hit, { start, end }, target);
           updateNotes((notes) =>
             notes.map((n) =>
-              n.id === hit.id ? { ...n, mark: resolved.range, source: nextSource } : n,
+              n.id === hit.id ? { ...n, mark: next.mark, source: next.source } : n,
             ),
           );
           return;
@@ -653,22 +705,25 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       }
       mark({ start, end }, target);
     },
-    [render, draft.notes, mark, resolveMark, updateNotes],
+    [render, draft.notes, mark, noteSpanOn, updatedMarkFor, updateNotes],
   );
 
   const onLineKey = useCallback(
     (line: RenderLine, key: LineKey, target?: ReportRender) => {
       if (!render || busyRef.current) return;
       const rendition = target ?? render;
-      const owns = (note: DraftNote) =>
-        (note.source?.viewed_hash ?? render.viewed) === rendition.viewed;
       const whole = lineMark(rendition.display, line);
       if (!whole) return;
       const onLine = draft.notes
-        .filter((n) => owns(n) && n.mark && n.mark.start >= line.start && n.mark.end <= line.end)
+        .flatMap((n) => {
+          const span = noteSpanOn(n, rendition);
+          return span && span.start >= line.start && span.end <= line.end
+            ? [{ note: n, span }]
+            : [];
+        })
         .at(-1);
       if (key === 'mark') {
-        if (onLine && isWholeLine(rendition.display, line, onLine.mark))
+        if (onLine && isWholeLine(rendition.display, line, onLine.span))
           setAnnounce('This line is already marked');
         else mark(whole, target);
         return;
@@ -677,22 +732,28 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       if (!words.length) return;
       if (!onLine) return mark(key === 'next' ? words[0] : words.at(-1)!, target);
       const index = words.findIndex(
-        (w) => w.start === onLine.mark!.start && w.end === onLine.mark!.end,
+        (w) => w.start === onLine.span.start && w.end === onLine.span.end,
       );
-      const next = isWholeLine(rendition.display, line, onLine.mark)
+      const nextRange = isWholeLine(rendition.display, line, onLine.span)
         ? key === 'next'
           ? words[0]
           : words.at(-1)!
         : index < 0
           ? words[0]
           : words[Math.min(words.length - 1, Math.max(0, index + (key === 'next' ? 1 : -1)))];
-      updateNotes((notes) => notes.map((n) => (n.id === onLine.id ? { ...n, mark: next } : n)));
-      setAnnounce(`Note marks "${rendition.display.slice(next.start, next.end)}"`);
+      const next = updatedMarkFor(onLine.note, nextRange, target);
+      updateNotes((notes) =>
+        notes.map((n) =>
+          n.id === onLine.note.id ? { ...n, mark: next.mark, source: next.source } : n,
+        ),
+      );
+      setAnnounce(`Note marks "${rendition.display.slice(nextRange.start, nextRange.end)}"`);
     },
-    [render, draft.notes, mark, updateNotes],
+    [render, draft.notes, mark, noteSpanOn, updatedMarkFor, updateNotes],
   );
 
   const removeNote = (id: string) => {
+    chosenVersion.current.delete(id);
     const n = draft.notes.findIndex((note) => note.id === id) + 1;
     updateNotes((notes) => notes.filter((note) => note.id !== id));
     setAnnounce(`Note ${n} removed`);
@@ -1362,6 +1423,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                       ? (next) => {
                           if (next === choice) return;
                           if (next === 'both') {
+                            chosenVersion.current.delete(note.id);
                             const primarySide: 'base' | 'enhanced' =
                               r.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
                             updateNotes((notes) =>
@@ -1373,6 +1435,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                             );
                             return;
                           }
+                          chosenVersion.current.add(note.id);
                           const target = next === 'base' ? pairBase : pairEnhanced;
                           updateNotes((notes) =>
                             notes.map((n) =>

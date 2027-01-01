@@ -29,7 +29,7 @@ import { finderActiveIndex, finderWindow, retainedFinderRows } from '../../navig
 import { finderCategoryId, groupingLabels, groupings } from '../../navigation/finderCategories';
 import { finderRowsWidth, useFinderPopupWidth } from '../../navigation/useFinderPopupWidth';
 import finder from '../../navigation/TooltipFinder.module.scss';
-import { browserLang, recentItems } from './draft';
+import { browserLang, readDraft, recentItems } from './draft';
 import { ReportExample } from './ReportExample';
 import { useReportBase } from './feedbackRoutes';
 import {
@@ -207,10 +207,26 @@ export function ReportPicker({
       reach === 'group' ? section?.allLabel?.toLowerCase() : 'all categories'
     }:`;
   const [recent] = useState(recentItems);
-  // An item that has left the catalog leaves the list; old variant hashes resolve to one row.
+  // An item that has left the catalog leaves the list. Keep a visited hash when a saved draft
+  // lives under it so notes stay reachable; otherwise collapse old variant hashes to one row.
   const listed = catalog
-    ? [...new Set(recent.map((hash) => catalog.byHash.get(hash)).filter((h): h is number => h !== undefined))]
-    : recent;
+    ? (() => {
+        const byCanonical = new Map<number, { hash: number; entry: Entry; hasDraft: boolean }>();
+        for (const hash of recent) {
+          const canonical = catalog.byHash.get(hash);
+          if (canonical === undefined) continue;
+          const entry = catalog.entries.get(canonical);
+          if (!entry) continue;
+          const hasDraft = Boolean(readDraft(hash));
+          const existing = byCanonical.get(canonical);
+          if (!existing)
+            byCanonical.set(canonical, { hash: hasDraft ? hash : canonical, entry, hasDraft });
+          else if (!existing.hasDraft && hasDraft)
+            byCanonical.set(canonical, { hash, entry, hasDraft: true });
+        }
+        return [...byCanonical.values()];
+      })()
+    : recent.map((hash) => ({ hash, entry: undefined }));
   const target = (hash: number) => {
     const next = new URLSearchParams({ lang });
     if (section) next.set('category', section.id);
@@ -220,6 +236,7 @@ export function ReportPicker({
   const select = (hash: number) => {
     setOpen(false);
     setLocalQuery('');
+    if (hash === current) return;
     navigate(target(hash));
   };
   const optionId = (row: Row) => `${listId}-${row.id}`;
@@ -554,21 +571,18 @@ export function ReportPicker({
           <section>
             <h2 className={styles.heading}>Opened recently</h2>
             <ul className={styles.rows}>
-              {listed.map((hash) => {
+              {listed.map(({ hash, entry }) => (
                 // The rows keep their place until the names are here.
-                const entry = catalog?.entries.get(hash);
-                return (
-                  <li key={hash}>
-                    {entry ? (
-                      <Link className={styles.row} to={target(hash)}>
-                        {entry.name}
-                      </Link>
-                    ) : (
-                      <span className={styles.row} aria-hidden="true" />
-                    )}
-                  </li>
-                );
-              })}
+                <li key={hash}>
+                  {entry ? (
+                    <Link className={styles.row} to={target(hash)}>
+                      {entry.name}
+                    </Link>
+                  ) : (
+                    <span className={styles.row} aria-hidden="true" />
+                  )}
+                </li>
+              ))}
             </ul>
           </section>
         ) : (

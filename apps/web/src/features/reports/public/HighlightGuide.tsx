@@ -34,7 +34,10 @@ export function HighlightGuide({
   onClose(): void;
 }) {
   const [interacted, setInteracted] = useState(false);
-  const [marked, setMarked] = useState(true);
+  // Starts unmarked so "Try marking the sample below" and the first press match: the first press
+  // marks the words and reveals the note. Under normal motion, CSS plays a gentle preview loop
+  // until the visitor hovers, focuses, or tries it.
+  const [marked, setMarked] = useState(false);
   const [status, setStatus] = useState('');
 
   const toggleSample = () => {
@@ -99,18 +102,28 @@ export function HighlightGuide({
               </span>
             </>
           ) : (
-            <span className={styles.muted}>
-              {touch
-                ? 'Tap “30% damage” to add a note for it.'
-                : 'Click “30% damage” to add a note for it.'}
-            </span>
+            <>
+              <span className={`${styles.muted} ${styles.guidePrompt}`}>
+                {touch
+                  ? 'Tap “30% damage” to add a note for it.'
+                  : 'Click “30% damage” to add a note for it.'}
+              </span>
+              {animating && (
+                <span className={styles.guidePreviewNote} aria-hidden="true">
+                  <span className={styles.guideNoteBadge}>1</span>
+                  <span className={styles.guideNoteBody}>
+                    <q>30% damage</q> → It is 25% now.
+                  </span>
+                </span>
+              )}
+            </>
           )}
         </div>
       </div>
       <p className={styles.guideCue}>
         {touch
           ? 'Tap a line, or hold and drag over words.'
-          : 'Click a line, or drag over words. Keyboard: Tab to a line and press Enter.'}
+          : 'Click a line, or drag over words. Keyboard: Tab, Enter to mark, Shift+←/→ picks a word.'}
       </p>
       <span className={styles.visuallyHidden} role="status" aria-live="polite">
         {status}

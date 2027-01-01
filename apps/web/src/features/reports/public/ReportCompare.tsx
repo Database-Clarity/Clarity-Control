@@ -220,7 +220,9 @@ export function ReportCompare({
       ];
       const ownedMark = hits.find(({ note, origin }) => note && origin === source.side);
       const marked = ownedMark ?? hits.find(({ note }) => note);
-      const actionNote = onMarked ? marked : ownedMark;
+      // Shared words belong to both versions, so clicking a note switched to the other version
+      // still focuses that note instead of creating a duplicate.
+      const actionNote = onMarked || locations.length > 1 ? marked : ownedMark;
       const title = [...new Set(hits.flatMap((hit) => hit.title ?? []))].join('\n');
       const value = text.slice(from, to);
       const at = source.start + from;
@@ -293,7 +295,7 @@ export function ReportCompare({
         tabIndex={0}
         role="button"
         data-line={line?.index}
-        aria-label={`${versionLabel(source.render.item.variant)}: ${text.trim()}`}
+        aria-label={`${locations.length > 1 ? 'Base and Enhanced' : versionLabel(source.render.item.variant)}: ${text.trim()}`}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             const targets = [...(box.current?.querySelectorAll<HTMLElement>('[data-line]') ?? [])];

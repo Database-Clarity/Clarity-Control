@@ -601,6 +601,7 @@ img.icon {
 }
 
 .guideNote {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.375rem;
@@ -622,6 +623,13 @@ img.icon {
     border-left: 0;
     border-top: 1px solid var(--hair);
   }
+}
+
+.guidePreviewNote {
+  display: none;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
 }
 
 .guideNoteBadge {
@@ -681,9 +689,23 @@ img.icon {
   }
 }
 
+@keyframes guidePromptFade {
+  0%,
+  32% {
+    opacity: 1;
+  }
+  42%,
+  86% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .guide[data-animating] {
-    .guideSample[aria-pressed='true'] {
+    .guideSample {
       background-color: transparent;
       background-image: linear-gradient(
         color-mix(in srgb, var(--warn) 22%, transparent),
@@ -691,29 +713,50 @@ img.icon {
       );
       background-repeat: no-repeat;
       background-position: left center;
+      text-decoration: underline 2px transparent;
+      text-underline-offset: 2px;
       animation: guideHighlightSweep 3.8s ease-in-out infinite;
     }
 
-    .guideBadge,
-    .guideNote {
+    .guideBadge {
       animation: guidePopIn 3.8s ease-in-out infinite;
+    }
+
+    .guidePrompt {
+      animation: guidePromptFade 3.8s ease-in-out infinite;
+    }
+
+    .guidePreviewNote {
+      position: absolute;
+      inset: 0 0 0 0.625rem;
+      display: flex;
+      animation: guidePopIn 3.8s ease-in-out infinite;
+      @media (max-width: 560px) {
+        inset: 0.375rem 0 0 0;
+      }
     }
 
     &:hover,
     &:focus-within {
       .guideSample,
       .guideBadge,
-      .guideNote {
+      .guidePrompt,
+      .guidePreviewNote {
         animation: none;
       }
 
-      .guideSample[aria-pressed='true'] {
-        background-color: color-mix(in srgb, var(--warn) 22%, transparent);
+      .guideSample {
         background-image: none;
+        text-decoration: none;
+        border-color: var(--ctl-edge);
       }
 
       .guideBadge,
-      .guideNote {
+      .guidePreviewNote {
+        opacity: 0;
+      }
+
+      .guidePrompt {
         opacity: 1;
       }
     }
