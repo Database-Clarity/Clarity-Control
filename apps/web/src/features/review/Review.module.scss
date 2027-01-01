@@ -389,6 +389,12 @@
     font-size: 1rem;
     line-height: 1.75rem;
 
+    // The button takes its own line there, so the text needs no room for it.
+    @include theme.mobile {
+      font-size: 0.875rem;
+      line-height: 1.25rem;
+    }
+
     b {
       color: var(--warn);
     }
