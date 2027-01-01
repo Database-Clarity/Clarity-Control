@@ -36,6 +36,7 @@ import {
   finderSections,
   fold,
   pickerEntries,
+  pickerHashIndex,
   searchEntries,
   type Entry,
 } from './feedbackFinderCatalog';
@@ -70,6 +71,7 @@ async function loadFinder() {
   const entries = pickerEntries(catalog);
   return {
     entries: new Map(entries.map((entry) => [entry.hash, entry])),
+    byHash: pickerHashIndex(catalog, entries),
     sections: finderSections(entries, catalog, projection),
   };
 }
@@ -111,8 +113,11 @@ export function ReportPicker({
   const section = catalog?.sections.find(({ id }) => id === category);
   const group = section?.groups?.find(({ id }) => id === params.get('group'));
   // The open item, above its form: the closed field names it, and the open list marks it.
+  // An old link to an enhanced variant or alias resolves to its single picker row.
   const { hash: openHash } = useParams();
-  const current = embedded && openHash ? Number(openHash) : undefined;
+  const rawCurrent = embedded && openHash ? Number(openHash) : undefined;
+  const current =
+    rawCurrent === undefined ? undefined : (catalog?.byHash.get(rawCurrent) ?? rawCurrent);
   const currentEntry = current === undefined ? undefined : catalog?.entries.get(current);
   useReportIcons(catalog, section, open, embedded);
   // The second dropdown's row is there before the catalog is. Above a form it also stays when the
@@ -202,8 +207,10 @@ export function ReportPicker({
       reach === 'group' ? section?.allLabel?.toLowerCase() : 'all categories'
     }:`;
   const [recent] = useState(recentItems);
-  // An item that has left the catalog leaves the list.
-  const listed = catalog ? recent.filter((hash) => catalog.entries.has(hash)) : recent;
+  // An item that has left the catalog leaves the list; old variant hashes resolve to one row.
+  const listed = catalog
+    ? [...new Set(recent.map((hash) => catalog.byHash.get(hash)).filter((h): h is number => h !== undefined))]
+    : recent;
   const target = (hash: number) => {
     const next = new URLSearchParams({ lang });
     if (section) next.set('category', section.id);
