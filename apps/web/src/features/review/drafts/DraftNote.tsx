@@ -23,13 +23,13 @@ export function NoteMark({ draft }: { draft: EditorDraft }) {
   );
 }
 
-/** The note itself, below the comparison: nothing above it moves while it is written. */
+/** The note itself, above the comparison: a long one scrolls, so nothing moves while it is written. */
 export function NoteText({ draft }: { draft: EditorDraft }) {
   const note = useStoredDraftNote(draft).trim();
   if (!useMayNote() || !note) return null;
   return (
     <section aria-label="Your note" className={styles.noteText}>
-      <p className={styles.quiet}>Your note</p>
+      <b>Your note</b>
       <p>{note}</p>
     </section>
   );

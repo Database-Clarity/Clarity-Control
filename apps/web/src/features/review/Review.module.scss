@@ -62,12 +62,44 @@
   }
 }
 
+// The publish dialog: its lists take the height the window has left and scroll by themselves. Only
+// a window too short for that scrolls the text around them too.
+.confirm {
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  > * {
+    flex: none;
+  }
+
+  > div {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+
+    @include theme.mobile {
+      flex-grow: 1;
+    }
+
+    > * {
+      flex: none;
+    }
+  }
+}
+
 // A read-only listing with dividers between changes.
-.confirmList {
-  max-height: min(22rem, calc(0.5 * var(--app-h)));
+.confirm .confirmList {
+  flex: 0 1 auto;
+  min-height: min(8rem, 30vh);
   margin: 0;
   padding: 0;
-  overflow-y: auto;
+  // Room between the last column and the scroll bar.
+  padding-inline-end: 0.75rem;
+  @include controls.scroller;
   list-style: none;
   border-block: 1px solid var(--hair);
   font-size: 0.9rem;
@@ -341,6 +373,34 @@
 .needed {
   @include theme.mobile {
     min-height: calc(1lh + var(--tap-sm));
+  }
+
+  // Why Publish did nothing: under that button, and in view however far down the page is scrolled.
+  &[data-blocked] {
+    position: sticky;
+    top: 0.5rem;
+    z-index: 4;
+    margin: 0.5rem 0;
+    padding: 0.625rem 0.75rem;
+    color: var(--text);
+    background: var(--warn-bg);
+    border: 2px solid var(--warn);
+    border-radius: 0.25rem;
+    font-size: 1rem;
+    line-height: 1.75rem;
+
+    b {
+      color: var(--warn);
+    }
+
+    button:not(.textButton) {
+      @include controls.button;
+      color: var(--pri-text);
+      background: var(--pri-hover);
+      border-color: var(--accent-ink);
+      font-weight: 600;
+      white-space: nowrap;
+    }
   }
 }
 

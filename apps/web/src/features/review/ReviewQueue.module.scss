@@ -24,8 +24,9 @@
 
 .filters {
   display: grid;
-  // The kind select shows its whole value ("No visible change (6)"); Find takes the rest.
-  grid-template-columns: minmax(0, 1fr) auto;
+  // Find has its own line, so what is typed has room; only a wide list puts the select beside it,
+  // which then shows its whole value ("No visible change (6)").
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.25rem;
   flex: none;
 
@@ -132,7 +133,8 @@
   display: flex;
   min-width: 0;
 
-  input {
+  // Room for the "/" hint, which the typed text replaces.
+  input:placeholder-shown {
     padding-inline-end: 1.5rem;
   }
 }
@@ -366,15 +368,16 @@
   text-decoration: none;
 }
 
+@container review-list (min-width: 26rem) {
+  .filters:not([data-languages]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
 // A narrow column (768 px windows, large interface scales) gives the room to the names: each row
 // takes two lines (name, then its word) and the filters stack. The virtual list reads the taller
 // row from .rowSizer.
 @container review-list (max-width: 17rem) {
-  .findKey {
-    display: none;
-  }
-
-  .filters,
   .filters[data-languages] {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -430,10 +433,6 @@
 
   .kind {
     line-height: 1rem;
-  }
-
-  .find input {
-    padding-inline-end: 0.4rem;
   }
 }
 
