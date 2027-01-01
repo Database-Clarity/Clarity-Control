@@ -204,6 +204,9 @@ describe('report form states', () => {
         .find((node) => node.textContent?.trim() === (side === 'base' ? '5%' : '10%'))
         ?.closest<HTMLElement>('[role="button"]');
     await until(() => Boolean(value('base') && value('enhanced')), 'both values in one Compare');
+    expect(compare()?.querySelector('[aria-label="Base and Enhanced key"]')?.textContent).toContain(
+      'Both versions shown',
+    );
     expect(compare()?.querySelector('[aria-label="Base version"]')).toBeNull();
     await act(async () =>
       value('base')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
@@ -215,6 +218,23 @@ describe('report form states', () => {
       ),
     );
     await until(() => draftOf()?.notes.length === 2, 'two notes on distinct renditions');
+    const noteItems = [...host.querySelectorAll('li[id^="note-"]')];
+    expect(noteItems[0].textContent).toContain('Base');
+    expect(noteItems[1].textContent).toContain('Enhanced');
+    // Marking shared text lets the visitor choose Base or Enhanced on the note.
+    const sharedWord = [
+      ...(compare()?.querySelectorAll<HTMLElement>('[data-report-base][data-report-enhanced]') ??
+        []),
+    ].find((node) => node.textContent?.includes('Grants'))!;
+    await act(async () => sharedWord.click());
+    await until(() => draftOf()?.notes.length === 3, 'third note on shared text');
+    const versionGroup = host.querySelector('[aria-label="Version for note 3"]')!;
+    expect(versionGroup).not.toBeNull();
+    const enhancedChoice = [...versionGroup.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Enhanced',
+    )!;
+    await act(async () => enhancedChoice.click());
+    expect(enhancedChoice.getAttribute('aria-pressed')).toBe('true');
     for (const field of host.querySelectorAll<HTMLTextAreaElement>('textarea[id^="field-"]'))
       await typeInto(field, 'Verify this amount.');
     await act(async () => host.querySelector('form')!.requestSubmit());
@@ -230,6 +250,10 @@ describe('report form states', () => {
         {
           source: { viewed_hash: 101, variant: 'enhanced' },
           anchor: { exact: '10%' },
+        },
+        {
+          source: { viewed_hash: 101, variant: 'enhanced' },
+          anchor: { exact: 'Grants' },
         },
       ],
     });

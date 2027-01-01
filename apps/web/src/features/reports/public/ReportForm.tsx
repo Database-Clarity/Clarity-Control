@@ -76,6 +76,7 @@ import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
 import { counterpartOf, reportVersion } from './versions';
+import { compareReportMarks, projectSharedMark } from './compareMarks';
 import { feedbackCategoryLabel } from './feedbackFinderCatalog';
 import {
   HighlightGuide,
@@ -292,6 +293,15 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     counterpart?.viewed === counterpartOf(load.catalog, viewed)
       ? counterpart
       : undefined;
+  const pairBase =
+    render && other ? (render.item.variant === 'base' ? render : other) : undefined;
+  const pairEnhanced =
+    render && other ? (render.item.variant === 'base' ? other : render) : undefined;
+  const pairDiff = useMemo(
+    () => (pairBase && pairEnhanced ? compareReportMarks(pairBase, pairEnhanced) : undefined),
+    [pairBase, pairEnhanced],
+  );
+  const pairHasDiff = Boolean(pairDiff?.comparison.lines.some((line) => line.kind !== 'same'));
   // Capture outgoing positions before replacing the tooltip, including URL and history changes.
   useEffect(() => {
     if (!loaded || loaded.seenLang === requestedLang) return;
@@ -1292,31 +1302,76 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
               </p>
             )}
             <ol className={styles.notes}>
-              {draft.notes.map((note, index) => (
-                <NoteRow
-                  key={note.id}
-                  n={index + 1}
-                  note={note}
-                  quote={
-                    note.mark
-                      ? (noteRender(note, r, other)?.display.slice(
-                          note.mark.start,
-                          note.mark.end,
-                        ) ?? draft.anchors?.[note.id]?.exact)
-                      : undefined
-                  }
-                  error={errors[`note-${note.id}`]}
-                  onChange={(next) => {
-                    clearError(`note-${note.id}`);
-                    updateNotes((notes) =>
-                      notes.map((n) => (n.id === note.id ? { ...n, ...next } : n)),
-                    );
-                  }}
-                  onRemove={() => removeNote(note.id)}
-                  targeted={targeted === note.id}
-                  onMarkAgain={() => markAgain(note.id)}
-                />
-              ))}
+              {draft.notes.map((note, index) => {
+                const sourceRender = noteRender(note, r, other);
+                const quote = note.mark
+                  ? (sourceRender?.display.slice(note.mark.start, note.mark.end) ??
+                    draft.anchors?.[note.id]?.exact)
+                  : undefined;
+                let versionInfo:
+                  | {
+                      side: 'base' | 'enhanced';
+                      shared: boolean;
+                      onSwitch?: (side: 'base' | 'enhanced') => void;
+                    }
+                  | undefined;
+                if (pairHasDiff && pairBase && pairEnhanced && pairDiff && note.mark && sourceRender) {
+                  const side: 'base' | 'enhanced' =
+                    sourceRender.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
+                  const mapped = projectSharedMark(
+                    pairDiff.comparison,
+                    pairBase,
+                    pairEnhanced,
+                    side,
+                    note.mark,
+                  );
+                  const shared = mapped !== undefined;
+                  versionInfo = {
+                    side,
+                    shared,
+                    onSwitch:
+                      mapped
+                        ? (nextSide) => {
+                            if (nextSide === side) return;
+                            const target = nextSide === 'base' ? pairBase : pairEnhanced;
+                            updateNotes((notes) =>
+                              notes.map((n) =>
+                                n.id === note.id
+                                  ? {
+                                      ...n,
+                                      mark: mapped,
+                                      source: {
+                                        viewed_hash: target.viewed,
+                                        variant: target.item.variant,
+                                      },
+                                    }
+                                  : n,
+                              ),
+                            );
+                          }
+                        : undefined,
+                  };
+                }
+                return (
+                  <NoteRow
+                    key={note.id}
+                    n={index + 1}
+                    note={note}
+                    quote={quote}
+                    version={versionInfo}
+                    error={errors[`note-${note.id}`]}
+                    onChange={(next) => {
+                      clearError(`note-${note.id}`);
+                      updateNotes((notes) =>
+                        notes.map((n) => (n.id === note.id ? { ...n, ...next } : n)),
+                      );
+                    }}
+                    onRemove={() => removeNote(note.id)}
+                    targeted={targeted === note.id}
+                    onMarkAgain={() => markAgain(note.id)}
+                  />
+                );
+              })}
             </ol>
 
             <div className={styles.fieldRow}>
@@ -1330,7 +1385,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                 maxLength={maxOverallLength}
                 value={draft.overall}
                 aria-invalid={Boolean(errors.overall) || undefined}
-                placeholder="What should change, where you saw it"
+                placeholder={
+                  pairHasDiff
+                    ? 'What should change (Base, Enhanced, or both), where you saw it'
+                    : 'What should change, where you saw it'
+                }
                 onChange={(event) => {
                   clearError('overall');
                   setDraft((current) => ({ ...current, overall: event.target.value }));
@@ -1644,6 +1703,7 @@ function NoteRow({
   n,
   note,
   quote,
+  version,
   error,
   onChange,
   onRemove,
@@ -1653,6 +1713,11 @@ function NoteRow({
   n: number;
   note: DraftNote;
   quote?: string;
+  version?: {
+    side: 'base' | 'enhanced';
+    shared: boolean;
+    onSwitch?: (side: 'base' | 'enhanced') => void;
+  };
   error?: string;
   onChange(next: Partial<DraftNote>): void;
   onRemove(): void;
@@ -1666,18 +1731,48 @@ function NoteRow({
         {n}
       </span>
       <div className={styles.noteBody}>
-        <p className={styles.quote}>
-          {quote !== undefined ? (
-            <q>{quote}</q>
-          ) : note.remark ? (
-            <>
-              <q>{note.remark}</q>{' '}
-              <span className={styles.warnText}>Mark it again to reconnect this note</span>
-            </>
-          ) : (
-            'Whole tooltip'
+        <div className={styles.noteHeader}>
+          {version && !version.shared && (
+            <span className={styles.versionTag} data-version={version.side}>
+              {version.side === 'base' ? 'Base' : 'Enhanced'}
+            </span>
           )}
-        </p>
+          <p className={styles.quote}>
+            {quote !== undefined ? (
+              <q>{quote}</q>
+            ) : note.remark ? (
+              <>
+                <q>{note.remark}</q>{' '}
+                <span className={styles.warnText}>Mark it again to reconnect this note</span>
+              </>
+            ) : (
+              'Whole tooltip'
+            )}
+          </p>
+        </div>
+        {version?.shared && version.onSwitch && (
+          <div className={styles.versionRow} role="group" aria-label={`Version for note ${n}`}>
+            <span className={styles.versionRowLabel}>Version:</span>
+            <button
+              type="button"
+              className={styles.versionChoice}
+              data-version="base"
+              aria-pressed={version.side === 'base'}
+              onClick={() => version.onSwitch?.('base')}
+            >
+              Base
+            </button>
+            <button
+              type="button"
+              className={styles.versionChoice}
+              data-version="enhanced"
+              aria-pressed={version.side === 'enhanced'}
+              onClick={() => version.onSwitch?.('enhanced')}
+            >
+              Enhanced
+            </button>
+          </div>
+        )}
         <label className={styles.visuallyHidden} htmlFor={`field-${note.id}`}>
           Note {n}
         </label>

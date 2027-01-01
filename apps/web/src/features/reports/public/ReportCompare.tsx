@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { MarkupSpan } from '@clarity/core';
 import { CompareLines, type CompareOrigin } from '../../preview/CompareLines';
 import preview from '../../preview/TooltipPreview.module.scss';
+import arms from '../../../ui/diff/ArmsDiff.module.scss';
 import type { PublicAnchor, ReportCatalog } from '../../../services/reports';
 import { AnnotatedTooltip, publicAnchorTitle, type LineKey } from './AnnotatedTooltip';
 import { compareReportMarks, projectReportMark } from './compareMarks';
@@ -356,6 +357,8 @@ export function ReportCompare({
   };
   selectCurrent.current = selection;
 
+  const hasDiff = diff.comparison.lines.some((line) => line.kind !== 'same');
+
   return (
     <div
       ref={box}
@@ -380,6 +383,7 @@ export function ReportCompare({
       onClick={(event) => {
         if (dragged.current || getSelection()?.isCollapsed === false) return;
         const element = event.target as Element;
+        if (element.closest(`.${styles.compareKey}`)) return;
         const note = element.closest<HTMLElement>('[data-note]')?.dataset.note;
         if (note && onMarked) return onMarked(note);
         if (note) {
@@ -394,6 +398,33 @@ export function ReportCompare({
           onSelect?.(arms[point.side], { start: point.start, end: point.start + length }, false);
       }}
     >
+      {onSelect && (
+        <div className={styles.compareKey} aria-label="Base and Enhanced key">
+          {hasDiff ? (
+            <>
+              <p className={styles.compareKeyLegend}>
+                <strong className={styles.compareKeyLabel}>Both versions shown:</strong>{' '}
+                <span className={arms.base}>Base</span>
+                <span className={styles.compareKeySep} aria-hidden="true">
+                  /
+                </span>
+                <span className={arms.enhanced}>
+                  <span className={preview.enhancedArrow} aria-hidden="true">
+                    <span>🡅</span>
+                  </span>
+                  Enhanced
+                </span>
+              </p>
+              <p className={styles.compareKeyHint}>
+                Mark Base or Enhanced words to target that version. For shared words, pick Base or
+                Enhanced on your note.
+              </p>
+            </>
+          ) : (
+            <p className={styles.compareKeyHint}>Base and Enhanced share the same text.</p>
+          )}
+        </div>
+      )}
       <div className={`${preview.description} ${onSelect ? styles.annotatable : ''}`}>
         <CompareLines comparison={diff.comparison} preview decorate={paint} />
       </div>
