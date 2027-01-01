@@ -1039,8 +1039,9 @@ it('looks in every category when the chosen one has no match, and keeps the choi
 it('names the open item in the closed field and marks it in the list', async () => {
   const base = catalog.items['100'];
   const other = { ...base, owner: 200, name: 'Other Perk' };
+  const items = { 100: base, 200: other };
   stubFetch((url) => new Response(`Unexpected ${url}`, { status: 404 }), {
-    catalog: { ...catalog, items: { 100: base, 200: other } },
+    catalog: { ...catalog, items } as typeof catalog,
     tooltip,
   });
   const { ReportPicker } = await import('./ReportPicker');

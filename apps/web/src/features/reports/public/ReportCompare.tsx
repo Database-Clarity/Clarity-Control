@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { MarkupSpan } from '@clarity/core';
 import { CompareLines, type CompareOrigin } from '../../preview/CompareLines';
 import preview from '../../preview/TooltipPreview.module.scss';
-import arms from '../../../ui/diff/ArmsDiff.module.scss';
+import armsDiff from '../../../ui/diff/ArmsDiff.module.scss';
 import type { PublicAnchor, ReportCatalog } from '../../../services/reports';
 import { AnnotatedTooltip, publicAnchorTitle, type LineKey } from './AnnotatedTooltip';
 import { compareReportMarks, projectReportMark } from './compareMarks';
@@ -404,11 +404,11 @@ export function ReportCompare({
             <>
               <p className={styles.compareKeyLegend}>
                 <strong className={styles.compareKeyLabel}>Both versions shown:</strong>{' '}
-                <span className={arms.base}>Base</span>
+                <span className={armsDiff.base}>Base</span>
                 <span className={styles.compareKeySep} aria-hidden="true">
                   /
                 </span>
-                <span className={arms.enhanced}>
+                <span className={armsDiff.enhanced}>
                   <span className={preview.enhancedArrow} aria-hidden="true">
                     <span>🡅</span>
                   </span>

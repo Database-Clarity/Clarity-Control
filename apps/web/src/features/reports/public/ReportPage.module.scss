@@ -512,13 +512,14 @@ img.icon {
 
 .guideHead {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.25rem 0.5rem;
+  gap: 0.5rem;
 }
 
 .guideTitle {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 0.8125rem;
   font-weight: 700;
   color: var(--text);
@@ -555,7 +556,7 @@ img.icon {
   position: relative;
   display: inline-flex;
   align-items: baseline;
-  margin: 0 0.0625rem;
+  margin: 0 0.125rem 0 0.3125rem;
   padding: 0.0625rem 0.25rem;
   font: inherit;
   color: inherit;

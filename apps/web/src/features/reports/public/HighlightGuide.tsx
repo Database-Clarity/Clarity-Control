@@ -67,9 +67,7 @@ export function HighlightGuide({
       onKeyDown={handleKeyDown}
     >
       <div className={styles.guideHead}>
-        <p className={styles.guideTitle}>
-          Try the sample, or mark words directly in the tooltip below
-        </p>
+        <p className={styles.guideTitle}>Try marking the sample below</p>
         <button type="button" className={styles.guideClose} onClick={onClose}>
           Got it
         </button>
