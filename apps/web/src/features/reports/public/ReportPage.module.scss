@@ -462,17 +462,260 @@ img.icon {
   color: var(--warn);
 }
 
-// Two lines on a phone with and without its last sentence, so the tooltip never moves for it.
+.hintRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+}
+
 .hint {
   font-size: 0.8125rem;
   line-height: 1.4;
   color: var(--text2);
-  @include theme.mobile {
-    min-height: 2.8em;
-  }
 
   strong {
     color: var(--text);
+  }
+}
+
+.guideToggle {
+  @include controls.button;
+  flex: none;
+  padding-inline: 0.5rem;
+  color: var(--link);
+  background: none;
+  border-color: transparent;
+  font-size: 0.75rem;
+  white-space: nowrap;
+
+  @media (hover: hover) {
+    &:hover:not(:disabled) {
+      color: var(--text);
+      background: var(--hover);
+      border-color: transparent;
+    }
+  }
+}
+
+// First-visit interactive highlighting guide: compact strip directly above the tooltip.
+.guide {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.5rem 0.625rem;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+}
+
+.guideHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+}
+
+.guideTitle {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.guideClose {
+  @include controls.button;
+  flex: none;
+  padding-inline: 0.5rem;
+  font-size: 0.75rem;
+}
+
+.guideDemo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.375rem 0.625rem;
+  align-items: center;
+  padding: 0.375rem 0;
+  border-top: 1px solid var(--hair);
+  border-bottom: 1px solid var(--hair);
+
+  @media (max-width: 560px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.guideTooltip {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.guideSample {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  margin: 0 0.0625rem;
+  padding: 0.0625rem 0.25rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px dashed var(--ctl-edge);
+  border-radius: 0.125rem;
+  cursor: pointer;
+  @include theme.mobile-or-coarse {
+    padding: 0.25rem 0.375rem;
+  }
+
+  &:focus-visible {
+    @include controls.focus-ring;
+  }
+
+  &[aria-pressed='true'] {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--warn) 22%, transparent);
+    text-decoration: underline 2px var(--warn);
+    text-underline-offset: 2px;
+  }
+}
+
+.guideSampleText {
+  position: relative;
+  z-index: 1;
+}
+
+.guideBadge {
+  position: absolute;
+  top: -0.55em;
+  left: -0.4em;
+  font:
+    700 0.625rem/1 Arial,
+    sans-serif;
+  color: var(--warn);
+  opacity: 0;
+
+  .guideSample[aria-pressed='true'] & {
+    opacity: 1;
+  }
+}
+
+.guideNote {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  padding-left: 0.625rem;
+  border-left: 1px solid var(--hair);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text);
+
+  q {
+    font-style: italic;
+    color: var(--text2);
+  }
+
+  @media (max-width: 560px) {
+    padding-left: 0;
+    padding-top: 0.375rem;
+    border-left: 0;
+    border-top: 1px solid var(--hair);
+  }
+}
+
+.guideNoteBadge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  font-size: 0.625rem;
+  font-weight: 700;
+  color: var(--warn);
+  border: 1px solid var(--warn);
+  border-radius: 50%;
+}
+
+.guideNoteBody {
+  min-width: 0;
+}
+
+.guideCue {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text2);
+}
+
+@keyframes guideHighlightSweep {
+  0%,
+  18% {
+    background-size: 0% 100%;
+    text-decoration-color: transparent;
+    border-color: var(--ctl-edge);
+  }
+  42%,
+  84% {
+    background-size: 100% 100%;
+    text-decoration-color: var(--warn);
+    border-color: transparent;
+  }
+  100% {
+    background-size: 0% 100%;
+    text-decoration-color: transparent;
+    border-color: var(--ctl-edge);
+  }
+}
+
+@keyframes guidePopIn {
+  0%,
+  36% {
+    opacity: 0;
+  }
+  46%,
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .guide[data-animating] {
+    .guideSample[aria-pressed='true'] {
+      background-color: transparent;
+      background-image: linear-gradient(
+        color-mix(in srgb, var(--warn) 22%, transparent),
+        color-mix(in srgb, var(--warn) 22%, transparent)
+      );
+      background-repeat: no-repeat;
+      background-position: left center;
+      animation: guideHighlightSweep 3.8s ease-in-out infinite;
+    }
+
+    .guideBadge,
+    .guideNote {
+      animation: guidePopIn 3.8s ease-in-out infinite;
+    }
+
+    &:hover,
+    &:focus-within {
+      .guideSample,
+      .guideBadge,
+      .guideNote {
+        animation: none;
+      }
+
+      .guideSample[aria-pressed='true'] {
+        background-color: color-mix(in srgb, var(--warn) 22%, transparent);
+        background-image: none;
+      }
+
+      .guideBadge,
+      .guideNote {
+        opacity: 1;
+      }
+    }
   }
 }
 

@@ -309,6 +309,35 @@ describe('report form states', () => {
     expect(signIn()).toBeUndefined();
   });
 
+  it('teaches word highlighting on first visit, dismisses on mark or close, and can be reopened', async () => {
+    stubFetch(() => json({}));
+    await renderForm('/report/100?lang=en');
+    const guide = () => host.querySelector('[aria-label="How to mark words"]');
+    expect(guide()).not.toBeNull();
+
+    const sample = guide()!.querySelector<HTMLButtonElement>('button[aria-pressed]')!;
+    expect(sample.getAttribute('aria-pressed')).toBe('true');
+    await act(async () => sample.click());
+    expect(sample.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => sample.click());
+    expect(sample.getAttribute('aria-pressed')).toBe('true');
+
+    await markFirstLine();
+    expect(guide()).toBeNull();
+    expect(localStorage.getItem('clarity-feedback-highlight-guide')).toBe('1');
+
+    const toggle = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'How to mark?',
+    )!;
+    await act(async () => toggle.click());
+    expect(guide()).not.toBeNull();
+    const close = [...guide()!.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Got it',
+    )!;
+    await act(async () => close.click());
+    expect(guide()).toBeNull();
+  });
+
   it('offers only published languages and sends an ordinary English report from an unavailable locale URL', async () => {
     vi.stubEnv('VITE_API_URL', 'https://worker.example');
     mount.mockResolvedValue({ token: async () => 'valid', reset() {}, remove() {} });

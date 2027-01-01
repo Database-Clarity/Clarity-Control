@@ -77,6 +77,11 @@ import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
 import { counterpartOf, reportVersion } from './versions';
 import { feedbackCategoryLabel } from './feedbackFinderCatalog';
+import {
+  HighlightGuide,
+  hasSeenHighlightGuide,
+  markHighlightGuideSeen,
+} from './HighlightGuide';
 import { ReportCompare } from './ReportCompare';
 import { loadSymbols, showSymbols } from '../../preview/loadSymbols';
 
@@ -218,7 +223,26 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       Boolean(draft.source) ||
       (typeof matchMedia === 'function' && matchMedia('(min-width: 701px)').matches),
   );
+  const [guideOpen, setGuideOpen] = useState(
+    () => !hasSeenHighlightGuide() && !draft.notes.some((note) => note.mark),
+  );
+  const guideReopened = useRef(false);
+  const guideToggle = useRef<HTMLButtonElement>(null);
   const formId = useId();
+  const guideId = `${formId}-guide`;
+  const hasMark = draft.notes.some((note) => Boolean(note.mark));
+  useEffect(() => {
+    if (!hasMark || !guideOpen || guideReopened.current) return;
+    markHighlightGuideSeen();
+    setGuideOpen(false);
+  }, [hasMark, guideOpen]);
+  const closeGuide = useCallback((returnFocus = false) => {
+    markHighlightGuideSeen();
+    guideReopened.current = false;
+    setGuideOpen(false);
+    if (returnFocus)
+      requestAnimationFrame(() => guideToggle.current?.focus({ preventScroll: true }));
+  }, []);
   const loaded = load.kind === 'ready' ? load.render : undefined;
   const render =
     loaded?.seenLang === requestedLang && draft.lang === requestedLang ? loaded : undefined;
@@ -1081,17 +1105,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const sendRef = useRef(send);
   sendRef.current = send;
 
-  const [hint, pairHint] = useMemo(
-    () => [
-      coarse()
-        ? 'Tap a line, then a word to narrow it. Up to 5 notes.'
-        : 'Click a line, or drag over the exact words. Up to 5 notes. With a keyboard, Tab to a line and press Enter; Shift+←/→ narrows it.',
-      coarse()
-        ? 'Tap the words, or select them exactly. Up to 5 notes.'
-        : 'Click the words, or drag over them exactly. Up to 5 notes. With a keyboard, Tab to the text and press Enter.',
-    ],
-    [],
-  );
+  const isCoarse = useMemo(() => coarse(), []);
 
   const renderContent = () => {
     if (loadingTooltip) return null;
@@ -1149,10 +1163,33 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         {/* Frozen while the check, the send, and the uploads run: what is sent is what is shown. */}
         <fieldset className={styles.frozen} disabled={busy}>
           <section className={styles.left} aria-label="Tooltip">
-            <p className={styles.hint}>
-              <strong>Mark what is wrong.</strong> {other ? pairHint : hint}
-              {existing.length > 0 && ' Dashed text already has open feedback.'}
-            </p>
+            <div className={styles.hintRow}>
+              <p className={styles.hint}>
+                <strong>Mark what is wrong.</strong>{' '}
+                {existing.length > 0
+                  ? 'Dashed text already has open feedback.'
+                  : 'Up to 5 notes.'}
+              </p>
+              <button
+                ref={guideToggle}
+                type="button"
+                className={styles.guideToggle}
+                aria-expanded={guideOpen}
+                aria-controls={guideId}
+                onClick={() => {
+                  if (guideOpen) closeGuide(false);
+                  else {
+                    guideReopened.current = true;
+                    setGuideOpen(true);
+                  }
+                }}
+              >
+                {guideOpen ? 'Hide guide' : 'How to mark?'}
+              </button>
+            </div>
+            {guideOpen && (
+              <HighlightGuide id={guideId} touch={isCoarse} onClose={() => closeGuide(true)} />
+            )}
             {refreshed && <InlineAlert>{notice}</InlineAlert>}
             {!hasPublishedLanguage(r) && (
               <p className={styles.fallback}>
