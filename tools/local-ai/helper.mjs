@@ -14,7 +14,6 @@ import { pathToFileURL } from 'node:url';
 
 export const port = 47811;
 const editorOrigin = 'https://control.d2clarity.com';
-const devOrigin = 'http://127.0.0.1:5187';
 const maxBody = 2_000_000;
 const maxCalls = 2;
 const maxMinutes = 10;
@@ -212,8 +211,8 @@ async function readBody(req) {
   }
 }
 
-export function createHelper({ code, dev = false, command = ['claude'], listenPort = port }) {
-  const origins = dev ? [editorOrigin, devOrigin] : [editorOrigin];
+export function createHelper({ code, devPort = 0, command = ['claude'], listenPort = port }) {
+  const origins = devPort ? [editorOrigin, `http://127.0.0.1:${devPort}`] : [editorOrigin];
   const expected = Buffer.from(`Bearer ${code}`);
   let calls = 0;
   // Until Claude has said that extra usage is off, a tiny question goes ahead of the real one.
@@ -343,8 +342,10 @@ function pairingCode(fresh) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const code = pairingCode(process.argv.includes('--new-code'));
-  const dev = process.argv.includes('--dev');
-  createHelper({ code, dev })
+  // `--dev` lets the local editor in too; `--dev=5188` when that runs on another port.
+  const dev = process.argv.find((arg) => /^--dev(=\d+)?$/.test(arg));
+  const devPort = dev ? Number(dev.split('=')[1] ?? 5187) : 0;
+  createHelper({ code, devPort })
     .on('error', (error) => {
       const taken = error.code === 'EADDRINUSE';
       console.error(taken ? 'The helper is already running.' : error.message);

@@ -11,7 +11,7 @@ instead of an API key. It is one file, and needs only Node.js 24 and a signed-in
 4. Choose "This PC" in Draft with AI.
 
 Close the window to stop it. The code stays the same after a restart. `--new-code` makes another
-one. `--dev` also lets `npm run dev:roles` on port 5187 in.
+one. `--dev` also lets `npm run dev:roles` in (`--dev=5188` for another port).
 
 ## Start it with Windows, without a window
 

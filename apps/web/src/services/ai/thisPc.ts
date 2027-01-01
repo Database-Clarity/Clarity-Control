@@ -32,16 +32,16 @@ export const thisPcKey: AiKey = {
 };
 
 export const notRunning =
-  'The helper on this PC is not running. Start it with “node tools/local-ai/helper.mjs”, and try again.';
+  'The helper on this PC does not answer. Start it with “node tools/local-ai/helper.mjs”, and choose Allow if the browser asks.';
 export const notAllowed =
-  'The browser does not let this site reach your PC. Allow it under the icon left of the address, and try again.';
+  'The browser does not let this site reach your PC. Allow it in the site settings, left of the address, and try again.';
 
-/** Whether the browser itself refused (Chrome and Edge ask once, and remember a No). */
+/** Whether the person told the browser No. Chrome, Edge, and Firefox ask once, and remember it. */
 async function refused(): Promise<boolean> {
   for (const name of ['loopback-network', 'local-network-access'])
     try {
       const { state } = await navigator.permissions.query({ name: name as PermissionName });
-      return state !== 'granted';
+      return state === 'denied';
     } catch {
       // This browser does not know the name.
     }
@@ -60,7 +60,7 @@ export async function thisPcRequest(
       ...init,
       headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${code}` },
       credentials: 'omit',
-      // Chrome asks the person before a site may reach their own computer.
+      // The browser asks the person before a site may reach their own computer.
       targetAddressSpace: 'loopback',
     } as RequestInit);
   } catch (error) {
