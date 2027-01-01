@@ -378,7 +378,7 @@
   // Why Publish did nothing: under that button, and in view however far down the page is scrolled.
   &[data-blocked] {
     position: sticky;
-    top: 0.5rem;
+    top: calc(var(--header-h, 37px) + 0.5rem);
     z-index: 4;
     margin: 0.5rem 0;
     padding: 0.625rem 0.75rem;

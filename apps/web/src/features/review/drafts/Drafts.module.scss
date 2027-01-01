@@ -224,9 +224,15 @@
   p {
     margin: 0;
   }
+
+  // The one plain line of a new text, in the middle of the room kept for a note.
+  > p {
+    align-self: center;
+  }
 }
 
 .notes > .reason {
+  align-self: stretch;
   align-content: center;
   font-weight: 600;
 }
