@@ -1,0 +1,239 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { claudeArgs, cleanEnv, createHelper } from './helper.mjs';
+
+/**
+ * The helper with a stand-in for Claude Code: a script that notes how it was started, and answers
+ * with the lines in `plan.json`. No test reaches the real tool.
+ */
+const folder = mkdtempSync(join(tmpdir(), 'local-ai-test-'));
+const file = (name) => join(folder, name);
+const fake = `
+import { appendFileSync, readFileSync, readdirSync } from 'node:fs';
+const plan = JSON.parse(readFileSync(${JSON.stringify(file('plan.json'))}, 'utf8'));
+const args = process.argv.slice(2);
+if (args[0] === 'auth') console.log(JSON.stringify(plan.auth));
+else {
+  let input = '';
+  for await (const part of process.stdin) input += part;
+  appendFileSync(${JSON.stringify(file('starts.txt'))}, JSON.stringify({ args, input, files: readdirSync('.'), env: Object.keys(process.env) }) + '\\n');
+  for (const line of plan.lines) console.log(JSON.stringify(line));
+  if (plan.hang) setInterval(() => {}, 1000);
+}`;
+const auth = {
+  loggedIn: true,
+  authMethod: 'claude.ai',
+  apiProvider: 'firstParty',
+  subscriptionType: 'max',
+  email: 'person@example.com',
+};
+const init = { type: 'system', subtype: 'init', tools: [], mcp_servers: [], apiKeySource: 'none' };
+const text = (value) => ({
+  type: 'stream_event',
+  event: { type: 'content_block_delta', delta: { type: 'text_delta', text: value } },
+});
+const end = (stop_reason = 'end_turn') => ({
+  type: 'stream_event',
+  event: {
+    type: 'message_delta',
+    delta: { stop_reason },
+    usage: { input_tokens: 2, cache_read_input_tokens: 30, output_tokens: 7 },
+  },
+});
+const limits = (info = {}) => ({
+  type: 'rate_limit_event',
+  rate_limit_info: { status: 'allowed', overageEnabled: false, isUsingOverage: false, ...info },
+});
+const done = { type: 'result', is_error: false };
+
+const origin = 'https://control.d2clarity.com';
+const code = 'the-right-pairing-code';
+const listenPort = 47899;
+const plan = (lines, more = {}) =>
+  writeFileSync(file('plan.json'), JSON.stringify({ auth, lines, ...more }));
+const starts = () =>
+  readFileSync(file('starts.txt'), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+
+let server;
+beforeAll(() => writeFileSync(file('fake.mjs'), fake));
+beforeEach(async () => {
+  await new Promise((resolve) => (server ? server.close(resolve) : resolve()));
+  writeFileSync(file('starts.txt'), '');
+  plan([init, text('{"english":'), text('"Hi"}'), end(), limits(), done]);
+  server = createHelper({ code, listenPort, command: [process.execPath, file('fake.mjs')] });
+  await new Promise((resolve) => server.listen(listenPort, '127.0.0.1', resolve));
+});
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  rmSync(folder, { recursive: true, force: true });
+});
+
+const good = { origin, host: `127.0.0.1:${listenPort}`, authorization: `Bearer ${code}` };
+const draft = {
+  model: 'haiku',
+  reasoning_effort: 'low',
+  messages: [
+    { role: 'system', content: 'The rules' },
+    { role: 'user', content: 'The entry' },
+  ],
+};
+/** One raw request; `hungUp` when the helper closed the line without an answer. */
+const call = (path, { method = 'GET', headers = good, body } = {}) =>
+  new Promise((resolve) => {
+    const req = request({
+      host: '127.0.0.1',
+      port: listenPort,
+      path,
+      method,
+      headers,
+      agent: false,
+    });
+    req.on('response', (res) => {
+      let data = '';
+      res.on('data', (part) => (data += part));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, data }));
+    });
+    req.on('error', () => resolve({ hungUp: true }));
+    req.end(body);
+  });
+const chat = (body = draft) =>
+  call('/v1/chat/completions', { method: 'POST', body: JSON.stringify(body) });
+
+describe('who gets an answer', () => {
+  it.each([
+    ['another origin', { ...good, origin: 'https://evil.example' }],
+    ['a look-alike origin', { ...good, origin: `${origin}.evil.example` }],
+    ['no origin', { host: good.host, authorization: good.authorization }],
+    ['the dev origin without --dev', { ...good, origin: 'http://127.0.0.1:5187' }],
+    ['another host', { ...good, host: `evil.example:${listenPort}` }],
+    ['localhost by name', { ...good, host: `localhost:${listenPort}` }],
+  ])('hangs up on %s', async (_name, headers) => {
+    for (const method of ['GET', 'OPTIONS'])
+      expect(await call('/v1/models', { method, headers })).toEqual({ hungUp: true });
+  });
+
+  it('refuses a wrong code, and lets only our editor read that', async () => {
+    const reply = await call('/v1/models', { headers: { ...good, authorization: 'Bearer wrong' } });
+    expect(reply.status).toBe(401);
+    expect(reply.headers['access-control-allow-origin']).toBe(origin);
+  });
+
+  it('lists the models and their levels', async () => {
+    const { data } = JSON.parse((await call('/v1/models')).data);
+    expect(data.map((model) => model.id)).toEqual(['opus', 'sonnet', 'haiku']);
+    expect(data[0].reasoning.supported_efforts).toContain('xhigh');
+  });
+});
+
+describe('one draft', () => {
+  it('streams the answer with its tokens, and starts the tool with fixed arguments', async () => {
+    const { status, data } = await chat();
+    expect(status).toBe(200);
+    expect(data).toContain('"content":"\\"Hi\\"}"');
+    expect(data).toContain('"finish_reason":"stop"');
+    expect(data).toContain('"prompt_tokens":32,"completion_tokens":7');
+    expect(data.endsWith('data: [DONE]\n\n')).toBe(true);
+    const [check, real] = starts();
+    expect(check.input).toContain('OK?');
+    expect(real.args).toEqual(claudeArgs('haiku', 'low'));
+    expect(real.args[real.args.indexOf('--tools') + 1]).toBe('');
+    expect(real.input).toContain('The rules');
+    expect(real.files).toEqual([]);
+    // The check for extra usage runs once.
+    await chat();
+    expect(starts()).toHaveLength(3);
+  });
+
+  it.each([
+    ['an unknown model', { ...draft, model: 'opus --tools Bash' }, 400],
+    ['a model name every object has', { ...draft, model: 'constructor' }, 400],
+    ['an unknown effort', { ...draft, reasoning_effort: '--mcp-config' }, 400],
+    ['messages that are not text', { ...draft, messages: [{ role: 'user', content: {} }] }, 400],
+    ['a huge body', { ...draft, extra: 'x'.repeat(2_100_000) }, 413],
+  ])('refuses %s before it starts anything', async (_name, body, status) => {
+    const reply = await chat(body);
+    expect(reply.hungUp || reply.status === status).toBe(true);
+    expect(starts()).toEqual([]);
+  });
+
+  it.each([
+    ['an API key', { authMethod: 'api_key' }],
+    ['another provider', { apiProvider: 'bedrock' }],
+    ['no login', { loggedIn: false }],
+    ['no plan', { subscriptionType: null }],
+  ])('does not run with %s', async (_name, change) => {
+    plan([init, end(), limits(), done], { auth: { ...auth, ...change } });
+    const reply = await chat();
+    expect(reply.status).toBe(503);
+    expect(reply.data).toContain('not signed in with a subscription');
+    expect(starts()).toEqual([]);
+  });
+
+  it.each([
+    ['extra usage is on', [init, end(), limits({ overageEnabled: true }), done], 'Extra usage'],
+    ['the tool says nothing about it', [init, end(), done], 'did not say'],
+    ['the tool starts with tools', [{ ...init, tools: ['Bash'] }, end(), limits()], 'with tools'],
+    ['the tool found an API key', [{ ...init, apiKeySource: 'env' }, end()], 'API key'],
+  ])('stops when %s', async (_name, lines, message) => {
+    plan(lines);
+    const reply = await chat();
+    expect(reply.status).toBe(503);
+    expect(reply.data).toContain(message);
+    expect(starts()).toHaveLength(1);
+  });
+
+  it('says when the plan has reached its limit', async () => {
+    await chat();
+    const over = limits({ status: 'rejected', resetsAt: 1_799_053_200 });
+    plan([init, over, { type: 'result', is_error: true, result: 'limit' }]);
+    expect((await chat()).data).toContain('The limit of your Claude plan is reached. It resets on');
+  });
+
+  it('drops a draft with the account email in it', async () => {
+    plan([init, text('Write to Person@'), text('example.com'), end(), limits(), done]);
+    const { data } = await chat();
+    expect(data).toContain('private details');
+    expect(data).not.toContain('[DONE]');
+  });
+
+  it('ends the tool when the editor leaves, and takes two drafts at a time', async () => {
+    await chat();
+    plan([init, text('Hi')], { hang: true });
+    const open = [0, 1].map(
+      () =>
+        new Promise((resolve) => {
+          const options = { host: '127.0.0.1', port: listenPort, method: 'POST', headers: good };
+          const req = request({ ...options, path: '/v1/chat/completions', agent: false });
+          req.on('error', () => {});
+          req.on('response', (res) => res.once('data', () => resolve(req)).on('error', () => {}));
+          req.end(JSON.stringify(draft));
+        }),
+    );
+    const requests = await Promise.all(open);
+    expect((await chat()).status).toBe(429);
+    requests.forEach((req) => req.destroy());
+    plan([init, text('Hi'), end(), limits(), done]);
+    await expect.poll(async () => (await chat()).status, { timeout: 10_000 }).toBe(200);
+  });
+});
+
+it('passes no key or switch of the tool on', () => {
+  const env = cleanEnv({
+    PATH: 'p',
+    ANTHROPIC_API_KEY: 'k',
+    ANTHROPIC_AUTH_TOKEN: 't',
+    ANTHROPIC_BASE_URL: 'u',
+    CLAUDE_CODE_USE_BEDROCK: '1',
+    NODE_OPTIONS: '--require x',
+  });
+  expect(Object.keys(env).filter((name) => /ANTHROPIC|BEDROCK|NODE_OPTIONS/.test(name))).toEqual(
+    [],
+  );
+  expect(env.PATH).toBe('p');
+});

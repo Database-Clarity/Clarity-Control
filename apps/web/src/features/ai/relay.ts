@@ -6,6 +6,8 @@ import {
   structuredOf,
   type AiKey,
 } from '../../services/ai/keys';
+import { thisPcCode, thisPcKey, thisPcRequest } from '../../services/ai/thisPc';
+import { useAuthStore } from '../../stores/auth';
 import { plainError } from '../../services/httpError';
 import type { Op } from './adapters';
 
@@ -120,11 +122,24 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   }
 }
 
+/** A call to the helper on this PC: the same answers as the relay, without the Worker. */
+async function askThisPc(...call: Parameters<typeof thisPcRequest>): Promise<Response> {
+  try {
+    return await thisPcRequest(...call);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new RelayError({ kind: 'failed', message: plainError(error) });
+  }
+}
+
 /** The person's usable keys; a row the Worker can no longer decrypt is left out (Settings shows it). */
 export async function listAiKeys(): Promise<AiKey[]> {
   try {
     const entries = await listStoredKeys();
-    return entries.flatMap((entry) => ('unreadable' in entry ? [] : [entry]));
+    const keys = entries.flatMap((entry) => ('unreadable' in entry ? [] : [entry]));
+    // Only the owner has "This PC" for now. It is last, so that nobody reaches it by default.
+    const owner = useAuthStore.getState().user?.aiArchive === true;
+    return owner && thisPcCode() ? [...keys, thisPcKey] : keys;
   } catch (error) {
     throw new RelayError({ kind: 'failed', message: plainError(error) });
   }
@@ -136,7 +151,10 @@ export async function listAiKeys(): Promise<AiKey[]> {
  * means the person types the model name.
  */
 export async function listModels(key: AiKey): Promise<ModelOption[]> {
-  const response = await request(`/ai/relay/${encodeURIComponent(key.id)}/models`);
+  const response =
+    key.id === thisPcKey.id
+      ? await askThisPc('/models')
+      : await request(`/ai/relay/${encodeURIComponent(key.id)}/models`);
   if (!response.ok) throw new RelayError(await failureOf(response, key));
   const body = (await response.json()) as { data?: unknown };
   const rows = Array.isArray(body.data) ? (body.data as Record<string, unknown>[]) : [];
@@ -189,15 +207,19 @@ export async function relayCall(
   signal: AbortSignal,
   session: string,
 ): Promise<ReadableStream<Uint8Array>> {
-  const response = await request(
-    `/ai/relay/${encodeURIComponent(key.id)}/${op}?session=${encodeURIComponent(session)}`,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-      body: JSON.stringify(body),
-      signal,
-    },
-  );
+  const init: RequestInit = {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: JSON.stringify(body),
+    signal,
+  };
+  const response =
+    key.id === thisPcKey.id
+      ? await askThisPc('/chat/completions', init)
+      : await request(
+          `/ai/relay/${encodeURIComponent(key.id)}/${op}?session=${encodeURIComponent(session)}`,
+          init,
+        );
   if (!response.ok) throw new RelayError(await failureOf(response, key));
   if (!response.body) throw new RelayError({ kind: 'failed', message: 'The reply was empty.' });
   return response.body;
