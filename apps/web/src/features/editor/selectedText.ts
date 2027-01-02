@@ -53,37 +53,6 @@ export function endComposition(view: EditorView): void {
   content.editContext = context;
 }
 
-type KeyboardContext = EventTarget & { selectionStart: number };
-type TextUpdate = Event & {
-  updateRangeStart: number;
-  updateRangeEnd: number;
-  text: string;
-};
-
-const keyboardContext = (view: EditorView) =>
-  (view.contentDOM as { editContext?: KeyboardContext | null }).editContext;
-
-/**
- * A slide on Gboard's delete key can start its deletion inside a tag's hidden ending, which the
- * editor keeps (tagDelete.ts). Gboard still counts that ending as deleted, and its own Undo button
- * would repair the text by that wrong count and damage it. Losing the focus for a moment makes it
- * start anew, without that button and without closing; the editor's Undo brings the text back.
- */
-export function followKeptMarkup(view: EditorView): () => void {
-  const context = keyboardContext(view);
-  if (!context) return () => {};
-  // Added after CodeMirror's own listener, so the editor's answer is already in the context.
-  const check = (event: Event) => {
-    const { updateRangeStart, updateRangeEnd, text } = event as TextUpdate;
-    if (text || updateRangeEnd <= updateRangeStart || context.selectionStart <= updateRangeStart)
-      return;
-    view.contentDOM.blur();
-    view.contentDOM.focus({ preventScroll: true });
-  };
-  context.addEventListener('textupdate', check);
-  return () => context.removeEventListener('textupdate', check);
-}
-
 /**
  * The native selection already represents the editor's current anchor and head. Check the
  * direction too, so a change made by a keyboard command still reaches the browser.
@@ -101,7 +70,8 @@ export function nativeSelectionMatches(view: EditorView, selection: Selection): 
     return false;
   // Inside a symbol Android closes the keyboard; CodeMirror moves the caret out and reopens it.
   const element = focusNode instanceof Element ? focusNode : focusNode.parentElement;
-  if (main.empty && element?.closest('[contenteditable="false"]')) return false;
+  const symbol = element?.closest('[contenteditable="false"]');
+  if (main.empty && symbol && view.contentDOM.contains(symbol)) return false;
   try {
     const anchor = view.posAtDOM(anchorNode, selection.anchorOffset);
     const head = view.posAtDOM(focusNode, selection.focusOffset);
@@ -133,7 +103,7 @@ export function preserveNativeSelection(view: EditorView): () => void {
     // A caret is left alone only where the keyboard types through an EditContext (Android Chrome):
     // elsewhere typed text goes in at the browser's caret, on the side of a symbol it stands on.
     const caret = view.state.selection.main.empty;
-    const handle = !caret || !!keyboardContext(view);
+    const handle = !caret || !!(view.contentDOM as { editContext?: unknown }).editContext;
     if (!this.forceSelection && handle && !view.compositionStarted) {
       const selection = view.dom.ownerDocument.getSelection();
       if (selection && nativeSelectionMatches(view, selection)) {

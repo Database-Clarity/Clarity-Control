@@ -22,7 +22,7 @@ import { closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPan
 import { chooseSpot, countLabel, currentMatch, findWidgetExtension, findWidgetPanel, type MatchList, maxCounted, openReplace, placeMatch, replaceRowOpen } from './findWidget';
 import { readSearchMemory, rememberSearch, resetSearchMemory, restoreSearch } from './searchMemory';
 import { listDot } from './listDot';
-import { followKeptMarkup, nativeSelectionMatches, nativeTouchSelection } from './selectedText';
+import { nativeSelectionMatches, nativeTouchSelection } from './selectedText';
 import { buildLegacy, type LegacyInput } from '@clarity/export';
 import { tagRefusals, tagSelection, tryWrapTransaction } from './elementTags';
 import { insertionRejection, insertMarkup, type MarkupOption, markupOptions, markupTransaction } from './markupInsertion';
@@ -2154,30 +2154,6 @@ describe('nativeTouchSelection', () => {
 });
 
 
-describe('followKeptMarkup', () => {
-  // The keyboard's text, as Android Chrome gives it to CodeMirror.
-  it.each([
-    ['its hidden ending was kept: the keyboard starts anew', 36, '', 1],
-    ['all of it went', 35, '', 0],
-    ['more of it went (a whole symbol)', 30, '', 0],
-    ['it was typed over', 36, 'w', 0],
-  ])('a deletion of 35 to 38, and %s', (_, caret, text, restarts) => {
-    const view = new EditorView({ parent: document.body });
-    const context = Object.assign(new EventTarget(), { selectionStart: caret });
-    Object.assign(view.contentDOM, { editContext: context });
-    const stop = followKeptMarkup(view);
-    view.focus();
-    let blurs = 0;
-    view.contentDOM.addEventListener('blur', () => blurs++);
-    const deletion = { updateRangeStart: 35, updateRangeEnd: 38, text };
-    context.dispatchEvent(Object.assign(new Event('textupdate'), deletion));
-    expect(blurs).toBe(restarts);
-    expect(document.activeElement).toBe(view.contentDOM);
-    stop();
-    view.destroy();
-  });
-});
-
 describe('nativeSelectionMatches', () => {
   function mount(doc: string, anchor: number, head: number) {
     const host = document.createElement('div');
@@ -2225,6 +2201,10 @@ describe('nativeSelectionMatches', () => {
     expect(nativeSelectionMatches(view, select(3, 3))).toBe(true);
     expect(nativeSelectionMatches(view, select(4, 4))).toBe(false);
     expect(nativeSelectionMatches(view, select(3, 5))).toBe(false);
+    // A caret inside a symbol is put outside it.
+    const selection = select(3, 3);
+    selection.anchorNode!.parentElement!.setAttribute('contenteditable', 'false');
+    expect(nativeSelectionMatches(view, selection)).toBe(false);
     view.destroy();
     host.remove();
   });

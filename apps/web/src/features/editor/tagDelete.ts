@@ -1,4 +1,5 @@
 import {
+  Annotation,
   type ChangeSet,
   EditorSelection,
   EditorState,
@@ -198,6 +199,9 @@ export function replaceDrawn(
  */
 const editEvents = ['delete', 'input.type', 'input.paste', 'input.drop', 'move.drop'];
 
+/** A deletion that kept hidden markup inside the range it was asked to delete. */
+const keptMarkup = Annotation.define<boolean>();
+
 const editFilter = EditorState.transactionFilter.of((tr) => {
   const userEvent = tr.annotation(Transaction.userEvent);
   if (
@@ -246,6 +250,9 @@ const editFilter = EditorState.transactionFilter.of((tr) => {
     const start = changes.mapPos(at, -1);
     return EditorSelection.range(drop ? start : start + insert.length, start + insert.length);
   });
+  const kept = before.some(
+    ({ from, to, insert }) => !insert && changes.mapPos(from, -1) < changes.mapPos(to, 1),
+  );
   // A drop keeps the dropped text selected, as the editor does.
   const dropped = drop ? placed.filter((range) => !range.empty) : [];
   return {
@@ -258,7 +265,24 @@ const editFilter = EditorState.transactionFilter.of((tr) => {
     effects: tr.effects,
     scrollIntoView: tr.scrollIntoView,
     userEvent,
+    annotations: kept ? keptMarkup.of(true) : undefined,
   };
+});
+
+/**
+ * Gboard counts markup that such a deletion kept as deleted, and its own Undo button would repair
+ * the text by that wrong count and damage it. Losing the focus for a moment makes the keyboard start
+ * anew, without that button and without closing; the editor's Undo brings the text back. It waits
+ * until CodeMirror has handled the keyboard's event.
+ */
+const restartKeyboard = EditorView.updateListener.of(({ view, transactions }) => {
+  const content = view.contentDOM as HTMLElement & { editContext?: unknown };
+  if (!content.editContext || !transactions.some((tr) => tr.annotation(keptMarkup))) return;
+  queueMicrotask(() => {
+    if (!view.hasFocus) return;
+    content.blur();
+    content.focus({ preventScroll: true });
+  });
 });
 
 /**
@@ -345,7 +369,9 @@ function acrossHidden(forward: boolean, command: StateCommand) {
  * `from…to` as copied: the part of a tag's text in the range keeps its tag around it, and none of
  * the tag's markup comes along without its text.
  */
-function copiedText(state: EditorState, from: number, to: number): string {
+function copiedText(state: EditorState, start: number, end: number): string {
+  const from = outOfDrawn(state, start, 'from');
+  const to = Math.max(from, outOfDrawn(state, end, 'to'));
   let out = '';
   let pos = from;
   for (const tag of hiddenTags(state, from, to)) {
@@ -398,6 +424,7 @@ export const tagDeletion: Extension = [
     ]),
   ),
   editFilter,
+  restartKeyboard,
   selectionFilter,
   tagClipboard,
 ];

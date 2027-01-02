@@ -314,6 +314,36 @@ describe('a keyboard app setting the selection (Android swipe from Backspace)', 
     expect(text(view)).toBe(doc);
   });
 
+  it.each([
+    ['a tag’s ending was kept', doc, '/> and', 1],
+    ['a tag of two words keeps one', 'a <void Void Breach /> b', 'Breach', 1],
+    ['a tag’s opening was kept', 'x <yellow foo bar /> y', '<yellow foo ', 1, 'bar'],
+    ['the whole tag went', doc, 'Scorch', 0],
+    ['a whole symbol went', 'a <arc/> b', '/>', 0],
+    ['only plain text went', 'one two three', 'two', 0],
+  ])(
+    'the keyboard starts anew when markup was kept: %s',
+    async (_, source, start, times, end?: string) => {
+      const view = editor(source);
+      Object.assign(view.contentDOM, { editContext: {} });
+      view.focus();
+      let blurs = 0;
+      view.contentDOM.addEventListener('blur', () => blurs++);
+      const to = end ? source.indexOf(end) : source.length;
+      input(view, source.indexOf(start), to, '', 'input.type');
+      await Promise.resolve();
+      expect(blurs).toBe(times);
+      expect(view.hasFocus).toBe(true);
+    },
+  );
+
+  it('copies a symbol whole when the selection starts inside it', () => {
+    const { state } = editor('a <arc/> b');
+    const copy = state.update({ selection: { anchor: 10, head: 6 } }).state;
+    const [filter] = copy.facet(EditorView.clipboardOutputFilter);
+    expect(filter('/> b', copy)).toBe('<arc/> b');
+  });
+
   it('a caret moves on past hidden markup; other selections are left alone', () => {
     const view = editor();
     view.dispatch({ selection: { anchor: yellow.to }, userEvent: 'select' });
