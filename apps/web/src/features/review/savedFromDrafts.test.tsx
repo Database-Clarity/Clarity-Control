@@ -48,7 +48,7 @@ it('names exactly the waiting changes whose saved text was accepted in Drafts', 
 
 it('forgets what a draft was accepted over once its edit is saved or discarded', () => {
   useAuthStore.setState({ user: { id: 1, login: 'one', role: 'editor' } as never });
-  useDraftStore.setState({ drafts: { 7: {} as never } });
+  useDraftStore.setState({ drafts: { 7: {} as never }, hydrated: true, owner: '1' });
   const draft = { text: 'Accepted', unsaved: { before: 'Saved', associated: [] } };
   rememberAccepted([[7, draft]]);
   expect(acceptedDraft(7)).toEqual(draft);
@@ -56,4 +56,22 @@ it('forgets what a draft was accepted over once its edit is saved or discarded',
   // A new edit of the same tooltip is not compared with the old draft.
   useDraftStore.setState({ drafts: { 7: {} as never } });
   expect(acceptedDraft(7)).toBeUndefined();
+});
+
+it('forgets it too when the edit went while this tab was reloading', () => {
+  useAuthStore.setState({ user: { id: 1, login: 'one', role: 'editor' } as never });
+  const draft = { text: 'Accepted', unsaved: { before: 'Saved', associated: [] } };
+  // Nothing is known before the account's stored drafts are read.
+  useDraftStore.setState({ drafts: {}, hydrated: false, owner: null });
+  rememberAccepted([
+    [7, draft],
+    [8, draft],
+  ]);
+  useDraftStore.setState({ hydrated: true });
+  expect(acceptedDraft(7)).toEqual(draft);
+  useDraftStore.setState({ hydrated: false, owner: '1' });
+  expect(acceptedDraft(7)).toEqual(draft);
+  useDraftStore.setState({ drafts: { 8: {} as never }, hydrated: true });
+  expect(acceptedDraft(7)).toBeUndefined();
+  expect(acceptedDraft(8)).toEqual(draft);
 });

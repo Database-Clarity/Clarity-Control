@@ -61,13 +61,26 @@ export const acceptedDraft = (hash: number): AcceptedDraft | undefined => {
   return draft?.unsaved && draft;
 };
 
-// A later edit of a tooltip whose accepted one was saved or discarded is a new edit.
-useDraftStore.subscribe(({ drafts }, { drafts: before }) => {
-  if (drafts === before) return;
+/**
+ * A later edit of a tooltip whose accepted one was saved or discarded is a new edit. It may have gone
+ * while this tab was reloading, so the account's stored drafts count as soon as they are read.
+ */
+function forgetGone({ drafts, hydrated, owner }: DraftStore, before: DraftStore['drafts'] = {}) {
+  const read = hydrated && (owner ?? 'anonymous') === accountId();
   const gone = Object.entries(accepted()).filter(
-    ([hash, { unsaved }]) => unsaved && before[hash] && !drafts[hash],
+    ([hash, { unsaved }]) => unsaved && !drafts[hash] && (read || before[hash]),
   );
   if (gone.length) rememberAccepted(gone.map(([hash, { text }]) => [Number(hash), { text }]));
+}
+type DraftStore = ReturnType<typeof useDraftStore.getState>;
+forgetGone(useDraftStore.getState());
+useDraftStore.subscribe((state, before) => {
+  if (
+    state.drafts !== before.drafts ||
+    state.hydrated !== before.hydrated ||
+    state.owner !== before.owner
+  )
+    forgetGone(state, before.drafts);
 });
 
 /** The waiting changes whose saved English is the text accepted in Drafts. */

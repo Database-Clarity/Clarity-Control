@@ -235,6 +235,14 @@ it('calls a change an accepted draft only while it is exactly that draft', () =>
     3: draft('Lasts 5 seconds', 'Lasts 9 seconds'),
     4: draft('Lasts 5 seconds', 'Older saved text'),
     5: draft('Lasts 5 seconds', 'Lasts 9 seconds'),
+    7: draft('Lasts 5 seconds', 'Lasts 9 seconds', [7]),
+    8: draft('Lasts 5 seconds', 'Lasts 9 seconds'),
+    9: draft('Lasts 5 seconds', 'Lasts 9 seconds'),
+    10: draft('Lasts 5 seconds', 'Lasts 9 seconds', [7]),
+  };
+  const more = (hash: number, next: object) => {
+    const made = change(hash, 'Lasts 9 seconds', 'Lasts 5 seconds');
+    return { ...made, next: { ...made.next, ...next } };
   };
   const groups = saveGroups([
     change(1, 'Lasts 9 seconds', 'Lasts 5 seconds', [7]),
@@ -243,6 +251,15 @@ it('calls a change an accepted draft only while it is exactly that draft', () =>
     change(4, 'Lasts 9 seconds', 'Lasts 5 seconds'), // Accepted over another saved text.
     change(5, 'Lasts 9 seconds', ''), // Cleared since.
     change(6, 'Lasts 9 seconds', 'Lasts 5 seconds'), // Never accepted.
+    change(7, 'Lasts 9 seconds', 'Lasts 5 seconds'), // The draft's association taken out again.
+    more(8, { custom: { name: 'Another name' } }), // Another field changed since.
+    more(9, {
+      text: {
+        en: { ...tooltip.text.en!, text: 'Lasts 5 seconds' },
+        de: { ...tooltip.text.en!, text: 'Dauert 5 Sekunden' },
+      },
+    }), // A translation with it.
+    change(10, 'Lasts 9 seconds', 'Lasts 6 seconds'), // Edited, and its association taken out.
   ]);
   const before = structuredClone(groups);
   const rows = shownGroups(groups, (hash) => drafts[hash]).map(({ kind, rows }) => [
@@ -253,20 +270,26 @@ it('calls a change an accepted draft only while it is exactly that draft', () =>
     [
       'text',
       [
+        [2, 'Text changed', undefined],
         [3, 'Accepted draft, edited since', 'Lasts 5 seconds'],
         [4, 'Text changed', undefined],
         [5, 'Text cleared', undefined],
         [6, 'Text changed', undefined],
+        [7, 'Text changed', undefined],
+        [8, 'Text changed', undefined],
+        [9, 'Text changed', undefined],
+        [10, 'Text changed', undefined],
       ],
     ],
-    ['other', [[2, 'Associations changed', undefined]]],
+    ['translation', [[9, 'Translation changed', undefined]]],
     [
-      'accepted',
+      'other',
       [
-        [1, 'Accepted draft', undefined],
-        [2, 'Accepted draft', undefined],
+        [2, 'Associations changed', undefined],
+        [8, 'Identity changed', undefined],
       ],
     ],
+    ['accepted', [[1, 'Accepted draft', undefined]]],
   ]);
   // The commit message is made of the groups themselves.
   expect(groups).toEqual(before);

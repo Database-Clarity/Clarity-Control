@@ -60,6 +60,13 @@ function changedFields(change: Change): Field[] {
     (key) => !sameContent(base?.[key] ?? (key === 'associated' ? [] : null), next[key] ?? null),
   );
 }
+/** Accepting a draft writes English and adds associations: nothing else is saved with it. */
+const onlyDraftFields = (change: Change) =>
+  !Object.keys(change.translationRevisions ?? {}).length &&
+  changedFields(change).every((field) => field === 'associated') &&
+  languages.every(
+    (lang) => lang === 'en' || textOf(change.base, lang) === textOf(change.next, lang),
+  );
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
@@ -146,16 +153,15 @@ export function saveGroups(
 
 /**
  * The groups as the list shows them: a tooltip that is exactly a draft accepted in Review moves to
- * a group of its own at the end, and one edited since is compared with that draft. Only what is
- * shown: the save and its message come from the groups above.
+ * a group of its own at the end, and one whose text was edited since is compared with that draft.
+ * With another association than the draft's, it stays a normal change: a link taken out again shows
+ * in no row. Only what is shown: the save and its message come from the groups above.
  */
 export function shownGroups(
   groups: readonly SaveGroup[],
   acceptedDraft: (hash: number) => AcceptedDraft | undefined,
 ): SaveGroup[] {
   const accepted: SaveRow[] = [];
-  /** Its associations are part of the accepted draft too. */
-  const whole = new Set<number>();
   const shown = groups.map((group) => {
     if (group.kind !== 'text') return group;
     const rows: SaveRow[] = [];
@@ -163,28 +169,26 @@ export function shownGroups(
       const { base, next } = row.change;
       const draft = acceptedDraft(row.hash);
       const text = textOf(next, 'en');
-      if (!draft?.unsaved || !text || textOf(base, 'en') !== draft.unsaved.before) rows.push(row);
+      if (
+        !draft?.unsaved ||
+        !text ||
+        textOf(base, 'en') !== draft.unsaved.before ||
+        !sameContent(next.associated, draft.unsaved.associated)
+      )
+        rows.push(row);
       else if (text !== draft.text)
         rows.push({ ...row, accepted: draft.text, word: 'Accepted draft, edited since' });
-      else {
-        accepted.push({ ...row, word: 'Accepted draft' });
-        if (sameContent(next.associated, draft.unsaved.associated)) whole.add(row.hash);
-      }
+      else if (onlyDraftFields(row.change)) accepted.push({ ...row, word: 'Accepted draft' });
+      else rows.push(row);
     }
     return { ...group, rows };
   });
+  // The associations of an accepted draft are part of its row.
+  const whole = new Set(accepted.map(({ hash }) => hash));
   const rest = shown.map((group) =>
-    group.kind !== 'other'
-      ? group
-      : {
-          ...group,
-          rows: group.rows.filter(
-            ({ hash, change, reviewed }) =>
-              reviewed ||
-              !whole.has(hash) ||
-              changedFields(change).some((field) => field !== 'associated'),
-          ),
-        },
+    group.kind === 'other'
+      ? { ...group, rows: group.rows.filter(({ hash }) => !whole.has(hash)) }
+      : group,
   );
   if (accepted.length)
     rest.push({ key: 'accepted', kind: 'accepted', title: 'Accepted drafts', rows: accepted });

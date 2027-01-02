@@ -87,6 +87,11 @@ export function SaveSummary({
       else byRow.set(key, [issue]);
     } else loose.push(issue);
   }
+  const isUnfolded = (group: SaveGroup) =>
+    !confirmedElsewhere(group) ||
+    open.has(groupKey(group)) ||
+    group.rows.some((row) => byRow.has(row.key));
+  const captioned = groups.find(isUnfolded);
   const changeOf = new Map(
     groups.flatMap((group) => group.rows.map((row) => [changeKey(row.change), row.change])),
   );
@@ -100,10 +105,9 @@ export function SaveSummary({
           ))}
         </ul>
       )}
-      {groups.map((group, index) => {
+      {groups.map((group) => {
         const folds = confirmedElsewhere(group);
-        const unfolded =
-          !folds || open.has(groupKey(group)) || group.rows.some((row) => byRow.has(row.key));
+        const unfolded = isUnfolded(group);
         const title = (
           <GroupTitle
             group={group}
@@ -114,7 +118,7 @@ export function SaveSummary({
         return (
           <section key={group.key} className={styles.group} aria-label={group.title}>
             <div className={styles.groupHead}>
-              {index === 0 && unfolded ? (
+              {group === captioned ? (
                 <DiffCaption
                   lead={title}
                   beforeLabel="Saved"
