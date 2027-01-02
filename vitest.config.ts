@@ -74,6 +74,7 @@ export default defineConfig({
             'scripts/dev-roles/*.test.mjs',
             'scripts/variant-forms/*.test.mjs',
             'scripts/compendium/coverage/compare.test.ts',
+            'tools/local-ai/*.test.mjs',
             '.github/scripts/review_suite_*.test.mjs',
           ],
           exclude: [

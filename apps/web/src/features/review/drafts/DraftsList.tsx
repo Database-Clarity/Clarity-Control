@@ -23,6 +23,7 @@ import queue from '../ReviewQueue.module.scss';
 import { useDelayed } from '../useDelayed';
 import { Changed, bitsOf } from './Changed';
 import { DraftCounts, acceptedCount } from './DraftCounts';
+import { NoteMark } from './DraftNote';
 import {
   draftGroupIds,
   groupLabels,
@@ -30,6 +31,7 @@ import {
   isTrivial,
   matchesDraft,
   originNote,
+  rejectedGroup,
   type DraftGroupId,
   type DraftRow,
   type DraftState,
@@ -142,14 +144,16 @@ const Row = memo(function Row({
       data-size={isTrivial(row.group) ? 'trivial' : undefined}
     >
       <label className={queue.check}>
-        <input
-          type="checkbox"
-          checked={state === 'accepted'}
-          disabled={locked || state === 'own'}
-          title={state === 'own' ? 'You have an unsaved edit of this tooltip' : undefined}
-          aria-label={`Accept ${name}, ${category.label}, ${hash}`}
-          onChange={() => onToggle(row)}
-        />
+        {state !== 'rejected' && (
+          <input
+            type="checkbox"
+            checked={state === 'accepted'}
+            disabled={locked || state === 'own'}
+            title={state === 'own' ? 'You have an unsaved edit of this tooltip' : undefined}
+            aria-label={`Accept ${name}, ${category.label}, ${hash}`}
+            onChange={() => onToggle(row)}
+          />
+        )}
       </label>
       <a
         className={styles.link}
@@ -165,7 +169,10 @@ const Row = memo(function Row({
         }}
       >
         <span className={styles.head}>
-          <span className={styles.name}>{name}</span>
+          <span className={styles.title}>
+            <span className={styles.name}>{name}</span>
+            <NoteMark draft={draft} />
+          </span>
           <small className={queue.kind} data-state={word && state}>
             {word ?? category.label}
           </small>
@@ -199,7 +206,8 @@ function Header({ group, onToggle }: { group: Group; onToggle(id: string): void 
 /** The left column (and the phone's list sheet) of Drafts: filters over the grouped rows. */
 export const DraftsList = memo(function DraftsList() {
   const view = useDraftsView();
-  const { data, rows, matching, shown, current, filter, stateOf, setFilter } = view;
+  const { data, rows, rejected, onRejected, matching, shown, current, filter } = view;
+  const { stateOf, setFilter } = view;
   const collapsed = useDraftReview((state) => state.collapsed);
   const toggleGroup = useDraftReview((state) => state.toggleGroup);
   const unread = useDraftReview((state) => state.unread);
@@ -213,8 +221,9 @@ export const DraftsList = memo(function DraftsList() {
   const large = useSettingsStore((state) => state.device.touchSize) === 'large';
   const line = touch ? (large ? Math.max(44 / (16 * scale), 2.75) : 2.25) : 2;
   const trivial = useMemo(
-    () => rows?.flatMap(({ group, draft }) => (isTrivial(group) ? draft : [])),
-    [rows],
+    () =>
+      rows && [...rows, ...rejected].flatMap(({ group, draft }) => (isTrivial(group) ? draft : [])),
+    [rows, rejected],
   );
   // The comparisons are worked out in slices first: together they would hold up the page.
   const [ready, setReady] = useState<{ drafts: EditorDraft[]; data: EditorData }>();
@@ -238,16 +247,18 @@ export const DraftsList = memo(function DraftsList() {
   );
   const items = useMemo(
     () =>
-      draftGroupIds.flatMap((id): Item[] => {
-        const own = matching.filter((row) => row.group === id);
-        const closed = collapsed.has(id);
-        if (!own.length) return [];
-        return [
-          { group: { id, count: own.length, collapsed: closed } },
-          ...(closed ? [] : own.map((row) => ({ row }))),
-        ];
-      }),
-    [matching, collapsed],
+      onRejected
+        ? matching.map((row): Item => ({ row }))
+        : draftGroupIds.flatMap((id): Item[] => {
+            const own = matching.filter((row) => row.group === id);
+            const closed = collapsed.has(id);
+            if (!own.length) return [];
+            return [
+              { group: { id, count: own.length, collapsed: closed } },
+              ...(closed ? [] : own.map((row) => ({ row }))),
+            ];
+          }),
+    [matching, collapsed, onRejected],
   );
   const groupStart = useCallback(
     (index: number) => {
@@ -294,8 +305,10 @@ export const DraftsList = memo(function DraftsList() {
         {skeleton && <SkeletonRows count={12} columns={[70, 30]} rowHeight="2rem" />}
       </div>
     );
-  const inGroup = rows.filter((row) => matchesDraft(row, { ...filter, category: '' }));
-  const inCategory = rows.filter((row) => matchesDraft(row, { ...filter, group: '' }));
+  const listed = onRejected ? rejected : rows;
+  const inGroup = listed.filter((row) => matchesDraft(row, { ...filter, category: '' }));
+  const anyGroup = (row: DraftRow) => matchesDraft(row, { ...filter, group: '' });
+  const inCategory = rows.filter(anyGroup);
   const categories = new Map<string, { label: string; count: number }>();
   for (const { category } of inGroup)
     categories.set(category.id, {
@@ -307,7 +320,7 @@ export const DraftsList = memo(function DraftsList() {
       <p className={queue.sheetCounts}>
         <DraftCounts total={rows.length} accepted={acceptedCount(rows, stateOf)} />
       </p>
-      {!rows.length ? (
+      {!rows.length && !rejected.length ? (
         <p>No draft is waiting.</p>
       ) : (
         <>
@@ -347,6 +360,9 @@ export const DraftsList = memo(function DraftsList() {
                   {count.format(inCategory.filter(({ group }) => group === id).length)})
                 </option>
               ))}
+              <option value={rejectedGroup}>
+                Rejected ({count.format(rejected.filter(anyGroup).length)})
+              </option>
             </select>
             <select
               aria-label="Category"
@@ -361,7 +377,7 @@ export const DraftsList = memo(function DraftsList() {
               ))}
               {filter.category && !categories.has(filter.category) && (
                 <option value={filter.category}>
-                  {rows.find(({ category }) => category.id === filter.category)?.category.label ??
+                  {listed.find(({ category }) => category.id === filter.category)?.category.label ??
                     'This category'}{' '}
                   (0)
                 </option>
@@ -402,7 +418,11 @@ export const DraftsList = memo(function DraftsList() {
             </div>
           ) : (
             <p className={queue.empty}>
-              No draft matches.
+              {listed.length
+                ? 'No draft matches.'
+                : onRejected
+                  ? 'No draft is rejected.'
+                  : 'No draft is waiting.'}
               <button type="button" onClick={clear}>
                 Clear filters
               </button>

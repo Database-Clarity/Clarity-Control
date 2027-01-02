@@ -2391,7 +2391,7 @@ describe('scheduled batches (simulator)', () => {
     expect(g.receipts()).toHaveLength(0);
   });
 
-  it('the bundled runtime (lazy batch schema import) drains a batch and declares version 4', async () => {
+  it('the bundled runtime (lazy batch schema import) drains a batch and declares version 6', async () => {
     const dist = mkdtempSync(join(tmpdir(), 'batch-dist-'));
     roots.push(dist);
     execFileSync(process.execPath, ['scripts/publisher/build.mjs'], {
@@ -2400,7 +2400,7 @@ describe('scheduled batches (simulator)', () => {
       env: { ...process.env, PUBLISHER_DIST: dist },
     });
     const pin = JSON.parse(readFileSync(join(dist, 'PIN'), 'utf8'));
-    expect(pin.publisherVersion).toBe(4);
+    expect(pin.publisherVersion).toBe(6);
     // The runtime still reads these names; the live install a7b4f31bb declares exactly these.
     expect(pin.capabilities).toEqual([
       'elementTags',

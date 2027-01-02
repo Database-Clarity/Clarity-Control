@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest';
 import type { TooltipValidationIssue } from '@clarity/core';
 import type { Change } from '../api';
 import { SaveSummary } from './SaveSummary';
-import { saveGroups } from './saveGroups';
+import { saveGroups, shownGroups } from './saveGroups';
 import { editorData, tooltip } from './fixtures.testSupport';
 
 function mount(changes: Change[], issues: TooltipValidationIssue[] = [], open = new Set<string>()) {
@@ -84,7 +84,11 @@ it('shows a blocking error on its row and moves between rows with the arrow keys
   const changes = Array.from({ length: 5 }, (_, index) => ({
     hash: 900 + index,
     base: { ...tooltip, hash: 900 + index },
-    next: { ...tooltip, hash: 900 + index, associated: [{ hash: index + 1, kind: 'related' as const }] },
+    next: {
+      ...tooltip,
+      hash: 900 + index,
+      associated: [{ hash: index + 1, kind: 'related' as const }],
+    },
   }));
   const { host, root, onOpen, render } = mount(changes, [
     { severity: 'error', message: 'Broken tag.', hash: 901, lang: 'en', from: 0, to: 1 },
@@ -206,4 +210,135 @@ it('labels the first group with the diff label line and opens a row to its diff'
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
+});
+
+const english = (hash: number, text: string, associated: number[] = []) => ({
+  ...tooltip,
+  hash,
+  text: { en: { ...tooltip.text.en!, text } },
+  associated: associated.map((to) => ({ hash: to, kind: 'related' as const })),
+});
+
+it('calls a change an accepted draft only while it is exactly that draft', () => {
+  const change = (hash: number, before: string, after: string, associated: number[] = []) => ({
+    hash,
+    base: english(hash, before),
+    next: english(hash, after, associated),
+  });
+  const draft = (text: string, before: string, associated: number[] = []) => ({
+    text,
+    unsaved: { before, associated: english(0, '', associated).associated },
+  });
+  const drafts: Record<number, ReturnType<typeof draft>> = {
+    1: draft('Lasts 5 seconds', 'Lasts 9 seconds', [7]),
+    2: draft('Lasts 5 seconds', 'Lasts 9 seconds'),
+    3: draft('Lasts 5 seconds', 'Lasts 9 seconds'),
+    4: draft('Lasts 5 seconds', 'Older saved text'),
+    5: draft('Lasts 5 seconds', 'Lasts 9 seconds'),
+    7: draft('Lasts 5 seconds', 'Lasts 9 seconds', [7]),
+    8: draft('Lasts 5 seconds', 'Lasts 9 seconds'),
+    9: draft('Lasts 5 seconds', 'Lasts 9 seconds'),
+    10: draft('Lasts 5 seconds', 'Lasts 9 seconds', [7]),
+  };
+  const more = (hash: number, next: object) => {
+    const made = change(hash, 'Lasts 9 seconds', 'Lasts 5 seconds');
+    return { ...made, next: { ...made.next, ...next } };
+  };
+  const groups = saveGroups([
+    change(1, 'Lasts 9 seconds', 'Lasts 5 seconds', [7]),
+    change(2, 'Lasts 9 seconds', 'Lasts 5 seconds', [8]), // Another association than the draft's.
+    change(3, 'Lasts 9 seconds', 'Lasts 6 seconds'), // Edited since.
+    change(4, 'Lasts 9 seconds', 'Lasts 5 seconds'), // Accepted over another saved text.
+    change(5, 'Lasts 9 seconds', ''), // Cleared since.
+    change(6, 'Lasts 9 seconds', 'Lasts 5 seconds'), // Never accepted.
+    change(7, 'Lasts 9 seconds', 'Lasts 5 seconds'), // The draft's association taken out again.
+    more(8, { custom: { name: 'Another name' } }), // Another field changed since.
+    more(9, {
+      text: {
+        en: { ...tooltip.text.en!, text: 'Lasts 5 seconds' },
+        de: { ...tooltip.text.en!, text: 'Dauert 5 Sekunden' },
+      },
+    }), // A translation with it.
+    change(10, 'Lasts 9 seconds', 'Lasts 6 seconds'), // Edited, and its association taken out.
+  ]);
+  const before = structuredClone(groups);
+  const rows = shownGroups(groups, (hash) => drafts[hash]).map(({ kind, rows }) => [
+    kind,
+    rows.map(({ hash, word, accepted }) => [hash, word, accepted]),
+  ]);
+  expect(rows).toEqual([
+    [
+      'text',
+      [
+        [2, 'Text changed', undefined],
+        [3, 'Accepted draft, edited since', 'Lasts 5 seconds'],
+        [4, 'Text changed', undefined],
+        [5, 'Text cleared', undefined],
+        [6, 'Text changed', undefined],
+        [7, 'Text changed', undefined],
+        [8, 'Text changed', undefined],
+        [9, 'Text changed', undefined],
+        [10, 'Text changed', undefined],
+      ],
+    ],
+    ['translation', [[9, 'Translation changed', undefined]]],
+    [
+      'other',
+      [
+        [2, 'Associations changed', undefined],
+        [8, 'Identity changed', undefined],
+      ],
+    ],
+    ['accepted', [[1, 'Accepted draft', undefined]]],
+  ]);
+  // The commit message is made of the groups themselves.
+  expect(groups).toEqual(before);
+});
+
+it('keeps accepted drafts closed behind their count, unless one of them blocks the save', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const changes = [
+    { hash: 900, base: english(900, 'Lasts 9 seconds'), next: english(900, 'Lasts 5 seconds') },
+  ];
+  const groups = shownGroups(saveGroups(changes), () => ({
+    text: 'Lasts 5 seconds',
+    unsaved: { before: 'Lasts 9 seconds', associated: [] },
+  }));
+  const onOpen = vi.fn();
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const show = (open: string[], issues: TooltipValidationIssue[] = []) =>
+    act(async () =>
+      root.render(
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(SaveSummary, {
+            groups,
+            issues,
+            data: editorData(),
+            open: new Set(open),
+            onOpen,
+            rowState: () => undefined,
+          }),
+        ),
+      ),
+    );
+  const title = () => host.querySelector<HTMLButtonElement>('h3 button')!;
+  await show([]);
+  expect(title().textContent).toContain('Accepted drafts 1');
+  expect(title().getAttribute('aria-expanded')).toBe('false');
+  expect(host.querySelector('[data-save-row]')).toBeNull();
+  await act(async () => title().click());
+  expect(onOpen).toHaveBeenLastCalledWith(['group:accepted'], true);
+  await show(['group:accepted', 'en:900']);
+  expect(host.querySelector('[data-save-row]')!.textContent).toContain('Accepted draft');
+  expect(host.querySelector('[data-diff-view]')!.textContent).toContain('Saved');
+  await show(
+    [],
+    [{ severity: 'error', message: 'Broken tag.', hash: 900, lang: 'en', from: 0, to: 1 }],
+  );
+  expect(host.querySelector('[data-save-issue]')!.textContent).toBe('Broken tag.');
+  await act(async () => root.unmount());
+  vi.unstubAllGlobals();
 });

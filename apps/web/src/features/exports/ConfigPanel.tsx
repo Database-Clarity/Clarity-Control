@@ -1039,11 +1039,19 @@ function FormatSection({
         </div>
       </div>
       {advanced && (
-        <details className={styles.brackets}>
-          <summary>
-            PvP brackets
-            {bracketsChanged && <span className={styles.meta}> · Changed</span>}
-          </summary>
+        <section className={styles.brackets} aria-labelledby={`brackets-${key}`}>
+          <div className={styles.groupHeading}>
+            <span id={`brackets-${key}`}>PvP brackets</span>
+            {bracketsChanged && (
+              <button
+                type="button"
+                className={`${styles.quiet} ${styles.groupActions}`}
+                onClick={() => update((current) => resetPvpBrackets(current, key))}
+              >
+                Reset PvP brackets
+              </button>
+            )}
+          </div>
           <p className={styles.about}>
             Change the brackets around a PvP value such as [15%]. Clear an opening or closing
             bracket to remove it. Add text before or after the brackets.
@@ -1072,16 +1080,7 @@ function FormatSection({
               </label>
             ))}
           </div>
-          {bracketsChanged && (
-            <button
-              type="button"
-              className={`${styles.quiet} ${styles.bracketReset}`}
-              onClick={() => update((current) => resetPvpBrackets(current, key))}
-            >
-              Reset PvP brackets
-            </button>
-          )}
-        </details>
+        </section>
       )}
     </Section>
   );

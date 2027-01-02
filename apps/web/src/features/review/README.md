@@ -31,13 +31,16 @@ whatever is missing. Row switches need no request; only the open change asks who
 is reserved).
 
 The detail leads with one sentence, then only the evidence the kind needs (the changed rendered
-lines in one column with removed words struck in place, Base and Enhanced side by side only when
-they differ; the plain text for new, removed, and restored tooltips). Below changed or new English,
-`CompendiumCause` shows the linked Compendium cell: the published and the saved copy compared, the saved
-copy alone when no older one is stored, or one closed line when both are the same. It reads only stored
-copies, and translators do not see it. Raw markup (R, remembered per
-device) shows the changed source lines. The bar: Include (Enter or Space; Remove when included)
-moves to the next change after the Compendium's auto-advance pause (Esc stays), Skip (S), Undo (U),
+lines, old beside new; Base and Enhanced side by side only when they differ; the plain text for new,
+removed, and restored tooltips). `Evidence` lays it out, in Saved, Drafts, and Batches alike: in a wide
+pane (60rem) the Compendium cell stands beside the text, in a narrower one below it. Its column stays
+empty for a change without a cell, so nothing moves from one change to the next.
+With changed or new English, `CompendiumCause` shows the linked Compendium cell: the published and the
+saved copy compared, the saved copy alone when no older one is stored, or that both are the same (below
+the text, this is one closed line). It reads only stored copies, and translators do not see it.
+Raw markup (R, remembered per device) shows the changed source lines. The bar: Include (Enter or
+Space; Remove when included) moves to the next change after the Compendium's auto-advance pause (Esc stays), Skip (S), Undo (U),
+Redo (Y; Ctrl+Z, Ctrl+Shift+Z, and Ctrl+Y work too), which another choice ends,
 and "Restore live text as draft" (a confirm; nothing is saved or published). Up/Down, the list's
 own keys, and the phone's ‹ › walk the shown rows without wrapping; P publishes; / finds.
 
@@ -70,7 +73,7 @@ is unchanged; a caught-up or different marker, or removal of the tooltip, retire
 Changed saved text is still compared by digest and becomes pending. A full page
 reload clears this memory; no cross-session persistence is promised. The latest
 success/error notice survives route remounts until the next attempt or account/role
-change. Server acknowledgments remain valid across account changes. Inclusions and Undo reset
+change. Server acknowledgments remain valid across account changes. Inclusions, Undo, and Redo reset
 when the account or publish access changes. An outstanding request keeps its lock until settlement.
 Hashing aborts submission
 if the page unmounts, identity changes, or saved data is replaced before the request.

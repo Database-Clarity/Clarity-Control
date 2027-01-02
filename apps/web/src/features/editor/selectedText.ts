@@ -59,7 +59,7 @@ export function endComposition(view: EditorView): void {
  */
 export function nativeSelectionMatches(view: EditorView, selection: Selection): boolean {
   const main = view.state.selection.main;
-  if (main.empty || selection.rangeCount === 0 || selection.isCollapsed) return false;
+  if (selection.rangeCount === 0 || main.empty !== selection.isCollapsed) return false;
   const { anchorNode, focusNode } = selection;
   if (
     !anchorNode ||
@@ -68,6 +68,10 @@ export function nativeSelectionMatches(view: EditorView, selection: Selection): 
     !view.contentDOM.contains(focusNode)
   )
     return false;
+  // Inside a symbol Android closes the keyboard; CodeMirror moves the caret out and reopens it.
+  const element = focusNode instanceof Element ? focusNode : focusNode.parentElement;
+  const symbol = element?.closest('[contenteditable="false"]');
+  if (main.empty && symbol && view.contentDOM.contains(symbol)) return false;
   try {
     const anchor = view.posAtDOM(anchorNode, selection.anchorOffset);
     const head = view.posAtDOM(focusNode, selection.focusOffset);
@@ -96,7 +100,11 @@ export function preserveNativeSelection(view: EditorView): () => void {
     // Widget buffers can give the same document offset two DOM positions. Replacing the
     // browser's endpoint with CodeMirror's preferred one interrupts a slow handle drag.
     // CodeMirror can still force a repair when a redraw invalidates the displayed selection.
-    if (!this.forceSelection && !view.state.selection.main.empty && !view.compositionStarted) {
+    // A caret is left alone only where the keyboard types through an EditContext (Android Chrome):
+    // elsewhere typed text goes in at the browser's caret, on the side of a symbol it stands on.
+    const caret = view.state.selection.main.empty;
+    const handle = !caret || !!(view.contentDOM as { editContext?: unknown }).editContext;
+    if (!this.forceSelection && handle && !view.compositionStarted) {
       const selection = view.dom.ownerDocument.getSelection();
       if (selection && nativeSelectionMatches(view, selection)) {
         // These only carry information about a previous programmatic selection write.

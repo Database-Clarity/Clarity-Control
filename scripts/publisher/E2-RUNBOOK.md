@@ -62,7 +62,7 @@ every joined perk is out of its group ("Remove from group", enhanced versions fi
    joined rows into pointers. Read the join's CPU time in the Worker logs.
 5. Before a rollback: every grouped perk with its own live row has a main entry that was published.
 
-For base/enhanced pairs and set bonuses on production (publisher version 4), first install the engine
+For base/enhanced pairs and set bonuses on production (publisher version 6), first install the engine
 built with `--production-publish-holds` on `converter`, then the production publisher, then deploy
 the Worker with `LIVE_BRANCH` `converter`. Until all three agree, those rows are refused and nothing
 is written. `bundle.json` then has `setBonusesReleased: true`, which lets Review select set bonuses.
@@ -90,8 +90,8 @@ Blacksmith is the default runner; workflow_dispatch with ubuntu-latest is the ma
 when a job never starts. Both share editor-data-pipeline concurrency with cancellation disabled.
 No installation, activation, or external data write is authorized by generating this template.
 
-Template source PIN: `c9f7bd2832b81e089d004315ce75b04d40433709`.
-Expected publisher.mjs SHA-256: `b48c422b32c5f90013d628387e60c0dd912e80bcd80f5e757fd905a02be6f2bd`.
+Template source PIN: `3b66d41303f2aa170e40889a41eb370314163ff2`.
+Expected publisher.mjs SHA-256: `8d1a960347289db790ad3278c78d33569a060915480ba8d4834264c5fc997c69`.
 
 ### In-place shared text dry run
 
@@ -278,7 +278,7 @@ pipeline's own builds do not use main.yml; a push to converter by hand builds no
 Stop intake and drain/reconcile before restoring approved artifacts.
 Keep receipts, request credits, and append-only export pins. Forward-revert data and workflow
 changes; never reset, force-push, overwrite held refs, or lower the publisher version (one exception:
-undoing the production installation before its first publish, see publisher version 4 above).
+undoing the production installation before its first publish, see publisher version 6 above).
 
 Going back to TEST is possible only before the first production publish:
 

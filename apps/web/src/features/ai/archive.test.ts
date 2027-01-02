@@ -68,10 +68,32 @@ describe('proposal archive post', () => {
       open--;
       return stored();
     });
-    rows(60).forEach(postArchivedProposal);
+    rows(60).forEach((one) => postArchivedProposal(one));
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(60));
     expect(most).toBe(3);
     expect(sentHashes().sort((a, b) => a - b)).toEqual(rows(60).map(({ hash }) => hash));
+  });
+
+  it('sends the records of one tooltip in their order, one after the other', async () => {
+    const seen: string[] = [];
+    let slow = true;
+    request.mockImplementation(async (_path, init) => {
+      const { hash, note } = JSON.parse(init.body) as ArchivedProposal;
+      // The first request takes longest: a later record must not pass it.
+      if (slow) {
+        slow = false;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      seen.push(`${hash} ${note}`);
+      return stored();
+    });
+    const kept = vi.fn();
+    for (const note of ['first', 'second', 'third'])
+      postArchivedProposal({ ...row, hash: 7, note }, kept);
+    postArchivedProposal({ ...row, hash: 8, note: 'other' });
+    await vi.waitFor(() => expect(seen).toHaveLength(4));
+    expect(seen.filter((one) => one.startsWith('7'))).toEqual(['7 first', '7 second', '7 third']);
+    expect(kept).toHaveBeenCalledTimes(3);
   });
 
   it.each([
@@ -80,7 +102,7 @@ describe('proposal archive post', () => {
     ['no connection', () => Promise.reject(new TypeError('offline'))],
   ])('keeps every row after %s and sends it later', async (_what, answer) => {
     request.mockImplementation(answer);
-    expect(() => rows(10).forEach(postArchivedProposal)).not.toThrow();
+    expect(() => rows(10).forEach((one) => postArchivedProposal(one))).not.toThrow();
     await vi.waitFor(() => expect(request).toHaveBeenCalled());
     await sendArchivedProposals();
     // It stops at once instead of asking for every row.
@@ -100,7 +122,7 @@ describe('proposal archive post', () => {
         ? Response.json({ error: 'The draft is over 8 KB' }, { status: 413 })
         : stored(),
     );
-    rows(3).forEach(postArchivedProposal);
+    rows(3).forEach((one) => postArchivedProposal(one));
     await vi.waitFor(() =>
       expect(useSaveNotice.getState().notice).toBe(
         'Saved 3 tooltips. The AI archive refused the record of 2 (The draft is over 8 KB). The saved text is not affected.',
@@ -108,6 +130,51 @@ describe('proposal archive post', () => {
     );
     await sendArchivedProposals();
     expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it('calls a row kept once it is stored, and without storage only once the Worker has it', async () => {
+    request.mockRejectedValue(new Error('offline'));
+    const kept = vi.fn();
+    postArchivedProposal(row, kept);
+    await vi.waitFor(() => expect(kept).toHaveBeenCalledTimes(1));
+    const refuses = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const inTab = vi.fn();
+    request.mockClear();
+    postArchivedProposal(row, inTab);
+    await vi.waitFor(() => expect(request).toHaveBeenCalled());
+    await sendArchivedProposals();
+    expect(inTab).not.toHaveBeenCalled();
+    request.mockImplementation(async () => stored());
+    await sendArchivedProposals();
+    await vi.waitFor(() => expect(inTab).toHaveBeenCalledTimes(1));
+    refuses.mockRestore();
+  });
+
+  it('sends an older row that waits in the tab before a newer one that was stored', async () => {
+    request.mockRejectedValue(new Error('offline'));
+    const refuses = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    postArchivedProposal({ ...row, note: 'first' });
+    await vi.waitFor(() => expect(request).toHaveBeenCalled());
+    refuses.mockRestore();
+    const kept = vi.fn();
+    postArchivedProposal({ ...row, note: 'second' }, kept);
+    await vi.waitFor(() => expect(kept).toHaveBeenCalled());
+    await sendArchivedProposals();
+    request.mockClear();
+    request.mockImplementation(async () => stored());
+    await vi.waitFor(async () => {
+      await sendArchivedProposals();
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      request.mock.calls.map(
+        ([, init]) => (JSON.parse(String(init.body)) as ArchivedProposal).note,
+      ),
+    ).toEqual(['first', 'second']);
   });
 
   it('posts nothing for anyone but the owner', async () => {

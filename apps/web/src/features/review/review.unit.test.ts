@@ -752,6 +752,10 @@ describe('review pending content', () => {
       .toContainEqual(expect.objectContaining({ severity: 'error' }));
     expect(globalsInPlaceSaveIssue(source)).toBe('The Feature showcase cannot be imported.');
   });
+  it('lists the showcase in its own category, not in the one it is saved with', async () => {
+    const [entry] = await pendingTooltips(data([sample]));
+    expect(entry).toMatchObject({ category: showcaseName, categoryId: 'feature-showcase' });
+  });
   it('clears the settled showcase row', async () => {
     const state = data([sample], { [sample.hash]: await publishableHash(sample) });
     expect(await pendingTooltips(state)).toEqual([]);

@@ -22,7 +22,7 @@ export function publishHoldsRelease(
   branch: string,
 ): PublishHoldsRelease | undefined {
   const version = pinVersion(pin);
-  if (isProductionPublishTarget(repo, branch)) return version >= 4 ? 'production' : undefined;
+  if (isProductionPublishTarget(repo, branch)) return version >= 6 ? 'production' : undefined;
   if (isNativeBaseEnhancedTestTarget(repo, branch)) return version >= 1 ? 'test' : undefined;
 }
 

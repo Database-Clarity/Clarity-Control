@@ -2,9 +2,9 @@ import type { MarkupGlobals } from '@clarity/core';
 import {
   compareDiffOutput,
   diffOutputSnapshot,
+  enhancedDiff,
   presentDiff,
   renderedDiff,
-  variantGlobals,
 } from './renderedDiff';
 import { sourceAnalysisSteps, type SourceAnalysis } from './sourceOnlyChanges';
 
@@ -63,15 +63,7 @@ async function run({ id, before, after, globals, previous }: Job) {
     const snapshot = diffOutputSnapshot(before, after, globals, previous);
     const { output } = snapshot;
     const enhanced = output.variantsDiffer
-      ? presentDiff(
-          renderedDiff(
-            before,
-            after,
-            variantGlobals(globals, true),
-            true,
-            previous && variantGlobals(previous, true),
-          ),
-        )
+      ? enhancedDiff(before, after, globals, previous)
       : undefined;
     // Accounting reads the word diff the user sees; presentDiff then only adds
     // marks (merged runs, whole rewritten lines) in place, so the check reads

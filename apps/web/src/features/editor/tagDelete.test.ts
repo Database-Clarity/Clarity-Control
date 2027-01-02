@@ -277,23 +277,114 @@ describe('a keyboard app setting the selection (Android swipe from Backspace)', 
   const select = (view: EditorView, anchor: number, head: number) =>
     view.dispatch({ selection: { anchor, head }, userEvent: 'select' });
 
-  it('a head that steps into hidden markup moves on past it, both ways', () => {
+  it('a range stays as the keyboard set it, also inside markup: corrected, Gboard stops', () => {
     const view = editor();
     const end = doc.length;
-    select(view, end, solar.to);
-    select(view, end, solar.to - 2); // the keyboard's word "/>"
-    expect(view.state.selection.main.head).toBe(solar.closeFrom);
-    select(view, end, solar.openTo);
-    select(view, end, solar.from + 1); // the word "<solar": inside the icon
-    expect(view.state.selection.main.head).toBe(solar.from);
-    // Dragging back to the right.
-    select(view, end, solar.from + 6);
-    expect(view.state.selection.main.head).toBe(solar.openTo);
-    select(view, end, solar.closeFrom + 1);
-    expect(view.state.selection.main.head).toBe(solar.to);
+    for (const head of [solar.to - 2, solar.from + 1, solar.from + 6, solar.closeFrom + 1]) {
+      select(view, end, head);
+      expect(view.state.selection.main).toMatchObject({ anchor: end, head });
+    }
   });
 
-  it('a caret moved by the keyboard app does the same; other selections are left alone', () => {
+  it('a slide through a note’s hidden code does not show it; a selection inside it does', () => {
+    const note = 'a <title Radiant [t1] /> b';
+    const view = editor(note);
+    const shown = () => view.contentDOM.textContent;
+    for (const end of [note.length, note.indexOf(' b')])
+      for (const head of [note.indexOf('> b'), note.indexOf('t1')]) {
+        select(view, end, head);
+        expect(shown()).toBe('a Radiant b');
+      }
+    view.dispatch({ selection: { anchor: note.indexOf('t1'), head: note.indexOf(']') } });
+    expect(shown()).toBe(note);
+  });
+
+  it.each([
+    ['its closing', solar.to - 2, 'x <solar Scorch />'],
+    ['its icon', solar.from + 3, 'x '],
+  ])('a deletion that starts inside %s takes what was selected on screen', (_, from, left) => {
+    const view = editor();
+    const end = doc.length;
+    // On release Gboard puts the caret at the end, then deletes its own range.
+    select(view, end, from);
+    select(view, end, end);
+    input(view, from, end, '', 'input.type');
+    expect(text(view)).toBe(left);
+    undo(view);
+    expect(text(view)).toBe(doc);
+  });
+
+  it.each([
+    ['a tag’s ending was kept', doc, '/> and', 1],
+    ['a tag of two words keeps one', 'a <void Void Breach /> b', 'Breach', 1],
+    ['a tag’s opening was kept', 'x <yellow foo bar /> y', '<yellow foo ', 1, 'bar'],
+    ['only a tag’s ending was asked for', 'x <solar Scorch />', '/>', 1],
+    ['the whole tag went', doc, 'Scorch', 0],
+    ['a whole symbol went', 'a <arc/> b', '/>', 0],
+    ['only plain text went', 'one two three', 'two', 0],
+  ])(
+    'the keyboard starts anew when markup was kept: %s',
+    async (_, source, start, times, end?: string) => {
+      const view = editor(source);
+      Object.assign(view.contentDOM, { editContext: {} });
+      view.focus();
+      let blurs = 0;
+      view.contentDOM.addEventListener('blur', () => blurs++);
+      const to = end ? source.indexOf(end) : source.length;
+      input(view, source.indexOf(start), to, '', 'input.type');
+      await Promise.resolve();
+      expect(blurs).toBe(times);
+      expect(view.hasFocus).toBe(true);
+    },
+  );
+
+  it('a held Backspace that finds only markup does not start the keyboard anew', async () => {
+    const view = editor('<yellow Damage /> up');
+    Object.assign(view.contentDOM, { editContext: {} });
+    view.focus();
+    let blurs = 0;
+    view.contentDOM.addEventListener('blur', () => blurs++);
+    caret(view, 8);
+    key(view, { key: 'Backspace' });
+    await Promise.resolve();
+    expect(text(view)).toBe('<yellow Damage /> up');
+    expect(blurs).toBe(0);
+  });
+
+  it.each([
+    ['a tag', 'a <solar Scorch />', 'a <solar Scorch />', 'a <solar Scorc />'],
+    ['a symbol', 'a <arc/>', 'a ', 'a '],
+    ['plain text', 'a b.', 'a b', 'a b'],
+  ])(
+    'a slide of one character behind %s deletes what it selected; Backspace is as ever',
+    (_, source, slid, tapped) => {
+      // Gboard selects, goes back to the end, and deletes, which reaches the editor as Backspace.
+      for (const [tap, left] of [
+        [false, slid],
+        [true, tapped],
+      ] as const) {
+        const view = editor(source);
+        Object.assign(view.contentDOM, { editContext: {} });
+        select(view, source.length, source.length - 1);
+        select(view, source.length, source.length);
+        if (tap) view.contentDOM.dispatchEvent(new InputEvent('beforeinput', { bubbles: true }));
+        const event = { key: 'Backspace', keyCode: 8, bubbles: true, cancelable: true };
+        view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', event));
+        expect(text(view)).toBe(left);
+        undo(view);
+        expect(text(view)).toBe(source);
+      }
+    },
+  );
+
+  it('copies a symbol whole when the selection starts inside it', () => {
+    const { state } = editor('a <arc/> b');
+    const copy = state.update({ selection: { anchor: 10, head: 6 } }).state;
+    const [filter] = copy.facet(EditorView.clipboardOutputFilter);
+    expect(filter('/> b', copy)).toBe('<arc/> b');
+  });
+
+  it('a caret moves on past hidden markup; other selections are left alone', () => {
     const view = editor();
     view.dispatch({ selection: { anchor: yellow.to }, userEvent: 'select' });
     view.dispatch({ selection: { anchor: yellow.to - 1 }, userEvent: 'select' });

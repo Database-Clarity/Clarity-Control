@@ -245,6 +245,9 @@ export async function saveCurrent({
           stageId = asked.stageId;
           return known;
         }
+        // It never arrived, or failed as a whole: check now what was not checked while that was open.
+        const outdated = asked && outdatedReview(review, chunk);
+        if (outdated) throw new Error(outdated);
         if (owner && (stageId || parts.length === 1)) {
           await writeSaveReceipt(owner, receipt.id, { ...receipt, stageId });
           wroteReceipt = true;
@@ -274,9 +277,9 @@ export async function saveCurrent({
                   },
                 });
               },
-              () => {
-                beforeWrite();
-                queued = true;
+              (queueing) => {
+                if (queueing) beforeWrite();
+                queued = queueing;
               },
               onSafe,
             ).catch((error: unknown) => {

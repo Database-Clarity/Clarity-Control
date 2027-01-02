@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MarkupGlobals } from '@clarity/core';
 import { diagnosticGlobals } from '../editor/diagnosticWorker';
-import { compareDiffOutput, presentDiff, renderedDiff } from './renderedDiff';
+import { compareDiffOutput, enhancedDiff, presentDiff, renderedDiff } from './renderedDiff';
 import type { SourceAnalysis } from './sourceOnlyChanges';
 import type { RenderedDiffReply, RenderedDiffRequest } from './renderedDiff.worker';
 
@@ -66,6 +66,9 @@ ${after}`,
   });
 }
 
+/** Markup that can make Base and Enhanced differ, in the texts or in anything they import. */
+const enhancedMarkup = /enhanced|\{\{/i;
+
 /** Keep the bounded word alignment off the opening/input path for long descriptions. */
 export function useRenderedDiff(
   before: string,
@@ -92,12 +95,16 @@ export function useRenderedDiff(
     result?: Result;
     sourceFailed?: boolean;
   }>();
-  const initial = useMemo<Result>(
-    () =>
-      cache.get(key) ??
-      presentDiff(renderedDiff(before, after, snapshot, !large, previousSnapshot)),
-    [key, before, after, snapshot, large, previousSnapshot],
-  );
+  const initial = useMemo<Result>(() => {
+    const known = cache.get(key);
+    if (known) return known;
+    const diff = presentDiff(renderedDiff(before, after, snapshot, !large, previousSnapshot));
+    // Enhanced values stand inside the lines, so a short text paints with them at once.
+    if (large || !enhancedMarkup.test(key)) return diff;
+    const output = compareDiffOutput(before, after, snapshot, previousSnapshot);
+    if (!output.variantsDiffer) return diff;
+    return { ...diff, output, enhanced: enhancedDiff(before, after, snapshot, previousSnapshot) };
+  }, [key, before, after, snapshot, large, previousSnapshot]);
   const cached = cache.get(key);
   const opening = useRef(true);
   useEffect(() => {

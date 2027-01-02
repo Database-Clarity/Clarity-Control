@@ -1,11 +1,13 @@
 import { activateGlobalsFixture } from './testGlobals.js';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  currentSavePackedPartBytes,
   currentSavePartBytes,
   currentSaveStagePaths as currentPaths,
   currentSaveStageLifetime,
@@ -393,6 +395,8 @@ async function stagedCurrentFixture(
     edits: SaveInput['changes'],
     f: Awaited<ReturnType<typeof fixture>>,
   ) => SaveInput['globals'] | void,
+  /** A packed upload: what it holds. Its last part arrives with the signature. */
+  pack?: (json: Buffer) => Buffer,
 ) {
   const f = await fixture();
   const text = ' Existing text.'.repeat(127);
@@ -405,25 +409,32 @@ async function stagedCurrentFixture(
     return { hash, base, next };
   });
   const globals = amend?.(edits, f);
-  const bytes = Buffer.from(
+  const json = Buffer.from(
     JSON.stringify({
       changes: edits,
       message: 'Rename shared export',
       ...(globals && { globals }),
     }),
   );
+  const bytes = pack ? pack(json) : json;
+  const size = pack ? currentSavePackedPartBytes : currentSavePartBytes;
   const files: Record<string, unknown> = Object.fromEntries(
     edits.map(({ hash, base }) => [`tooltips/${hash}.json`, base]),
   );
   let parts = 0;
-  for (let start = 0; start < bytes.length; start += currentSavePartBytes)
-    files[currentPaths.part(S, parts++)] = bytes
-      .subarray(start, start + currentSavePartBytes)
-      .toString('base64');
+  for (let start = 0; start < bytes.length; start += size)
+    files[currentPaths.part(S, parts++)] = bytes.subarray(start, start + size).toString('base64');
+  const last: Record<string, unknown> = {};
+  if (pack) {
+    const path = currentPaths.part(S, parts - 1);
+    last[path] = files[path];
+    delete files[path];
+  }
   const staged = { requester: user, updatedAt: AT, parts, status: 'uploading' };
+  const before = pack ? parts - 1 : parts;
   f.change({
     ...files,
-    [currentPaths.record(S)]: staged,
+    ...(before && { [currentPaths.record(S)]: { ...staged, parts: before } }),
     '.publisher/PIN': {
       sourceSha: f.options.publisherSha,
       sha256: f.options.publisherDigest,
@@ -444,8 +455,8 @@ async function stagedCurrentFixture(
     payload,
     sig: sign(null, Buffer.from(payload), f.keys.privateKey).toString('base64'),
   };
-  f.change({ [currentPaths.record(S)]: { ...staged, status: 'queued', envelope } });
-  return { ...f, edits };
+  f.change({ ...last, [currentPaths.record(S)]: { ...staged, status: 'queued', envelope } });
+  return { ...f, edits, parts };
 }
 
 describe('the installed PIN', () => {
@@ -560,6 +571,128 @@ describe('offline staged Current saves', () => {
     update.mockClear();
     await drainCurrentSaves(f.pub);
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one packed part', gzipSync, 1],
+    // Stored without compression, so that it needs several parts.
+    ['several packed parts', (json: Buffer) => gzipSync(json, { level: 0 }), 3],
+  ])('lands the same commit from %s as from plain parts', async (_label, pack, parts) => {
+    const landed = [];
+    for (const form of [undefined, pack]) {
+      const f = await stagedCurrentFixture(36, true, undefined, form);
+      if (form) expect(f.parts).toBe(parts);
+      const commit = vi.spyOn(f.git, 'commit');
+      await drainCurrentSaves(f.pub);
+      const result = f.read(currentPaths.record(S)) as { status: string; commit: string };
+      expect(result.status).toBe('saved');
+      expect(f.read(currentPaths.part(S, 0))).toBeUndefined();
+      const files = Object.entries(f.git.tree(result.commit));
+      // The commit of the save, and not the one with its receipt.
+      const [, , message, credits] = commit.mock.calls[0]!;
+      landed.push([files.filter(([path]) => path.startsWith('tooltips/')), message, credits]);
+      for (const { hash, next } of f.edits) expect(f.read(`tooltips/${hash}.json`)).toEqual(next);
+    }
+    expect(landed[1]).toEqual(landed[0]);
+  });
+
+  const damaged = 'The uploaded save is damaged, or unpacks to more than 48 MiB';
+  it.each<[string, boolean, (json: Buffer) => Buffer, string]>([
+    ['another digest', false, gzipSync, 'Staged Current save content changed'],
+    ['a cut gzip', true, (json) => gzipSync(json).subarray(0, -20), damaged],
+    [
+      'a gzip with a wrong checksum',
+      true,
+      (json) => Buffer.concat([gzipSync(json).subarray(0, -8), Buffer.alloc(8, 1)]),
+      damaged,
+    ],
+    ['one byte too much inside', true, () => gzipSync(Buffer.alloc(48 * 2 ** 20 + 1, 32)), damaged],
+    [
+      'too much in two gzips together',
+      true,
+      () => {
+        const half = gzipSync(Buffer.alloc(24 * 2 ** 20 + 1, 32));
+        return Buffer.concat([half, half]);
+      },
+      damaged,
+    ],
+    ['no JSON inside', true, () => gzipSync('Hello'), 'JSON'],
+    [
+      'millions of bad rows',
+      true,
+      () => gzipSync(`{"message":"x","changes":[${'{},'.repeat(2 ** 21)}{}]}`),
+      'changes 0: [',
+    ],
+    [
+      'one endless row',
+      true,
+      () => gzipSync(`{"message":"x","changes":[{"next":[${'{},'.repeat(2 ** 20)}{}]}]}`),
+      'changes 0 in the uploaded save is too large',
+    ],
+    [
+      'a NUL character in its message',
+      true,
+      (json) => gzipSync(json.toString().replace('Rename shared', 'Rename\\u0000shared')),
+      'NUL character',
+    ],
+    [
+      'more conflicts than a file on GitHub can hold',
+      true,
+      () => {
+        const associated = JSON.stringify(Array.from({ length: 1000 }, (_, index) => index + 4));
+        const row = (hash: number) => {
+          const tooltip = `{"hash":${hash},"text":{},"associated":${associated}}`;
+          return `{"hash":${hash},"base":${tooltip},"next":${tooltip}}`;
+        };
+        const rows = Array.from({ length: 1000 }, (_, index) => row(5_000 + index));
+        return gzipSync(`{"message":"x","changes":[${rows}]}`);
+      },
+      'Save fewer at once',
+    ],
+  ])('lands nothing from a packed upload with %s', async (_label, digest, pack, error) => {
+    const f = await stagedCurrentFixture(2, digest, undefined, pack);
+    await drainCurrentSaves(f.pub);
+    expect(f.read(currentPaths.record(S))).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining(error),
+    });
+    for (const { hash, base } of f.edits) expect(f.read(`tooltips/${hash}.json`)).toEqual(base);
+    expect(f.read(currentPaths.part(S, 0))).toBeUndefined();
+  });
+
+  it('records a refusal whose words cannot be read', async () => {
+    const f = await stagedCurrentFixture();
+    const error = new Error();
+    Object.defineProperty(error, 'message', {
+      get() {
+        throw new RangeError('Invalid string length');
+      },
+    });
+    vi.spyOn(f.pub, 'aliasesAt').mockImplementation(() => {
+      throw error;
+    });
+    await drainCurrentSaves(f.pub);
+    expect(f.read(currentPaths.record(S))).toMatchObject({
+      status: 'failed',
+      error: 'The uploaded save is not valid',
+    });
+  });
+
+  it('lands nothing from packed parts in another order, or without one of them', async () => {
+    for (const [change, error] of [
+      ['swapped', 'Staged Current save content changed'],
+      ['missing', 'Missing staged Current save part'],
+    ]) {
+      const f = await stagedCurrentFixture(36, true, undefined, (json) =>
+        gzipSync(json, { level: 0 }),
+      );
+      const [first, second] = [currentPaths.part(S, 0), currentPaths.part(S, 1)];
+      if (change === 'missing') f.change({}, [second]);
+      else f.change({ [first]: f.read(second), [second]: f.read(first) });
+      await drainCurrentSaves(f.pub);
+      expect(f.read(currentPaths.record(S))).toMatchObject({ status: 'failed', error });
+      expect(f.read('tooltips/123.json')).toEqual(f.edits[0]!.base);
+    }
   });
 
   it('names the tooltip an in-place check refuses, so the rest can go ahead without it', async () => {

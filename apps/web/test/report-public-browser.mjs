@@ -589,8 +589,7 @@ try {
       );
     }
     // Submission and receipts need the API: they are exercised in the dev:roles sandbox.
-    // Original Bungie text: collapsed by default with no generator fetch; opening fetches it
-    // once; the open choice is remembered; a failed load retries; merged and rewrite displays.
+    // Bungie's original text: always shown, fetched once after the form paints; a failed load retries.
     const generator = await (
       await fetch(
         'https://raw.githubusercontent.com/Database-Clarity/Description-data-generator/v2/templates/v2/items.json',
@@ -601,51 +600,31 @@ try {
       if (request.url().endsWith('/templates/v2/items.json')) generatorRequests.push(request);
     };
     page.on('request', onGenerator);
-    const bungieToggle = page.getByRole('button', { name: 'Original Bungie text', exact: true });
-    const bungie = page.getByRole('region', { name: 'Original Bungie text' });
+    const bungie = page.getByRole('region', { name: 'Bungie’s original text' });
     const description = generator[baseHash].inGameDescription.slice(0, 24);
-    await page.evaluate(() => localStorage.removeItem('clarity.feedback.bungieText.open'));
-    await page.goto(`http://127.0.0.1:${port}/#/feedback/${baseHash}?lang=en`);
-    await page.locator('[data-line]').first().waitFor();
-    await page.waitForLoadState('networkidle');
-    check(
-      'bungie collapsed: no fetch',
-      generatorRequests.length === 0 &&
-        (await bungieToggle.getAttribute('aria-expanded')) === 'false',
-    );
     const opened = Date.now();
-    await bungieToggle.click();
+    await page.goto(`http://127.0.0.1:${port}/#/feedback/${baseHash}?lang=en`);
     await bungie.getByText(description, { exact: false }).first().waitFor({ timeout: 30000 });
     const coldMs = Date.now() - opened;
     const response = await generatorRequests[0]?.response();
     const sizes = await generatorRequests[0]?.sizes();
-    check('bungie open: one fetch', generatorRequests.length === 1, {
-      coldMs,
-      encoding: response?.headers()['content-encoding'],
-      transferBody: sizes?.responseBodySize,
-      decoded: (await response?.body())?.length,
-    });
-    generatorRequests.length = 0;
-    await page.reload();
-    await bungie.getByText(description, { exact: false }).first().waitFor({ timeout: 30000 });
     check(
-      'bungie remembered open: loads on the item page',
-      (await bungieToggle.getAttribute('aria-expanded')) === 'true',
-      { requests: generatorRequests.length },
+      'bungie shown: one fetch, no control',
+      generatorRequests.length === 1 && (await bungie.getByRole('button').count()) === 0,
+      {
+        coldMs,
+        encoding: response?.headers()['content-encoding'],
+        transferBody: sizes?.responseBodySize,
+        decoded: (await response?.body())?.length,
+      },
     );
-    await bungieToggle.click();
-    generatorRequests.length = 0;
-    await page.reload();
-    await page.locator('[data-line]').first().waitFor();
-    await page.waitForLoadState('networkidle');
-    check('bungie remembered closed: no fetch', generatorRequests.length === 0);
     let failOnce = true;
     await page.route('**/templates/v2/items.json', (route) => {
       if (!failOnce) return route.fallback();
       failOnce = false;
       return route.abort();
     });
-    await bungieToggle.click();
+    await page.reload();
     await bungie.getByText(/could not load/).waitFor();
     await bungie.getByRole('button', { name: /Retry/ }).click();
     await bungie.getByText(description, { exact: false }).first().waitFor({ timeout: 30000 });

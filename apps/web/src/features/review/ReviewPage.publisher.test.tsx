@@ -962,7 +962,8 @@ it('never shows an older text under the name of a newer save', async () => {
   newerSave = laterText('Their newer text');
   await mount();
   await waitFor(() => expect(detail()).toContain('Their newer text'));
-  expect(detail()).toContain('Second editor');
+  // The last saver is asked for again once the new text has been open for a moment.
+  await waitFor(() => expect(detail()).toContain('Second editor'));
   expect(host.textContent).toContain('Tooltip 10 changed after this list loaded.');
 });
 

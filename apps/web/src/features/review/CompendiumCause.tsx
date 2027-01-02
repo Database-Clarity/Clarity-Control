@@ -12,7 +12,8 @@ import styles from './Review.module.scss';
 
 /**
  * The Compendium cell an edit answers: what it said before and what it says now. Without an older
- * copy it shows as it is, never as newly added; an unchanged cell stays closed behind one line.
+ * copy it shows as it is, never as newly added. An unchanged cell is open beside the text, and
+ * closed behind one line below it (Evidence.tsx).
  */
 export function CompendiumCause({
   before,
@@ -33,16 +34,25 @@ export function CompendiumCause({
       <RichCell cell={after} />
     </SheetCell>
   );
-  if (before && sameCell(before, after))
+  if (before && sameCell(before, after)) {
+    const same = `The Compendium cell is the same as in ${beforeName}`;
     return (
-      <details className={`${styles.updates} ${styles.diffBody}`}>
-        <summary>The Compendium cell is the same as in {beforeName}</summary>
-        {source}
-        {cell}
-      </details>
+      <>
+        <details className={`${styles.updates} ${styles.below}`}>
+          <summary>{same}</summary>
+          {source}
+          {cell}
+        </details>
+        <section aria-label="Compendium cell" className={styles.beside}>
+          <p className={styles.muted}>{same}</p>
+          {source}
+          {cell}
+        </section>
+      </>
     );
+  }
   return (
-    <section aria-label="Compendium cell" className={styles.diffBody}>
+    <section aria-label="Compendium cell">
       <h4>{before ? 'Compendium change this edit follows' : 'Compendium cell of this edit'}</h4>
       {source}
       {before ? (

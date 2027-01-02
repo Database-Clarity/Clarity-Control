@@ -117,9 +117,11 @@ it.each(['upload', 'admission'])(
   async (when) => {
     const base = makeTooltip(123, 'Base.');
     const enhanced = makeTooltip(124, 'Previously authored enhanced text.');
+    // Random, so that it needs several parts even when it is packed.
+    const german = Buffer.from(crypto.getRandomValues(new Uint8Array(65_000))).toString('hex');
     const next = {
       ...enhanced,
-      text: { ...enhanced.text, de: { ...english, text: 'Deutscher Text. '.repeat(1500) } },
+      text: { ...enhanced.text, de: { ...english, text: german + german } },
     };
     const change = { hash: 124, base: enhanced, next };
     const { data, save } = enhancedSave(base, enhanced, [change]);
@@ -616,6 +618,44 @@ it('keeps an oversized closure as drafts while it lands and retries it intact on
   expect(useDraftStore.getState().drafts).toEqual({});
   expect(stage).toHaveBeenCalledTimes(2);
   expect(post).not.toHaveBeenCalled();
+});
+
+it('stages a large save again under a new id when the server cannot take it packed', async () => {
+  const change = {
+    hash: 9_001,
+    base: makeTooltip(9_001, 'Existing text. '.repeat(3000)),
+    next: makeTooltip(9_001, 'Existing text. '.repeat(3000) + 'Edited.'),
+  };
+  const submitted = { [change.hash]: { base: change.base, next: change.next } };
+  const data = loaded();
+  useDataStore.setState({ data });
+  useDraftStore.setState({
+    drafts: submitted,
+    external: false,
+    error: null,
+    retry: () => {},
+    flush: async () => {},
+  });
+  reviewSaveChanges([change], submitted);
+  const saved = { kind: 'saved' as const, commit: 'a'.repeat(40), tooltips: [change.next] };
+  const stage = vi
+    .spyOn(staged, 'stageCurrentSave')
+    .mockReset()
+    .mockResolvedValueOnce({ kind: 'stage' })
+    .mockResolvedValueOnce(saved);
+  const result = await saveCurrent({
+    prepared: [change],
+    data,
+    review: useSaveState.getState().review!,
+    message: 'Save',
+    noTranslationImpact: false,
+    sameSession: () => true,
+    accountChanged: () => false,
+  });
+  expect(result).toMatchObject({ kind: 'saved' });
+  const [first, second] = stage.mock.calls.map(([id]) => id);
+  expect(second).not.toBe(first);
+  stage.mockRestore();
 });
 
 it('confirms no rows while the whole oversized save is uploading or landing', async () => {

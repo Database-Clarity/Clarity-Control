@@ -74,8 +74,9 @@ const settle = (page) =>
   );
 
 /**
- * The keyboard app's swipe: from the selection it was last told, one raw word to the left per
- * step, stopping after `steps`; returns the selection head CodeMirror holds after each step.
+ * The keyboard app's swipe: one raw word to the left per step, stopping after `steps`; returns the
+ * start of its selection after each step. As Gboard does (seen on Android 16, TOUCH-SELECT-0101),
+ * it ends the swipe as soon as the editor tells it of another selection than the one it set.
  */
 const swipe = (page, steps, right = false) =>
   page.evaluate(
@@ -98,6 +99,7 @@ const swipe = (page, steps, right = false) =>
             selectionEnd: anchor,
           }),
         );
+        if (context.selectionStart !== head || context.selectionEnd !== anchor) break;
         heads.push(view.state.selection.main.from);
       }
       return heads;
@@ -280,11 +282,11 @@ try {
     await reset(page);
     const heads = await swipe(page, 9);
     results.push(`phone swipe: selection start after each step: ${heads.join(' ')}`);
-    assert.deepEqual(heads, [37, 33, 31, 23, 19, 15, 9, 2, 0], 'every step moves on the screen');
+    assert.deepEqual(heads, [37, 34, 31, 23, 19, 16, 9, 2, 0], 'no step ends the swipe');
     // And back to the right (the keyboard steps over "x", "<solar", "Scorch", "/>", "and").
     const back = await swipe(page, 5, true);
     results.push(`phone swipe back right: ${back.join(' ')}`);
-    assert.deepEqual(back, [1, 9, 15, 18, 22], 'every step back moves on the screen');
+    assert.deepEqual(back, [1, 8, 15, 18, 22], 'no step back ends the swipe');
     // Released after "and" and the yellow tag's "/>": the yellow tag keeps nothing hidden behind.
     await reset(page);
     await swipe(page, 2);

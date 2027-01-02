@@ -4051,8 +4051,8 @@ export function registerPublisherContractTests(
         const installed = f.pub.read<object>(f.git.tree(f.git.head(D)!), '.publisher/PIN')!;
         const version = (publisherVersion: number) =>
           f.git.tree(f.change(D, { '.publisher/PIN': { ...installed, publisherVersion } }));
-        const source = version(production ? 3 : 0);
-        const active = version(production ? 4 : 1);
+        const source = version(production ? 5 : 0);
+        const active = version(production ? 6 : 1);
         const oldLive = f.git.head(liveRef)!;
         const tree = f.git.tree(oldLive);
         const engineOid = f.git.writeBlob('export const engine = true;');
@@ -4133,7 +4133,7 @@ export function registerPublisherContractTests(
       const ref = 'refs/heads/converter';
       const source = f.git.tree(f.git.head(D)!);
       const publisherPin = f.pub.read<object>(source, '.publisher/PIN')!;
-      f.change(D, { '.publisher/PIN': { ...publisherPin, publisherVersion: 4 } });
+      f.change(D, { '.publisher/PIN': { ...publisherPin, publisherVersion: 6 } });
       const expected = await rows(f, { 125: 'Reviewed armor bonus.' });
       f.options.facts[125].type = 'Armor Set Bonus';
       const engineOid = f.git.writeBlob('set-bonus fixture engine');
