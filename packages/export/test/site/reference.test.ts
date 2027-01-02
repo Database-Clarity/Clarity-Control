@@ -1479,7 +1479,11 @@ test('the emitted page reads promoted and cached files on language change and Re
     expect(shown()).toBeGreaterThan(1);
     // One choice for the element symbols, followed by every example and by the other switch.
     const symbols = (where: string) => page.querySelectorAll(where + ' .clarity-icon').length;
-    const places = ['#live-summary', '#popover-hover .snapshot', '[data-feature="part-element"]'];
+    const places = [
+      '#live-summary',
+      '#popover-hover .perk-tooltip',
+      '[data-feature="part-element"]',
+    ];
     const before = places.map(symbols);
     const [first, second] = Array.from(
       page.querySelectorAll<HTMLInputElement>('[data-element-symbols]'),
@@ -1488,7 +1492,11 @@ test('the emitted page reads promoted and cached files on language change and Re
     first!.dispatchEvent(new Event('change'));
     expect(second!.checked).toBe(false);
     expect(symbols(places[0]!)).toBeLessThan(before[0]!);
+    expect(symbols(places[1]!)).toBeLessThan(before[1]!);
     expect(symbols(places[2]!)).toBe(0);
+    expect(page.querySelector('#popover-hover .snapshot')!.textContent).toContain(
+      summary.querySelector('.clarity-header strong')!.textContent,
+    );
     switchLanguage('de');
     await vi.waitFor(loaded);
     expect(get('file-json').textContent).toContain('Forward German');
@@ -1589,6 +1597,11 @@ test('static docs, examples, machine files, and kit stay complete without script
   expect(page.textContent).not.toMatch(/Other display options|data usage requirements/);
   const usage = JSON.parse(Buffer.from(outputs.get('reference/kit/usage.json')!).toString());
   expect(usage['symbols/dark/solar.svg']).toContain('MIT licence');
+  // Only the prismatic symbol is DIM's drawing.
+  expect(Object.keys(usage).filter((path) => /DestinyItemManager/.test(usage[path]))).toEqual([
+    'symbols/dark/prismatic.svg',
+    'symbols/light/prismatic.svg',
+  ]);
   expect(
     Buffer.from(outputs.get('reference/kit/CREDITS.txt')!).toString().trim().split('\n'),
   ).toEqual([expect.stringContaining('Bungie')]);

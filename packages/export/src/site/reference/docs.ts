@@ -291,7 +291,7 @@ export const rendererApi = [
   ],
   [
     'renderDetails(lines, options)',
-    'interactive: false writes addresses as text.',
+    'interactive: false writes addresses as text. elementSymbols: false leaves out the symbols before element words.',
     'An ordered list of notes and links.',
   ],
   [

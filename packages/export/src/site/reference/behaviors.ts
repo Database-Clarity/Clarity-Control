@@ -334,7 +334,10 @@ function draw() {
     output.replaceChildren();
     renderPerk(output, id, 0, mode, content, showOriginal);
     if (second) renderPerk(output, id, 1, mode, second, showOriginal);
-    showSnapshot(host.querySelector('[data-snapshot]'), selected !== secondHash && second || content, mode, showOriginal);
+    // The pictures show the selected tooltip, but the short example instead of the long showcase,
+    // except where that example has no footnotes to show.
+    const short = selected === '-1' && second && (mode !== 'footnotes' || details(second.lines).length);
+    showSnapshot(host.querySelector('[data-snapshot]'), short ? second : content, mode, showOriginal);
   }
 }
 // One searchable control picks the tooltip. Typing filters the list; the shown tooltip changes only

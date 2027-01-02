@@ -140,7 +140,7 @@ export function details(lines) {
   }
   return result;
 }
-/** Text shape strings pass through. Unknown styles/keys are ignored; unknown icons keep text. */
+/** Text shape strings pass through. Unknown styles/keys are ignored; unknown symbols keep text. */
 export function renderText(lines, options = {}) {
   if (typeof lines === 'string') return lines;
   const opts = { notes: 'inline', links: 'address', icons: 'names', bold: 'drop', ...options };
