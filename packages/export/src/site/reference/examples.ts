@@ -7,6 +7,9 @@ import { partDocs } from './docs.js';
 export type Published = Readonly<Record<string, ExpandedItem>>;
 export type DocExample = { lines: Line[]; from: string[] };
 
+/** Bungie's own text for a perk, or nothing when the manifest has none. */
+export type BungieText = (hash: string) => string;
+
 const showcaseHash = '-1';
 const partsOf = (line: Line): Part[] => ('parts' in line ? line.parts : []);
 export const linesOf = (perk: ExpandedItem | undefined): Line[] => {
@@ -45,38 +48,61 @@ export const listCount = (perks: Published, hash: string) =>
   (['buildsOn', 'references'] as const).filter((key) => publishedLinks(perks, hash, key).length)
     .length;
 
-/** Settles a tie between equally good tooltips: Envious Arsenal, then Envious Assassin. */
+/** Without the showcase or a linked tooltip: Envious Arsenal, then Envious Assassin. */
 const preferredTooltips = ['2817499044', '968510818'];
 
+/** Sorts by several numbers, the first difference deciding. */
+const byOrder = (a: { order: number[] }, b: { order: number[] }) => {
+  const at = a.order.findIndex((value, index) => value !== b.order[index]);
+  return at < 0 ? 0 : a.order[at]! - b.order[at]!;
+};
+
 /**
- * The start tooltip and the second display example: published tooltips with a note, those with both
- * reference lists first, then with one, then with none; a readable length before a very short or
- * long one. The order is fixed, so the same file always gives the same two.
+ * The two tooltips of every display example. First the Feature showcase. Second the shortest
+ * published tooltip with associated tooltips, at 120 characters or more: those with Bungie's own text
+ * first, then those with both lists. Where either is missing, a published tooltip with a note of
+ * readable length takes its place. The same file always gives the same two.
  */
-export function displayTooltips(perks: Published): string[] {
-  const ranked = published(perks)
-    .filter(([, perk]) => linesOf(perk).some((line) => partsOf(line).some((part) => part.note)))
-    .map(([hash, perk]) => {
-      const length = linesOf(perk).map(plainLine).join('').length;
-      const preferred = preferredTooltips.indexOf(hash);
+export function displayTooltips(perks: Published, bungieText: BungieText = () => ''): string[] {
+  const all = published(perks).map(([hash, perk]) => ({
+    hash,
+    name: perk.name,
+    lists: listCount(perks, hash),
+    length: linesOf(perk).map(plainLine).join('').length,
+  }));
+  const short = all
+    .filter(({ lists }) => lists)
+    .map((perk) => ({
+      ...perk,
+      order: [
+        bungieText(perk.hash) ? 0 : 1,
+        perk.length >= 120 ? 0 : 1,
+        -perk.lists,
+        perk.length,
+        Number(perk.hash),
+      ],
+    }))
+    .sort(byOrder);
+  const noted = all
+    .filter(({ hash }) => linesOf(perks[hash]).some((line) => partsOf(line).some((p) => p.note)))
+    .map((perk) => {
+      const preferred = preferredTooltips.indexOf(perk.hash);
       return {
-        hash,
-        name: perk.name,
+        ...perk,
         order: [
-          -listCount(perks, hash),
-          within(length, 120, 700) && linesOf(perk).length <= 12 ? 0 : 1,
+          within(perk.length, 120, 700) && linesOf(perks[perk.hash]).length <= 12 ? 0 : 1,
           preferred < 0 ? preferredTooltips.length : preferred,
-          length,
+          perk.length,
         ],
       };
     })
-    .sort((a, b) => {
-      const at = a.order.findIndex((value, index) => value !== b.order[index]);
-      return at < 0 ? 0 : a.order[at]! - b.order[at]!;
-    });
-  const [first] = ranked;
-  const second = ranked.find((tooltip) => tooltip.name !== first?.name);
-  return [first, second].flatMap((tooltip) => (tooltip ? [tooltip.hash] : []));
+    .sort(byOrder);
+  const showcase = linesOf(perks[showcaseHash]).length ? showcaseHash : undefined;
+  const first = showcase ?? noted.find(({ name }) => name !== short[0]?.name)?.hash;
+  const second =
+    short[0]?.hash ??
+    noted.find(({ hash, name }) => hash !== first && name !== perks[first ?? '']?.name)?.hash;
+  return [first, second].filter((hash) => hash !== undefined);
 }
 
 /** The published perks the display examples need: the tooltips and the perks they link to. */
@@ -96,8 +122,9 @@ export function displayPerks(perks: Published, hashes: readonly string[]): Publi
 export function linkExample(
   perks: Published,
   key: 'buildsOn' | 'references',
+  tooltips: readonly string[],
 ): { from: string; hashes: number[] } | undefined {
-  const hash = [...displayTooltips(perks), ...published(perks).map(([id]) => id)].find(
+  const hash = [...tooltips, ...published(perks).map(([id]) => id)].find(
     (id) => publishedLinks(perks, id, key).length,
   );
   return hash ? { from: perks[hash]!.name!, hashes: publishedLinks(perks, hash, key) } : undefined;
@@ -119,29 +146,38 @@ const shows: Record<string, ((line: Line) => unknown)[]> = {
   'style-pvp': [styled('pvp')],
   'line-style': [(line) => 'style' in line],
   symbol: [hasPart((part) => (iconSymbols as readonly unknown[]).includes(part.symbol))],
-  'symbol-arrow': [hasPart((part) => part.symbol === 'arrow')],
+  // An arrow with a number before it: a change of a value, not the arrow's own name in a list.
+  'symbol-arrow': [
+    (line) =>
+      partsOf(line).some(
+        (part, index, parts) =>
+          part.symbol === 'arrow' && /\d\S*\s*$/.test(parts[index - 1]?.text ?? ''),
+      ),
+  ],
   'symbol-enhanced-arrow': [hasPart((part) => part.symbol === 'enhancedArrow')],
   element: [hasPart((part) => part.element)],
   link: [hasPart((part) => part.link)],
   note: [hasPart((part) => part.note)],
   spacer: [hasPart(() => true), (line) => 'spacer' in line, hasPart(() => true)],
-  // The Lines shape section: a line, a spacer, and a line with its own style.
-  lines: [hasPart(() => true), (line) => 'spacer' in line, (line) => 'style' in line],
 };
 
 /**
- * Published lines that show a part: the lines its row prefers while they still show it, else a
- * short line found in the file, else the Feature showcase's own line. Undefined when no line does.
+ * Lines that show a part: from the Feature showcase, else the lines its row prefers while they still
+ * show it, else a short published line. Undefined when no line does.
  */
 export function docExample(perks: Published, id: string): DocExample | undefined {
   const tests = shows[id]!;
-  const runs = (perk: ExpandedItem) =>
+  const runs = (perk: ExpandedItem | undefined) =>
     linesOf(perk).flatMap((_, index, all) => {
       const lines = all.slice(index, index + tests.length);
-      return lines.length === tests.length && lines.every((line, n) => tests[n]!(line))
-        ? [{ lines, from: [perk.name!], length: lines.map(plainLine).join('').length }]
+      return perk?.name &&
+        lines.length === tests.length &&
+        lines.every((line, n) => tests[n]!(line))
+        ? [{ lines, from: [perk.name], length: lines.map(plainLine).join('').length }]
         : [];
     });
+  const [showcase] = runs(perks[showcaseHash]);
+  if (showcase) return { lines: showcase.lines, from: showcase.from };
   const picks = (partDocs[id]?.lines ?? []).map(([hash, from, to = from]) => {
     const perk = perks[hash];
     const lines = linesOf(perk).slice(from, to + 1);
@@ -161,7 +197,5 @@ export function docExample(perks: Published, id: string): DocExample | undefined
         Number(!within(a.length, 20, 160)) - Number(!within(b.length, 20, 160)) ||
         a.length - b.length,
     )[0];
-  const showcase = perks[showcaseHash];
-  const example = found ?? (showcase?.name ? runs(showcase)[0] : undefined);
-  return example && { lines: example.lines, from: example.from };
+  return found && { lines: found.lines, from: found.from };
 }

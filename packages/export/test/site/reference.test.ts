@@ -1056,7 +1056,10 @@ describe('only published tooltips on the page', () => {
     parts: [{ text }, { text: 'refills', note: [line('Loads from reserves.')] }],
   });
   const long = (text: string) => text.padEnd(130, ' and more of the same');
-  const build = (perks: Record<string, { lines: object[]; [key: string]: unknown }>) => {
+  const build = (
+    perks: Record<string, { lines: object[]; [key: string]: unknown }>,
+    inventory = {},
+  ) => {
     const entries = Object.entries(perks);
     const file = {
       format: 2,
@@ -1073,8 +1076,11 @@ describe('only published tooltips on the page', () => {
         ]),
       ),
     };
-    const outputs = referenceSite((path) =>
-      path === 'reference/v2/lines/en.json' ? Buffer.from(JSON.stringify(file)) : undefined,
+    const outputs = referenceSite(
+      (path) =>
+        path === 'reference/v2/lines/en.json' ? Buffer.from(JSON.stringify(file)) : undefined,
+      {},
+      inventory,
     );
     const page = document.createElement('div');
     page.innerHTML = Buffer.from(outputs.get('reference/index.html')!).toString();
@@ -1124,8 +1130,8 @@ describe('only published tooltips on the page', () => {
   test('without links: no invented link, and no hint about tags, Show all, or E', () => {
     const { page, data, markdown } = build(plain);
     expect(markdown.match(/Form only, not a published link\./g)).toHaveLength(2);
-    expect(data.tooltips).toEqual(['2', '1']);
-    expect(Object.keys(data.perks)).toEqual(['1', '2']);
+    expect(data.tooltips).toEqual(['-1', '2']);
+    expect(Object.keys(data.perks)).toEqual(['2', '-1']);
     expect(data.perks['2']).not.toHaveProperty('buildsOn');
     expect(page.querySelector('#display-links')!.hasAttribute('hidden')).toBe(true);
     for (const hint of Array.from(page.querySelectorAll('.concept-hint')))
@@ -1160,14 +1166,34 @@ describe('only published tooltips on the page', () => {
         ],
       },
     });
-    expect(data.tooltips).toEqual(['5', '4']);
-    expect(Object.keys(data.perks)).toEqual(['1', '2', '3', '4', '5']);
+    expect(data.tooltips).toEqual(['-1', '5']);
+    expect(Object.keys(data.perks)).toEqual(['1', '2', '3', '5', '-1']);
     expect(data.perks['5']).toMatchObject({ buildsOn: [3, 2], references: [1] });
     expect(page.querySelector('#display-links')!.hasAttribute('hidden')).toBe(false);
-    expect(page.querySelector('#DI-P1-hint')!.textContent).toContain('Show all (E)');
+    expect(page.querySelector('#popover-hover-hint')!.textContent).toContain('Show all (E)');
     expect(rowText(page, 'perk-buildsOn')).toContain('{"buildsOn":[3,2]}');
     expect(rowText(page, 'perk-references')).toContain('From Both lists');
     expect(markdown).toContain('{"references":[1]}');
+    // The showcase comes first in every row, and the published lines stand in without it.
+    expect(rowText(page, 'part-element')).toContain('From Feature showcase');
+  });
+
+  test('without the showcase: two published tooltips, and published lines in the rows', () => {
+    const { [-1]: _, ...rest } = plain;
+    const real = {
+      name: 'Real parts',
+      lines: [
+        { parts: [{ text: 'Increases from 10%' }, { symbol: 'arrow' }, { text: '15%.' }] },
+        { parts: [{ text: 'Applies stacks of ' }, { text: 'Jolt', element: 'arc' }] },
+      ],
+    };
+    expect(build(rest).data.tooltips).toEqual(['2', '1']);
+    const { page, data } = build({
+      ...rest,
+      4: { name: 'One list', references: [3], lines: [line(long('Reloading after a kill '))] },
+      6: real,
+    });
+    expect(data.tooltips).toEqual(['2', '4']);
     for (const id of ['part-symbol-arrow', 'part-element'])
       expect(rowText(page, id)).toContain('From Real parts');
     expect(page.querySelector('.wrap-example + .part-source')!.textContent).toContain('Real parts');
@@ -1175,6 +1201,28 @@ describe('only published tooltips on the page', () => {
     expect(page.querySelector('[data-feature="part-element"]')!.textContent).toBe(
       'Applies stacks of Jolt',
     );
+  });
+
+  test('the second tooltip is a short one with links, and with the text of the game if it can be', () => {
+    const linked = (name: string, size: number, lists = {}) => ({
+      name,
+      references: [3],
+      lines: [line('x'.repeat(size))],
+      ...lists,
+    });
+    const perks = {
+      ...plain,
+      4: linked('Tiny', 40),
+      5: linked('Short', 130),
+      6: linked('Both', 200, { buildsOn: [2] }),
+      7: linked('Longer, with game text', 300),
+    };
+    const text = { 7: { displayProperties: { description: 'From the game.' } } };
+    expect(build(perks).data.tooltips).toEqual(['-1', '6']);
+    const { page, data } = build(perks, text);
+    expect(data.tooltips).toEqual(['-1', '7']);
+    const headers = JSON.parse(page.querySelector('#reference-manifest')!.textContent!);
+    expect(headers).toEqual({ 7: { bungieText: 'From the game.' } });
   });
 });
 
@@ -1412,6 +1460,35 @@ test('the emitted page reads promoted and cached files on language change and Re
     await import(dataModule(pageCode));
     await vi.waitFor(loaded);
     expect(get('file-json').textContent).toContain('Historical English');
+    // Every tooltip names Clarity, and keeps the text of the game hidden until someone asks.
+    const summary = get('live-summary');
+    const original = summary.querySelector<HTMLElement>('.clarity-original')!;
+    expect(summary.querySelector('.clarity-credit')!.textContent).toContain('by Clarity');
+    expect(original.hidden).toBe(true);
+    summary.querySelector<HTMLElement>('.clarity-credit button')!.click();
+    expect(original.hidden).toBe(false);
+    // Without clicks in the tooltip, a setting of the app shows it, in the picture too.
+    const setting = page.querySelector<HTMLInputElement>('#footnotes [data-original]')!;
+    const shown = () =>
+      Array.from(page.querySelectorAll<HTMLElement>('#footnotes .clarity-original')).filter(
+        (node) => !node.hidden,
+      ).length;
+    expect(shown()).toBe(0);
+    setting.checked = true;
+    setting.dispatchEvent(new Event('change'));
+    expect(shown()).toBeGreaterThan(1);
+    // One choice for the element symbols, followed by every example and by the other switch.
+    const symbols = (where: string) => page.querySelectorAll(where + ' .clarity-icon').length;
+    const places = ['#live-summary', '#popover-hover .snapshot', '[data-feature="part-element"]'];
+    const before = places.map(symbols);
+    const [first, second] = Array.from(
+      page.querySelectorAll<HTMLInputElement>('[data-element-symbols]'),
+    );
+    first!.checked = false;
+    first!.dispatchEvent(new Event('change'));
+    expect(second!.checked).toBe(false);
+    expect(symbols(places[0]!)).toBeLessThan(before[0]!);
+    expect(symbols(places[2]!)).toBe(0);
     switchLanguage('de');
     await vi.waitFor(loaded);
     expect(get('file-json').textContent).toContain('Forward German');

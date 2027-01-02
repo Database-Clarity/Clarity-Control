@@ -286,7 +286,7 @@ export const rendererApi = [
   ],
   [
     'renderDom(lines, options)',
-    'notes: popover, numbered, expand, inline, or trigger for host-handled notes. interactive: true or false. symbol(id) can provide custom artwork, also for the symbols drawn before element words.',
+    'notes: popover, numbered, expand, inline, or trigger for host-handled notes. interactive: true or false. symbol(id) can provide custom artwork, also for the symbols drawn before element words. elementSymbols: false leaves those symbols out.',
     'Tooltip content as a DOM element.',
   ],
   [
@@ -316,7 +316,7 @@ export const rendererApi = [
   ],
   [
     'renderReference(entry, options)',
-    'interactive: false disables links. symbol(id) can provide custom symbol artwork. manifestForHash(hash) can provide the item icon and localized itemTypeDisplayName.',
+    'interactive: false disables links. elementSymbols: false leaves out the symbols before element words. symbol(id) can provide custom symbol artwork. manifestForHash(hash) can provide the item icon and localized itemTypeDisplayName.',
     'A named tooltip with notes written inline.',
   ],
 ];

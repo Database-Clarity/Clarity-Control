@@ -480,7 +480,11 @@ export function touchReadout(trigger, tip, panel, { long = false, managed = fals
       : content.scrollHeight + tip.querySelector('.clarity-header').offsetHeight <= innerHeight - 2 * INSET;
     if (fits) return;
     const lines = tip.querySelector('.clarity-tooltip');
-    body.replaceChildren(lines.cloneNode(true), ...[...panel.children].map(cloneWithPerkIcons));
+    const original = tip.querySelector('.clarity-original:not([hidden])');
+    dialog.querySelector(':scope > .clarity-credit')?.remove();
+    const credit = tip.querySelector(':scope > .clarity-credit');
+    if (credit) dialog.append(credit.cloneNode(true));
+    body.replaceChildren(...(original ? [original.cloneNode(true)] : []), lines.cloneNode(true), ...[...panel.children].map(cloneWithPerkIcons));
     panel.hidden = true;
     if (footer) footer.hidden = false;
     if (managed) tip.dispatchEvent(new Event('perk-reposition'));

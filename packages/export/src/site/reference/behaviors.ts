@@ -29,6 +29,35 @@ export function holdDetails(host, panel, onChange = () => {}, canOpen = () => tr
   host.addEventListener('pointerleave', () => { if (!host.contains(document.activeElement)) hide(); }, options);
   return () => { hide(); abort.abort(); };
 }
+/**
+ * The last line of a tooltip: where the text comes from, and a button for the game's own text.
+ * original is an element in the tooltip that starts hidden. Without interactive, the app shows or
+ * hides it from its own settings.
+ */
+export function creditLine({ logo, href, original, interactive = true }) {
+  const line = document.createElement('div');
+  line.className = 'clarity-credit';
+  const source = document.createElement(interactive ? 'a' : 'span');
+  if (interactive) source.href = href;
+  const image = document.createElement('img');
+  image.src = logo; image.alt = '';
+  source.append(image, 'Community text by Clarity');
+  line.append(source);
+  if (original && interactive) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Bungie’s text';
+    button.setAttribute('aria-expanded', String(!original.hidden));
+    button.onclick = () => {
+      original.hidden = !original.hidden;
+      button.setAttribute('aria-expanded', String(!original.hidden));
+      if (!original.hidden) original.parentElement.scrollTop = 0;
+      button.dispatchEvent(new Event('clarity-expansion-change', { bubbles: true }));
+    };
+    line.append(button);
+  }
+  return line;
+}
 // Older display helpers, kept in this module. The examples on this page do not use them.
 export function sheetDetails(host, panel, dialog) {
   const abort = new AbortController(); let opener;
@@ -90,7 +119,7 @@ export function longPress(trigger, panel) {
 
 export const pageSource = String.raw`
 import { decode, details, referenceGroups, renderDom, renderDetails, renderHeader, renderPerkIcon, renderReference, renderReferences } from './clarity-tooltip.js';
-import { interactiveReferences, anchoredDetails, holdReferences, touchReadout, perkTooltip, markFootnotes } from './display-examples.js';
+import { creditLine, interactiveReferences, anchoredDetails, holdReferences, touchReadout, perkTooltip, markFootnotes } from './display-examples.js';
 /* page helpers */
 const $ = id => document.getElementById(id);
 const read = id => JSON.parse($(id).textContent);
@@ -98,7 +127,7 @@ document.documentElement.classList.add('js');
 // Each response can come from a different deployment or cache entry.
 const decodePublished = file => decode(file, { source: 'published-reference' });
 const showcase = decode(read('showcase-data'));
-// The start tooltip and a second one, chosen from the published file when the page was built.
+// The Feature showcase and a short published tooltip, chosen when the page was built.
 const { tooltips, perks: samples, linkTags } = read('display-examples'), labels = read('reference-labels');
 const [demoHash = '-1', secondHash = demoHash] = tooltips;
 const manifestHeaders = read('reference-manifest');
@@ -109,7 +138,8 @@ const manifestForHash = (hash, language) => {
     ? (language === 'en' ? itemTypeDisplayName : undefined)
     : itemTypeDisplayName?.[language];
   const demoType = language === 'en' && Object.hasOwn(manifestTypeNames, hash) ? manifestTypeNames[hash] : undefined;
-  return { icon, itemTypeDisplayName: Object.hasOwn(samples, hash) ? demoType ?? type : type ?? demoType };
+  const bungieText = Object.hasOwn(manifestHeaders, hash) && language === 'en' ? manifestHeaders[hash].bungieText : undefined;
+  return { icon, bungieText, itemTypeDisplayName: Object.hasOwn(samples, hash) ? demoType ?? type : type ?? demoType };
 };
 const proposals = read('proposal-list');
 const rendering = {
@@ -119,6 +149,9 @@ const rendering = {
 const embedded = { ...showcase, ...samples };
 let perks = embedded, selected = demoHash, cleanups = [], request, status = 'loading';
 let loadedLanguage = 'en';
+// The reader's own choice on this page: the symbol before words that name an element.
+const symbolSwitches = [...document.querySelectorAll('[data-element-symbols]')];
+let elementSymbols = true;
 
 function contentFor(hash) {
   const perk = perks[hash];
@@ -133,8 +166,8 @@ function contentFor(hash) {
 }
 // One reference line under the text, Builds on then References, as tags. It stays in view while the
 // text scrolls, except with Expand in place, where entries open inside the text.
-function referenceLists(tip, content, id, { interactive, managed = false, mode }) {
-  const body = tip.querySelector('.tip-content') || tip;
+function referenceFooter(tip, content, id, { interactive, mode }) {
+  const body = tip.querySelector('.tip-content');
   const footer = document.createElement('div');
   footer.className = 'reference-footer';
   footer.id = id + '-references';
@@ -156,11 +189,16 @@ function referenceLists(tip, content, id, { interactive, managed = false, mode }
     } else hint.textContent = mode === 'long' ? 'Press and hold the perk for details' : 'Tap or click the perk again for details';
     footer.append(hint);
   }
-  if (!footer.childElementCount) return;
+  if (!footer.childElementCount) return null;
   if (mode === 'expand') body.append(footer);
   else body.after(footer);
-  if (interactive) {
-    const bodies = entries.map(entry => renderReference(entry, { manifestForHash: content.manifestForHash }));
+  return { footer, entries };
+}
+function referenceLists(tip, content, id, options) {
+  const { interactive, managed = false, mode } = options;
+  const { footer, entries } = referenceFooter(tip, content, id, options) ?? {};
+  if (footer && interactive) {
+    const bodies = entries.map(entry => renderReference(entry, { elementSymbols, manifestForHash: content.manifestForHash }));
     cleanups.push(interactiveReferences(tip, footer, bodies, { managed, expand: mode === 'expand' }));
   }
 }
@@ -176,32 +214,57 @@ function writtenReferences(content) {
     const heading = document.createElement('div');
     heading.className = 'clarity-references-label';
     heading.textContent = content.labels[kind];
-    group.append(heading, ...entries.map(entry => renderReference(entry, { interactive: false, manifestForHash: content.manifestForHash })));
+    group.append(heading, ...entries.map(entry => renderReference(entry, { interactive: false, elementSymbols, manifestForHash: content.manifestForHash })));
     area.append(group);
   }
   return area.childElementCount ? area : null;
 }
-function demoTip(content, { notes, interactive }) {
+function demoTip(content, { notes, interactive, showOriginal = false }) {
   const tip = document.createElement('div'); tip.className = 'tip';
   const body = document.createElement('div'); body.className = 'tip-content';
-  body.append(renderDom(content.lines, { notes, interactive }));
-  tip.append(renderHeader(content.name, content.manifest?.itemTypeDisplayName, {
-    main: true, iconPath: content.manifest?.icon,
-  }), body);
+  const original = document.createElement('div');
+  original.className = 'clarity-original';
+  original.hidden = !showOriginal;
+  // Apps have this text in their own manifest. The page carries it only for its own examples.
+  original.textContent = content.manifest.bungieText ?? 'Your app shows Bungie’s own description here.';
+  body.append(original, renderDom(content.lines, { notes, interactive, elementSymbols }));
+  tip.append(renderHeader(content.name, content.manifest.itemTypeDisplayName, {
+    main: true, iconPath: content.manifest.icon,
+  }), body, creditLine({ logo: 'kit/brand/clarity-icon.svg', href: 'https://d2clarity.com', original, interactive }));
   return tip;
 }
-// The static column lists what the demo can show: its footnotes and the reference names, never the
-// reference bodies, which open only when asked for. Expand in place opens everything inside the tooltip.
-function showSnapshot(snapshot, content, mode) {
-  if (!snapshot) return;
-  const details = renderDetails(content.lines, { interactive: false });
-  const names = mode === 'expand' ? [] : Object.entries(content.groups).filter(([, list]) => list.length)
-    .map(([kind, list]) => renderReferences(list, { label: content.labels[kind], manifestForHash: content.manifestForHash }));
-  snapshot.hidden = !details.childElementCount && !names.length;
-  const title = document.createElement('strong'); title.textContent = 'Details shown';
-  snapshot.replaceChildren(title, details, ...names);
+// A still picture of the finished tooltip with its details open. It takes no input.
+function showSnapshot(snapshot, content, mode, showOriginal) {
+  const [notes, interactive] = rendering[mode];
+  const tip = demoTip(content, { notes, interactive, showOriginal });
+  const body = tip.querySelector('.tip-content');
+  const written = ['hold', 'tap', 'long'].includes(mode) ? writtenReferences(content) : null;
+  if (!interactive) body.append(renderDetails(content.lines, { interactive: false, elementSymbols }));
+  if (written) body.append(written);
+  const { footer, entries } = written ? {} : referenceFooter(tip, content, snapshot.parentElement.id + '-still', { interactive, mode }) ?? {};
+  const caption = document.createElement('small');
+  caption.textContent = 'A picture of the open tooltip. Open a perk above to try it.';
+  const parts = [caption, tip];
+  if (footer && interactive) {
+    // The shortest linked tooltip, so the picture stays small.
+    const size = entry => JSON.stringify(entry.lines).length;
+    const shown = entries.reduce((best, entry) => size(entry) < size(best) ? entry : best);
+    const panel = document.createElement('div');
+    panel.className = 'reference-panel';
+    panel.append(renderReference(shown, { interactive: false, elementSymbols, manifestForHash: content.manifestForHash }));
+    footer.querySelector('[data-reference-hash="' + shown.hash + '"]').classList.add('reference-open');
+    if (mode === 'expand') footer.append(panel);
+    else {
+      const below = document.createElement('div');
+      below.className = 'reference-panels';
+      below.dataset.side = 'below';
+      below.append(panel);
+      parts.push(below);
+    }
+  }
+  snapshot.replaceChildren(...parts);
 }
-function renderPerk(output, id, index, mode, content) {
+function renderPerk(output, id, index, mode, content, showOriginal) {
   const [notes, interactive] = rendering[mode];
   const key = id + '-' + index;
   const slot = document.createElement('div');
@@ -220,7 +283,7 @@ function renderPerk(output, id, index, mode, content) {
   const label = document.createElement('span');
   label.className = 'perk-label';
   label.textContent = content.name;
-  const tip = demoTip(content, { notes, interactive });
+  const tip = demoTip(content, { notes, interactive, showOriginal });
   tip.id = key + '-tip';
   slot.append(trigger, tip, label);
   output.append(slot);
@@ -228,7 +291,7 @@ function renderPerk(output, id, index, mode, content) {
   referenceLists(tip, content, key, { interactive, managed: true, mode });
   const panel = document.createElement('div');
   panel.id = key + '-details';
-  const details = renderDetails(content.lines, { interactive });
+  const details = renderDetails(content.lines, { interactive, elementSymbols });
   panel.append(details);
   const readout = mode === 'tap' || mode === 'long';
   const written = mode === 'hold' || readout ? writtenReferences(content) : null;
@@ -266,10 +329,12 @@ function draw() {
   for (const { id, mode, hint, linkHint } of proposals) {
     $(id + '-hint').textContent = linked && linkHint || hint;
     const host = $(id), output = host.querySelector('[data-render]');
+    // Tooltips that take no clicks get Bungie's text from a setting of the app instead.
+    const showOriginal = host.querySelector('[data-original]')?.checked ?? false;
     output.replaceChildren();
-    renderPerk(output, id, 0, mode, content);
-    if (second) renderPerk(output, id, 1, mode, second);
-    showSnapshot(host.querySelector('[data-snapshot]'), content, mode);
+    renderPerk(output, id, 0, mode, content, showOriginal);
+    if (second) renderPerk(output, id, 1, mode, second, showOriginal);
+    showSnapshot(host.querySelector('[data-snapshot]'), selected !== secondHash && second || content, mode, showOriginal);
   }
 }
 // One searchable control picks the tooltip. Typing filters the list; the shown tooltip changes only
@@ -442,23 +507,34 @@ for (const row of document.querySelectorAll('[data-link-row]')) {
   const key = row.dataset.linkRow;
   row.replaceChildren(renderReferences(linkTags[key], { label: labels.en[key], manifestForHash: hash => manifestForHash(hash, 'en') }));
 }
-for (const feature of document.querySelectorAll('[data-feature]')) {
-  const sample = JSON.parse(document.querySelector('[data-example="' + feature.dataset.feature + '"]').textContent);
-  // Rows show real published lines; a row without them shows its bare part.
-  const lines = Array.isArray(sample) ? sample : [sample.parts || sample.spacer ? sample : { parts: [sample] }];
-  const note = feature.dataset.feature === 'part-note';
-  const result = renderDom(lines, { notes: note ? 'expand' : 'inline' });
-  feature.replaceChildren(result);
-  if (note) result.querySelector('.clarity-note').click();
-  // The symbols row draws the whole set in the documented order.
-  const ids = feature.closest('tr')?.querySelectorAll('.symbol-ids code') ?? [];
-  if (ids.length) {
-    const strip = renderDom([{ parts: [...ids].flatMap((id, n) => [...(n ? [{ text: ' ' }] : []), { symbol: id.textContent }]) }]);
-    strip.classList.add('symbol-strip');
-    strip.setAttribute('aria-label', 'All ' + ids.length + ' game symbols');
-    feature.append(strip);
+for (const setting of document.querySelectorAll('[data-original]')) setting.addEventListener('change', draw);
+for (const input of symbolSwitches) input.addEventListener('change', () => {
+  elementSymbols = input.checked;
+  for (const other of symbolSwitches) other.checked = elementSymbols;
+  draw(); drawFeatures();
+});
+function drawFeatures() {
+  for (const feature of document.querySelectorAll('[data-feature]')) {
+    const sample = JSON.parse(document.querySelector('[data-example="' + feature.dataset.feature + '"]').textContent);
+    // Rows show real published lines; a row without them shows its bare part.
+    const lines = Array.isArray(sample) ? sample : [sample.parts || sample.spacer ? sample : { parts: [sample] }];
+    const note = feature.dataset.feature === 'part-note';
+    const result = renderDom(lines, { notes: note ? 'expand' : 'inline', elementSymbols });
+    feature.replaceChildren(result);
+    if (note) result.querySelector('.clarity-note').click();
+    // The symbols row draws the whole set in the documented order.
+    const ids = feature.closest('tr')?.querySelectorAll('.symbol-ids code') ?? [];
+    if (ids.length && result.querySelectorAll('.clarity-icon').length < ids.length) {
+      const strip = renderDom([{ parts: [...ids].flatMap((id, n) => [...(n ? [{ text: ' ' }] : []), { symbol: id.textContent }]) }]);
+      strip.classList.add('symbol-strip');
+      strip.setAttribute('aria-label', 'All ' + ids.length + ' game symbols');
+      feature.append(strip);
+    }
   }
 }
+elementSymbols = symbolSwitches[0]?.checked ?? true;
+for (const other of symbolSwitches) other.checked = elementSymbols;
+drawFeatures();
 for (const button of document.querySelectorAll('[data-copy]')) button.onclick = async () => {
   try {
     const source = button.dataset.source;

@@ -120,6 +120,14 @@ button.clarity-reference-name:hover>.clarity-reference-label,.reference-current>
 .reference-hint{grid-column:1/-1;justify-self:end;color:var(--text2);font-size:12px}
 @media (hover:none){.reference-all kbd{display:none}.reference-all{padding-inline-end:7px}}
 @media (pointer:coarse){.clarity-reference-name,.reference-all,.reference-footer .clarity-references-label{min-height:28px}.clarity-reference-name>.clarity-perk-icon{width:22px;height:22px}}
+/* The source of the text, as the last line of a tooltip, with the button for the game's own text. */
+.clarity-credit{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:5px 10px;border-top:1px solid var(--line);color:var(--text2);font-size:12px;text-align:start}
+.clarity-credit>:is(a,span){display:inline-flex;align-items:center;gap:6px;color:inherit;text-decoration:none}.clarity-credit>a:hover{color:var(--tp-text);text-decoration:underline}
+.clarity-credit img{width:16px;height:16px}
+.clarity-credit button{display:inline-flex;align-items:center;gap:6px;min-height:22px;margin:0;padding:0 7px;font:inherit;color:var(--tp-text);background:var(--ctl);border:1px solid var(--ctl-edge);border-radius:3px;cursor:pointer}.clarity-credit button:hover{border-color:var(--tp-text)}
+.clarity-credit button::after{content:'';width:5px;height:5px;border:solid;border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg)}.clarity-credit button[aria-expanded=true]::after{transform:translateY(1px) rotate(225deg)}
+.clarity-original{margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line);color:var(--text2)}
+@media (pointer:coarse){.clarity-credit :is(a,button){min-height:28px}}
 .clarity-header{display:flex;align-items:center;gap:4px;flex:none;padding:7px 10px;border-bottom:1px solid var(--line);background:color-mix(in srgb,currentColor 10%,transparent)}
 .clarity-header-copy{flex:1;min-width:0;overflow-wrap:anywhere}.clarity-header-copy strong{display:block;font-size:14px}
 .clarity-header-type{display:block;font-size:12px;color:var(--text2)}
@@ -183,12 +191,17 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .live-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start;margin-bottom:6px}
 .live-grid>*{min-width:0}.live-grid h3{margin-top:0}.live-json{align-self:stretch;display:flex;flex-direction:column;min-height:0}
 .live-json h3{margin-bottom:0}.live-json pre{margin:6px 0 0;min-height:96px;max-height:28rem;flex:1 1 0}
-.display-group{margin:16px 0}.concepts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}
-.concepts article{display:grid;grid-template-rows:subgrid;grid-row:span 3;min-width:0;border-top:1px solid var(--line);padding-top:8px}
-.concept-hint{margin:0 0 3px}.concept-body,.concept-live{min-width:0}.concept-body{display:grid;gap:5px;align-items:start}
-.snapshot{min-width:0;color:var(--tp-text);background:var(--tp-surface);padding:8px 10px;border-inline-start:2px solid var(--line);font-size:13px}
-.snapshot>strong{display:block;margin-bottom:4px}.snapshot .clarity-reference{margin-top:4px}
-.concept-body:has(.perk-tooltip:not([hidden]))>.snapshot{visibility:hidden}
+.symbol-switch{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;margin:4px 0 10px}
+:is(.symbol-switch,.app-bar) label{display:inline-flex;align-items:center;gap:6px;min-height:28px;cursor:pointer}
+input[type=checkbox]{width:16px;height:16px;min-height:0;margin:0;padding:0;accent-color:var(--link)}
+.display-group{margin:16px 0}.concepts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
+.concepts article{display:grid;grid-template-rows:subgrid;grid-row:span 3;gap:4px;min-width:0;border-top:1px solid var(--line);padding-top:8px}
+.concept-hint{margin:0 0 3px}
+/* Each example is a small app of its own: its bar, its perks, and the open tooltip under them. */
+.app-frame{min-width:0;border:1px solid var(--line);border-radius:3px;background:var(--chrome)}
+.app-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;min-height:33px;padding:2px 10px;border-bottom:1px solid var(--line);color:var(--text2);font-size:13px}
+.snapshot{max-width:388px;padding:0 8px 8px}.snapshot>small{display:block;margin-bottom:4px}.snapshot>.reference-panels{margin-top:4px}
+.app-frame:has(.perk-tooltip:not([hidden]))>.snapshot{visibility:hidden}
 .tip{background:var(--tp-surface);color:var(--tp-text);padding:10px;font-size:14px;line-height:1.3;border:1px solid var(--line);border-radius:3px;min-width:0;overflow-wrap:anywhere}
 .wrap-example{max-inline-size:15ch}
 [data-link-row]>.clarity-references{margin:0;padding:0;border:0}
@@ -202,8 +215,8 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .reference-notch[data-where=above]{border-top-color:currentColor;transform:translateX(-50%)}
 
 .clarity-details{margin:6px 0}.clarity-details:empty{display:none}
-.perk-row{display:flex;gap:10px;padding:8px;background:var(--chrome);border:1px solid var(--line);border-radius:3px}
-.perk-control{display:grid;flex:1 1 0;min-width:0;justify-items:center;align-content:start;gap:6px;text-align:center;font-size:13px;overflow-wrap:anywhere}
+.perk-row{display:flex;gap:10px;padding:8px}
+.perk-control{display:grid;flex:0 1 110px;min-width:0;justify-items:center;align-content:start;gap:6px;text-align:center;font-size:13px;overflow-wrap:anywhere}
 .perk-trigger{width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;font-size:21px;line-height:1}
 /* A long-press belongs to the perk: no selection, callout, or image drag on the button or its name. */
 .perk-trigger,.perk-label{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.perk-trigger>*{pointer-events:none;-webkit-user-drag:none}
@@ -215,7 +228,7 @@ button{cursor:pointer;white-space:nowrap}label{min-width:0}.controls{display:fle
 .perk-trigger.perk-pressing::after{content:'';position:absolute;inset:-7px;border-radius:50%;background:conic-gradient(var(--text) calc(var(--press) * 1turn),var(--line) 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 3px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 3px));animation:perk-press .5s linear forwards;pointer-events:none}
 @keyframes perk-press{to{--press:1}}
 @media (prefers-reduced-motion:reduce){.perk-trigger.perk-pressing::after{animation-timing-function:steps(4,jump-end)}}
-/* Sizes follow the device, not the example: wherever any pointer is coarse, in all nine. */
+/* Sizes follow the device, not the example: wherever any pointer is coarse, in all of them. */
 @media (any-pointer:coarse){
   .concepts :is(.clarity-reference-name,.reference-all,.reference-footer .clarity-references-label){min-height:28px}
   .concepts .clarity-reference-name>.clarity-perk-icon{width:22px;height:22px}
@@ -239,8 +252,7 @@ thead th{background:var(--chrome)}tbody th{font-weight:normal}.symbol-rules :is(
 .asset-list a{display:flex;align-items:center;gap:6px;min-height:28px;overflow-wrap:anywhere}.asset-grid{grid-template-columns:repeat(auto-fill,minmax(126px,1fr))}
 .asset-grid a{display:grid;align-content:start;gap:3px;height:100%;padding:4px 0}.asset-thumb,.asset-specimen{display:grid;place-items:center;height:40px;padding:5px;border:1px solid var(--line)}
 .asset-dual{display:grid;grid-template-columns:1fr 1fr}.asset-thumb img{max-width:100%;max-height:28px}.asset-dark{background:#16181c}.asset-light{background:#f6f9fc}
-.asset-specimen{font-size:15px}.asset-list a span:last-child{font-size:13px}
-@media(min-width:1050px){.concept-body:has(.snapshot:not([hidden])){grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+.asset-specimen{font-size:15px}.font-specimen{font-size:26px;line-height:1.2;overflow-wrap:anywhere}.asset-list a span:last-child{font-size:13px}
 @media(max-width:700px){
   html{scroll-padding-top:44px}
   .layout{display:block}nav{display:flex;gap:2px;overflow-x:auto;overscroll-behavior-inline:contain;padding:0 8px;border-bottom:1px solid var(--line);scrollbar-width:thin}
@@ -248,7 +260,6 @@ thead th{background:var(--chrome)}tbody th{font-weight:normal}.symbol-rules :is(
   main{padding:0 12px 24px}header{padding:5px 10px;gap:8px;min-height:48px}header img{width:clamp(72px,23vw,90px);height:27px}.theme-label{display:none}
   header h1{font-size:clamp(12px,3.8vw,16px);white-space:nowrap}header select{padding-inline:4px}
   .controls label:last-child{flex:1 1 120px}
-  .concepts .snapshot{display:none!important}
   .live-grid,.concepts{grid-template-columns:minmax(0,1fr)}.concepts article{grid-template-rows:auto;grid-row:auto;gap:4px}
   .live-json pre{flex:auto;max-height:16rem}.live-grid h3{margin-top:4px}
   .parts-table,.parts-table tbody,.parts-table tr,.parts-table :is(td,th){display:block}

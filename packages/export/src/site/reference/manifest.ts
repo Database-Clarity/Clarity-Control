@@ -1,7 +1,10 @@
 import { readJson } from '../util.js';
 
 export type ReferenceInventory = Readonly<
-  Record<string, { itemTypeDisplayName?: unknown; displayProperties?: { icon?: unknown } }>
+  Record<
+    string,
+    { itemTypeDisplayName?: unknown; displayProperties?: { icon?: unknown; description?: unknown } }
+  >
 >;
 
 const bungie = 'https://www.bungie.net';

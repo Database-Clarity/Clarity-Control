@@ -34,7 +34,7 @@ const styles = new Set(['bold', 'exotic', 'pve', 'pvp']);
 const elements = new Set(['kinetic', 'arc', 'solar', 'void', 'stasis', 'strand', 'prismatic']);
 const hasIcon = id => Object.hasOwn(artwork, id);
 const symbolOf = part => part.symbol;
-// The file names the element. Drawing its symbol before the words is our suggestion.
+// The file only names the element. Drawing its symbol before the words is the app's choice: elementSymbols.
 const withElementSymbol = part => !part.symbol && part.text && elements.has(part.element) ? [{ symbol: part.element }, part] : [part];
 const safeUrl = value => typeof value === 'string' && /^(https?:\/\/|mailto:)/i.test(value.trim()) ? value.trim() : null;
 const key = part => part.note ? 'note:' + JSON.stringify(part.note) : 'link:' + part.link;
@@ -121,7 +121,7 @@ export function renderReference(entry, options = {}) {
   const content = node('div', null, 'clarity-reference');
   const manifest = options.manifestForHash?.(entry.hash);
   content.append(renderHeader(entry.name, manifest?.itemTypeDisplayName, { iconPath: manifest?.icon }),
-    renderDom(entry.lines, { notes: 'inline', interactive: options.interactive !== false, symbol: options.symbol ?? options.icon }));
+    renderDom(entry.lines, { notes: 'inline', interactive: options.interactive !== false, symbol: options.symbol ?? options.icon, elementSymbols: options.elementSymbols ?? true }));
   return content;
 }
 function decorate(target, value) {
@@ -200,7 +200,7 @@ const heldSymbols = icons => {
 };
 /** Render tooltip content. symbol(id) may replace bundled artwork. */
 export function renderDom(lines, options = {}) {
-  const opts = { notes: 'popover', interactive: true, ...options };
+  const opts = { notes: 'popover', interactive: true, elementSymbols: true, ...options };
   const root = node(opts.nested ? 'span' : 'div', null, 'clarity-tooltip');
   if (typeof lines === 'string') { root.textContent = lines; return root; }
   const entries = details(lines);
@@ -337,7 +337,7 @@ export function renderDom(lines, options = {}) {
     if (opts.nested && root.childNodes.length) root.append(document.createTextNode(' '));
     const row = node(opts.nested ? 'span' : 'div', null, line.spacer ? 'clarity-line clarity-spacer' : 'clarity-line');
     decorate(row, line);
-    const parts = (line.parts || []).flatMap(withElementSymbol).flatMap(part => !part.symbol && !part.note && !part.link && part.text?.includes('🡅')
+    const parts = (line.parts || []).flatMap(opts.elementSymbols ? withElementSymbol : part => [part]).flatMap(part => !part.symbol && !part.note && !part.link && part.text?.includes('🡅')
       ? enhancedArrowSlices(part.text).map(({ from, to, arrow }) => arrow
         ? { symbol: 'enhancedArrow' }
         : { ...part, text: part.text.slice(from, to) })
