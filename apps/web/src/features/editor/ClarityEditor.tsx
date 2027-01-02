@@ -138,7 +138,12 @@ import {
 } from './suggest/custom';
 import { SaveSnippetDialog } from '../snippets/SaveSnippetDialog';
 import { useAuthStore } from '../../stores/auth';
-import { nativeTouchSelection, preserveNativeSelection, selectedText } from './selectedText';
+import {
+  followKeptMarkup,
+  nativeTouchSelection,
+  preserveNativeSelection,
+  selectedText,
+} from './selectedText';
 import styles from './ClarityEditor.module.scss';
 
 // The markup help is code only its first open needs. Once the editor has been input-quiet for a
@@ -950,6 +955,12 @@ export function ClarityEditor({
     const editor = view.current;
     if (suspended || !editor) return;
     return preserveNativeSelection(editor);
+  }, [suspended]);
+  // A keyboard app's own Undo must not count hidden markup that was kept (selectedText.ts).
+  useEffect(() => {
+    const editor = view.current;
+    if (suspended || !editor) return;
+    return followKeptMarkup(editor);
   }, [suspended]);
 
   useEffect(() => {

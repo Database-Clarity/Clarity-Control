@@ -262,9 +262,13 @@ const editFilter = EditorState.transactionFilter.of((tr) => {
 });
 
 /**
- * A selection the keyboard app sets (Android hands it the raw text, so a swipe from Backspace or the
- * space bar steps through `<solar` and `/>`) never rests inside drawn markup: an edge there moves on
- * in the direction it was moving, so the next step starts past the markup instead of inside it.
+ * A caret the keyboard app sets (Android hands it the raw text, so a swipe on the space bar steps
+ * through `<solar` and `/>`) never rests inside drawn markup: it moves on in the direction it was
+ * moving, so the next step starts past the markup instead of inside it.
+ *
+ * A range stays as the keyboard app set it. Gboard counts the words of a slide on the delete key
+ * itself: told of any other range, it stops following the finger and deletes nothing at the end. An
+ * edge inside markup shows at the markup, and the deletion is shaped by `editFilter`.
  */
 function outOfMarkup(state: EditorState, pos: number, direction: number) {
   for (const span of drawnAt(state, pos))
@@ -285,15 +289,12 @@ const selectionFilter = EditorState.transactionFilter.of((tr) => {
   const before = tr.startState.selection;
   let moved = false;
   const ranges = tr.selection.ranges.map((range, i) => {
+    if (!range.empty) return range;
     const old = before.ranges[i] ?? before.main;
     const head = outOfMarkup(tr.startState, range.head, range.head - old.head);
-    // A caret stays a caret.
-    const anchor = range.empty
-      ? head
-      : outOfMarkup(tr.startState, range.anchor, range.anchor - old.anchor);
-    if (anchor === range.anchor && head === range.head) return range;
+    if (head === range.head) return range;
     moved = true;
-    return EditorSelection.range(anchor, head);
+    return EditorSelection.cursor(head);
   });
   if (!moved) return tr;
   return {

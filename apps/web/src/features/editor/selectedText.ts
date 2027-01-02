@@ -53,13 +53,44 @@ export function endComposition(view: EditorView): void {
   content.editContext = context;
 }
 
+type KeyboardContext = EventTarget & { selectionStart: number };
+type TextUpdate = Event & {
+  updateRangeStart: number;
+  updateRangeEnd: number;
+  text: string;
+};
+
+const keyboardContext = (view: EditorView) =>
+  (view.contentDOM as { editContext?: KeyboardContext | null }).editContext;
+
+/**
+ * A slide on Gboard's delete key can start its deletion inside a tag's hidden ending, which the
+ * editor keeps (tagDelete.ts). Gboard still counts that ending as deleted, and its own Undo button
+ * would repair the text by that wrong count and damage it. Losing the focus for a moment makes it
+ * start anew, without that button and without closing; the editor's Undo brings the text back.
+ */
+export function followKeptMarkup(view: EditorView): () => void {
+  const context = keyboardContext(view);
+  if (!context) return () => {};
+  // Added after CodeMirror's own listener, so the editor's answer is already in the context.
+  const check = (event: Event) => {
+    const { updateRangeStart, updateRangeEnd, text } = event as TextUpdate;
+    if (text || updateRangeEnd <= updateRangeStart || context.selectionStart <= updateRangeStart)
+      return;
+    view.contentDOM.blur();
+    view.contentDOM.focus({ preventScroll: true });
+  };
+  context.addEventListener('textupdate', check);
+  return () => context.removeEventListener('textupdate', check);
+}
+
 /**
  * The native selection already represents the editor's current anchor and head. Check the
  * direction too, so a change made by a keyboard command still reaches the browser.
  */
 export function nativeSelectionMatches(view: EditorView, selection: Selection): boolean {
   const main = view.state.selection.main;
-  if (main.empty || selection.rangeCount === 0 || selection.isCollapsed) return false;
+  if (selection.rangeCount === 0 || main.empty !== selection.isCollapsed) return false;
   const { anchorNode, focusNode } = selection;
   if (
     !anchorNode ||
@@ -68,6 +99,9 @@ export function nativeSelectionMatches(view: EditorView, selection: Selection): 
     !view.contentDOM.contains(focusNode)
   )
     return false;
+  // Inside a symbol Android closes the keyboard; CodeMirror moves the caret out and reopens it.
+  const element = focusNode instanceof Element ? focusNode : focusNode.parentElement;
+  if (main.empty && element?.closest('[contenteditable="false"]')) return false;
   try {
     const anchor = view.posAtDOM(anchorNode, selection.anchorOffset);
     const head = view.posAtDOM(focusNode, selection.focusOffset);
@@ -96,7 +130,11 @@ export function preserveNativeSelection(view: EditorView): () => void {
     // Widget buffers can give the same document offset two DOM positions. Replacing the
     // browser's endpoint with CodeMirror's preferred one interrupts a slow handle drag.
     // CodeMirror can still force a repair when a redraw invalidates the displayed selection.
-    if (!this.forceSelection && !view.state.selection.main.empty && !view.compositionStarted) {
+    // A caret is left alone only where the keyboard types through an EditContext (Android Chrome):
+    // elsewhere typed text goes in at the browser's caret, on the side of a symbol it stands on.
+    const caret = view.state.selection.main.empty;
+    const handle = !caret || !!keyboardContext(view);
+    if (!this.forceSelection && handle && !view.compositionStarted) {
       const selection = view.dom.ownerDocument.getSelection();
       if (selection && nativeSelectionMatches(view, selection)) {
         // These only carry information about a previous programmatic selection write.
