@@ -199,7 +199,7 @@ export function replaceDrawn(
  */
 const editEvents = ['delete', 'input.type', 'input.paste', 'input.drop', 'move.drop'];
 
-/** A deletion that kept hidden markup inside the range it was asked to delete. */
+/** A keyboard app's deletion that kept hidden markup inside the range it was asked to delete. */
 const keptMarkup = Annotation.define<boolean>();
 
 const editFilter = EditorState.transactionFilter.of((tr) => {
@@ -243,16 +243,20 @@ const editFilter = EditorState.transactionFilter.of((tr) => {
   }
   const changes = tagChanges(state, edits);
   if (JSON.stringify(changes) === JSON.stringify(tr.changes)) return tr;
+  // Keys (`delete`) are left out: holding Backspace must not start the keyboard anew each time.
+  const kept =
+    tr.isUserEvent('input.type') &&
+    before.some(
+      ({ from, to, insert }) => !insert && changes.mapPos(from, -1) < changes.mapPos(to, 1),
+    );
+  const annotations = kept ? keptMarkup.of(true) : undefined;
   // Nothing visible to delete (Backspace at the start of a tag at the start of the text): the
   // key does nothing, and the caret stays where typing went before.
-  if (changes.empty) return nothing;
+  if (changes.empty) return { ...nothing, annotations };
   const placed = edits.map(({ at, insert }) => {
     const start = changes.mapPos(at, -1);
     return EditorSelection.range(drop ? start : start + insert.length, start + insert.length);
   });
-  const kept = before.some(
-    ({ from, to, insert }) => !insert && changes.mapPos(from, -1) < changes.mapPos(to, 1),
-  );
   // A drop keeps the dropped text selected, as the editor does.
   const dropped = drop ? placed.filter((range) => !range.empty) : [];
   return {
@@ -265,7 +269,7 @@ const editFilter = EditorState.transactionFilter.of((tr) => {
     effects: tr.effects,
     scrollIntoView: tr.scrollIntoView,
     userEvent,
-    annotations: kept ? keptMarkup.of(true) : undefined,
+    annotations,
   };
 });
 

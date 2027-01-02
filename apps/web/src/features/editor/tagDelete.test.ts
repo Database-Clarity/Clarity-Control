@@ -318,6 +318,7 @@ describe('a keyboard app setting the selection (Android swipe from Backspace)', 
     ['a tag’s ending was kept', doc, '/> and', 1],
     ['a tag of two words keeps one', 'a <void Void Breach /> b', 'Breach', 1],
     ['a tag’s opening was kept', 'x <yellow foo bar /> y', '<yellow foo ', 1, 'bar'],
+    ['only a tag’s ending was asked for', 'x <solar Scorch />', '/>', 1],
     ['the whole tag went', doc, 'Scorch', 0],
     ['a whole symbol went', 'a <arc/> b', '/>', 0],
     ['only plain text went', 'one two three', 'two', 0],
@@ -336,6 +337,19 @@ describe('a keyboard app setting the selection (Android swipe from Backspace)', 
       expect(view.hasFocus).toBe(true);
     },
   );
+
+  it('a held Backspace that finds only markup does not start the keyboard anew', async () => {
+    const view = editor('<yellow Damage /> up');
+    Object.assign(view.contentDOM, { editContext: {} });
+    view.focus();
+    let blurs = 0;
+    view.contentDOM.addEventListener('blur', () => blurs++);
+    caret(view, 8);
+    key(view, { key: 'Backspace' });
+    await Promise.resolve();
+    expect(text(view)).toBe('<yellow Damage /> up');
+    expect(blurs).toBe(0);
+  });
 
   it('copies a symbol whole when the selection starts inside it', () => {
     const { state } = editor('a <arc/> b');
