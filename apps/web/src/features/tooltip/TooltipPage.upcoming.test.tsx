@@ -432,7 +432,9 @@ it('switches the preview between current and the batch future state', async () =
     });
     await act(async () => refreshBatches());
     await page.settle(() => page.host.textContent?.includes('Scheduled') === true);
-    expect(page.line()).toMatch(/^December patch · Scheduled · Thu 3 Dec \d\d:00( · 16:00)? UTC$/);
+    expect(page.line()).toMatch(
+      /^December patch · Scheduled · Thu 3 Dec( 2026)? \d\d:00( · 16:00)? UTC$/,
+    );
 
     // Current saved moved under the batch: the line names the stale field.
     const { useDataStore } = await import('../../stores/data');

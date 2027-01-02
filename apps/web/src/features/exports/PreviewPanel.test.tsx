@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, test, vi } from 'vitest';
 import { compile, newStyleFile, type StyleFile } from '@clarity/export';
-import { showcaseId, showcaseText } from '@clarity/core/markup/showcase';
+import { showcaseId } from '@clarity/core/markup/showcase';
 import resolvedShowcase from '../../../../../packages/export/test/fixtures/showcase-structured.json';
 import tooltipStyles from '../preview/TooltipPreview.module.scss';
 import { fromConfig } from './configModel';
@@ -42,7 +42,6 @@ test('the showcase is the default pick, independent of recent picks, and can be 
           <PreviewPanel
             preview={previewProps()}
             projectId="example"
-            maintainer={false}
             state={state}
             file={file}
             pick={pick}
@@ -106,7 +105,7 @@ test('renders the canonical showcase from structured compiler output', async () 
     kind: 'ready',
     client: {
       sample: async () => ({
-        preview: { kind: 'entry', entry: compiled.expanded![showcaseId], source: showcaseText },
+        preview: { kind: 'entry', entry: compiled.expanded![showcaseId] },
         live: null,
       }),
     },
@@ -118,7 +117,6 @@ test('renders the canonical showcase from structured compiler output', async () 
           <PreviewPanel
             preview={previewProps()}
             projectId="example"
-            maintainer={false}
             state={state}
             file={file}
             pick={null}
@@ -186,14 +184,13 @@ test('last-edit marks clear when another perk is picked, even one that is not in
     'a'.repeat(40),
   );
   const lastOutput: { current: LastOutput | null } = { current: null };
-  const render = async (file: StyleFile, pick: string, maintainer = false) =>
+  const render = async (file: StyleFile, pick: string) =>
     act(async () =>
       root.render(
         <MemoryRouter>
           <PreviewPanel
             preview={previewProps()}
             projectId="example"
-            maintainer={maintainer}
             state={state}
             file={file}
             pick={pick}
@@ -210,11 +207,6 @@ test('last-edit marks clear when another perk is picked, even one that is not in
     await render(keep, '100');
     expect(host.textContent).toContain('Pinned sandbox perk');
     expect(marked()).toBe(0);
-    expect(host.textContent).not.toContain('Markup source');
-    await render(keep, '100', true);
-    expect(host.textContent).toContain('Markup source');
-    await render(keep, '100');
-    expect(host.textContent).not.toContain('Markup source');
     const raw = host.querySelector<HTMLButtonElement>('[aria-label="Output view"] button')!;
     const formatted = raw.nextElementSibling as HTMLButtonElement;
     expect(raw.textContent).toBe('Raw');
@@ -303,7 +295,6 @@ test('the Finder replaces file membership on a language or format change and kee
           <PreviewPanel
             preview={previewProps()}
             projectId="finder"
-            maintainer={false}
             state={state}
             file={file}
             pick={null}

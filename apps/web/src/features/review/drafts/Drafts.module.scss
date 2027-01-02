@@ -48,6 +48,12 @@
   @include theme.mobile-or-coarse {
     min-height: var(--tap);
   }
+
+  // "Accept all 1,124 (79 left out)" under the count, never cut.
+  @container review-list (max-width: 17rem) {
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+  }
 }
 
 .answer {
@@ -184,22 +190,85 @@
   justify-content: space-between;
 }
 
-.noteText {
-  max-width: 45rem;
-  margin-block: 0.75rem 0;
+// What the writer says about the draft, a question, and the owner's own note: read before the
+// comparison. Every draft keeps room for two lines (three in a narrow pane), which nearly all notes
+// fit, so the comparison starts at the same height from one draft to the next.
+.notes {
+  --lines: 2;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  grid-auto-rows: minmax(calc(var(--lines) * 1lh + 1rem), auto);
+  gap: 0.5rem;
+  max-width: 90rem;
+  font-size: 1rem;
+  line-height: 1.35;
+
+  @container review-page (max-width: 44rem) {
+    --lines: 3;
+  }
+
+  > :is(.reason, .question, .noteText) {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 50rem;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+    color: var(--text);
+    background: var(--raised);
+    border-inline-start: 0.25rem solid var(--link);
+    border-radius: 0.25rem;
+  }
 
   p {
     margin: 0;
-    overflow-wrap: anywhere;
-    white-space: pre-line;
+  }
+
+  // The one plain line of a new text, in the middle of the room kept for a note.
+  > p {
+    align-self: center;
   }
 }
 
-.question {
-  margin-block-end: 0.5rem;
+.notes > .reason {
+  align-self: stretch;
+  align-content: center;
+  font-weight: 600;
+}
 
-  > :first-child {
-    margin: 0;
+.notes > .question {
+  background: var(--warn-bg);
+  border-inline-start-color: var(--warn);
+
+  > b {
+    color: var(--warn);
+
+    &::before {
+      content: '?';
+      display: inline-grid;
+      place-content: center;
+      width: 1.25em;
+      height: 1.25em;
+      margin-inline-end: 0.375em;
+      color: var(--warn-bg);
+      background: var(--warn);
+      border-radius: 50%;
+      line-height: 1;
+    }
+  }
+}
+
+.notes > .noteText {
+  // As tall as its line of the grid, which it never makes taller: a long one scrolls.
+  height: 0;
+  min-height: 100%;
+  overflow-y: auto;
+  border-inline-start-color: var(--accent-ink);
+
+  > b {
+    float: inline-start;
+    margin-inline-end: 0.5em;
   }
 }
 

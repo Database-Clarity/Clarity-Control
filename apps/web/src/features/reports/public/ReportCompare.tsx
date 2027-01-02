@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { MarkupSpan } from '@clarity/core';
 import { CompareLines, type CompareOrigin } from '../../preview/CompareLines';
 import preview from '../../preview/TooltipPreview.module.scss';
+import armsDiff from '../../../ui/diff/ArmsDiff.module.scss';
 import type { PublicAnchor, ReportCatalog } from '../../../services/reports';
 import { AnnotatedTooltip, publicAnchorTitle, type LineKey } from './AnnotatedTooltip';
 import { compareReportMarks, projectReportMark } from './compareMarks';
@@ -219,7 +220,9 @@ export function ReportCompare({
       ];
       const ownedMark = hits.find(({ note, origin }) => note && origin === source.side);
       const marked = ownedMark ?? hits.find(({ note }) => note);
-      const actionNote = onMarked ? marked : ownedMark;
+      // Shared words belong to both versions, so clicking a note switched to the other version
+      // still focuses that note instead of creating a duplicate.
+      const actionNote = onMarked || locations.length > 1 ? marked : ownedMark;
       const title = [...new Set(hits.flatMap((hit) => hit.title ?? []))].join('\n');
       const value = text.slice(from, to);
       const at = source.start + from;
@@ -292,7 +295,7 @@ export function ReportCompare({
         tabIndex={0}
         role="button"
         data-line={line?.index}
-        aria-label={`${versionLabel(source.render.item.variant)}: ${text.trim()}`}
+        aria-label={`${locations.length > 1 ? 'Base and Enhanced' : versionLabel(source.render.item.variant)}: ${text.trim()}`}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             const targets = [...(box.current?.querySelectorAll<HTMLElement>('[data-line]') ?? [])];
@@ -356,6 +359,8 @@ export function ReportCompare({
   };
   selectCurrent.current = selection;
 
+  const hasDiff = diff.comparison.lines.some((line) => line.kind !== 'same');
+
   return (
     <div
       ref={box}
@@ -380,6 +385,7 @@ export function ReportCompare({
       onClick={(event) => {
         if (dragged.current || getSelection()?.isCollapsed === false) return;
         const element = event.target as Element;
+        if (element.closest(`.${styles.compareKey}`)) return;
         const note = element.closest<HTMLElement>('[data-note]')?.dataset.note;
         if (note && onMarked) return onMarked(note);
         if (note) {
@@ -394,6 +400,33 @@ export function ReportCompare({
           onSelect?.(arms[point.side], { start: point.start, end: point.start + length }, false);
       }}
     >
+      {onSelect && (
+        <div className={styles.compareKey} aria-label="Base and Enhanced key">
+          {hasDiff ? (
+            <>
+              <p className={styles.compareKeyLegend}>
+                <strong className={styles.compareKeyLabel}>Both versions shown:</strong>{' '}
+                <span className={armsDiff.base}>Base</span>
+                <span className={styles.compareKeySep} aria-hidden="true">
+                  /
+                </span>
+                <span className={armsDiff.enhanced}>
+                  <span className={preview.enhancedArrow} aria-hidden="true">
+                    <span>🡅</span>
+                  </span>
+                  Enhanced
+                </span>
+              </p>
+              <p className={styles.compareKeyHint}>
+                Mark a Base or Enhanced part for that version only. Other words count for both, or
+                pick one on your note.
+              </p>
+            </>
+          ) : (
+            <p className={styles.compareKeyHint}>Base and Enhanced share the same text.</p>
+          )}
+        </div>
+      )}
       <div className={`${preview.description} ${onSelect ? styles.annotatable : ''}`}>
         <CompareLines comparison={diff.comparison} preview decorate={paint} />
       </div>

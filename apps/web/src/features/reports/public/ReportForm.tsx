@@ -75,13 +75,17 @@ import { useReportBase } from './feedbackRoutes';
 import styles from './ReportPage.module.scss';
 import { plainError } from '../../../services/httpError';
 import { InlineAlert } from '../../../ui/InlineAlert';
+import { touchQuery, useMedia } from '../../../ui/useMedia';
 import { counterpartOf, reportVersion } from './versions';
+import { compareReportMarks, projectSharedMark } from './compareMarks';
+import { feedbackCategoryLabel } from './feedbackFinderCatalog';
+import { HighlightGuide, hasSeenHighlightGuide, markHighlightGuideSeen } from './HighlightGuide';
 import { ReportCompare } from './ReportCompare';
 import { loadSymbols, showSymbols } from '../../preview/loadSymbols';
 
-// The original Bungie text stays deferred and uses the existing reserved space.
+// Bungie's original text loads after the form has painted, into its reserved space.
 const loadExtras = () => import('./FormExtras');
-const BungieDisclosure = lazy(() => loadExtras().then((m) => ({ default: m.BungieDisclosure })));
+const BungieOriginal = lazy(() => loadExtras().then((m) => ({ default: m.BungieOriginal })));
 
 // Mount inside the skeleton boundary so optional requests wait for the real content to paint.
 function AfterFormPaint({ onPaint }: { onPaint: () => void }) {
@@ -217,7 +221,26 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       Boolean(draft.source) ||
       (typeof matchMedia === 'function' && matchMedia('(min-width: 701px)').matches),
   );
+  const [guideOpen, setGuideOpen] = useState(
+    () => !hasSeenHighlightGuide() && !draft.notes.some((note) => note.mark),
+  );
+  const guideReopened = useRef(false);
+  const guideToggle = useRef<HTMLButtonElement>(null);
   const formId = useId();
+  const guideId = `${formId}-guide`;
+  const hasMark = draft.notes.some((note) => Boolean(note.mark));
+  useEffect(() => {
+    if (!hasMark || !guideOpen || guideReopened.current) return;
+    markHighlightGuideSeen();
+    setGuideOpen(false);
+  }, [hasMark, guideOpen]);
+  const closeGuide = useCallback((returnFocus = false) => {
+    markHighlightGuideSeen();
+    guideReopened.current = false;
+    setGuideOpen(false);
+    if (returnFocus)
+      requestAnimationFrame(() => guideToggle.current?.focus({ preventScroll: true }));
+  }, []);
   const loaded = load.kind === 'ready' ? load.render : undefined;
   const render =
     loaded?.seenLang === requestedLang && draft.lang === requestedLang ? loaded : undefined;
@@ -267,6 +290,14 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     counterpart?.viewed === counterpartOf(load.catalog, viewed)
       ? counterpart
       : undefined;
+  const pairBase = render && other ? (render.item.variant === 'base' ? render : other) : undefined;
+  const pairEnhanced =
+    render && other ? (render.item.variant === 'base' ? other : render) : undefined;
+  const pairDiff = useMemo(
+    () => (pairBase && pairEnhanced ? compareReportMarks(pairBase, pairEnhanced) : undefined),
+    [pairBase, pairEnhanced],
+  );
+  const pairHasDiff = Boolean(pairDiff?.comparison.lines.some((line) => line.kind !== 'same'));
   // Capture outgoing positions before replacing the tooltip, including URL and history changes.
   useEffect(() => {
     if (!loaded || loaded.seenLang === requestedLang) return;
@@ -499,15 +530,85 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   // The Re-mark note the next mark reconnects to ("Mark again"); the first one by default.
   const retarget = useRef<string | null>(null);
   const [targeted, setTargeted] = useState<string | null>(null);
+  // Notes whose single-version side was explicitly picked by the visitor via the Version switch.
+  const chosenVersion = useRef(new Map<string, 'base' | 'enhanced'>());
   const markAgain = (id: string) => {
     retarget.current = id;
     setTargeted(id);
     document.querySelector<HTMLElement>(`.${styles.annotatable} [data-line]`)?.focus();
   };
 
+  // A mark on words identical in Base and Enhanced defaults to "Both" (no single-version source,
+  // anchored on the primary rendition so the server and editor treat it as applying to both).
+  const resolveMark = useCallback(
+    (range: Mark, target?: ReportRender): { range: Mark; target?: ReportRender } => {
+      if (!render || !target || !pairHasDiff || !pairBase || !pairEnhanced || !pairDiff)
+        return { range, target };
+      const side: 'base' | 'enhanced' = target.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
+      const mapped = projectSharedMark(pairDiff.comparison, pairBase, pairEnhanced, side, range);
+      if (!mapped) return { range, target };
+      return {
+        range: target.viewed === render.viewed ? range : mapped,
+        target: undefined,
+      };
+    },
+    [render, pairHasDiff, pairBase, pairEnhanced, pairDiff],
+  );
+
+  // Locate a note's mark on `rendition`, including shared notes whose explicit version is the other arm.
+  const noteSpanOn = useCallback(
+    (note: DraftNote, rendition: ReportRender): Mark | undefined => {
+      if (!render || !note.mark) return undefined;
+      if ((note.source?.viewed_hash ?? render.viewed) === rendition.viewed) return note.mark;
+      if (!pairHasDiff || !pairBase || !pairEnhanced || !pairDiff) return undefined;
+      const noteSide: 'base' | 'enhanced' =
+        (note.source?.viewed_hash ?? render.viewed) === pairEnhanced.viewed ? 'enhanced' : 'base';
+      const targetSide: 'base' | 'enhanced' =
+        rendition.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
+      if (noteSide === targetSide) return undefined;
+      return projectSharedMark(pairDiff.comparison, pairBase, pairEnhanced, noteSide, note.mark);
+    },
+    [render, pairHasDiff, pairBase, pairEnhanced, pairDiff],
+  );
+
+  // Recompute `{ mark, source }` when an existing note's range moves (touch selection or Shift+arrows).
+  // Restores an explicit Base/Enhanced pick on shared text; clears an implicit one when moving onto shared text.
+  const updatedMarkFor = useCallback(
+    (note: DraftNote, range: Mark, target?: ReportRender) => {
+      const resolved = resolveMark(range, target);
+      if (resolved.target) {
+        return {
+          mark: resolved.range,
+          source: { viewed_hash: resolved.target.viewed, variant: resolved.target.item.variant },
+        };
+      }
+      const chosen = chosenVersion.current.get(note.id);
+      if (chosen && render && pairBase && pairEnhanced && pairDiff) {
+        const chosenRender = chosen === 'base' ? pairBase : pairEnhanced;
+        const source = { viewed_hash: chosenRender.viewed, variant: chosenRender.item.variant };
+        if (chosenRender.viewed === render.viewed) {
+          return { mark: resolved.range, source };
+        }
+        const primarySide: 'base' | 'enhanced' =
+          render.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
+        const mapped = projectSharedMark(
+          pairDiff.comparison,
+          pairBase,
+          pairEnhanced,
+          primarySide,
+          resolved.range,
+        );
+        if (mapped) return { mark: mapped, source };
+      }
+      return { mark: resolved.range, source: undefined };
+    },
+    [resolveMark, render, pairBase, pairEnhanced, pairDiff],
+  );
+
   const mark = useCallback(
-    (range: Mark, target?: ReportRender) => {
+    (rawRange: Mark, rawTarget?: ReportRender) => {
       if (!render || busyRef.current) return;
+      const { range, target } = resolveMark(rawRange, rawTarget);
       const source = target && { viewed_hash: target.viewed, variant: target.item.variant };
       const viewed = target?.viewed ?? render.viewed;
       setDraft((current) => {
@@ -542,7 +643,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         return { ...current, notes: result.notes };
       });
     },
-    [render],
+    [render, resolveMark],
   );
 
   const onTap = useCallback(
@@ -572,8 +673,6 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     (range: Mark, extend: boolean, target?: ReportRender) => {
       if (!render || busyRef.current) return;
       const rendition = target ?? render;
-      const owns = (note: DraftNote) =>
-        (note.source?.viewed_hash ?? render.viewed) === rendition.viewed;
       const line = lineAt(rendition.lines, range.start);
       // Trim selection whitespace so a quote never starts or ends with a space.
       let { start, end } = range;
@@ -581,34 +680,41 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       while (end > start && /\s/.test(rendition.display[end - 1])) end--;
       if (end <= start || !line) return;
       if (extend) {
-        const hit = draft.notes.find(
-          (n) => owns(n) && n.mark && n.mark.start < end && start < n.mark.end,
-        );
+        const hit = draft.notes.find((n) => {
+          const span = noteSpanOn(n, rendition);
+          return span !== undefined && span.start < end && start < span.end;
+        });
         if (hit) {
+          const next = updatedMarkFor(hit, { start, end }, target);
           updateNotes((notes) =>
-            notes.map((n) => (n.id === hit.id ? { ...n, mark: { start, end } } : n)),
+            notes.map((n) =>
+              n.id === hit.id ? { ...n, mark: next.mark, source: next.source } : n,
+            ),
           );
           return;
         }
       }
       mark({ start, end }, target);
     },
-    [render, draft.notes, mark, updateNotes],
+    [render, draft.notes, mark, noteSpanOn, updatedMarkFor, updateNotes],
   );
 
   const onLineKey = useCallback(
     (line: RenderLine, key: LineKey, target?: ReportRender) => {
       if (!render || busyRef.current) return;
       const rendition = target ?? render;
-      const owns = (note: DraftNote) =>
-        (note.source?.viewed_hash ?? render.viewed) === rendition.viewed;
       const whole = lineMark(rendition.display, line);
       if (!whole) return;
       const onLine = draft.notes
-        .filter((n) => owns(n) && n.mark && n.mark.start >= line.start && n.mark.end <= line.end)
+        .flatMap((n) => {
+          const span = noteSpanOn(n, rendition);
+          return span && span.start >= line.start && span.end <= line.end
+            ? [{ note: n, span }]
+            : [];
+        })
         .at(-1);
       if (key === 'mark') {
-        if (onLine && isWholeLine(rendition.display, line, onLine.mark))
+        if (onLine && isWholeLine(rendition.display, line, onLine.span))
           setAnnounce('This line is already marked');
         else mark(whole, target);
         return;
@@ -617,22 +723,28 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       if (!words.length) return;
       if (!onLine) return mark(key === 'next' ? words[0] : words.at(-1)!, target);
       const index = words.findIndex(
-        (w) => w.start === onLine.mark!.start && w.end === onLine.mark!.end,
+        (w) => w.start === onLine.span.start && w.end === onLine.span.end,
       );
-      const next = isWholeLine(rendition.display, line, onLine.mark)
+      const nextRange = isWholeLine(rendition.display, line, onLine.span)
         ? key === 'next'
           ? words[0]
           : words.at(-1)!
         : index < 0
           ? words[0]
           : words[Math.min(words.length - 1, Math.max(0, index + (key === 'next' ? 1 : -1)))];
-      updateNotes((notes) => notes.map((n) => (n.id === onLine.id ? { ...n, mark: next } : n)));
-      setAnnounce(`Note marks "${rendition.display.slice(next.start, next.end)}"`);
+      const next = updatedMarkFor(onLine.note, nextRange, target);
+      updateNotes((notes) =>
+        notes.map((n) =>
+          n.id === onLine.note.id ? { ...n, mark: next.mark, source: next.source } : n,
+        ),
+      );
+      setAnnounce(`Note marks "${rendition.display.slice(nextRange.start, nextRange.end)}"`);
     },
-    [render, draft.notes, mark, updateNotes],
+    [render, draft.notes, mark, noteSpanOn, updatedMarkFor, updateNotes],
   );
 
   const removeNote = (id: string) => {
+    chosenVersion.current.delete(id);
     const n = draft.notes.findIndex((note) => note.id === id) + 1;
     updateNotes((notes) => notes.filter((note) => note.id !== id));
     setAnnounce(`Note ${n} removed`);
@@ -1080,17 +1192,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   const sendRef = useRef(send);
   sendRef.current = send;
 
-  const [hint, pairHint] = useMemo(
-    () => [
-      coarse()
-        ? 'Tap a line, then a word to narrow it. Up to 5 notes.'
-        : 'Click a line, or drag over the exact words. Up to 5 notes. With a keyboard, Tab to a line and press Enter; Shift+←/→ narrows it.',
-      coarse()
-        ? 'Tap the words, or select them exactly. Up to 5 notes.'
-        : 'Click the words, or drag over them exactly. Up to 5 notes. With a keyboard, Tab to the text and press Enter.',
-    ],
-    [],
-  );
+  const isTouch = useMedia(touchQuery);
 
   const renderContent = () => {
     if (loadingTooltip) return null;
@@ -1116,7 +1218,10 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
       notice?.startsWith('The tooltip changed.') ||
       notice?.startsWith('The tooltip data was refreshed.');
     const sendNotice = refreshed ? errors.form : (notice ?? errors.form);
-    const category = categorySpecs[r.item.category]?.label ?? r.item.type;
+    const category = feedbackCategoryLabel(
+      r.item.category,
+      categorySpecs[r.item.category]?.label ?? r.item.type,
+    );
     const status =
       phase === 'refreshing'
         ? 'Checking the latest tooltip…'
@@ -1145,10 +1250,31 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
         {/* Frozen while the check, the send, and the uploads run: what is sent is what is shown. */}
         <fieldset className={styles.frozen} disabled={busy}>
           <section className={styles.left} aria-label="Tooltip">
-            <p className={styles.hint}>
-              <strong>Mark what is wrong.</strong> {other ? pairHint : hint}
-              {existing.length > 0 && ' Dashed text already has open feedback.'}
-            </p>
+            <div className={styles.hintRow}>
+              <p className={styles.hint}>
+                <strong>Mark what is wrong.</strong>{' '}
+                {existing.length > 0 ? 'Dashed text already has open feedback.' : 'Up to 5 notes.'}
+              </p>
+              <button
+                ref={guideToggle}
+                type="button"
+                className={styles.guideToggle}
+                aria-expanded={guideOpen}
+                aria-controls={guideId}
+                onClick={() => {
+                  if (guideOpen) closeGuide(false);
+                  else {
+                    guideReopened.current = true;
+                    setGuideOpen(true);
+                  }
+                }}
+              >
+                {guideOpen ? 'Hide guide' : 'How to mark?'}
+              </button>
+            </div>
+            {guideOpen && (
+              <HighlightGuide id={guideId} touch={isTouch} onClose={() => closeGuide(true)} />
+            )}
             {refreshed && <InlineAlert>{notice}</InlineAlert>}
             {!hasPublishedLanguage(r) && (
               <p className={styles.fallback}>
@@ -1234,7 +1360,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                 {painted && (
                   <LoadBoundary what="Bungie’s text">
                     <Suspense fallback={null}>
-                      <BungieDisclosure viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
+                      <BungieOriginal viewed={viewed} catalog={load.catalog} lang={r.seenLang} />
                     </Suspense>
                   </LoadBoundary>
                 )}
@@ -1251,31 +1377,100 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
               </p>
             )}
             <ol className={styles.notes}>
-              {draft.notes.map((note, index) => (
-                <NoteRow
-                  key={note.id}
-                  n={index + 1}
-                  note={note}
-                  quote={
-                    note.mark
-                      ? (noteRender(note, r, other)?.display.slice(
-                          note.mark.start,
-                          note.mark.end,
-                        ) ?? draft.anchors?.[note.id]?.exact)
-                      : undefined
-                  }
-                  error={errors[`note-${note.id}`]}
-                  onChange={(next) => {
-                    clearError(`note-${note.id}`);
-                    updateNotes((notes) =>
-                      notes.map((n) => (n.id === note.id ? { ...n, ...next } : n)),
-                    );
-                  }}
-                  onRemove={() => removeNote(note.id)}
-                  targeted={targeted === note.id}
-                  onMarkAgain={() => markAgain(note.id)}
-                />
-              ))}
+              {draft.notes.map((note, index) => {
+                const sourceRender = noteRender(note, r, other);
+                const quote = note.mark
+                  ? (sourceRender?.display.slice(note.mark.start, note.mark.end) ??
+                    draft.anchors?.[note.id]?.exact)
+                  : undefined;
+                let versionInfo:
+                  | {
+                      choice: 'both' | 'base' | 'enhanced';
+                      shared: boolean;
+                      onSwitch?: (choice: 'both' | 'base' | 'enhanced') => void;
+                    }
+                  | undefined;
+                if (
+                  pairHasDiff &&
+                  pairBase &&
+                  pairEnhanced &&
+                  pairDiff &&
+                  note.mark &&
+                  sourceRender
+                ) {
+                  const side: 'base' | 'enhanced' =
+                    sourceRender.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
+                  const mapped = projectSharedMark(
+                    pairDiff.comparison,
+                    pairBase,
+                    pairEnhanced,
+                    side,
+                    note.mark,
+                  );
+                  const shared = mapped !== undefined;
+                  const choice: 'both' | 'base' | 'enhanced' =
+                    shared && !note.source ? 'both' : side;
+                  const markFor = (targetSide: 'base' | 'enhanced') =>
+                    targetSide === side ? note.mark! : mapped!;
+                  versionInfo = {
+                    choice,
+                    shared,
+                    onSwitch: mapped
+                      ? (next) => {
+                          if (next === choice) return;
+                          if (next === 'both') {
+                            chosenVersion.current.delete(note.id);
+                            const primarySide: 'base' | 'enhanced' =
+                              r.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
+                            updateNotes((notes) =>
+                              notes.map((n) =>
+                                n.id === note.id
+                                  ? { ...n, mark: markFor(primarySide), source: undefined }
+                                  : n,
+                              ),
+                            );
+                            return;
+                          }
+                          chosenVersion.current.set(note.id, next);
+                          const target = next === 'base' ? pairBase : pairEnhanced;
+                          updateNotes((notes) =>
+                            notes.map((n) =>
+                              n.id === note.id
+                                ? {
+                                    ...n,
+                                    mark: markFor(next),
+                                    source: {
+                                      viewed_hash: target.viewed,
+                                      variant: target.item.variant,
+                                    },
+                                  }
+                                : n,
+                            ),
+                          );
+                        }
+                      : undefined,
+                  };
+                }
+                return (
+                  <NoteRow
+                    key={note.id}
+                    n={index + 1}
+                    note={note}
+                    quote={quote}
+                    version={versionInfo}
+                    error={errors[`note-${note.id}`]}
+                    onChange={(next) => {
+                      clearError(`note-${note.id}`);
+                      updateNotes((notes) =>
+                        notes.map((n) => (n.id === note.id ? { ...n, ...next } : n)),
+                      );
+                    }}
+                    onRemove={() => removeNote(note.id)}
+                    targeted={targeted === note.id}
+                    onMarkAgain={() => markAgain(note.id)}
+                  />
+                );
+              })}
             </ol>
 
             <div className={styles.fieldRow}>
@@ -1289,7 +1484,11 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                 maxLength={maxOverallLength}
                 value={draft.overall}
                 aria-invalid={Boolean(errors.overall) || undefined}
-                placeholder="What should change, where you saw it"
+                placeholder={
+                  pairHasDiff
+                    ? 'What should change (Base, Enhanced, or both), where you saw it'
+                    : 'What should change, where you saw it'
+                }
                 onChange={(event) => {
                   clearError('overall');
                   setDraft((current) => ({ ...current, overall: event.target.value }));
@@ -1412,9 +1611,39 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                   })}
                 </div>
               ) : (
-                <p className={styles.muted}>
-                  Sign in to attach screenshots; video links work for everyone.
-                </p>
+                <div className={styles.attachGate}>
+                  <div className={styles.attachGateText}>
+                    <p className={styles.attachGateTitle}>
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <rect
+                          x="1.5"
+                          y="3"
+                          width="13"
+                          height="10"
+                          rx="1.5"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.3"
+                        />
+                        <circle cx="5.25" cy="6.25" r="1.1" fill="currentColor" />
+                        <path
+                          d="M2.5 11.5 6 8l2.5 2.5 2-2 3 3"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.3"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      Screenshots need a sign-in
+                    </p>
+                    <p className={styles.muted}>
+                      Sign in to attach up to 3 screenshots. Your notes are kept, and video links
+                      work for everyone.
+                    </p>
+                  </div>
+                  {apiUrl && <ReportIdentityButton inForm={styles.attachSignIn} />}
+                </div>
               )}
               {errors.screenshots && (
                 <p className={styles.error} role="alert">
@@ -1450,7 +1679,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                   )}
                 </div>
               ))}
-              <p className={styles.muted}>Use links that will still work in a few weeks.</p>
+              <p className={styles.muted}>Use links that will still work in a few months.</p>
               {draft.links.length < 2 && draft.links[0]?.trim() && (
                 <button
                   type="button"
@@ -1573,6 +1802,7 @@ function NoteRow({
   n,
   note,
   quote,
+  version,
   error,
   onChange,
   onRemove,
@@ -1582,6 +1812,11 @@ function NoteRow({
   n: number;
   note: DraftNote;
   quote?: string;
+  version?: {
+    choice: 'both' | 'base' | 'enhanced';
+    shared: boolean;
+    onSwitch?: (choice: 'both' | 'base' | 'enhanced') => void;
+  };
   error?: string;
   onChange(next: Partial<DraftNote>): void;
   onRemove(): void;
@@ -1595,18 +1830,42 @@ function NoteRow({
         {n}
       </span>
       <div className={styles.noteBody}>
-        <p className={styles.quote}>
-          {quote !== undefined ? (
-            <q>{quote}</q>
-          ) : note.remark ? (
-            <>
-              <q>{note.remark}</q>{' '}
-              <span className={styles.warnText}>Mark it again to reconnect this note</span>
-            </>
-          ) : (
-            'Whole tooltip'
+        <div className={styles.noteHeader}>
+          {version && !version.shared && (
+            <span className={styles.versionTag} data-version={version.choice}>
+              {version.choice === 'base' ? 'Base' : 'Enhanced'}
+            </span>
           )}
-        </p>
+          <p className={styles.quote}>
+            {quote !== undefined ? (
+              <q>{quote}</q>
+            ) : note.remark ? (
+              <>
+                <q>{note.remark}</q>{' '}
+                <span className={styles.warnText}>Mark it again to reconnect this note</span>
+              </>
+            ) : (
+              'Whole tooltip'
+            )}
+          </p>
+        </div>
+        {version?.shared && version.onSwitch && (
+          <div className={styles.versionRow} role="group" aria-label={`Version for note ${n}`}>
+            <span className={styles.versionRowLabel}>Version:</span>
+            {(['both', 'base', 'enhanced'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                className={styles.versionChoice}
+                data-version={option}
+                aria-pressed={version.choice === option}
+                onClick={() => version.onSwitch?.(option)}
+              >
+                {option === 'both' ? 'Both' : option === 'base' ? 'Base' : 'Enhanced'}
+              </button>
+            ))}
+          </div>
+        )}
         <label className={styles.visuallyHidden} htmlFor={`field-${note.id}`}>
           Note {n}
         </label>
@@ -1652,7 +1911,17 @@ function NoteRow({
               {targeted ? 'Mark it in the tooltip' : 'Mark again'}
             </button>
           )}
-          <button type="button" className={styles.textButton} onClick={onRemove}>
+          <button type="button" className={styles.removeButton} onClick={onRemove}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M2.5 4h11M6 4V2.5h4V4M4 4l.75 9.5h6.5L12 4M6.75 6.5v4.5M9.25 6.5v4.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
             Remove note
           </button>
         </div>

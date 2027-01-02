@@ -499,22 +499,27 @@ function DraftDetail({ row, data, state }: { row: DraftRow; data: EditorData; st
     : sourceChanged(draft, compendium);
   const globals = useMemo(() => diffGlobals(data, {}, 'en', hash), [data, hash]);
   const { before, after } = useMemo(() => withDraft(draft, data), [draft, data]);
+  const first = original
+    ? `First text for a Prismatic copy, compared with the text of ${original}.`
+    : 'First text for a tooltip that is still empty.';
   return (
     <section aria-label="Selected draft" className={review.detail}>
-      {draft.question && (
-        <section aria-label="Open question" className={styles.question}>
-          <p className={review.note}>Open question</p>
-          <p className={review.sentence}>{draft.question}</p>
-        </section>
-      )}
-      <p className={review.sentence}>
-        {isDraftUpdate(draft)
-          ? draft.mismatchNote
-          : original
-            ? `First text for a Prismatic copy, compared with the text of ${original}.`
-            : 'First text for a tooltip that is still empty.'}
-      </p>
+      <div className={styles.notes}>
+        {draft.question && (
+          <section aria-label="Open question" className={styles.question}>
+            <b>Question for you</b>
+            <p>{draft.question}</p>
+          </section>
+        )}
+        {isDraftUpdate(draft) ? (
+          <p className={styles.reason}>{draft.mismatchNote}</p>
+        ) : (
+          !draft.question && <p className={review.sentence}>{first}</p>
+        )}
+        <NoteText draft={draft} />
+      </div>
       <p className={`${review.note} ${styles.written}`}>
+        {draft.question && !isDraftUpdate(draft) && `${first} `}
         {groupLabels[row.group]}. Written <When value={draft.createdAt} nowrap />
         {manifest && ' from the in-game description'}.
         {rejected && at !== undefined && (
@@ -556,7 +561,6 @@ function DraftDetail({ row, data, state }: { row: DraftRow; data: EditorData; st
         />
         <FieldChanges before={before} current={after} item={item} />
       </Evidence>
-      <NoteText draft={draft} />
     </section>
   );
 }

@@ -2,13 +2,7 @@
 // Node: load the snapshot `/_build/status.json` names, verify every file's sha256, import the
 // snapshot's own engine (never the app's build), then build samples and whole files with it.
 // previewWorker.ts runs this in a Web Worker; full builds only ever run there.
-import {
-  associationHash,
-  currentCategoryKey,
-  isSetBonusType,
-  showcaseId,
-  showcaseText,
-} from '@clarity/core';
+import { associationHash, currentCategoryKey, isSetBonusType, showcaseId } from '@clarity/core';
 import type * as EngineModule from '@clarity/export';
 import type {
   Catalog,
@@ -29,9 +23,6 @@ export type Engine = Pick<
   decodeV1?: (typeof EngineModule)['decodeV1'];
   supportedFormatVersions?: readonly number[];
   itemKeys?: readonly string[];
-  /** The showcase markup the engine builds perk -1 from (engines that export it). */
-  showcaseText?: string;
-  showcaseSource?: (typeof EngineModule)['showcaseSource'];
   /** Whether English stands in for a language of a per-language file (engines that export it). */
   standsIn?: (typeof EngineModule)['standsIn'];
   isGlyphSymbol?: (typeof EngineModule)['isGlyphSymbol'];
@@ -199,8 +190,6 @@ export type SampleResult =
   | {
       kind: 'entry';
       entry: unknown;
-      /** The markup the editors wrote (the shown language's, else English). */
-      source?: string;
       /** One file per language: the shown language has no text of its own, English stands in. */
       standIn?: boolean;
       /** The sample uses a current editor pointer that is absent from the pinned input. */
@@ -416,7 +405,6 @@ export class Preview {
           ? {
               kind: 'entry',
               entry,
-              source: engine.showcaseSource?.(input).text ?? engine.showcaseText ?? showcaseText,
             }
           : {
               kind: 'absent',
@@ -477,7 +465,6 @@ export class Preview {
       return {
         kind: 'entry',
         entry,
-        source: text?.main.trim() && !standIn ? text.main : editor?.en?.main,
         ...(standIn ? { standIn } : {}),
         ...(editorSandboxPointer ? { editorSandboxPointer: true } : {}),
       };

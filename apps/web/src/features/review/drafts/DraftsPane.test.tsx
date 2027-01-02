@@ -384,7 +384,7 @@ it('shows the question of a first draft and its difference from the original, al
   await settled();
   const detail = host.querySelector('[aria-label="Selected draft"]')!;
   expect(detail.querySelector('[aria-label="Open question"]')!.textContent).toBe(
-    `Open question${asks.question}`,
+    `Question for you${asks.question}`,
   );
   expect(detail.textContent).toContain(`${data.items[asks.copyOf!.hash]!.name} → Draft`);
   expect(detail.textContent).toContain('(7.5 with Ember of Solace)');

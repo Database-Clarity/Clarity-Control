@@ -1158,9 +1158,24 @@ function TooltipWorkspace({
           draftLoader={
             (offer.slot !== 'none' || aiDraftable) && (
               <>
+                {(aiDraftable || draftable) && (
+                  <AiDraft
+                    canDraft={aiDraftable}
+                    hash={activeHash}
+                    enhancedHash={
+                      activeHash === hash && selectedView && selectedView.hash !== hash
+                        ? selectedView.hash
+                        : undefined
+                    }
+                    globals={globalsFor(activeHash, batchEditing ? futureGlobals : typedGlobals)}
+                    associated={activeTooltip.associated}
+                    compendiumLink={activeTooltip.compendium}
+                    editor={activeEditor}
+                  />
+                )}
                 {
-                  // A listed draft whose file failed keeps the button's room, hidden. Once its text is
-                  // in the editor there is nothing to hold: the room is Discard's.
+                  // A listed draft whose file failed, or whose text is in the editor, keeps the
+                  // button's room, hidden.
                   offer.slot === 'draft' &&
                   offer.draft !== null &&
                   offer.draft?.english !== textOf(activeHash) ? (
@@ -1178,25 +1193,9 @@ function TooltipWorkspace({
                       onLoad={loadDraft}
                     />
                   ) : (
-                    offer.slot !== 'none' &&
-                    !(offer.slot === 'draft' && offer.draft) && <DraftSlot hash={activeHash} />
+                    offer.slot !== 'none' && <DraftSlot hash={activeHash} />
                   )
                 }
-                {(aiDraftable || draftable) && (
-                  <AiDraft
-                    canDraft={aiDraftable}
-                    hash={activeHash}
-                    enhancedHash={
-                      activeHash === hash && selectedView && selectedView.hash !== hash
-                        ? selectedView.hash
-                        : undefined
-                    }
-                    globals={globalsFor(activeHash, batchEditing ? futureGlobals : typedGlobals)}
-                    associated={activeTooltip.associated}
-                    compendiumLink={activeTooltip.compendium}
-                    editor={activeEditor}
-                  />
-                )}
               </>
             )
           }

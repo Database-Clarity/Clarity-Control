@@ -846,7 +846,6 @@ describe('storage census', () => {
   const left = [
     'features/compendium/workerCache.ts',
     'features/editor/searchMemory.ts',
-    'features/exports/PreviewPanel.tsx',
     'features/exports/TooltipSearch.tsx',
     'features/manifest/ManifestTextRow.tsx',
     'features/navigation/Header.tsx',
@@ -854,7 +853,7 @@ describe('storage census', () => {
     'features/queue/keptDrafts.ts',
     'features/queue/store.ts',
     'features/queue/worklists.ts',
-    'features/reports/public/FormExtras.tsx',
+    'features/reports/public/HighlightGuide.tsx',
     'features/reports/public/draft.ts',
     'features/reports/public/seen.ts',
     'features/review/drafts/steps.ts',

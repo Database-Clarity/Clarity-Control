@@ -1060,14 +1060,13 @@ export function ReviewPage() {
       )}
       {error && <p role="alert">{error}</p>}
       {(lacking || hidden.rows.length > 0) && (
-        <p className={styles.needed}>
+        <p className={styles.needed} data-blocked={lacking || undefined}>
           {lacking && (
             <span role="alert">
-              {includeText(needed)}{' '}
+              <b>Not published yet.</b> {includeText(needed)}{' '}
               {needed.length > 0 && (
                 <button
                   type="button"
-                  className={styles.textButton}
                   data-review-include-needed
                   disabled={pushing || refreshing}
                   onClick={includeNeeded}

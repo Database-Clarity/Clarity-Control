@@ -14,7 +14,15 @@ import { changeKey, type DraftKey } from '../draftKeys';
 import { globalKindLabel } from '../globalDrafts';
 import { When } from '../../ui/When';
 import type { SaveIssue } from './globalChanges';
-import { blocksOrClears, rowPath, tooltipName, type SaveGroup, type SaveRow } from './saveGroups';
+import {
+  blocksOrClears,
+  confirmedElsewhere,
+  groupKey,
+  rowPath,
+  tooltipName,
+  type SaveGroup,
+  type SaveRow,
+} from './saveGroups';
 import styles from './SaveSummary.module.scss';
 
 type TooltipVisit = (event: MouseEvent<HTMLAnchorElement>) => void;
@@ -27,7 +35,8 @@ const plainCell = (plain = '') => ({ plain, runs: plain ? [{ text: plain }] : []
  * The Save popover's list: groups with a count, the first carrying the label line (`Saved → Your
  * edits`), the Rendered | Raw switch, and Collapse all; rows of one change each (chevron, entry
  * icon, name, hash, change word, Open ↗) that open to their diff. Up and Down move between rows,
- * Right or Enter opens one, Left closes it.
+ * Right or Enter opens one, Left closes it. A group of changes confirmed elsewhere is one closed line
+ * with its count, unless one of its rows has something to say.
  */
 export function SaveSummary({
   groups,
@@ -47,7 +56,10 @@ export function SaveSummary({
   onVisit?: TooltipVisit;
 }) {
   const keys = groups.flatMap((group) => group.rows.map((row) => row.key));
-  const allOpen = keys.length > 0 && keys.every((key) => open.has(key));
+  const toRead = groups
+    .filter((group) => !confirmedElsewhere(group))
+    .flatMap((group) => group.rows.map((row) => row.key));
+  const allOpen = toRead.length > 0 && toRead.every((key) => open.has(key));
   const rowKeys = new Set(keys);
   const firstRow = new Map(
     groups
@@ -75,6 +87,11 @@ export function SaveSummary({
       else byRow.set(key, [issue]);
     } else loose.push(issue);
   }
+  const isUnfolded = (group: SaveGroup) =>
+    !confirmedElsewhere(group) ||
+    open.has(groupKey(group)) ||
+    group.rows.some((row) => byRow.has(row.key));
+  const captioned = groups.find(isUnfolded);
   const changeOf = new Map(
     groups.flatMap((group) => group.rows.map((row) => [changeKey(row.change), row.change])),
   );
@@ -88,46 +105,61 @@ export function SaveSummary({
           ))}
         </ul>
       )}
-      {groups.map((group, index) => (
-        <section key={group.key} className={styles.group} aria-label={group.title}>
-          <div className={styles.groupHead}>
-            {index === 0 ? (
-              <DiffCaption
-                lead={<GroupTitle group={group} />}
-                beforeLabel="Saved"
-                afterLabel="Your edits"
-                trail={
-                  <button
-                    type="button"
-                    className={styles.collapse}
-                    onClick={() => onOpen(keys, !allOpen)}
-                  >
-                    {allOpen ? 'Collapse all' : 'Expand all'}
-                  </button>
-                }
-              />
-            ) : (
-              <GroupTitle group={group} />
+      {groups.map((group) => {
+        const folds = confirmedElsewhere(group);
+        const unfolded = isUnfolded(group);
+        const title = (
+          <GroupTitle
+            group={group}
+            open={folds ? unfolded : undefined}
+            onOpen={(value) => onOpen([groupKey(group)], value)}
+          />
+        );
+        return (
+          <section key={group.key} className={styles.group} aria-label={group.title}>
+            <div className={styles.groupHead}>
+              {group === captioned ? (
+                <DiffCaption
+                  lead={title}
+                  beforeLabel="Saved"
+                  afterLabel="Your edits"
+                  trail={
+                    toRead.length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.collapse}
+                        onClick={() => onOpen(allOpen ? keys : toRead, !allOpen)}
+                      >
+                        {allOpen ? 'Collapse all' : 'Expand all'}
+                      </button>
+                    )
+                  }
+                />
+              ) : (
+                title
+              )}
+              {group.kind === 'review' && <SheetFreshness />}
+            </div>
+            {unfolded && (
+              <ul className={styles.rows}>
+                {group.rows.map((row) => (
+                  <Row
+                    key={row.key}
+                    row={row}
+                    group={group}
+                    data={data}
+                    open={open.has(row.key)}
+                    state={rowState(changeKey(row.change))}
+                    issues={byRow.get(row.key) ?? []}
+                    onOpen={onOpen}
+                    onVisit={onVisit}
+                  />
+                ))}
+              </ul>
             )}
-            {group.kind === 'review' && <SheetFreshness />}
-          </div>
-          <ul className={styles.rows}>
-            {group.rows.map((row) => (
-              <Row
-                key={row.key}
-                row={row}
-                group={group}
-                data={data}
-                open={open.has(row.key)}
-                state={rowState(changeKey(row.change))}
-                issues={byRow.get(row.key) ?? []}
-                onOpen={onOpen}
-                onVisit={onVisit}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
+          </section>
+        );
+      })}
       {warnings.length > 0 && (
         <details className={styles.warnings}>
           <summary>
@@ -144,10 +176,33 @@ export function SaveSummary({
   );
 }
 
-function GroupTitle({ group }: { group: SaveGroup }) {
+function GroupTitle({
+  group,
+  open,
+  onOpen,
+}: {
+  group: SaveGroup;
+  /** Undefined for a group that does not fold. */
+  open: boolean | undefined;
+  onOpen(open: boolean): void;
+}) {
+  const title = (
+    <>
+      {group.title} <span className={styles.count}>{group.rows.length}</span>
+    </>
+  );
   return (
     <h3 className={styles.groupTitle}>
-      {group.title} <span className={styles.count}>{group.rows.length}</span>
+      {open === undefined ? (
+        title
+      ) : (
+        <button type="button" aria-expanded={open} onClick={() => onOpen(!open)}>
+          <span className={styles.chevron} aria-hidden="true">
+            {open ? '▾' : '▸'}
+          </span>
+          <span>{title}</span>
+        </button>
+      )}
     </h3>
   );
 }
@@ -280,7 +335,7 @@ const Row = memo(function Row({
 
 const stateWord = { saving: 'Saving', saved: 'Saved', failed: 'Not saved' };
 
-function rowBody({ hash, change, lang, reviewed }: SaveRow, group: SaveGroup): ReactNode {
+function rowBody({ hash, change, lang, reviewed, accepted }: SaveRow, group: SaveGroup): ReactNode {
   const { base, next } = change;
   const snapshots = <SnapshotChanges before={base} after={next} />;
   if (group.kind === 'review') return snapshots;
@@ -294,17 +349,22 @@ function rowBody({ hash, change, lang, reviewed }: SaveRow, group: SaveGroup): R
         <ValueChange label="Legacy metadata" before={base?.legacy} after={next.legacy} />
       </>
     );
+  const before = accepted ?? base?.text[lang]?.text ?? '';
+  const after = next.text[lang]?.text ?? '';
   return (
-    <DiffView
-      before={base?.text[lang]?.text ?? ''}
-      after={next.text[lang]?.text ?? ''}
-      lang={lang}
-      hash={hash}
-      beforeLabel="Saved"
-      afterLabel="Your edits"
-      caption={!base?.text[lang]?.text || !next.text[lang]?.text}
-      toggle={false}
-    />
+    <>
+      <DiffView
+        before={before}
+        after={after}
+        lang={lang}
+        hash={hash}
+        beforeLabel={accepted === undefined ? 'Saved' : 'Accepted draft'}
+        afterLabel={group.kind === 'accepted' ? 'Accepted draft' : 'Your edits'}
+        caption={!before || !after || accepted !== undefined || group.kind === 'accepted'}
+        toggle={false}
+      />
+      {group.kind === 'accepted' && <FieldChanges before={base} current={next} />}
+    </>
   );
 }
 

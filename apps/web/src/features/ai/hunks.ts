@@ -276,11 +276,10 @@ class ActionsWidget extends WidgetType {
     const root = document.createElement('div');
     root.className = 'cm-ai-actions';
     root.setAttribute('role', 'group');
-    root.setAttribute('aria-label', `AI change ${this.index + 1} of ${this.count}`);
     const caption = document.createElement('span');
     caption.className = 'cm-ai-actions-label';
-    caption.textContent = `AI change ${this.index + 1} of ${this.count}`;
     root.append(caption);
+    this.name(root);
     // The note control comes first so Keep and Reject keep their places at the right edge.
     const note = document.createElement('span');
     note.className = 'cm-ai-note';
@@ -304,6 +303,17 @@ class ActionsWidget extends WidgetType {
       undoHunks(view, [this.id]),
     );
     return root;
+  }
+  /** Deciding another change only renumbers this row: its buttons stay, under the pointer too. */
+  updateDOM(dom: HTMLElement, _view: EditorView, from: ActionsWidget) {
+    if (from.id !== this.id) return false;
+    this.name(dom);
+    return true;
+  }
+  name(row: HTMLElement) {
+    const name = `AI change ${this.index + 1} of ${this.count}`;
+    row.setAttribute('aria-label', name);
+    row.firstElementChild!.textContent = name;
   }
   destroy(dom: HTMLElement) {
     const note = dom.querySelector<HTMLElement>('.cm-ai-note');
@@ -416,7 +426,20 @@ class OldLinesWidget extends WidgetType {
       this.actions === null
         ? other.actions === null
         : other.actions !== null && other.actions.eq(this.actions);
-    return other.code === this.code && other.lines.join('\n') === this.lines.join('\n') && actions;
+    return this.sameLines(other) && actions;
+  }
+  sameLines(other: OldLinesWidget) {
+    return other.code === this.code && other.lines.join('\n') === this.lines.join('\n');
+  }
+  updateDOM(dom: HTMLElement, view: EditorView, from: OldLinesWidget) {
+    const row = dom.querySelector<HTMLElement>('.cm-ai-actions');
+    return (
+      !!row &&
+      !!this.actions &&
+      !!from.actions &&
+      this.sameLines(from) &&
+      this.actions.updateDOM(row, view, from.actions)
+    );
   }
   toDOM(view: EditorView) {
     const root = document.createElement('div');

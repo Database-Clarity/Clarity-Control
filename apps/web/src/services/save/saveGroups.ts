@@ -6,6 +6,7 @@ import {
   type TooltipValidationIssue,
 } from '@clarity/core';
 import type { EditorData } from '../../stores/data';
+import type { AcceptedDraft } from '../../features/review/savedFromDrafts';
 import { languageLabel } from '../../languageLabels';
 import { editorPath } from '../../features/queue/editorPath';
 import type { Change } from '../api';
@@ -13,7 +14,7 @@ import { changeKey, isGlobalKey, type DraftKey } from '../draftKeys';
 import { savedGlobals } from '../globalDrafts';
 import { sameContent } from '../sameContent';
 
-export type SaveGroupKind = 'text' | 'translation' | 'globals' | 'review' | 'other';
+export type SaveGroupKind = 'text' | 'translation' | 'globals' | 'review' | 'other' | 'accepted';
 export interface SaveRow {
   /** Unique within the popover: group and hash (or a global's stable ID). */
   key: string;
@@ -23,6 +24,8 @@ export interface SaveRow {
   lang?: Lang;
   /** The snapshot evidence appears in this tooltip's staged review row. */
   reviewed?: boolean;
+  /** The draft accepted in Review that the person edited since: the row's diff starts from it. */
+  accepted?: string;
   /** The plain change word ("Text changed", "Marked as reviewed"). */
   word: string;
 }
@@ -33,6 +36,11 @@ export interface SaveGroup {
   title: string;
   rows: SaveRow[];
 }
+
+/** Changes the person already read and confirmed elsewhere: closed until asked for. */
+export const confirmedElsewhere = ({ kind }: SaveGroup) => kind === 'accepted' || kind === 'review';
+/** The key that opens such a group, beside the rows' own. */
+export const groupKey = ({ key }: SaveGroup) => `group:${key}`;
 
 const textOf = (tooltip: Tooltip | null | undefined, lang: Lang) => tooltip?.text[lang]?.text ?? '';
 const fieldNames = {
@@ -52,6 +60,13 @@ function changedFields(change: Change): Field[] {
     (key) => !sameContent(base?.[key] ?? (key === 'associated' ? [] : null), next[key] ?? null),
   );
 }
+/** Accepting a draft writes English and adds associations: nothing else is saved with it. */
+const onlyDraftFields = (change: Change) =>
+  !Object.keys(change.translationRevisions ?? {}).length &&
+  changedFields(change).every((field) => field === 'associated') &&
+  languages.every(
+    (lang) => lang === 'en' || textOf(change.base, lang) === textOf(change.next, lang),
+  );
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
@@ -134,6 +149,50 @@ export function saveGroups(
   if (other.length)
     groups.push({ key: 'other', kind: 'other', title: 'Other changes', rows: other });
   return groups;
+}
+
+/**
+ * The groups as the list shows them: a tooltip that is exactly a draft accepted in Review moves to
+ * a group of its own at the end, and one whose text was edited since is compared with that draft.
+ * With another association than the draft's, it stays a normal change: a link taken out again shows
+ * in no row. Only what is shown: the save and its message come from the groups above.
+ */
+export function shownGroups(
+  groups: readonly SaveGroup[],
+  acceptedDraft: (hash: number) => AcceptedDraft | undefined,
+): SaveGroup[] {
+  const accepted: SaveRow[] = [];
+  const shown = groups.map((group) => {
+    if (group.kind !== 'text') return group;
+    const rows: SaveRow[] = [];
+    for (const row of group.rows) {
+      const { base, next } = row.change;
+      const draft = acceptedDraft(row.hash);
+      const text = textOf(next, 'en');
+      if (
+        !draft?.unsaved ||
+        !text ||
+        textOf(base, 'en') !== draft.unsaved.before ||
+        !sameContent(next.associated, draft.unsaved.associated)
+      )
+        rows.push(row);
+      else if (text !== draft.text)
+        rows.push({ ...row, accepted: draft.text, word: 'Accepted draft, edited since' });
+      else if (onlyDraftFields(row.change)) accepted.push({ ...row, word: 'Accepted draft' });
+      else rows.push(row);
+    }
+    return { ...group, rows };
+  });
+  // The associations of an accepted draft are part of its row.
+  const whole = new Set(accepted.map(({ hash }) => hash));
+  const rest = shown.map((group) =>
+    group.kind === 'other'
+      ? { ...group, rows: group.rows.filter(({ hash }) => !whole.has(hash)) }
+      : group,
+  );
+  if (accepted.length)
+    rest.push({ key: 'accepted', kind: 'accepted', title: 'Accepted drafts', rows: accepted });
+  return rest.filter(({ rows }) => rows.length);
 }
 
 function globalRows(change: Change, id: string): SaveRow[] {

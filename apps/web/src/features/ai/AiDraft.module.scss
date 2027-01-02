@@ -1,22 +1,24 @@
 @use '../../ui/controls';
 @use '../../data/variables' as theme;
 
-// The header's button. On a phone it keeps one width whatever it says ("AI draft", "Drafting…", a
-// two-digit count), so the tool row breaks at the same place through a whole run.
+// The header's button keeps one width whatever it says ("Draft with AI", "Drafting…", a two-digit
+// count), so the buttons after it stay where they are through a whole run.
 .trigger {
-  @include theme.mobile {
-    display: inline-grid;
-    justify-items: center;
+  display: inline-grid;
+  justify-items: center;
 
-    &::after {
+  &::after {
+    content: 'Draft with AI';
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+
+    @include theme.mobile {
       content: '88 changes';
-      height: 0;
-      overflow: hidden;
-      visibility: hidden;
     }
-    &[data-room]::after {
-      content: attr(data-room);
-    }
+  }
+  &[data-room]::after {
+    content: attr(data-room);
   }
 }
 

@@ -1906,7 +1906,20 @@ const LoadedTooltipNavigation = memo(function LoadedTooltipNavigation({
               }}
             />
           ) : (
-            <FinderDraftIndicator hash={hash} global={selectedGlobal?.id} data={data} />
+            <>
+              <FinderDraftIndicator hash={hash} global={selectedGlobal?.id} data={data} />
+              {/* The phone sheet's list is always open. */}
+              {!sheet && (
+                <FinderListButton
+                  open={open}
+                  onToggle={() => {
+                    if (open) restore();
+                    else setOpen(true);
+                    focusOnOpen(field.current, undefined, { preventScroll: true });
+                  }}
+                />
+              )}
+            </>
           )
         }
         fieldRef={field}
