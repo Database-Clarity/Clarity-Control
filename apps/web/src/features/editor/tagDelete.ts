@@ -6,9 +6,10 @@ import {
   Prec,
   Transaction,
   type Extension,
+  type SelectionRange,
   type StateCommand,
 } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import {
   deleteCharBackward,
   deleteCharForward,
@@ -290,6 +291,39 @@ const restartKeyboard = EditorView.updateListener.of(({ view, transactions }) =>
 });
 
 /**
+ * A slide on the delete key that selected one character, such as the hidden `>` of a tag. Gboard
+ * selects it, goes back to its end, and deletes it, which CodeMirror takes for Backspace, and that
+ * deletes the visible letter before the tag. It is deleted as every longer slide instead. A real
+ * Backspace comes with a `beforeinput` event, which a slide does not have.
+ */
+const shortSlide = ViewPlugin.fromClass(
+  class {
+    range: SelectionRange | null = null;
+    update({ docChanged, selectionSet, startState, state }: ViewUpdate) {
+      if (!docChanged && !selectionSet) return;
+      const { main } = startState.selection;
+      const back =
+        !docChanged && state.selection.main.empty && state.selection.main.head === main.to;
+      this.range = back && main.to - main.from === 1 ? main : null;
+    }
+  },
+  {
+    eventHandlers: {
+      beforeinput() {
+        this.range = null;
+      },
+      keydown(event, view) {
+        const { range } = this;
+        const { editContext } = view.contentDOM as { editContext?: unknown };
+        if (!range || event.key !== 'Backspace' || !editContext) return false;
+        view.dispatch({ changes: { from: range.from, to: range.to }, userEvent: 'input.type' });
+        return true;
+      },
+    },
+  },
+);
+
+/**
  * A caret the keyboard app sets (Android hands it the raw text, so a swipe on the space bar steps
  * through `<solar` and `/>`) never rests inside drawn markup: it moves on in the direction it was
  * moving, so the next step starts past the markup instead of inside it.
@@ -429,6 +463,7 @@ export const tagDeletion: Extension = [
   ),
   editFilter,
   restartKeyboard,
+  Prec.highest(shortSlide),
   selectionFilter,
   tagClipboard,
 ];

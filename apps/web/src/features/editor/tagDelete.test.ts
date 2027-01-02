@@ -351,6 +351,32 @@ describe('a keyboard app setting the selection (Android swipe from Backspace)', 
     expect(blurs).toBe(0);
   });
 
+  it.each([
+    ['a tag', 'a <solar Scorch />', 'a <solar Scorch />', 'a <solar Scorc />'],
+    ['a symbol', 'a <arc/>', 'a ', 'a '],
+    ['plain text', 'a b.', 'a b', 'a b'],
+  ])(
+    'a slide of one character behind %s deletes what it selected; Backspace is as ever',
+    (_, source, slid, tapped) => {
+      // Gboard selects, goes back to the end, and deletes, which reaches the editor as Backspace.
+      for (const [tap, left] of [
+        [false, slid],
+        [true, tapped],
+      ] as const) {
+        const view = editor(source);
+        Object.assign(view.contentDOM, { editContext: {} });
+        select(view, source.length, source.length - 1);
+        select(view, source.length, source.length);
+        if (tap) view.contentDOM.dispatchEvent(new InputEvent('beforeinput', { bubbles: true }));
+        const event = { key: 'Backspace', keyCode: 8, bubbles: true, cancelable: true };
+        view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', event));
+        expect(text(view)).toBe(left);
+        undo(view);
+        expect(text(view)).toBe(source);
+      }
+    },
+  );
+
   it('copies a symbol whole when the selection starts inside it', () => {
     const { state } = editor('a <arc/> b');
     const copy = state.update({ selection: { anchor: 10, head: 6 } }).state;
