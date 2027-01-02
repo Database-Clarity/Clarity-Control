@@ -19,7 +19,9 @@ Put a shortcut in the folder that `shell:startup` opens, with this target:
 
     conhost.exe --headless node "D:\GitHub\Description-editor\tools\local-ai\helper.mjs"
 
-To stop it, end `node.exe` in the Task Manager. To see the code, run the helper once more.
+To see the code, run the helper once more. To stop it, paste this into PowerShell:
+
+    Get-NetTCPConnection -LocalPort 47811 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }
 
 ## What protects it
 
