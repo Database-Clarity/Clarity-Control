@@ -210,6 +210,14 @@ describe('one draft', () => {
     expect(starts()[2].input).toContain('OK?');
   });
 
+  it('sends only the tiny question again after it has heard that extra usage is on', async () => {
+    await chat();
+    plan([init, text('Hi'), end(), limits({ overageEnabled: true }), done]);
+    await chat();
+    expect((await chat()).data).toContain('Extra usage');
+    expect(starts().map(({ input }) => input.includes('OK?'))).toEqual([true, false, false, true]);
+  });
+
   it('takes the input tokens from the start, and leaves unknown thinking out', async () => {
     const usage = { input_tokens: 5, cache_read_input_tokens: 6, cache_creation_input_tokens: 7 };
     const first = { type: 'stream_event', event: { type: 'message_start', message: { usage } } };
@@ -225,12 +233,20 @@ describe('one draft', () => {
   it.each([
     ['plainly', ['Write to Person@', 'example.com']],
     ['with JSON escapes', ['Write to person\\u0040example', '\\u002Ecom']],
-  ])('drops a draft with the account email in it, written %s', async (_name, pieces) => {
-    plan([init, ...pieces.map(text), end(), limits(), done]);
-    const { data } = await chat();
-    expect(data).toContain('private details');
-    expect(data).not.toContain('[DONE]');
-  });
+    [
+      'in a folder that looks like an escape',
+      [JSON.stringify('C:\\Users\\u1234\\x')],
+      'C:\\Users\\u1234',
+    ],
+  ])(
+    'drops a draft with private details, written %s',
+    async (_name, pieces, email = auth.email) => {
+      plan([init, ...pieces.map(text), end(), limits(), done], { auth: { ...auth, email } });
+      const { data } = await chat();
+      expect(data).toContain('private details');
+      expect(data).not.toContain('[DONE]');
+    },
+  );
 
   it('ends the tool when the editor leaves, and takes two drafts at a time', async () => {
     await chat();

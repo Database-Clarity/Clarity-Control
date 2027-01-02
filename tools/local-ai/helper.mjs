@@ -253,16 +253,18 @@ export function createHelper({ code, devPort = 0, command = ['claude'], listenPo
       send({ choices: [{ index: 0, delta, finish_reason }] });
     try {
       const email = await checkSignIn(command, signal);
-      if (Date.now() - freeAt > freeFor) {
+      const asking = Date.now();
+      if (asking - freeAt > freeFor) {
         const tiny = { model: 'haiku', effort: 'low', system: 'Answer OK.', prompt: 'OK?' };
         const nothing = () => {};
         const { plan } = await ask(command, tiny, signal, nothing, nothing);
         if (!plan.known) throw new Problem(noPlanNews);
-        freeAt = Date.now();
+        freeAt = asking;
       }
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.flushHeaders();
       let text = '';
+      const since = Date.now();
       const { stop, usage, plan } = await ask(
         command,
         asked,
@@ -272,18 +274,20 @@ export function createHelper({ code, devPort = 0, command = ['claude'], listenPo
           part({ content: piece });
         },
         () => part({ reasoning_content: ' ' }),
-      );
-      if (plan.known) freeAt = Date.now();
+      ).catch((error) => {
+        freeAt = 0; // Perhaps extra usage is on: the next draft starts with the tiny question.
+        throw error;
+      });
+      if (plan.known) freeAt = since;
       if (signal.aborted) throw new Problem(`The draft took longer than ${maxMinutes} minutes.`);
       // Claude Code tells the model the account's email and the folder. Neither belongs in a draft.
-      // The reply is JSON, so a letter can also be written as \u0040.
-      const letter = (_all, hex) => String.fromCharCode(parseInt(hex, 16));
-      const plain = (value) =>
-        value
-          .replace(/\\u([0-9a-f]{4})/gi, letter)
-          .toLowerCase()
-          .replace(/[\\/]+/g, '/');
-      if ([email, homedir()].some((item) => item && plain(text).includes(plain(item))))
+      // The reply is JSON, so a letter can also be written as \u0040. Both readings count.
+      const read = text.replace(/\\(?:u([0-9a-f]{4})|(.))/gi, (_all, hex, other) =>
+        hex ? String.fromCharCode(parseInt(hex, 16)) : other,
+      );
+      const plain = (value) => value.toLowerCase().replace(/[\\/]+/g, '/');
+      const secrets = [email, homedir()].filter(Boolean).map(plain);
+      if (secrets.some((item) => plain(text).includes(item) || plain(read).includes(item)))
         throw new Problem('The draft contained private details of this PC, so it was dropped.');
       const cached = usage.cache_read_input_tokens ?? 0;
       const thinking = usage.output_tokens_details?.thinking_tokens;
