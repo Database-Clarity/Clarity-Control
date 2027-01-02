@@ -304,9 +304,10 @@ describe('report form states', () => {
       'shared words rendered',
     );
     const sharedWord = () =>
-      [...(compare()?.querySelectorAll<HTMLElement>('[data-report-base][data-report-enhanced]') ?? [])].find(
-        (node) => node.textContent?.includes('Grants'),
-      )!;
+      [
+        ...(compare()?.querySelectorAll<HTMLElement>('[data-report-base][data-report-enhanced]') ??
+          []),
+      ].find((node) => node.textContent?.includes('Grants'))!;
     await act(async () => sharedWord().click());
     await until(() => draftOf()?.notes.length === 1, 'one shared note');
     const enhBtn = [
@@ -369,6 +370,93 @@ describe('report form states', () => {
       ),
     );
     expect(draftOf().notes[0].source).toEqual({ viewed_hash: 100, variant: 'base' });
+  });
+
+  it('restores the chosen version when keyboard or touch selection passes over a differing value and returns to shared words', async () => {
+    const pair = {
+      ...catalog,
+      items: {
+        ...catalog.items,
+        '101': { ...catalog.items['100'], variant: 'enhanced', type: 'Weapon Trait Enhanced' },
+      },
+    };
+    stubFetch(() => json({}), {
+      catalog: pair,
+      tooltip: { text: { ...tooltip.text, en: { text: 'Grants {{5%}{10%}} increased damage.' } } },
+    });
+    await renderForm('/report/100?lang=en');
+    const compare = () =>
+      host.querySelector<HTMLElement>('[aria-label="Compare Base and Enhanced tooltip text"]')!;
+    const sharedWord = () =>
+      [...compare().querySelectorAll<HTMLElement>('[data-report-base][data-report-enhanced]')].find(
+        (node) => node.textContent?.includes('Grants'),
+      )!;
+    const baseValue = () =>
+      [...compare().querySelectorAll<HTMLElement>('[data-report-side="base"]')].find(
+        (node) => node.textContent?.trim() === '5%',
+      )!;
+    const lineButton = () =>
+      [...compare().querySelectorAll<HTMLElement>('[data-line][role="button"]')].find((node) =>
+        node.textContent?.includes('Grants'),
+      )!;
+    await until(() => Boolean(sharedWord() && baseValue()), 'compare words rendered');
+
+    // Mark shared word "Grants" and choose Enhanced.
+    await act(async () => sharedWord().click());
+    await until(() => draftOf()?.notes.length === 1, 'shared note added');
+    const enhBtn = () =>
+      [...host.querySelector('[aria-label="Version for note 1"]')!.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Enhanced',
+      )!;
+    await act(async () => enhBtn().click());
+    expect(draftOf().notes[0].source).toEqual({ viewed_hash: 101, variant: 'enhanced' });
+
+    // Keyboard: Shift+→ onto differing "5%" (Base), then Shift+← back to "Grants" → must be Enhanced again.
+    await act(async () =>
+      lineButton().dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }),
+      ),
+    );
+    expect(draftOf().notes[0].source).toEqual({ viewed_hash: 100, variant: 'base' });
+    await act(async () =>
+      lineButton().dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true, bubbles: true }),
+      ),
+    );
+    expect(draftOf().notes[0].source).toEqual({ viewed_hash: 101, variant: 'enhanced' });
+    expect(enhBtn().getAttribute('aria-pressed')).toBe('true');
+
+    // Touch selection: drag over "Grants 5%" (Base), then back to "Grants" → must still be Enhanced.
+    const touchSelect = async (
+      fromNode: Node,
+      fromOffset: number,
+      toNode: Node,
+      toOffset: number,
+    ) => {
+      const range = document.createRange();
+      range.setStart(fromNode, fromOffset);
+      range.setEnd(toNode, toOffset);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      await act(async () => {
+        const down = new Event('pointerdown', { bubbles: true });
+        Object.defineProperty(down, 'pointerType', { value: 'touch' });
+        compare().dispatchEvent(down);
+        document.dispatchEvent(new Event('selectionchange'));
+        await new Promise((r) => setTimeout(r, 400));
+      });
+    };
+    await touchSelect(
+      sharedWord().firstChild!,
+      0,
+      baseValue().firstChild!,
+      baseValue().textContent!.length,
+    );
+    expect(draftOf().notes[0].source).toEqual({ viewed_hash: 100, variant: 'base' });
+    await touchSelect(sharedWord().firstChild!, 0, sharedWord().firstChild!, 'Grants'.length);
+    expect(draftOf().notes[0].source).toEqual({ viewed_hash: 101, variant: 'enhanced' });
+    expect(enhBtn().getAttribute('aria-pressed')).toBe('true');
   });
   it('leaves the primary arm markable when the counterpart is unavailable', async () => {
     const pair = {
@@ -1224,6 +1312,8 @@ it('keeps the visited enhanced hash when re-selecting the open row or opening a 
   // Start page "Opened recently" keeps the drafted hash 101 so the draft stays reachable.
   await act(async () => router.navigate('/feedback'));
   await until(() => host.querySelector('a[href*="/feedback/"]') !== null, 'recent link');
-  const recentHref = host.querySelector<HTMLAnchorElement>('a[href*="/feedback/"]')!.getAttribute('href');
+  const recentHref = host
+    .querySelector<HTMLAnchorElement>('a[href*="/feedback/"]')!
+    .getAttribute('href');
   expect(recentHref).toContain('/feedback/101');
 });

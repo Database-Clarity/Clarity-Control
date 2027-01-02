@@ -79,11 +79,7 @@ import { touchQuery, useMedia } from '../../../ui/useMedia';
 import { counterpartOf, reportVersion } from './versions';
 import { compareReportMarks, projectSharedMark } from './compareMarks';
 import { feedbackCategoryLabel } from './feedbackFinderCatalog';
-import {
-  HighlightGuide,
-  hasSeenHighlightGuide,
-  markHighlightGuideSeen,
-} from './HighlightGuide';
+import { HighlightGuide, hasSeenHighlightGuide, markHighlightGuideSeen } from './HighlightGuide';
 import { ReportCompare } from './ReportCompare';
 import { loadSymbols, showSymbols } from '../../preview/loadSymbols';
 
@@ -294,8 +290,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
     counterpart?.viewed === counterpartOf(load.catalog, viewed)
       ? counterpart
       : undefined;
-  const pairBase =
-    render && other ? (render.item.variant === 'base' ? render : other) : undefined;
+  const pairBase = render && other ? (render.item.variant === 'base' ? render : other) : undefined;
   const pairEnhanced =
     render && other ? (render.item.variant === 'base' ? other : render) : undefined;
   const pairDiff = useMemo(
@@ -535,8 +530,8 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   // The Re-mark note the next mark reconnects to ("Mark again"); the first one by default.
   const retarget = useRef<string | null>(null);
   const [targeted, setTargeted] = useState<string | null>(null);
-  // Notes whose single-version choice was explicitly picked by the visitor via the Version switch.
-  const chosenVersion = useRef(new Set<string>());
+  // Notes whose single-version side was explicitly picked by the visitor via the Version switch.
+  const chosenVersion = useRef(new Map<string, 'base' | 'enhanced'>());
   const markAgain = (id: string) => {
     retarget.current = id;
     setTargeted(id);
@@ -577,7 +572,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
   );
 
   // Recompute `{ mark, source }` when an existing note's range moves (touch selection or Shift+arrows).
-  // Keeps an explicit Base/Enhanced pick on shared text; clears an implicit one when moving onto shared text.
+  // Restores an explicit Base/Enhanced pick on shared text; clears an implicit one when moving onto shared text.
   const updatedMarkFor = useCallback(
     (note: DraftNote, range: Mark, target?: ReportRender) => {
       const resolved = resolveMark(range, target);
@@ -587,16 +582,12 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
           source: { viewed_hash: resolved.target.viewed, variant: resolved.target.item.variant },
         };
       }
-      if (
-        chosenVersion.current.has(note.id) &&
-        note.source &&
-        render &&
-        pairBase &&
-        pairEnhanced &&
-        pairDiff
-      ) {
-        if (note.source.viewed_hash === render.viewed) {
-          return { mark: resolved.range, source: note.source };
+      const chosen = chosenVersion.current.get(note.id);
+      if (chosen && render && pairBase && pairEnhanced && pairDiff) {
+        const chosenRender = chosen === 'base' ? pairBase : pairEnhanced;
+        const source = { viewed_hash: chosenRender.viewed, variant: chosenRender.item.variant };
+        if (chosenRender.viewed === render.viewed) {
+          return { mark: resolved.range, source };
         }
         const primarySide: 'base' | 'enhanced' =
           render.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
@@ -607,7 +598,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
           primarySide,
           resolved.range,
         );
-        if (mapped) return { mark: mapped, source: note.source };
+        if (mapped) return { mark: mapped, source };
       }
       return { mark: resolved.range, source: undefined };
     },
@@ -1262,9 +1253,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
             <div className={styles.hintRow}>
               <p className={styles.hint}>
                 <strong>Mark what is wrong.</strong>{' '}
-                {existing.length > 0
-                  ? 'Dashed text already has open feedback.'
-                  : 'Up to 5 notes.'}
+                {existing.length > 0 ? 'Dashed text already has open feedback.' : 'Up to 5 notes.'}
               </p>
               <button
                 ref={guideToggle}
@@ -1401,7 +1390,14 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                       onSwitch?: (choice: 'both' | 'base' | 'enhanced') => void;
                     }
                   | undefined;
-                if (pairHasDiff && pairBase && pairEnhanced && pairDiff && note.mark && sourceRender) {
+                if (
+                  pairHasDiff &&
+                  pairBase &&
+                  pairEnhanced &&
+                  pairDiff &&
+                  note.mark &&
+                  sourceRender
+                ) {
                   const side: 'base' | 'enhanced' =
                     sourceRender.viewed === pairEnhanced.viewed ? 'enhanced' : 'base';
                   const mapped = projectSharedMark(
@@ -1435,7 +1431,7 @@ export function ReportForm({ onSettled }: { onSettled?: () => void } = {}) {
                             );
                             return;
                           }
-                          chosenVersion.current.add(note.id);
+                          chosenVersion.current.set(note.id, next);
                           const target = next === 'base' ? pairBase : pairEnhanced;
                           updateNotes((notes) =>
                             notes.map((n) =>
