@@ -225,8 +225,8 @@ export function featureTable(symbols: readonly string[] = symbolIds) {
   };
 }
 
-// Weft Cutter, as published. The file has no link lists yet, so buildsOn and references only show
-// the form of a list, with this perk's hash.
+// Weft Cutter, as published. It has no associated tooltips, so buildsOn and references only show the
+// form of a list, with this perk's hash.
 export const weftCutterHash = 4620383;
 const weftCutter = {
   name: 'Weft Cutter',

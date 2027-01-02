@@ -23,6 +23,7 @@ import {
 } from './examples.js';
 import { features, featureTable, formatSchema, weftCutterHash } from './features.js';
 import { behaviorSource, pageSource } from './behaviors.js';
+import type { Line } from '../../v2/transform.js';
 import { sha256 } from '../util.js';
 import type { ReferenceInventory } from './manifest.js';
 import {
@@ -105,13 +106,12 @@ function assetDownloads(kit: ReadonlyMap<string, Uint8Array>) {
     [
       'Clarity Cut fonts',
       'brand/ClarityCut/',
-      'The TTF and WOFF2 files include a variable font with a wght axis and static weights. Keep OFL.txt and FONTLOG.md beside the fonts. ' +
-        clarityCutRequest,
+      'The TTF and WOFF2 files include a variable font with a wght axis and static weights. Keep OFL.txt and FONTLOG.md beside the fonts.',
     ],
     [
       'Brand assets',
       'brand/',
-      'Clarity icon, light and dark text logos, brand colours, and theme tokens.',
+      'Clarity icon, light and dark text logos, brand colours, and theme tokens. The logos have no open licence: they are there to credit Clarity, as agreed with each partner.',
     ],
     [
       'Reference code and metadata',
@@ -218,15 +218,15 @@ export function kitZip(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
 /** linkHint: the hint while a shown tooltip has Builds on or References links. */
 export const proposals: {
   id: string;
-  group: string;
+  interactive: boolean;
   title: string;
   hint: string;
   linkHint?: string;
   mode: string;
 }[] = [
   {
-    id: 'DI-P1',
-    group: 'Desktop, interactive',
+    id: 'popover-hover',
+    interactive: true,
     title: 'Popover on hover',
     hint: 'Hover, focus, or tap a perk, then a note.',
     linkHint:
@@ -234,31 +234,8 @@ export const proposals: {
     mode: 'popover',
   },
   {
-    id: 'DI-P3',
-    group: 'Desktop, interactive',
-    title: 'Expand in place',
-    hint: 'Open a note inside the tooltip, under its line.',
-    linkHint: 'Open a note or a reference inside the tooltip, under its line.',
-    mode: 'expand',
-  },
-  {
-    id: 'DN-P1',
-    group: 'Desktop, non-interactive',
-    title: 'Hold a key',
-    hint: 'Open a perk, then hold E, or press and hold the perk, for footnotes.',
-    linkHint: 'Open a perk, then hold E, or press and hold the perk, for footnotes and references.',
-    mode: 'hold',
-  },
-  {
-    id: 'DN-P2',
-    group: 'Desktop, non-interactive',
-    title: 'Footnotes',
-    hint: 'Footnotes stay visible below the text.',
-    mode: 'footnotes',
-  },
-  {
-    id: 'TI-P1',
-    group: 'Touch, interactive',
+    id: 'popover-tap',
+    interactive: true,
     title: 'Popover at the tap',
     hint: 'Open a perk, then tap or click an underlined word for its note.',
     linkHint:
@@ -266,36 +243,44 @@ export const proposals: {
     mode: 'anchored',
   },
   {
-    id: 'TI-P2',
-    group: 'Touch, interactive',
+    id: 'expand',
+    interactive: true,
     title: 'Expand in place',
     hint: 'Open a note inside the tooltip, under its line.',
     linkHint: 'Open a note or a reference inside the tooltip, under its line.',
     mode: 'expand',
   },
   {
-    id: 'TN-P1',
-    group: 'Touch, non-interactive',
+    id: 'hold-key',
+    interactive: false,
+    title: 'Hold a key',
+    hint: 'Open a perk, then hold E, or press and hold the perk, for footnotes.',
+    linkHint: 'Open a perk, then hold E, or press and hold the perk, for footnotes and references.',
+    mode: 'hold',
+  },
+  {
+    id: 'tap-again',
+    interactive: false,
     title: 'Tap the perk again',
     hint: 'Open a perk, then tap or click it again for notes.',
     linkHint: 'Open a perk, then tap or click it again for notes and references.',
     mode: 'tap',
   },
   {
-    id: 'TN-P2',
-    group: 'Touch, non-interactive',
-    title: 'Footnotes',
-    hint: 'Footnotes show notes and full link addresses.',
-    mode: 'footnotes',
-  },
-  {
-    id: 'TN-P3',
-    group: 'Touch, non-interactive',
+    id: 'long-press',
+    interactive: false,
     title: 'Long-press',
     hint: 'Press and hold the perk for half a second, or press Enter, for notes.',
     linkHint:
       'Press and hold the perk for half a second, or press Enter, for notes and references.',
     mode: 'long',
+  },
+  {
+    id: 'footnotes',
+    interactive: false,
+    title: 'Footnotes',
+    hint: 'Footnotes show notes and full link addresses below the text.',
+    mode: 'footnotes',
   },
 ];
 
@@ -307,21 +292,30 @@ const navLabel: Record<string, string> = {
   agents: 'For agents',
 };
 
+const displayIntro: [boolean, string, string][] = [
+  [true, 'Interactive tooltips', 'People can move into the tooltip and use what is in it.'],
+  [
+    false,
+    'Non-interactive tooltips',
+    'The tooltip only shows text, so the perk or a key opens its details. A setting of the app shows Bungie’s text.',
+  ],
+];
 function displayGroups(linked: boolean) {
-  return [...new Set(proposals.map((proposal) => proposal.group))]
+  return displayIntro
     .map(
-      (group) =>
-        `<div class="display-group"><h3>${group}</h3><div class="concepts">${proposals
-          .filter((p) => p.group === group)
-          .map((p) => {
-            const snapshot =
-              p.mode === 'footnotes' ? '' : '<div class="snapshot" data-snapshot></div>';
-            return `<article id="${p.id}" aria-labelledby="${p.id}-title" data-case="${p.group.toLowerCase().replaceAll(', ', '-')}"><h4 id="${p.id}-title">${p.title}</h4><p class="muted concept-hint" id="${p.id}-hint">${(linked && p.linkHint) || p.hint}</p><div class="concept-body" data-js><div class="concept-live"><div class="perk-row" data-render></div></div>${snapshot}</div></article>`;
-          })
+      ([interactive, title, note]) =>
+        `<div class="display-group"><h3>${title}</h3><p class="muted">${note}</p><div class="concepts">${proposals
+          .filter((p) => p.interactive === interactive)
+          .map(
+            (p) =>
+              `<article id="${p.id}" aria-labelledby="${p.id}-title"><h4 id="${p.id}-title">${p.title}</h4><p class="muted concept-hint" id="${p.id}-hint">${(linked && p.linkHint) || p.hint}</p><div class="app-frame" data-js><div class="app-bar"><span>Your app</span>${p.interactive ? '' : '<label><input type="checkbox" data-original autocomplete="off">Show Bungie’s text</label>'}</div><div class="perk-row" data-render></div><div class="snapshot" data-snapshot inert aria-hidden="true"></div></div></article>`,
+          )
           .join('')}</div></div>`,
     )
     .join('');
 }
+/** One choice for the whole page, offered where the examples are. */
+const symbolSwitch = `<div class="symbol-switch" data-js><label><input type="checkbox" data-element-symbols autocomplete="off" checked>Show element symbols</label><small>The file only names a word’s element. Showing its symbol is your app’s own choice.</small></div>`;
 
 /** Built by the installed build-site bundle, using the actual bytes built by its pinned engine. */
 export function referenceSite(
@@ -376,7 +370,7 @@ export function referenceSite(
             : 'Clarity Cut derives from Orbitron and has been renamed under SIL OFL 1.1. The variable font has a wght axis. Static files have named weights. Keep OFL.txt and FONTLOG.md. ' +
               clarityCutRequest
           : path.endsWith('.svg')
-            ? 'Original Clarity artwork from the Project Images folder.'
+            ? 'Clarity brand artwork. It has no open licence: it is there to credit Clarity, as agreed with each partner.'
             : path === 'brand/colours.json'
               ? 'Use Clarity green and cyan with the theme tokens. Use the link and focus colours for your theme.'
               : path === 'CREDITS.txt'
@@ -454,16 +448,20 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
   const published = (
     linesFile ? decodeV2(linesFile, { source: 'published-reference' }) : {}
   ) as Published;
-  const tooltips = displayTooltips(published);
+  const bungieText = (hash: string) => {
+    const text = inventory[hash]?.displayProperties?.description;
+    return typeof text === 'string' ? text.trim() : '';
+  };
+  const tooltips = displayTooltips(published, bungieText);
   const samplePerks = displayPerks(published, tooltips);
   const linked = tooltips.some((hash) => listCount(published, hash));
   const docExamples = Object.fromEntries(
     features.map(({ id }) => [id, docExample(published, id)] as const),
   );
-  const linesExample = docExample(published, 'lines')?.lines ?? [
-    features.find(({ id }) => id === 'spacer')!.example,
-    features.find(({ id }) => id === 'line-style')!.example,
-  ];
+  const linesExample = ['line-style', 'spacer'].flatMap(
+    (id) =>
+      docExamples[id]?.lines ?? [features.find((feature) => feature.id === id)!.example as Line],
+  );
   // Without a published list, a row shows only the form of the key, with Weft Cutter's hash.
   const linkRows = (
     [
@@ -471,7 +469,7 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
       ['references', 'References', 'Perks for further reading.'],
     ] as const
   ).map(([key, label, description]) => {
-    const real = linkExample(published, key);
+    const real = linkExample(published, key, tooltips);
     return {
       key,
       label,
@@ -507,7 +505,11 @@ const showcaseName = ${JSON.stringify(showcaseName)};`,
       const ownIcon = sampleHashes.has(hash) ? inventory[hash]?.displayProperties?.icon : undefined;
       const icon = typeof ownIcon === 'string' && ownIcon ? ownIcon : item?.icon;
       const itemTypeDisplayName = item?.itemTypeDisplayName;
-      return icon || itemTypeDisplayName ? [[hash, { icon, itemTypeDisplayName }]] : [];
+      // Bungie's own text, for the tooltips of the display examples only.
+      const original = tooltips.includes(hash) ? bungieText(hash) || undefined : undefined;
+      return icon || itemTypeDisplayName || original
+        ? [[hash, { icon, itemTypeDisplayName, bungieText: original }]]
+        : [];
     }),
   );
   const manifestTypeNames = Object.fromEntries(
@@ -556,19 +558,19 @@ const lines = file.descriptions[perk.description].en;`;
   const exportsPage = 'https://control.d2clarity.com/#/exports';
   const clarityFile = 'https://data.d2clarity.com/clarity/v2/descriptions.json';
   const partsIntro =
-    'Each row shows a real published line when the data has one. The renderer ignores unknown keys, styles, and element values. An unknown symbol falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.';
+    'Each row shows a line of the Feature showcase, or a published line that has the part. The renderer ignores unknown keys, styles, and element values. An unknown symbol falls back to its <code>text</code>, if present. The renderer writes nested notes inline. It numbers notes and links in reading order. Repeated notes or addresses keep the same number.';
   const textIntro =
     'A text description has one string per language. It contains no parts or note bodies. Your app cannot recover interactive behavior from it. A new file starts from one of these styles, and you can change every rule on the Exports page. Element words keep their text, but text files contain no element metadata.';
   const sectionBodies: [string, string, string][] = [
     [
       'start',
       'Get started',
-      `<p>Clarity publishes Destiny 2 perk research as format v2 JSON. This page documents the format and shows one way to display it. The renderer and the display examples are reference code to read and adapt, not a kit to install.</p><p>The example below reads Chill Clip from the Reference file, which holds every published perk. Each partner project has its own file at <code>https://data.d2clarity.com/&lt;project&gt;/v2/&lt;file&gt;.json</code>, set up on the <a href="${exportsPage}">Exports page</a>. Your app can fetch public files across origins.</p>${copyCode(startCode, 'start-code', 'Copy setup example')}<p>Each entry is a line with parts (text, game symbols, notes, or links) or a spacer with <code>spacer: true</code>. See <a href="#parts">Parts</a>. Draw them with your own components; the <a href="#renderer">reference renderer</a> shows one way with <code>renderDom(lines)</code>. Your app creates and positions the tooltip window and supplies the item's type name and icon from its own manifest. Check <a href="#updates">index.json</a> to learn when your file changes.</p><p>The default Clarity structured file at <a href="${clarityFile}">${clarityFile}</a> holds every published perk with every available data part.</p>`,
+      `<p>Clarity publishes Destiny 2 perk research as format v2 JSON. This page documents the format and shows one way to display it. The renderer and the display examples are reference code to read and adapt, not a kit to install.</p><p>The example below reads Chill Clip from the Reference file, which holds every published perk. Each partner project has its own file at <code>https://data.d2clarity.com/&lt;project&gt;/v2/&lt;file&gt;.json</code>, set up on the <a href="${exportsPage}">Exports page</a>. Your app can fetch public files across origins.</p>${copyCode(startCode, 'start-code', 'Copy setup example')}<p>Each entry is a line with parts (text, game symbols, notes, or links) or a spacer with <code>spacer: true</code>. See <a href="#parts">Parts</a>. Draw them with your own components; the <a href="#renderer">reference renderer</a> shows one way with <code>renderDom(lines)</code>. Your app creates and positions the tooltip window and supplies the item's type name and icon from its own manifest. Check <a href="#updates">index.json</a> to learn when your file changes.</p><p>Clarity’s own ready-made file at <a href="${clarityFile}">${clarityFile}</a> holds every published perk with every available data part.</p>`,
     ],
     [
       'live',
       'Live renderer',
-      `<div class="controls" data-js><div class="combo"><label for="query">Tooltip</label><input id="query" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="perk-list" autocomplete="off" spellcheck="false" placeholder="Search by perk name or hash"><ul id="perk-list" role="listbox" aria-label="Tooltips" hidden></ul></div><label>Language<select id="language">${languageOptions}</select></label></div><div class="load-status" data-js><p id="load-state" role="status" aria-live="polite"></p><button id="retry" hidden>Retry</button></div><div class="live-grid" data-js><div><h3>Selected tooltip</h3><div id="live-summary"></div></div><div class="live-json"><h3>Selected tooltip JSON</h3><pre id="live-json" class="json"></pre></div></div><p data-js>The <a href="#display">display examples</a> use the selected tooltip.</p>`,
+      `<div class="controls" data-js><div class="combo"><label for="query">Tooltip</label><input id="query" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="perk-list" autocomplete="off" spellcheck="false" placeholder="Search by perk name or hash"><ul id="perk-list" role="listbox" aria-label="Tooltips" hidden></ul></div><label>Language<select id="language">${languageOptions}</select></label></div><div class="load-status" data-js><p id="load-state" role="status" aria-live="polite"></p><button id="retry" hidden>Retry</button></div>${symbolSwitch}<div class="live-grid" data-js><div><h3>Selected tooltip</h3><div id="live-summary"></div></div><div class="live-json"><h3>Selected tooltip JSON</h3><pre id="live-json" class="json"></pre></div></div><p data-js>The <a href="#display">display examples</a> use the selected tooltip.</p>`,
     ],
     [
       'file',
@@ -627,7 +629,7 @@ const lines = file.descriptions[perk.description].en;`;
     [
       'display',
       'Display options',
-      `<p>These examples use published tooltips.<span id="display-links"${linked ? '' : ' hidden'}> Builds on and References entries open only when asked for: one tag at a time, or all of them with Show all or E.</span></p>${displayGroups(linked)}<h3>Use these behaviors in your app</h3><p>These are ideas to adapt, not a drop-in kit. Call a function after placing the rendered tooltip and pass its host element and details panel. The helpers place reference panels beside the tooltip or on its far edge, keep notes next to their words, and open the large readout when the text needs more space. Call the returned cleanup function before replacing the tooltip.</p><details><summary>Display example source</summary>${copyCode(behaviorSource, 'behavior-code', 'Copy behavior examples')}</details><p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
+      `<p>Each example shows finished tooltips: ${tooltips[0] === '-1' ? 'the Feature showcase and a short published one' : 'two published ones'}, or the one you select above. Clarity is named as the source, and Bungie’s own text stays hidden until someone asks for it. All of them work with mouse, keyboard, and touch.<span id="display-links"${linked ? '' : ' hidden'}> Builds on and References entries open only when asked for: one tag at a time, or all of them with Show all or E.</span></p>${symbolSwitch}${displayGroups(linked)}<h3>Use these behaviors in your app</h3><p>These are ideas to adapt, not a drop-in kit. Call a function after placing the rendered tooltip and pass its host element and details panel. The helpers place reference panels beside the tooltip or on its far edge, keep notes next to their words, and open the large readout when the text needs more space. Call the returned cleanup function before replacing the tooltip.</p><details><summary>Display example source</summary>${copyCode(behaviorSource, 'behavior-code', 'Copy behavior examples')}</details><p>Expand in place uses <code>renderDom(lines, { notes: 'expand' })</code>. Footnotes use <code>renderDom(lines, { notes: 'numbered', interactive: false })</code> followed by <code>renderDetails(lines, { interactive: false })</code>.</p>`,
     ],
     [
       'renderer',
@@ -649,7 +651,7 @@ const lines = file.descriptions[perk.description].en;`;
     [
       'kit',
       'Partner kit',
-      `<p><a href="partner-kit.zip" download>Download the partner kit</a>. <a href="kit/contents.json">Contents list</a> and <a href="kit/usage.json">asset sources, usage, and licence notes</a>.</p><p>The kit includes light and dark symbol SVGs under the MIT licence, the DestinySymbols font and glyph map, Clarity logos, brand colours, theme tokens, and reference code.</p><p>The variable and static Clarity Cut fonts derive from Orbitron and use the SIL Open Font License 1.1. The kit includes OFL.txt and FONTLOG.md.</p><p>${bungieCredit}: <a href="${bungiePolicy}">Bungie's fan content policy</a>.</p><details><summary>Individual downloads (${kit.size} files)</summary>${assetDownloads(kit)}</details>`,
+      `<p><a href="partner-kit.zip" download>Download the partner kit</a>. <a href="kit/contents.json">Contents list</a> and <a href="kit/usage.json">asset sources, usage, and licence notes</a>.</p><p>The kit includes light and dark symbol SVGs under the MIT licence, the DestinySymbols font and glyph map, Clarity logos, brand colours, theme tokens, and reference code. The logos have no open licence: they are there to credit Clarity, as agreed with each partner.</p><p>The variable and static Clarity Cut fonts derive from Orbitron and use the SIL Open Font License 1.1. The kit includes OFL.txt and FONTLOG.md. ${clarityCutRequest}</p><p class="font-specimen" style="font-family:kit-${fonts.findIndex((path) => path.endsWith('ClarityCut-Variable.woff2'))}" aria-hidden="true">Clarity Cut 0123456789</p><p>${bungieCredit}: <a href="${bungiePolicy}">Bungie's fan content policy</a>.</p><details><summary>Individual downloads (${kit.size} files)</summary>${assetDownloads(kit)}</details>`,
     ],
   ];
   const title = 'Clarity data reference';
@@ -695,7 +697,7 @@ const lines = file.descriptions[perk.description].en;`;
       markdownTable(['Style', 'Shape', 'Symbols and bold', 'Notes and links'], textStyles) +
       '\n\n[Complete English text file](v2/text/en.json) · [Symbol rules](./#text)',
     display:
-      'The [live display examples](./#display) show several ways to reveal notes and references. They are ideas to adapt, not a drop-in kit. Source: [display-examples.js](display-examples.js).',
+      'The [live display examples](./#display) show finished tooltips with several ways to reveal notes and references. Each one names Clarity as the source and keeps Bungie’s own text behind a toggle. They are ideas to adapt, not a drop-in kit. Source: [display-examples.js](display-examples.js).',
     renderer:
       'Reference code to read and adapt. The renderer is an ES module with no dependencies.\n\n' +
       markdownTable(
@@ -758,8 +760,8 @@ const lines = file.descriptions[perk.description].en;`;
       '',
       'Project files: https://data.d2clarity.com/<project>/v2/<file>.json, or <file>/<lang>.json with one file per language. Projects set up their files on the Exports page: ' +
         exportsPage,
-      `Default structured file, Clarity: ${clarityFile}`,
-      'The Reference file holds every published perk. A default project file holds the categories chosen for its project.',
+      `Clarity’s own ready-made file, with every published perk: ${clarityFile}`,
+      'The Reference file holds every published perk. A project file holds what its project chose on the Exports page.',
       'The renderer and host behaviors are reference code to adapt, not a drop-in kit. Apps supply the item type name and icon from their own manifest.',
       wrapDocs,
       `${arrowTipDocs} CSS: ${arrowTipCss}`,
@@ -773,7 +775,7 @@ const lines = file.descriptions[perk.description].en;`;
       'The edited key is optional. Unknown .at and .by fields are left out. In per-language files, English stand-ins carry edited.en when edited or editedBy is selected. The marker can be {} if both fields are unknown. With neither selected, there is no edited key or stand-in marker.',
       'Poll index.json for your file id and language. Fetch the file when sha256 changes.',
       'File status is current, stale, or frozen. Kept URLs include updatesUntil.',
-      'The code and symbol SVGs use the MIT licence. Read kit/usage.json for asset sources and licence notes.',
+      'The code and symbol SVGs use the MIT licence. The Clarity logos have no open licence. Read kit/usage.json for asset sources and licence notes.',
       '',
       'Contact: https://d2clarity.com/discord',
     ].join('\n') + '\n',
