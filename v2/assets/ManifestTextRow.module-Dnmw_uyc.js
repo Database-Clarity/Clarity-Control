@@ -1,0 +1,1 @@
+const n="_panel_oi1nj_1",t="_summary_oi1nj_7",_="_text_oi1nj_8",e="_stats_oi1nj_12",s="_enhanced_oi1nj_49",o="_diff_oi1nj_63",a="_enhancedText_oi1nj_67",c="_hint_oi1nj_85",i="_perks_oi1nj_94",d={panel:n,summary:t,text:_,stats:e,enhanced:s,diff:o,enhancedText:a,hint:c,perks:i};export{d as s};
