@@ -69,7 +69,9 @@ it('forgets it too when the edit went while this tab was reloading', () => {
   ]);
   useDraftStore.setState({ hydrated: true });
   expect(acceptedDraft(7)).toEqual(draft);
-  useDraftStore.setState({ hydrated: false, owner: '1' });
+  // Another account's edit of the same tooltip goes with that account, not with this one's.
+  useDraftStore.setState({ drafts: { 7: {} as never }, owner: '2' });
+  useDraftStore.setState({ drafts: {}, hydrated: false, owner: '1' });
   expect(acceptedDraft(7)).toEqual(draft);
   useDraftStore.setState({ drafts: { 8: {} as never }, hydrated: true });
   expect(acceptedDraft(7)).toBeUndefined();
