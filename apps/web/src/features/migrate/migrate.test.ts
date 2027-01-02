@@ -854,7 +854,7 @@ describe('storage census', () => {
     'features/queue/keptDrafts.ts',
     'features/queue/store.ts',
     'features/queue/worklists.ts',
-    'features/reports/public/FormExtras.tsx',
+    'features/reports/public/HighlightGuide.tsx',
     'features/reports/public/draft.ts',
     'features/reports/public/seen.ts',
     'features/review/drafts/steps.ts',
