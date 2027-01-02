@@ -210,6 +210,7 @@ export function PushConfirm({
       title={background ? 'Publish to live' : 'Push to live'}
       onClose={onCancel}
       hideHeaderClose
+      className={styles.confirm}
       footer={
         <>
           {removing && (
@@ -319,7 +320,9 @@ export function PushConfirm({
                 {entry.lane && ` · ${languageLabel(entry.lane.lang)}`}
                 {needed?.has(entry) && `, used by ${needed.get(entry)}`}
               </small>
-              <small className={styles.confirmKind}>{wordText(kinds.get(rowKey(entry))) ?? ''}</small>
+              <small className={styles.confirmKind}>
+                {wordText(kinds.get(rowKey(entry))) ?? ''}
+              </small>
               {isLane(entry) && (
                 <AffectedTooltips entry={entry} open className={styles.confirmUpdates} />
               )}

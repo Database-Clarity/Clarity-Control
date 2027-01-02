@@ -80,14 +80,16 @@
   }
 }
 
-// Narrow: one column. An unchanged row shows its line once; a changed row its old cell directly
-// above its new cell.
+// Narrow: one column. An unchanged row shows its line once, and so does a row that only gains or
+// only loses something; any other changed row shows its old cell directly above its new cell.
 .row {
   min-width: 0;
   > .cell[data-empty] {
     display: none;
   }
-  &[data-same] > .cell:first-child {
+  &[data-same] > .cell:first-child,
+  &[data-once='new'] > .cell:first-child,
+  &[data-once='old'] > .cell:last-child {
     display: none;
   }
 }
@@ -126,8 +128,16 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     column-gap: 1rem;
     > .cell[data-empty],
-    &[data-same] > .cell:first-child {
+    &[data-same] > .cell:first-child,
+    &[data-once='new'] > .cell:first-child,
+    &[data-once='old'] > .cell:last-child {
       display: flex;
+    }
+    // A side without a mark has no tint. In one column such a line stays only when its words went
+    // to another line, and there the tint tells old from new.
+    &:not([data-same]) > .cell[data-unmarked] {
+      background: none;
+      box-shadow: none;
     }
   }
 }
@@ -171,6 +181,51 @@
     content: '';
     flex: 1;
     border-top: 1px solid var(--tp-rule);
+  }
+}
+
+// The enhanced value beside the base one: the game's gold on every part of it, also inside a mark.
+.enhancedValue {
+  color: var(--tp-arrow);
+  background-color: var(--enhanced-bg);
+  // Not the note of a value: that keeps the colours of a note.
+  span:not([role='tooltip'], [role='tooltip'] *),
+  a {
+    color: inherit;
+  }
+  > :global(.sr-only) {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  // The light theme's tile would hide the mark around the value, so the mark's line goes below it.
+  :global(:root[data-theme='light']) ins > * &,
+  :global(:root[data-theme='light']) ins > & {
+    border-bottom: 2px solid var(--ins-line);
+  }
+  :global(:root[data-theme='light']) del > * &,
+  :global(:root[data-theme='light']) del > & {
+    border-bottom: 2px dotted var(--del-line);
+  }
+  // Without an arrow in the markup: a thin gold frame, or the light theme's tile. (An edge alone
+  // reads like the | of a list.)
+  &[data-sign='plain'] {
+    padding-inline: 0.1875rem;
+    :global(:root[data-theme='dark']) & {
+      outline: 1px solid color-mix(in srgb, var(--enhanced) 60%, transparent);
+      outline-offset: -1px;
+    }
+  }
+}
+
+.whole {
+  white-space: nowrap;
+  // A word joiner: without it the line may break in front of the arrow's box.
+  &::before {
+    content: '\2060';
+  }
+  // Not its hover note.
+  [role='tooltip'] {
+    white-space: normal;
   }
 }
 

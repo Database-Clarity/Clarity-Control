@@ -8,6 +8,7 @@ import { sameContent } from '../../../services/sameContent';
 import { combinedDraftBase } from '../../../services/save/openReview';
 import type { Drafts } from '../../../services/draftStorage';
 import type { EditorData } from '../../../stores/data';
+import { rejectedAt } from '../../ai/draftNotes';
 import { draftReferenceAdds } from '../../associations/associations';
 import { editorName, itemFor } from '../../navigation/catalog';
 import { tooltipFor } from '../../navigation/catalogItem';
@@ -34,6 +35,8 @@ export const groupLabels: Record<DraftGroupId, string> = {
   call: 'Needs your call',
   new: 'New texts',
 };
+/** The filter's own choice beside the groups: what this account rejected. */
+export const rejectedGroup = 'rejected';
 /** Rows that show their whole change in the list. */
 export const isTrivial = (group: DraftGroupId) => !['large', 'call', 'new'].includes(group);
 
@@ -85,7 +88,7 @@ export function originNote(draft: EditorDraft, data: EditorData): string | undef
 /** Compares every draft's texts ahead, in slices: the rows are then ready at once. */
 export const prepareGroups = (drafts: Iterable<EditorDraft>) => inSlices(drafts, groupOf);
 
-const savedEnglish = (hash: number, data: EditorData) =>
+export const savedEnglish = (hash: number, data: EditorData) =>
   data.bundle.tooltips[hash]?.text.en?.text ?? '';
 
 /** A draft counts for the saved text it was written for only, and an empty tooltip has none. */
@@ -96,26 +99,25 @@ const fits = (draft: EditorDraft, saved: string) =>
 export const fitsSaved = (draft: EditorDraft, data: EditorData) =>
   fits(draft, savedEnglish(draft.hash, data));
 
-/** Every draft that can be decided now: by group, and in a group by category in finder order. */
-export function waitingDrafts(
+/** The drafts that Review can show, by category in finder order. */
+function rowsOf(
   data: EditorData,
   drafts: ReadonlyMap<number, EditorDraft>,
-  rejected: Readonly<Record<string, string>>,
+  wanted: (draft: EditorDraft) => boolean,
 ): DraftRow[] {
-  const waiting = [...drafts.values()].filter(
+  const listed = [...drafts.values()].filter(
     (draft) =>
       draft.hash > 3 &&
       draft.hash !== showcaseTooltipHash &&
-      rejected[draft.hash] !== draft.createdAt &&
-      fitsSaved(draft, data) &&
+      wanted(draft) &&
       worklistAvailable(draft.hash, data) &&
       combinedDraftBase(draft.hash, data) === undefined,
   );
   const items = savedItems(
-    waiting.map(({ hash }) => ({ hash, name: editorName(itemFor(hash, data)!) })),
+    listed.map(({ hash }) => ({ hash, name: editorName(itemFor(hash, data)!) })),
     data,
   );
-  const rows = draftGroups(items, data).flatMap(({ id, label, items }) =>
+  return draftGroups(items, data).flatMap(({ id, label, items }) =>
     items.map(({ hash, name, path }): DraftRow => {
       const draft = drafts.get(hash)!;
       return {
@@ -128,7 +130,39 @@ export function waitingDrafts(
       };
     }),
   );
+}
+
+/** Every draft that can be decided now: by group, and in a group by category in finder order. */
+export function waitingDrafts(
+  data: EditorData,
+  drafts: ReadonlyMap<number, EditorDraft>,
+  rejected: Readonly<Record<string, string>>,
+): DraftRow[] {
+  const rows = rowsOf(
+    data,
+    drafts,
+    (draft) => rejected[draft.hash] !== draft.createdAt && fitsSaved(draft, data),
+  );
   return draftGroupIds.flatMap((group) => rows.filter((row) => row.group === group));
+}
+
+/**
+ * What this account rejected, newest first. When, only the browser knows that did it: the others
+ * follow, the newest draft first. A draft that was replaced since is gone.
+ */
+export function rejectedRows(
+  data: EditorData,
+  drafts: ReadonlyMap<number, EditorDraft>,
+  rejected: Readonly<Record<string, string>>,
+): DraftRow[] {
+  return rowsOf(data, drafts, (draft) => rejected[draft.hash] === draft.createdAt)
+    .map((row) => ({
+      row,
+      at: rejectedAt(row.draft) ?? 0,
+      written: Date.parse(row.draft.createdAt),
+    }))
+    .sort((a, b) => b.at - a.at || b.written - a.written)
+    .map(({ row }) => row);
 }
 
 export interface DraftFilter {
@@ -137,7 +171,8 @@ export interface DraftFilter {
   category: string;
 }
 export function matchesDraft(row: DraftRow, { query, group, category }: DraftFilter): boolean {
-  if ((group && row.group !== group) || (category && row.category.id !== category)) return false;
+  if (group && group !== rejectedGroup && row.group !== group) return false;
+  if (category && row.category.id !== category) return false;
   const words = query.trim().toLowerCase();
   if (!words) return true;
   const { question = '', mismatchNote = '' } = row.draft;
@@ -168,7 +203,7 @@ export function withDraft(
 }
 
 /** `accepted`: this browser's unsaved edit is this draft and nothing else. `own`: any other edit. */
-export type DraftState = 'waiting' | 'accepted' | 'own';
+export type DraftState = 'waiting' | 'accepted' | 'own' | 'rejected';
 const states = new WeakMap<
   Drafts[string],
   { draft: EditorDraft; data: EditorData; own: boolean }

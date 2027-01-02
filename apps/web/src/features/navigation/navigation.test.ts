@@ -264,7 +264,8 @@ describe('tooltip catalog', () => {
     expect(combobox).toContain(' value="Base"');
     expect(markup).not.toContain('role="listbox"');
     expect(markup).not.toContain('Step within category');
-    expect(markup.match(/<button/g)).toHaveLength(1);
+    expect(markup).toContain('aria-label="Show the list"');
+    expect(markup.match(/<button/g)).toHaveLength(2);
     expect(markup).toContain('data-value="later"');
   });
   it('marks shared perks in the navigation item and callout', () => {

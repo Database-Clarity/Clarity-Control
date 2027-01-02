@@ -150,7 +150,7 @@ it('admits native import text only for the bound TEST engine and publisher versi
   f.moveLive({ [exportEnginePath]: engine });
   f.env.LIVE_BRANCH = 'converter';
   await expect(check(publisher)).rejects.toThrow(baseEnhancedPublishMessage);
-  const productionPin = { publisherVersion: 4 };
+  const productionPin = { publisherVersion: 6 };
   await expect(check({ publisherVersion: 3 })).rejects.toThrow(baseEnhancedPublishMessage);
   await expect(check(productionPin)).rejects.toThrow(baseEnhancedPublishMessage);
   const setBonusesReleased = () =>
@@ -171,9 +171,9 @@ it('admits native import text only for the bound TEST engine and publisher versi
   f.env.LIVE_BRANCH = 'converter-v2-test';
   await expect(setBonusesReleased()).resolves.toBe(false);
 });
-it('opens the showcase links at publisher version 3, and the production publish at version 4', () => {
-  // Version 3 is installed with TEST. It cannot publish these rows to production.
-  const versions = [1, 2, 3, 4];
+it('opens the showcase links at publisher version 3, and the production publish at version 6', () => {
+  // Version 5 is installed with TEST. It cannot publish these rows to production.
+  const versions = [1, 2, 3, 4, 5, 6];
   const production = versions.filter((version) =>
     publishHoldsRelease(
       { publisherVersion: version },
@@ -195,8 +195,8 @@ it('opens the showcase links at publisher version 3, and the production publish 
       return false;
     }
   });
-  expect({ links, production }).toEqual({ links: [3, 4], production: [4] });
-  expect(publisherVersion).toBe(4);
+  expect({ links, production }).toEqual({ links: [3, 4, 5, 6], production: [6] });
+  expect(publisherVersion).toBe(6);
 });
 it('terminates cycles and missing imports without changing pair-free output', async () => {
   f.moveData({

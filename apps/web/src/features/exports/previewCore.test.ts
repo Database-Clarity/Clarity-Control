@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { parseMarkup, showcaseText } from '@clarity/core';
+import { parseMarkup } from '@clarity/core';
 import { deployedLegacyPresets, legacyPresets, newStyleFile, styles } from '@clarity/export';
 import type { ExportFile } from '@clarity/export/config';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -317,7 +317,7 @@ describe('G-PREVIEW', () => {
       const off = await preview.sample(file, '-1', null);
       file.data.includeShowcase = true;
       const plan = nodeEngine.compile(snapshot.input, file, { catalog, identical });
-      const expected = { kind: 'entry', entry: plan.expanded!['-1'], source: showcaseText };
+      const expected = { kind: 'entry', entry: plan.expanded!['-1'] };
       expect(off).toEqual(expected);
       expect(await preview.sample(file, '-1', null)).toEqual(expected);
     }
@@ -329,7 +329,7 @@ describe('G-PREVIEW', () => {
     );
     const updatedFile = newStyleFile('showcase', 'structured');
     const example = await current.sample(updatedFile, '-1', null);
-    expect(example).toMatchObject({ kind: 'entry', source: updated.text });
+    expect(example).toMatchObject({ kind: 'entry' });
     expect(JSON.stringify(example)).toContain(updated.text);
 
     // Its links too, although the preview resolves only the perks they name.

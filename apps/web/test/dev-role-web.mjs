@@ -46,7 +46,8 @@ export function rolePlugin({ origin, roles, issue, upstream, dispatch }) {
 
     res.setHeader(
       'Content-Security-Policy',
-      "connect-src 'self'; form-action 'self'; object-src 'none'",
+      // The second address is the helper in tools/local-ai.
+      "connect-src 'self' http://127.0.0.1:47811; form-action 'self'; object-src 'none'",
     );
     if (!url.pathname.startsWith(`${localPath}/`)) return next();
     if (req.headers.origin && req.headers.origin !== origin)

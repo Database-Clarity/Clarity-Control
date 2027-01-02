@@ -17,6 +17,7 @@ import { SettingsChoice } from './SettingsChoice';
 import { useAuthStore } from '../../stores/auth';
 import { MySnippets } from '../snippets/MySnippets';
 import { AiKeys } from './AiKeys';
+import { ThisPc } from './ThisPc';
 import styles from './Settings.module.scss';
 
 const example = '2023-02-12T20:12:00Z';
@@ -339,6 +340,7 @@ export function SettingsContent() {
             </p>
           )}
           <AiKeys />
+          {aiArchive && <ThisPc />}
         </fieldset>
       )}
       <fieldset>

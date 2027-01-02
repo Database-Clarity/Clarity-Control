@@ -9,6 +9,8 @@ import { diffWords } from '../../ui/diff/diffWords';
 
 export interface DiffSpan extends MarkupSpan {
   diffKind?: 'insert' | 'delete';
+  /** The enhanced value after the base one (enhancedValues.ts), with or without its arrow. */
+  enhanced?: 'arrow' | 'plain';
 }
 /** A line whose structure token (break, spacer, line class, or table) changed. */
 export type DiffLine = MarkupLine & { diffKind?: 'insert' | 'delete' };
@@ -229,7 +231,7 @@ function eachRun(line: DiffLine, update: (parts: DiffSpan[]) => DiffSpan[]) {
 }
 
 // Restore contiguous runs so unchanged paragraphs retain the preview's small DOM.
-function compact(parts: DiffSpan[]): DiffSpan[] {
+export function compact(parts: DiffSpan[]): DiffSpan[] {
   const result: DiffSpan[] = [];
   for (const part of parts) {
     const last = result.at(-1);
@@ -242,6 +244,7 @@ function compact(parts: DiffSpan[]): DiffSpan[] {
       !last.title &&
       !part.title &&
       last.diffKind === part.diffKind &&
+      last.enhanced === part.enhanced &&
       JSON.stringify(last.classNames) === JSON.stringify(part.classNames)
     )
       last.text += part.text;
@@ -326,3 +329,20 @@ export function presentDiff(diff: Diff): Diff {
     });
   return diff;
 }
+
+/** The presented comparison of the Enhanced versions, for a text whose two versions differ. */
+export const enhancedDiff = (
+  before: string,
+  after: string,
+  globals: MarkupGlobals,
+  previous?: MarkupGlobals,
+) =>
+  presentDiff(
+    renderedDiff(
+      before,
+      after,
+      variantGlobals(globals, true),
+      true,
+      previous && variantGlobals(previous, true),
+    ),
+  );

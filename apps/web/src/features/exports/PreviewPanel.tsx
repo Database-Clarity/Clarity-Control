@@ -11,9 +11,8 @@ import { SkeletonBoundary } from '../../ui/Skeleton';
 // The preview column (spec section 8, Exports redesign): the picked perk twice, side by side.
 // "Rendered" draws the output itself (what an app that draws every part it receives shows),
 // "Output" prints the entry exactly as the file has it, one tooltip line per row. After a config
-// change, the rows it changed are marked in both until the next change. Under the tooltip,
-// "Markup source" shows maintainers what the editors wrote. The Feature showcase is always offered: the file's
-// include flag only decides whether the published file carries it.
+// change, the rows it changed are marked in both until the next change. The Feature showcase is
+// always offered: the file's include flag only decides whether the published file carries it.
 import { deployedLegacyPresets } from '@clarity/export';
 import { isLegacyFile, type ExportFile } from '@clarity/export/config';
 import {
@@ -111,7 +110,6 @@ const descriptionsOf = (result: SampleResult | null | undefined): Descriptions =
 export function PreviewPanel({
   preview,
   projectId,
-  maintainer,
   state,
   file,
   pick,
@@ -122,7 +120,6 @@ export function PreviewPanel({
 }: {
   preview: ReturnType<typeof usePreview>;
   projectId: string;
-  maintainer: boolean;
   state: ProjectState;
   file: ExportFile;
   pick: string | null;
@@ -439,9 +436,6 @@ export function PreviewPanel({
                       No {languageLabel(rendered as Lang)} text yet: the English text stands in.
                     </p>
                   )}
-                  {maintainer && result.source !== undefined && (
-                    <MarkupSource text={result.source} />
-                  )}
                 </section>
               )}
               {drawn && (
@@ -626,35 +620,6 @@ function CopyJson({ entry, compact }: { entry: unknown; compact: boolean }) {
     >
       {copied ? 'Copied' : 'Copy JSON'}
     </button>
-  );
-}
-
-const sourceKey = 'exports:markup-source';
-
-/** What the editors wrote, on request (open or closed is remembered on this device). */
-function MarkupSource({ text }: { text: string }) {
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(sourceKey) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const toggle = () => {
-    try {
-      localStorage.setItem(sourceKey, open ? '0' : '1');
-    } catch {
-      // Private windows: the choice stays for this page only.
-    }
-    setOpen(!open);
-  };
-  return (
-    <div className={styles.source}>
-      <button type="button" className={styles.disclosure} aria-expanded={open} onClick={toggle}>
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span> Markup source
-      </button>
-      {open && <pre className={styles.sourceText}>{text}</pre>}
-    </div>
   );
 }
 

@@ -10,9 +10,8 @@ function placePerk(tip, perk, bounds, notch, wantColumn) {
   const view = document.documentElement.clientWidth;
   const width = view < 480 ? view - INSET * 2 : Math.min(TIP_WIDTH, view - INSET * 2);
   tip.style.width = width + 'px';
-  const body = tip.querySelector('.tip-content'), header = tip.querySelector('.clarity-header');
-  const footer = tip.querySelector(':scope > .reference-footer:not([hidden])');
-  const height = body.scrollHeight + header.offsetHeight + (footer?.offsetHeight ?? 0) + 2;
+  const body = tip.querySelector('.tip-content');
+  const height = body.scrollHeight + fixedHeight(tip);
   const centerX = perk.left + perk.width / 2, centerY = perk.top + perk.height / 2;
   const chain = width + GAP + COLUMN_WIDTH;
   const roomRight = view - INSET - bounds.right - PERK_GAP;

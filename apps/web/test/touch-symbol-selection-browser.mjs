@@ -128,6 +128,25 @@ function checkPhone(phone) {
       }
     }
 
+    // The caret's own handle crosses the same places, both ways. It enters each line at its end:
+    // on the way into a line that opens with a symbol CodeMirror redraws the symbol, and its forced
+    // repair of the selection (checked below) moves a caret that lands right behind it.
+    for (let row = 0; row < view.state.doc.lines; row++) {
+      selection.collapse(line(row), line(row).childNodes.length);
+      await tick();
+      for (let markerIndex = 0; markerIndex < markers(row).length; markerIndex++) {
+        for (const offset of [2, 1, 0, -1, 0, 1, 2]) {
+          const marker = markers(row)[markerIndex];
+          const parent = marker.parentNode;
+          const index = [...parent.childNodes].indexOf(marker) + offset;
+          if (index < 0 || index > parent.childNodes.length) continue;
+          const stop = [parent, index];
+          const label = `caret, line ${row + 1}, marker ${markerIndex + 1}, offset ${offset}`;
+          await step(label, stop, stop);
+        }
+      }
+    }
+
     const at = (pos) => {
       const { node, offset } = view.domAtPos(pos);
       return [node, offset];

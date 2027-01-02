@@ -1,23 +1,14 @@
-// The Original Bungie disclosure loads after the report form has painted.
-import { lazy, Suspense, useState } from 'react';
+// Bungie's original text loads after the report form has painted.
+import { lazy, Suspense } from 'react';
 import type { ReportCatalog } from '../../../services/reports';
-import { PanelRow } from '../../../ui/PanelRow';
 import type { ReportRender } from './tooltipRender';
 import styles from './ReportPage.module.scss';
 import extras from './FormExtras.module.scss';
 
 const BungieText = lazy(() => import('./BungieText'));
-const bungieKey = 'clarity.feedback.bungieText.open';
-function bungieOpen(): boolean {
-  try {
-    return localStorage.getItem(bungieKey) === '1';
-  } catch {
-    return false;
-  }
-}
 
-/** Bungie's own text, collapsed by default; the open choice is remembered on this device. */
-export function BungieDisclosure({
+/** Bungie's own text, always shown under the tooltip. */
+export function BungieOriginal({
   viewed,
   catalog,
   lang,
@@ -26,31 +17,18 @@ export function BungieDisclosure({
   catalog: ReportCatalog;
   lang: ReportRender['seenLang'];
 }) {
-  const [open, setOpen] = useState(bungieOpen);
   return (
-    <section className={extras.bungie} aria-label="Original Bungie text">
-      <PanelRow
-        label="Original Bungie text"
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          try {
-            localStorage.setItem(bungieKey, next ? '1' : '0');
-          } catch {
-            // Private mode: the choice lasts for this page only.
-          }
-        }}
+    <section className={extras.bungie} aria-label="Bungie’s original text">
+      <h2 className={styles.heading}>Bungie’s original text</h2>
+      <Suspense
+        fallback={
+          <p className={styles.muted} role="status">
+            Loading Bungie’s text…
+          </p>
+        }
       >
-        <Suspense
-          fallback={
-            <p className={styles.muted} role="status">
-              Loading Bungie’s text…
-            </p>
-          }
-        >
-          <BungieText viewed={viewed} catalog={catalog} lang={lang} />
-        </Suspense>
-      </PanelRow>
+        <BungieText viewed={viewed} catalog={catalog} lang={lang} />
+      </Suspense>
     </section>
   );
 }

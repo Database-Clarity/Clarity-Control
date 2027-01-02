@@ -10,9 +10,10 @@
  * 1: everything up to the editable showcase and reference upload stamps (the names below).
  * 2: a grouped perk keeps its published row until its main entry publishes (joined perks).
  * 3: the Feature showcase carries its associated tooltips.
- * 4: base/enhanced pairs and set bonuses may publish to production, with an engine that allows it.
+ * 5: a large save may arrive packed (currentSaveStage.ts).
+ * 6: base/enhanced pairs and set bonuses may publish to production, with an engine that allows it.
  */
-export const publisherVersion = 4;
+export const publisherVersion = 6;
 
 /**
  * The names version 1 declares. PINs built before the version (such as the live install a7b4f31bb, runtime

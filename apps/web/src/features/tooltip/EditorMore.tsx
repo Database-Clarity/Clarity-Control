@@ -498,6 +498,10 @@ export function PhoneTools(props: MoreProps & { queue?: React.ReactNode; reserve
     (tools.length > 0 || alwaysMore) &&
     layout.more > layout.room;
   if (wrap) count = phoneFit(widths, { ...layout, room: layout.rowWidth }, alwaysMore);
+  // Discard comes and goes at the start of this end-aligned row, so no other tool moves.
+  const inline = tools
+    .slice(0, count)
+    .sort((a, b) => Number(b.id === 'discard') - Number(a.id === 'discard'));
   const overflow = new Set<ToolId>(tools.slice(count).map((tool) => tool.id));
   if (grouped) overflow.add('grouped');
   return (
@@ -507,7 +511,7 @@ export function PhoneTools(props: MoreProps & { queue?: React.ReactNode; reserve
       data-wrap={wrap || undefined}
     >
       <span ref={slot} className={styles.tools}>
-        {tools.slice(0, count).map((tool) => (
+        {inline.map((tool) => (
           <InlineTool key={tool.id} tool={tool} {...props} />
         ))}
         <span ref={measure} className={styles.measure} aria-hidden="true">

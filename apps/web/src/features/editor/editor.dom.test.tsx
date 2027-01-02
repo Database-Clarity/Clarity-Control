@@ -2196,6 +2196,18 @@ describe('nativeSelectionMatches', () => {
     view.destroy();
     host.remove();
   });
+  it('accepts the caret where the editor has it, and only there', () => {
+    const { view, host } = mount('Grants 20%', 3, 3);
+    expect(nativeSelectionMatches(view, select(3, 3))).toBe(true);
+    expect(nativeSelectionMatches(view, select(4, 4))).toBe(false);
+    expect(nativeSelectionMatches(view, select(3, 5))).toBe(false);
+    // A caret inside a symbol is put outside it.
+    const selection = select(3, 3);
+    selection.anchorNode!.parentElement!.setAttribute('contenteditable', 'false');
+    expect(nativeSelectionMatches(view, selection)).toBe(false);
+    view.destroy();
+    host.remove();
+  });
 
 });
 });

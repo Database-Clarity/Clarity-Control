@@ -9,8 +9,20 @@ export const globalsSaveCapability = 'globalsSaveV1';
 /** Answered with 503: a save without its globals still lands. */
 export const globalsUnavailableMessage =
   'Globals cannot be saved until the installed publisher is updated';
+/** A part of a plain upload: every installed publisher takes this size. */
 export const currentSavePartBytes = 32 * 1024;
 export const currentSaveMaxParts = 512;
+/**
+ * A packed upload is the gzip of the same JSON in larger parts, and its last part queues the save.
+ * It needs this publisher version; with an older one the page uploads plain parts.
+ */
+export const currentSavePackedVersion = 5;
+export const currentSavePackedPartBytes = 64 * 1024;
+export const currentSavePackedMaxParts = 256;
+/** What a packed upload may unpack to: nearly three times a save of every tooltip there is. */
+export const currentSaveUnpackedBytes = 48 * 1024 * 1024;
+/** One change of an upload, as JSON: 20 times the largest one there is. */
+export const currentSaveRowLength = 2 * 1024 * 1024;
 export const currentSaveStartsPerHour = 120;
 export const currentSaveStartWindow = 60 * 60_000;
 export const currentSaveStageLifetime = 24 * 60 * 60_000;
@@ -26,7 +38,7 @@ const requester = z
     login: z.string().regex(/^[a-z0-9][a-z0-9-]{0,38}$/i),
   })
   .strict();
-export const currentSaveStageInput = z.union([
+const upload = (maxBytes: number) =>
   z
     .object({
       requestId: publishOpIdSchema,
@@ -34,18 +46,25 @@ export const currentSaveStageInput = z.union([
       content: z
         .string()
         .min(4)
-        .max(Math.ceil(currentSavePartBytes / 3) * 4)
+        .max(Math.ceil(maxBytes / 3) * 4)
         .regex(/^[A-Za-z0-9+/]+={0,2}$/)
         .refine(
           (content) =>
             content.length % 4 === 0 &&
             (content.length / 4) * 3 -
               (content.endsWith('==') ? 2 : Number(content.endsWith('='))) <=
-              currentSavePartBytes,
+              maxBytes,
         ),
       globals,
     })
-    .strict(),
+    .strict();
+export const currentSaveStageInput = z.union([
+  // `digest` comes with the last part.
+  upload(currentSavePackedPartBytes).extend({
+    packed: z.literal(true),
+    digest: digest.optional(),
+  }),
+  upload(currentSavePartBytes),
   z.object({ requestId: publishOpIdSchema, parts: ordinal.min(1), digest, globals }).strict(),
 ]);
 export const currentSaveIntent = z

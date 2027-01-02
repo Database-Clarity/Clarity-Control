@@ -83,7 +83,12 @@ const savedChanges = z
         (changes) => new Set(changes.map(({ hash }) => hash)).size === changes.length,
         'Duplicate tooltip hash',
       ),
-    message: z.string().trim().min(1).max(500),
+    message: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .refine((text) => !text.includes('\0'), 'Git takes no NUL character in a message'),
     // "No translation impact" (TR3): English wording changes keep their English revision.
     // Sent only when ticked; ignored for saves without such a change (checkEnglishRevision).
     noTranslationImpact: z.boolean().optional(),

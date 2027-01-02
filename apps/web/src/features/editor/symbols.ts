@@ -78,13 +78,18 @@ export const showCode = Facet.define<
     a.every((range, i) => range.from === b[i].from && range.to === b[i].to),
 });
 
-/** Whether a selected range ends inside the hidden code of a link or title (find, go to an issue). */
+/**
+ * Whether a selected range is inside the hidden code of a link or title (find, go to an issue). One
+ * that runs on past the tag is a keyboard's slide on the delete key, which steps through that code:
+ * showing it would move the text under the finger.
+ */
 const selectedInside = (state: EditorState, tag: TagRange) =>
   state.selection.ranges.some(
     (range) =>
       !range.empty &&
       [range.from, range.to].some((pos) => tag.closeFrom < pos && pos < tag.to) &&
-      range.from > tag.from,
+      range.from > tag.from &&
+      range.to < tag.to,
   );
 
 class SymbolWidget extends WidgetType {

@@ -28,6 +28,7 @@ import { canPushLive } from '../auth/permissions';
 export { canPushLive as canPush } from '../auth/permissions';
 
 import { categoryDisplay } from '../../services/categoryLabels';
+import { showcaseFinderCategory } from '../navigation/finderCategories';
 import { globalAggregates } from '../../services/globalsFlag';
 import { savedGlobalsAhead } from '../../stores/savedOverlay';
 
@@ -296,8 +297,12 @@ async function computePending(
     const { lastSeen } = tooltip.archive ?? {};
     // Archive writes 'unknown' when it has no record of the category.
     const lastCategory = lastSeen?.categoryId === 'unknown' ? undefined : lastSeen?.categoryId;
-    const categoryId = item?.categoryId ?? tooltip.custom?.categoryId ?? lastCategory ?? 'other';
-    const category = categories.get(categoryId);
+    const showcase = tooltip.hash === showcaseTooltipHash;
+    // The finder's own category for it: the one it is saved with is only a placeholder.
+    const categoryId = showcase
+      ? showcaseFinderCategory.id
+      : (item?.categoryId ?? tooltip.custom?.categoryId ?? lastCategory ?? 'other');
+    const category = showcase ? showcaseFinderCategory : categories.get(categoryId);
     const restoring =
       !removing && removals.get(tooltip.hash) === pushedMarker && pushedMarker !== undefined;
     const inactiveAliases = Object.keys(moves)

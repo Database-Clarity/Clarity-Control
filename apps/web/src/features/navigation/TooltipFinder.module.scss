@@ -187,6 +187,21 @@
     padding-right: 2.125rem;
   }
 }
+// The unsaved dot stands just before the arrow.
+.field:has(.listButton) .draftDot {
+  right: 1.375rem;
+
+  @include theme.mobile-or-coarse {
+    right: 2rem;
+  }
+}
+.field:has(.listButton):has(.draftDot) .input {
+  padding-right: 2.125rem;
+
+  @include theme.mobile-or-coarse {
+    padding-right: 2.75rem;
+  }
+}
 
 .position {
   flex: none;

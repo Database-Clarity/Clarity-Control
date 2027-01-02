@@ -337,13 +337,10 @@ describe('on a phone and on a wide screen', () => {
       expect(useDraftStore.getState().drafts[10]?.next.text.en?.text).toBe('a');
       expect(page.trigger()).toBeUndefined();
       expect(document.querySelector('[role="dialog"]')).toBeNull();
-      // A phone's row keeps the button's room, out of reach; a wide one gives it up.
-      const slot = page.slot();
-      expect(!!slot).toBe(phone);
-      if (slot) {
-        expect(slot.style.visibility).toBe('hidden');
-        expect(slot.tabIndex).toBe(-1);
-      }
+      // The row keeps the button's room, out of reach.
+      const slot = page.slot()!;
+      expect(slot.style.visibility).toBe('hidden');
+      expect(slot.tabIndex).toBe(-1);
       await page.unmount();
     },
   );
@@ -789,9 +786,9 @@ describe('a draft for a tooltip that has text', () => {
     expect(count()).toBe(0);
     expect(local()?.text.en?.text).toBe(english);
     expect(rejectedDrafts()).toEqual({});
-    // Its text is in the editor already: nothing to load, and no room held for it.
+    // Its text is in the editor already: nothing to load, but the room stays, so nothing moves.
     expect(page.trigger()).toBeUndefined();
-    expect(page.slot()).toBeUndefined();
+    expect(page.slot()).toBeDefined();
     await page.unmount();
   });
 

@@ -52,6 +52,55 @@ export function compareReportMarks(base: ReportRender, enhanced: ReportRender) {
   return { comparison, changes };
 }
 
+/** Maps a mark that lies wholly inside shared text to its exact offsets on the other version. */
+export function projectSharedMark(
+  comparison: ReturnType<typeof compareRenders>,
+  base: ReportRender,
+  enhanced: ReportRender,
+  source: Side,
+  mark: Mark,
+): Mark | undefined {
+  const fromRender = source === 'base' ? base : enhanced;
+  const toRender = source === 'base' ? enhanced : base;
+  const text = fromRender.display.slice(mark.start, mark.end);
+  const mapSpan = (aStart: number, aLen: number, bStart: number, bLen: number) => {
+    const [fromStart, fromLen, toStart, toLen] =
+      source === 'base' ? [aStart, aLen, bStart, bLen] : [bStart, bLen, aStart, aLen];
+    if (mark.start < fromStart || mark.end > fromStart + fromLen) return undefined;
+    const offset = mark.start - fromStart;
+    const length = mark.end - mark.start;
+    if (offset + length > toLen) return undefined;
+    const mapped = { start: toStart + offset, end: toStart + offset + length };
+    return toRender.display.slice(mapped.start, mapped.end) === text ? mapped : undefined;
+  };
+  for (const entry of comparison.lines) {
+    if (entry.kind === 'same') {
+      const a = entry.baseLine && block(base, entry.baseLine);
+      const b = entry.enhancedLine && block(enhanced, entry.enhancedLine);
+      if (a && b) {
+        const hit = mapSpan(a.start, a.end - a.start, b.start, b.end - b.start);
+        if (hit) return hit;
+      }
+      continue;
+    }
+    if (entry.kind !== 'changed' || !entry.segments) continue;
+    const a = entry.baseLine && block(base, entry.baseLine);
+    const b = block(enhanced, entry.line);
+    if (!a || !b) continue;
+    let x = a.start;
+    let y = b.start;
+    for (const segment of entry.segments) {
+      if (segment.kind === 'same') {
+        const hit = mapSpan(x, segment.baseLength, y, segment.enhancedLength);
+        if (hit) return hit;
+      }
+      x += segment.baseLength;
+      y += segment.enhancedLength;
+    }
+  }
+  return undefined;
+}
+
 /** A precise source mark plus each full changed section it intersects, on either arm. */
 export function projectReportMark(
   changes: Change[],

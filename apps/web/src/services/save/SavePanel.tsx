@@ -64,7 +64,15 @@ import {
 } from './openReview';
 import { changedSources, linksCompendium, sourceKey, type ChangedSource } from './compendiumSource';
 import { SaveSummary, type RowState } from './SaveSummary';
-import { autoMessage, blocksOrClears, saveGroups, tooltipName } from './saveGroups';
+import {
+  autoMessage,
+  blocksOrClears,
+  confirmedElsewhere,
+  saveGroups,
+  shownGroups,
+  tooltipName,
+} from './saveGroups';
+import { acceptedDraft } from '../../features/review/savedFromDrafts';
 import type { Destination } from '../../features/review/batches/saveDestination';
 import {
   archiveConfirmedProposals,
@@ -294,6 +302,7 @@ function SaveSession({
       ),
     [changes, review],
   );
+  const shown = useMemo(() => shownGroups(groups, acceptedDraft), [groups]);
   const auto = useMemo(
     () =>
       data
@@ -314,7 +323,9 @@ function SaveSession({
         ? kept.current
         : null;
     const view = entry?.view && Date.now() - entry.view.at < VIEW_MEMORY_MS ? entry.view : null;
-    const rows = groups.flatMap((group) => group.rows.map((row) => row.key));
+    const rows = shown
+      .filter((group) => !confirmedElsewhere(group))
+      .flatMap((group) => group.rows.map((row) => row.key));
     // Three changes or fewer read open; more start as a one-screen overview.
     return {
       key: presented,
@@ -920,7 +931,7 @@ function SaveSession({
           >
             {data && (
               <SaveSummary
-                groups={groups}
+                groups={shown}
                 issues={validation?.issues ?? []}
                 data={data}
                 open={open}

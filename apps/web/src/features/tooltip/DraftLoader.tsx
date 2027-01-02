@@ -32,9 +32,9 @@ import {
   type EditorDraft,
 } from '../../services/editorDrafts';
 import { hasAiAccess } from '../ai/AiDraft';
+import { blobSha } from '../ai/styleGuide';
 import { originNote } from '../review/drafts/model';
 import { useAiHunks } from '../ai/hunkStore';
-import { phoneQuery, useMedia } from '../../ui/useMedia';
 import pageStyles from './TooltipPage.module.scss';
 import styles from './DraftLoader.module.scss';
 import { translationView } from '../terms/insert';
@@ -204,15 +204,14 @@ export type DraftOffer =
 /**
  * Asks for the session's index once, then, only while `settled` (not stepping), for the draft of a
  * tooltip that stays open; one that arrived before shows at once. `draft` is undefined until it
- * arrives and null when it failed or was written for another text than `saved`. An update holds a
- * hidden slot until that is known.
+ * arrives and null when it failed. An update for another text than `saved` holds a hidden slot.
  */
 export function useEditorDraft(
   hash: number,
   enabled: boolean,
   settled = true,
   saved = '',
-  /** The button's place in the row, also while an empty tooltip has typed text (not `enabled`). */
+  /** Holds the button's room also while an empty tooltip has typed text (not `enabled`). */
   place = enabled,
 ): DraftOffer {
   const written = /\S/.test(saved);
@@ -247,19 +246,36 @@ export function useEditorDraft(
     };
   }, [hash, fetching, written]);
   const draft = arrived ?? (found?.hash === hash ? found.draft : undefined);
-  const phone = useMedia(phoneQuery);
   const loaded = useDraftStore(
     (state) => !!draft && state.drafts[hash]?.next.text.en?.text === draft.english,
   );
-  // A phone's row has no line to spare: the room the tooltip opened with stays when its text comes.
+  // An update the index lists is offered at once, like a first draft, so the button does not go and
+  // come back on a step. Its digest says within a moment when it is for another text.
+  const basedOnSha = enabled && written ? knownDraftUpdates().get(hash)?.basedOnSha : undefined;
+  const [outdated, setOutdated] = useState<{ saved: string; basedOnSha: string }>();
+  useEffect(() => {
+    if (!basedOnSha) return;
+    let live = true;
+    void blobSha(new TextEncoder().encode(saved)).then((sha) => {
+      if (live && sha !== basedOnSha) setOutdated({ saved, basedOnSha });
+    });
+    return () => {
+      live = false;
+    };
+  }, [saved, basedOnSha]);
+  // The room the tooltip opened with stays when its text comes.
   if (!enabled)
-    return phone && place && (!knew || knownDraftIndex()?.has(hash))
+    return place && (!knew || knownDraftIndex()?.has(hash))
       ? { slot: 'reserve' }
       : { slot: 'none' };
-  if (phone && loaded) return { slot: 'reserve' };
+  if (loaded) return { slot: 'reserve' };
   if (written) {
     if (draft && draft.basedOn === saved) return { slot: 'draft', draft };
-    if (knownDraftUpdates().has(hash)) return { slot: 'reserve' };
+    if (basedOnSha)
+      return draft !== undefined ||
+        (outdated?.saved === saved && outdated.basedOnSha === basedOnSha)
+        ? { slot: 'reserve' }
+        : { slot: 'draft', draft };
   } else if (knownDraftIndex()?.has(hash))
     return { slot: 'draft', draft: draft && isDraftUpdate(draft) ? null : draft };
   return knew ? { slot: 'none' } : { slot: 'reserve' };
@@ -277,7 +293,7 @@ export function WithEditorDraft({
   hash: number;
   /** An English tooltip that an editor or maintainer can edit. */
   enabled: boolean;
-  /** Holds the button's room on a phone also while nothing can be offered; never offers. */
+  /** Holds the button's room also while nothing can be offered; never offers. */
   place: boolean;
   /** Its saved English. */
   saved: string;
@@ -292,11 +308,10 @@ export function WithEditorDraft({
 /** The hidden stand-in for "Load draft…": the same button, so it takes exactly its room. */
 export function DraftSlot({ hash }: { hash: number }) {
   const undecided = useAiHunks((state) => state.counts[hash] ?? 0) > 0;
-  const phone = useMedia(phoneQuery);
   const ai = useAuthStore((state) => hasAiAccess(state.user));
   // Undecided changes have their own control, in this place. With AI access that control was in the
-  // row before them, so on a phone the room stays too, or the row would lose a line.
-  if (undecided && !(phone && ai)) return null;
+  // row before them, so the room stays too: the buttons after it never move.
+  if (undecided && !ai) return null;
   return (
     <button
       type="button"
@@ -339,10 +354,10 @@ export function DraftLoader({
   /** False when the editor could not take the draft. */
   onLoad(draft: EditorDraft): boolean;
 }) {
-  const undecided = useAiHunks((state) => (draft ? (state.counts[draft.hash] ?? 0) : 0));
+  const undecided = useAiHunks((state) => state.counts[hash] ?? 0);
   const [openFor, setOpenFor] = useState<number | null>(null);
   if (openFor !== null && (openFor !== hash || undecided)) setOpenFor(null);
-  if (undecided) return <DraftSlot hash={draft!.hash} />;
+  if (undecided) return <DraftSlot hash={hash} />;
   return (
     <Popover
       label="Draft for this tooltip"

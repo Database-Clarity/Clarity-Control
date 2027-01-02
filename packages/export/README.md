@@ -71,7 +71,7 @@ converter, the decided cut-over exception of G-PARITY:
 
 Other sandbox perks stay out of the legacy files: their alias entries are skipped, as before.
 Set bonuses publish only to production, and only with the production file builder and publisher
-version 4 installed (`isHeldSetBonus` in core), so files built by the held converter never contain
+version 6 installed (`isHeldSetBonus` in core), so files built by the held converter never contain
 them.
 
 ## Keywords

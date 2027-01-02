@@ -45,11 +45,17 @@ export function TitleAnchor({
   id: suppliedId,
   children,
   inertLinks,
+  noteParts,
+  focusable = true,
 }: {
   part: MarkupSpan;
   id?: string;
   children?: ReactNode;
   inertLinks?: boolean;
+  /** Draws the spans of the note, for a view that decorates them. */
+  noteParts?: RenderParts;
+  /** False for a hint that only repeats what a screen reader already hears: no stop for Tab. */
+  focusable?: boolean;
 }) {
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
@@ -104,8 +110,8 @@ export function TitleAnchor({
     <span
       ref={anchor}
       className={styles.titleAnchor}
-      tabIndex={0}
-      aria-describedby={id}
+      tabIndex={focusable ? 0 : undefined}
+      aria-describedby={focusable ? id : undefined}
       onPointerEnter={(event) => {
         clearTimeout(leaving.current);
         // A new entry may open again (Escape on a keyboard-opened box set this with no leave).
@@ -178,7 +184,7 @@ export function TitleAnchor({
       >
         <MarkupLines
           lines={part.title ?? []}
-          renderParts={inertLinks ? inertLinkParts : undefined}
+          renderParts={inertLinks ? inertLinkParts : noteParts}
         />
       </span>
     </span>
@@ -211,10 +217,12 @@ export function PreviewSpan({
   part,
   renderText = numberText,
   inertLinks = false,
+  noteParts,
 }: {
   part: MarkupSpan;
   renderText?: (part: MarkupSpan) => ReactNode;
   inertLinks?: boolean;
+  noteParts?: RenderParts;
 }) {
   const id = useId();
   const link = part.link ? linkUrl(part.link) : undefined;
@@ -223,7 +231,7 @@ export function PreviewSpan({
   return (
     <span className={classNames(part.classNames)}>
       {part.title ? (
-        <TitleAnchor part={part} id={id} inertLinks={inertLinks}>
+        <TitleAnchor part={part} id={id} inertLinks={inertLinks} noteParts={noteParts}>
           {renderText(part)}
         </TitleAnchor>
       ) : link && !inertLinks ? (
@@ -261,7 +269,7 @@ export interface PartBoundaries {
   after?: MarkupSpan;
   inSymbolJoin?: boolean;
 }
-type RenderParts = (
+export type RenderParts = (
   parts: MarkupSpan[],
   inSymbolRun?: boolean,
   boundaries?: PartBoundaries,
@@ -271,7 +279,10 @@ type SlicePart = (source: MarkupSpan, slice: MarkupSpan, start: number) => Marku
 type MarkupAttributes = (
   block: MarkupLine | MarkupRow,
 ) => HTMLAttributes<HTMLDivElement | HTMLTableRowElement> | undefined;
+/** A comparison draws the enhanced value beside a base one itself, in one piece with its arrow. */
+const drawnWhole = (part: MarkupSpan & { enhanced?: string }) => !!part.enhanced;
 export function previewSymbol(part: MarkupSpan): WrapPart['symbol'] {
+  if (drawnWhole(part)) return undefined;
   if (part.classNames?.includes('arrow')) return 'arrow';
   if (
     (!part.text && !part.title && part.classNames?.length) ||
@@ -325,23 +336,23 @@ const hasInlineEnhancedArrow = (part: MarkupSpan) =>
   !part.link &&
   !part.classNames?.includes('enhancedArrow') &&
   part.text?.includes('🡅');
+/** The part with each arrow in its text as a span of its own. */
+export const splitArrows = (part: MarkupSpan, slicePart?: SlicePart): MarkupSpan[] =>
+  hasInlineEnhancedArrow(part)
+    ? enhancedArrowSlices(part.text!).map(({ from, to, arrow }) => {
+        const slice = textPart(part, from, to);
+        if (arrow) slice.classNames = ['enhancedArrow'];
+        return slicePart ? slicePart(part, slice, from) : slice;
+      })
+    : [part];
 
 export function renderWrappedParts(
   parts: MarkupSpan[],
   draw: RenderParts = normalParts,
   slicePart?: SlicePart,
 ) {
-  if (parts.some(hasInlineEnhancedArrow)) {
-    parts = parts.flatMap((part) =>
-      hasInlineEnhancedArrow(part)
-        ? enhancedArrowSlices(part.text!).map(({ from, to, arrow }) => {
-            const slice = textPart(part, from, to);
-            if (arrow) slice.classNames = ['enhancedArrow'];
-            return slicePart ? slicePart(part, slice, from) : slice;
-          })
-        : [part],
-    );
-  }
+  if (parts.some(hasInlineEnhancedArrow))
+    parts = parts.flatMap((part) => (drawnWhole(part) ? [part] : splitArrows(part, slicePart)));
   if (!parts.some(previewSymbol)) return draw(parts);
   const layout = parts.map((part) => ({
     text: part.text,

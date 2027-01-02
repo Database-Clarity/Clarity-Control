@@ -1,13 +1,15 @@
 import {
+  Annotation,
   type ChangeSet,
   EditorSelection,
   EditorState,
   Prec,
   Transaction,
   type Extension,
+  type SelectionRange,
   type StateCommand,
 } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView, keymap, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import {
   deleteCharBackward,
   deleteCharForward,
@@ -198,6 +200,9 @@ export function replaceDrawn(
  */
 const editEvents = ['delete', 'input.type', 'input.paste', 'input.drop', 'move.drop'];
 
+/** A keyboard app's deletion that kept hidden markup inside the range it was asked to delete. */
+const keptMarkup = Annotation.define<boolean>();
+
 const editFilter = EditorState.transactionFilter.of((tr) => {
   const userEvent = tr.annotation(Transaction.userEvent);
   if (
@@ -239,9 +244,16 @@ const editFilter = EditorState.transactionFilter.of((tr) => {
   }
   const changes = tagChanges(state, edits);
   if (JSON.stringify(changes) === JSON.stringify(tr.changes)) return tr;
+  // Keys (`delete`) are left out: holding Backspace must not start the keyboard anew each time.
+  const kept =
+    tr.isUserEvent('input.type') &&
+    before.some(
+      ({ from, to, insert }) => !insert && changes.mapPos(from, -1) < changes.mapPos(to, 1),
+    );
+  const annotations = kept ? keptMarkup.of(true) : undefined;
   // Nothing visible to delete (Backspace at the start of a tag at the start of the text): the
   // key does nothing, and the caret stays where typing went before.
-  if (changes.empty) return nothing;
+  if (changes.empty) return { ...nothing, annotations };
   const placed = edits.map(({ at, insert }) => {
     const start = changes.mapPos(at, -1);
     return EditorSelection.range(drop ? start : start + insert.length, start + insert.length);
@@ -258,13 +270,67 @@ const editFilter = EditorState.transactionFilter.of((tr) => {
     effects: tr.effects,
     scrollIntoView: tr.scrollIntoView,
     userEvent,
+    annotations,
   };
 });
 
 /**
- * A selection the keyboard app sets (Android hands it the raw text, so a swipe from Backspace or the
- * space bar steps through `<solar` and `/>`) never rests inside drawn markup: an edge there moves on
- * in the direction it was moving, so the next step starts past the markup instead of inside it.
+ * Gboard counts markup that such a deletion kept as deleted, and its own Undo button would repair
+ * the text by that wrong count and damage it. Losing the focus for a moment makes the keyboard start
+ * anew, without that button and without closing; the editor's Undo brings the text back. It waits
+ * until CodeMirror has handled the keyboard's event.
+ */
+const restartKeyboard = EditorView.updateListener.of(({ view, transactions }) => {
+  const content = view.contentDOM as HTMLElement & { editContext?: unknown };
+  if (!content.editContext || !transactions.some((tr) => tr.annotation(keptMarkup))) return;
+  queueMicrotask(() => {
+    if (!view.hasFocus) return;
+    content.blur();
+    content.focus({ preventScroll: true });
+  });
+});
+
+/**
+ * A slide on the delete key that selected one character, such as the hidden `>` of a tag. Gboard
+ * selects it, goes back to its end, and deletes it, which CodeMirror takes for Backspace, and that
+ * deletes the visible letter before the tag. It is deleted as every longer slide instead. A real
+ * Backspace comes with a `beforeinput` event, which a slide does not have.
+ */
+const shortSlide = ViewPlugin.fromClass(
+  class {
+    range: SelectionRange | null = null;
+    update({ docChanged, selectionSet, startState, state }: ViewUpdate) {
+      if (!docChanged && !selectionSet) return;
+      const { main } = startState.selection;
+      const back =
+        !docChanged && state.selection.main.empty && state.selection.main.head === main.to;
+      this.range = back && main.to - main.from === 1 ? main : null;
+    }
+  },
+  {
+    eventHandlers: {
+      beforeinput() {
+        this.range = null;
+      },
+      keydown(event, view) {
+        const { range } = this;
+        const { editContext } = view.contentDOM as { editContext?: unknown };
+        if (!range || event.key !== 'Backspace' || !editContext) return false;
+        view.dispatch({ changes: { from: range.from, to: range.to }, userEvent: 'input.type' });
+        return true;
+      },
+    },
+  },
+);
+
+/**
+ * A caret the keyboard app sets (Android hands it the raw text, so a swipe on the space bar steps
+ * through `<solar` and `/>`) never rests inside drawn markup: it moves on in the direction it was
+ * moving, so the next step starts past the markup instead of inside it.
+ *
+ * A range stays as the keyboard app set it. Gboard counts the words of a slide on the delete key
+ * itself: told of any other range, it stops following the finger and deletes nothing at the end. An
+ * edge inside markup shows at the markup, and the deletion is shaped by `editFilter`.
  */
 function outOfMarkup(state: EditorState, pos: number, direction: number) {
   for (const span of drawnAt(state, pos))
@@ -285,15 +351,12 @@ const selectionFilter = EditorState.transactionFilter.of((tr) => {
   const before = tr.startState.selection;
   let moved = false;
   const ranges = tr.selection.ranges.map((range, i) => {
+    if (!range.empty) return range;
     const old = before.ranges[i] ?? before.main;
     const head = outOfMarkup(tr.startState, range.head, range.head - old.head);
-    // A caret stays a caret.
-    const anchor = range.empty
-      ? head
-      : outOfMarkup(tr.startState, range.anchor, range.anchor - old.anchor);
-    if (anchor === range.anchor && head === range.head) return range;
+    if (head === range.head) return range;
     moved = true;
-    return EditorSelection.range(anchor, head);
+    return EditorSelection.cursor(head);
   });
   if (!moved) return tr;
   return {
@@ -344,7 +407,9 @@ function acrossHidden(forward: boolean, command: StateCommand) {
  * `from…to` as copied: the part of a tag's text in the range keeps its tag around it, and none of
  * the tag's markup comes along without its text.
  */
-function copiedText(state: EditorState, from: number, to: number): string {
+function copiedText(state: EditorState, start: number, end: number): string {
+  const from = outOfDrawn(state, start, 'from');
+  const to = Math.max(from, outOfDrawn(state, end, 'to'));
   let out = '';
   let pos = from;
   for (const tag of hiddenTags(state, from, to)) {
@@ -397,6 +462,8 @@ export const tagDeletion: Extension = [
     ]),
   ),
   editFilter,
+  restartKeyboard,
+  Prec.highest(shortSlide),
   selectionFilter,
   tagClipboard,
 ];

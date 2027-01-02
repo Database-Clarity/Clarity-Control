@@ -1,8 +1,8 @@
 {
-  "sourceSha": "c9f7bd2832b81e089d004315ce75b04d40433709",
-  "sha256": "b48c422b32c5f90013d628387e60c0dd912e80bcd80f5e757fd905a02be6f2bd",
+  "sourceSha": "bc106a2e3d7290baa81dcf04cd6e7b84cead0f49",
+  "sha256": "d35c8eb0ad2b078e370c094c48b163c3723a57a54c7e0e4c251bf9073f9a3b2b",
   "verifierSha256": "d960337b7435cb3a8464f03aa8221476c3bc571da341d683ab4dc3e58a2a304f",
-  "publisherVersion": 4,
+  "publisherVersion": 5,
   "capabilities": [
     "elementTags",
     "sandboxPointers",
