@@ -1179,7 +1179,7 @@ describe('only published tooltips on the page', () => {
   });
 
   test('without the showcase: two published tooltips, and published lines in the rows', () => {
-    const { [-1]: _, ...rest } = plain;
+    const rest = { 1: plain[1], 2: plain[2], 3: plain[3] };
     const real = {
       name: 'Real parts',
       lines: [
