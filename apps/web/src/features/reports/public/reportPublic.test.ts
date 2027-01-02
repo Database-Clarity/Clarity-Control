@@ -228,14 +228,9 @@ describe('loadReportRender', () => {
 });
 
 describe('picker', () => {
-  it('lists each consumer item once and ranks name prefixes first', () => {
+  it('lists each tooltip text once and ranks name prefixes first', () => {
     const entries = pickerEntries(catalog);
-    expect(entries.map((e) => e.name)).toEqual([
-      'Base Perk',
-      'Base Perk',
-      'Override Perk',
-      'Shared Source',
-    ]);
+    expect(entries.map((e) => e.name)).toEqual(['Base Perk', 'Shared Source']);
     expect(
       entries.find((e) => e.name === 'Base Perk' && e.category === 'Weapon Traits')?.hash,
     ).toBe(100);

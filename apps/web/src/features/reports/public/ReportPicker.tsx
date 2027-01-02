@@ -8,9 +8,10 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { languageLabel } from '../../../languageLabels';
 import { plainError } from '../../../services/httpError';
+import { focusOnOpen } from '../../../ui/focus';
 import { InlineAlert } from '../../../ui/InlineAlert';
 import { phoneQuery, touchQuery, useMedia } from '../../../ui/useMedia';
 import { afterPaint, FinderIcon } from '../../navigation/FinderIcon';
@@ -19,6 +20,7 @@ import {
   FinderField,
   FinderFrame,
   FinderHint,
+  FinderListButton,
   FinderListbox,
   FinderOptionView,
   FinderVirtualRows,
@@ -27,13 +29,14 @@ import { finderActiveIndex, finderWindow, retainedFinderRows } from '../../navig
 import { finderCategoryId, groupingLabels, groupings } from '../../navigation/finderCategories';
 import { finderRowsWidth, useFinderPopupWidth } from '../../navigation/useFinderPopupWidth';
 import finder from '../../navigation/TooltipFinder.module.scss';
-import { browserLang, recentItems } from './draft';
+import { browserLang, readDraft, recentItems } from './draft';
 import { ReportExample } from './ReportExample';
 import { useReportBase } from './feedbackRoutes';
 import {
   finderSections,
   fold,
   pickerEntries,
+  pickerHashIndex,
   searchEntries,
   type Entry,
 } from './feedbackFinderCatalog';
@@ -68,6 +71,7 @@ async function loadFinder() {
   const entries = pickerEntries(catalog);
   return {
     entries: new Map(entries.map((entry) => [entry.hash, entry])),
+    byHash: pickerHashIndex(catalog, entries),
     sections: finderSections(entries, catalog, projection),
   };
 }
@@ -108,6 +112,13 @@ export function ReportPicker({
   const category = finderCategoryId(params.get('category') ?? '');
   const section = catalog?.sections.find(({ id }) => id === category);
   const group = section?.groups?.find(({ id }) => id === params.get('group'));
+  // The open item, above its form: the closed field names it, and the open list marks it.
+  // An old link to an enhanced variant or alias resolves to its single picker row.
+  const { hash: openHash } = useParams();
+  const rawCurrent = embedded && openHash ? Number(openHash) : undefined;
+  const current =
+    rawCurrent === undefined ? undefined : (catalog?.byHash.get(rawCurrent) ?? rawCurrent);
+  const currentEntry = current === undefined ? undefined : catalog?.entries.get(current);
   useReportIcons(catalog, section, open, embedded);
   // The second dropdown's row is there before the catalog is. Above a form it also stays when the
   // catalog has no groups (it is newer than this site), so the form below never moves.
@@ -196,8 +207,26 @@ export function ReportPicker({
       reach === 'group' ? section?.allLabel?.toLowerCase() : 'all categories'
     }:`;
   const [recent] = useState(recentItems);
-  // An item that has left the catalog leaves the list.
-  const listed = catalog ? recent.filter((hash) => catalog.entries.has(hash)) : recent;
+  // An item that has left the catalog leaves the list. Keep a visited hash when a saved draft
+  // lives under it so notes stay reachable; otherwise collapse old variant hashes to one row.
+  const listed = catalog
+    ? (() => {
+        const byCanonical = new Map<number, { hash: number; entry: Entry; hasDraft: boolean }>();
+        for (const hash of recent) {
+          const canonical = catalog.byHash.get(hash);
+          if (canonical === undefined) continue;
+          const entry = catalog.entries.get(canonical);
+          if (!entry) continue;
+          const hasDraft = Boolean(readDraft(hash));
+          const existing = byCanonical.get(canonical);
+          if (!existing)
+            byCanonical.set(canonical, { hash: hasDraft ? hash : canonical, entry, hasDraft });
+          else if (!existing.hasDraft && hasDraft)
+            byCanonical.set(canonical, { hash, entry, hasDraft: true });
+        }
+        return [...byCanonical.values()];
+      })()
+    : recent.map((hash) => ({ hash, entry: undefined }));
   const target = (hash: number) => {
     const next = new URLSearchParams({ lang });
     if (section) next.set('category', section.id);
@@ -207,6 +236,7 @@ export function ReportPicker({
   const select = (hash: number) => {
     setOpen(false);
     setLocalQuery('');
+    if (hash === current) return;
     navigate(target(hash));
   };
   const optionId = (row: Row) => `${listId}-${row.id}`;
@@ -227,14 +257,17 @@ export function ReportPicker({
     );
   };
 
-  const measure = () => {
-    const element = list.current;
-    if (!element) return;
+  const liveRowHeight = () => {
     const rootStyle = getComputedStyle(document.documentElement);
     const rem = parseFloat(rootStyle.fontSize) || 16;
     const large = document.documentElement.dataset.touch === 'large';
     const tap = large ? Math.max(44, 2.75 * rem) : 2.25 * rem;
-    const rowHeight = Math.round((touch ? tap : 1.75 * rem) * 64) / 64;
+    return Math.round((touch ? tap : 1.75 * rem) * 64) / 64;
+  };
+  const measure = () => {
+    const element = list.current;
+    if (!element) return;
+    const rowHeight = liveRowHeight();
     const top = Math.floor(element.scrollTop / rowHeight) * rowHeight;
     const height = element.clientHeight || 416;
     setViewport((previous) =>
@@ -261,6 +294,19 @@ export function ReportPicker({
       return previous.top === top ? previous : { ...previous, top };
     });
   };
+  // The list opens on the open item: its row is highlighted and in the middle of the view.
+  useLayoutEffect(() => {
+    if (!open || query.trim() || current === undefined) return;
+    const index = rows.findIndex((row) => row.hash === current);
+    const element = list.current;
+    if (index < 0 || !element) return;
+    setActive(index);
+    const rowHeight = liveRowHeight();
+    element.scrollTop = Math.max(0, (index + 0.5) * rowHeight - element.clientHeight / 2);
+    onScroll(element);
+    // Only when the list opens: later highlights are the person's own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const rewind = () => {
     setActive(0);
@@ -328,7 +374,7 @@ export function ReportPicker({
         id={optionId(row)}
         index={index}
         active={index === active}
-        current={false}
+        current={row.hash === current}
         total={rows.length}
         virtual={virtual}
         rowHeight={viewport.rowHeight}
@@ -364,13 +410,27 @@ export function ReportPicker({
     >
       <FinderField
         fieldRef={field}
-        placeholder={catalog || failed ? 'Find a tooltip' : 'Loading items…'}
+        icon={currentEntry?.icon}
+        placeholder={
+          catalog || failed ? (open && currentEntry?.name) || 'Find a tooltip' : 'Loading items…'
+        }
         disabled={!catalog}
-        value={query}
+        value={open || query ? query : (currentEntry?.name ?? '')}
+        onFocus={(event) => event.currentTarget.select()}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open && rows[active] ? optionId(rows[active]) : undefined}
         onClick={() => setOpen(true)}
+        indicator={
+          <FinderListButton
+            open={open}
+            onToggle={() => {
+              if (!catalog) return;
+              setOpen(!open);
+              focusOnOpen(field.current, undefined, { preventScroll: true });
+            }}
+          />
+        }
         onChange={(event) => {
           restart();
           update({ q: event.target.value });
@@ -511,21 +571,18 @@ export function ReportPicker({
           <section>
             <h2 className={styles.heading}>Opened recently</h2>
             <ul className={styles.rows}>
-              {listed.map((hash) => {
+              {listed.map(({ hash, entry }) => (
                 // The rows keep their place until the names are here.
-                const entry = catalog?.entries.get(hash);
-                return (
-                  <li key={hash}>
-                    {entry ? (
-                      <Link className={styles.row} to={target(hash)}>
-                        {entry.name}
-                      </Link>
-                    ) : (
-                      <span className={styles.row} aria-hidden="true" />
-                    )}
-                  </li>
-                );
-              })}
+                <li key={hash}>
+                  {entry ? (
+                    <Link className={styles.row} to={target(hash)}>
+                      {entry.name}
+                    </Link>
+                  ) : (
+                    <span className={styles.row} aria-hidden="true" />
+                  )}
+                </li>
+              ))}
             </ul>
           </section>
         ) : (
