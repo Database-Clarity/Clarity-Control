@@ -12,7 +12,7 @@ import { claudeArgs, cleanEnv, createHelper } from './helper.mjs';
 const folder = mkdtempSync(join(tmpdir(), 'local-ai-test-'));
 const file = (name) => join(folder, name);
 const fake = `
-import { appendFileSync, readFileSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 const plan = JSON.parse(readFileSync(${JSON.stringify(file('plan.json'))}, 'utf8'));
 const args = process.argv.slice(2);
 if (args[0] === 'auth') console.log(JSON.stringify(plan.auth));
@@ -20,6 +20,7 @@ else {
   let input = '';
   for await (const part of process.stdin) input += part;
   appendFileSync(${JSON.stringify(file('starts.txt'))}, JSON.stringify({ args, input, files: readdirSync('.'), env: Object.keys(process.env) }) + '\\n');
+  while (plan.gate && !existsSync(plan.gate)) await new Promise((next) => setTimeout(next, 20));
   for (const line of plan.lines) console.log(JSON.stringify(line));
   if (plan.hang) setInterval(() => {}, 1000);
 }`;
@@ -216,6 +217,31 @@ describe('one draft', () => {
     await chat();
     expect((await chat()).data).toContain('Extra usage');
     expect(starts().map(({ input }) => input.includes('OK?'))).toEqual([true, false, false, true]);
+  });
+
+  it.each([
+    ['a draft', true],
+    ['the tiny question', false],
+  ])('keeps the warning of %s when another draft ends well', async (name, primed) => {
+    const gate = file(`${name}.gate`);
+    const well = [init, text('Hi'), end(), limits(), done];
+    const warned = [init, text('Hi'), end(), limits({ overageEnabled: true }), done];
+    if (primed) await chat();
+    const count = starts().length;
+    // The first waits at the gate. The second runs completely in the meantime.
+    plan(primed ? well : warned, { gate });
+    const first = chat();
+    await expect.poll(() => starts().length).toBe(count + 1);
+    plan(primed ? warned : well);
+    const second = await chat();
+    writeFileSync(gate, '');
+    expect([await first, second].filter((r) => r.data.includes('Extra usage'))).toHaveLength(1);
+    plan(well);
+    await chat();
+    const tiny = starts().map(({ input }) => input.includes('OK?'));
+    expect(tiny).toEqual(
+      primed ? [true, false, false, false, true, false] : [true, true, false, true, false],
+    );
   });
 
   it('takes the input tokens from the start, and leaves unknown thinking out', async () => {

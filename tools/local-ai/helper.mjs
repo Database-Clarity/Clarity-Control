@@ -234,6 +234,25 @@ export function createHelper({ code, devPort = 0, command = ['claude'], listenPo
   // When Claude last said that extra usage is off. If that is long ago, a tiny question goes ahead
   // of the real one, and `ask` stops everything when extra usage is on.
   let freeAt = 0;
+  let failures = 0;
+  const tiny = { model: 'haiku', effort: 'low', system: 'Answer OK.', prompt: 'OK?' };
+
+  /** `ask`, which remembers the news about extra usage. A failure counts more than good news. */
+  async function askAndNote(asked, signal, onText = () => {}, onThinking = () => {}) {
+    const since = Date.now();
+    const before = failures;
+    try {
+      const reply = await ask(command, asked, signal, onText, onThinking);
+      if (asked === tiny && !reply.plan.known) throw new Problem(noPlanNews);
+      // Another draft can have failed in the meantime: then the next one asks again.
+      if (reply.plan.known && failures === before) freeAt = since;
+      return reply;
+    } catch (error) {
+      failures++;
+      freeAt = 0;
+      throw error;
+    }
+  }
 
   const json = (res, status, value) => {
     res.writeHead(status, { 'content-type': 'application/json' });
@@ -253,20 +272,11 @@ export function createHelper({ code, devPort = 0, command = ['claude'], listenPo
       send({ choices: [{ index: 0, delta, finish_reason }] });
     try {
       const email = await checkSignIn(command, signal);
-      const asking = Date.now();
-      if (asking - freeAt > freeFor) {
-        const tiny = { model: 'haiku', effort: 'low', system: 'Answer OK.', prompt: 'OK?' };
-        const nothing = () => {};
-        const { plan } = await ask(command, tiny, signal, nothing, nothing);
-        if (!plan.known) throw new Problem(noPlanNews);
-        freeAt = asking;
-      }
+      if (Date.now() - freeAt > freeFor) await askAndNote(tiny, signal);
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.flushHeaders();
       let text = '';
-      const since = Date.now();
-      const { stop, usage, plan } = await ask(
-        command,
+      const { stop, usage } = await askAndNote(
         asked,
         signal,
         (piece) => {
@@ -274,11 +284,7 @@ export function createHelper({ code, devPort = 0, command = ['claude'], listenPo
           part({ content: piece });
         },
         () => part({ reasoning_content: ' ' }),
-      ).catch((error) => {
-        freeAt = 0; // Perhaps extra usage is on: the next draft starts with the tiny question.
-        throw error;
-      });
-      if (plan.known) freeAt = since;
+      );
       if (signal.aborted) throw new Problem(`The draft took longer than ${maxMinutes} minutes.`);
       // Claude Code tells the model the account's email and the folder. Neither belongs in a draft.
       // The reply is JSON, so a letter can also be written as \u0040. Both readings count.
