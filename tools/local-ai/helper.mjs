@@ -9,7 +9,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
 export const port = 47811;
@@ -17,6 +16,7 @@ const editorOrigin = 'https://control.d2clarity.com';
 const maxBody = 2_000_000;
 const maxCalls = 2;
 const maxMinutes = 10;
+const freeFor = 5 * 60_000;
 
 /** Claude Code's own names for the newest model of each kind, so this list never gets old. */
 const models = { opus: 'Claude Opus', sonnet: 'Claude Sonnet', haiku: 'Claude Haiku' };
@@ -78,7 +78,14 @@ async function start(command, args, input, signal, onLine) {
       child.on('close', resolve);
       child.stdin.on('error', () => {}); // It ended before it read everything.
       child.stdin.end(input);
-      createInterface({ input: child.stdout }).on('line', onLine);
+      // Not readline: that also splits at U+2028, which a reply may contain.
+      let rest = '';
+      child.stdout.setEncoding('utf8').on('data', (part) => {
+        const lines = (rest + part).split('\n');
+        rest = lines.pop();
+        lines.forEach(onLine);
+      });
+      child.stdout.on('end', () => rest && onLine(rest));
     });
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -108,9 +115,10 @@ async function checkSignIn(command, signal) {
 /** One question to Claude. `onText` gets the answer in pieces; the result has the token counts. */
 async function ask(command, { model, effort, system, prompt }, signal, onText, onThinking) {
   const ender = new AbortController();
-  const plan = { known: false, extra: false, resetsAt: 0, rejected: false };
+  const plan = { known: false, resetsAt: 0, rejected: false };
+  let started = false;
   let stop = null;
-  let usage = null;
+  let usage = {};
   let problem = null;
   const fail = (message) => {
     problem ??= new Problem(message);
@@ -145,27 +153,30 @@ async function ask(command, { model, effort, system, prompt }, signal, onText, o
           fail('Claude Code started with tools, so the draft was stopped.');
         else if (event.apiKeySource !== 'none')
           fail('Claude Code would use an API key, so the draft was stopped.');
+        else started = true;
       } else if (event.type === 'rate_limit_event') {
         const info = event.rate_limit_info ?? {};
         plan.known = true;
-        plan.extra = !(info.overageEnabled === false || info.overageStatus === 'rejected');
         plan.rejected = info.status === 'rejected';
         plan.resetsAt = Number(info.resetsAt) || 0;
-        if (info.isUsingOverage) fail(extraUsage);
+        const off = info.overageEnabled === false || info.overageStatus === 'rejected';
+        if (!off || info.isUsingOverage) fail(extraUsage);
       } else if (event.type === 'stream_event') {
-        const { type, delta } = event.event ?? {};
-        if (type === 'content_block_delta' && delta?.type === 'text_delta') onText(delta.text);
+        const { type, delta, message } = event.event ?? {};
+        if (!started) fail('Claude Code did not say how it started, so the draft was stopped.');
+        else if (type === 'message_start') usage = { ...message?.usage };
+        else if (type === 'content_block_delta' && delta?.type === 'text_delta') onText(delta.text);
         else if (type === 'content_block_delta' && delta?.type === 'thinking_delta') onThinking();
         else if (type === 'message_delta' && delta?.stop_reason) {
           stop = delta.stop_reason;
-          usage = event.event.usage;
+          usage = { ...usage, ...event.event.usage };
           // Claude Code would go on by itself after a cut or refused reply. The editor decides that.
           if (stop !== 'end_turn') ender.abort();
         }
       } else if (event.type === 'result' && event.is_error)
         problem ??= new Problem(
           plan.rejected
-            ? `The limit of your Claude plan is reached. It resets on ${new Date(plan.resetsAt * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.`
+            ? `The limit of your Claude plan is reached.${resetText(plan.resetsAt)}`
             : `Claude Code: ${String(event.result || event.subtype).slice(0, 300)}`,
         );
     },
@@ -174,13 +185,18 @@ async function ask(command, { model, effort, system, prompt }, signal, onText, o
   if (!stop && !signal.aborted) throw new Problem('Claude Code ended without a reply.');
   return { stop, usage, plan };
 }
+const resetText = (seconds) => {
+  const style = { dateStyle: 'medium', timeStyle: 'short' };
+  return seconds ? ` It resets on ${new Date(seconds * 1000).toLocaleString('en-GB', style)}.` : '';
+};
 const extraUsage =
   'Extra usage is on in your Claude account, so a draft could cost money. Turn it off in the usage settings on claude.ai, and try again.';
 
 /** The editor's request as one question, or a Problem. Nothing else in it is read. */
 function question(body) {
   const { model, reasoning_effort: effort = 'medium', messages } = body ?? {};
-  if (!Object.hasOwn(models, model)) throw new Problem('This model is not on the list.', 400);
+  if (typeof model !== 'string' || !Object.hasOwn(models, model))
+    throw new Problem('This model is not on the list.', 400);
   if (!efforts.includes(effort)) throw new Problem('This effort is not on the list.', 400);
   if (!Array.isArray(messages) || !messages.every((item) => typeof item?.content === 'string'))
     throw new Problem('The request has no readable messages.', 400);
@@ -215,8 +231,9 @@ export function createHelper({ code, devPort = 0, command = ['claude'], listenPo
   const origins = devPort ? [editorOrigin, `http://127.0.0.1:${devPort}`] : [editorOrigin];
   const expected = Buffer.from(`Bearer ${code}`);
   let calls = 0;
-  // Until Claude has said that extra usage is off, a tiny question goes ahead of the real one.
-  let free = false;
+  // When Claude last said that extra usage is off. If that is long ago, a tiny question goes ahead
+  // of the real one, and `ask` stops everything when extra usage is on.
+  let freeAt = 0;
 
   const json = (res, status, value) => {
     res.writeHead(status, { 'content-type': 'application/json' });
@@ -236,14 +253,12 @@ export function createHelper({ code, devPort = 0, command = ['claude'], listenPo
       send({ choices: [{ index: 0, delta, finish_reason }] });
     try {
       const email = await checkSignIn(command, signal);
-      const check = (plan) => {
-        free = plan.known && !plan.extra;
-        if (!free) throw new Problem(plan.extra ? extraUsage : noPlanNews);
-      };
-      if (!free) {
+      if (Date.now() - freeAt > freeFor) {
         const tiny = { model: 'haiku', effort: 'low', system: 'Answer OK.', prompt: 'OK?' };
         const nothing = () => {};
-        check((await ask(command, tiny, signal, nothing, nothing)).plan);
+        const { plan } = await ask(command, tiny, signal, nothing, nothing);
+        if (!plan.known) throw new Problem(noPlanNews);
+        freeAt = Date.now();
       }
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.flushHeaders();
@@ -258,25 +273,32 @@ export function createHelper({ code, devPort = 0, command = ['claude'], listenPo
         },
         () => part({ reasoning_content: ' ' }),
       );
-      if (plan.known) free = !plan.extra;
+      if (plan.known) freeAt = Date.now();
       if (signal.aborted) throw new Problem(`The draft took longer than ${maxMinutes} minutes.`);
       // Claude Code tells the model the account's email and the folder. Neither belongs in a draft.
-      const plain = (value) => value.toLowerCase().replace(/[\\/]+/g, '/');
+      // The reply is JSON, so a letter can also be written as \u0040.
+      const letter = (_all, hex) => String.fromCharCode(parseInt(hex, 16));
+      const plain = (value) =>
+        value
+          .replace(/\\u([0-9a-f]{4})/gi, letter)
+          .toLowerCase()
+          .replace(/[\\/]+/g, '/');
       if ([email, homedir()].some((item) => item && plain(text).includes(plain(item))))
         throw new Problem('The draft contained private details of this PC, so it was dropped.');
-      const cached = usage?.cache_read_input_tokens ?? 0;
+      const cached = usage.cache_read_input_tokens ?? 0;
+      const thinking = usage.output_tokens_details?.thinking_tokens;
       const reasons = { end_turn: 'stop', max_tokens: 'length' };
       part(stop === 'refusal' ? { refusal: 'declined' } : {}, reasons[stop] ?? stop);
       send({
         choices: [],
         usage: {
           prompt_tokens:
-            (usage?.input_tokens ?? 0) + cached + (usage?.cache_creation_input_tokens ?? 0),
-          completion_tokens: usage?.output_tokens ?? 0,
+            (usage.input_tokens ?? 0) + cached + (usage.cache_creation_input_tokens ?? 0),
+          completion_tokens: usage.output_tokens ?? 0,
           prompt_tokens_details: { cached_tokens: cached },
-          completion_tokens_details: {
-            reasoning_tokens: usage?.output_tokens_details?.thinking_tokens ?? 0,
-          },
+          ...(typeof thinking === 'number'
+            ? { completion_tokens_details: { reasoning_tokens: thinking } }
+            : {}),
         },
       });
       res.end('data: [DONE]\n\n');
@@ -319,29 +341,32 @@ export function createHelper({ code, devPort = 0, command = ['claude'], listenPo
     }
   });
   server.on('clientError', (_error, socket) => socket.destroy());
+  // Node would answer these itself, before the checks above.
+  for (const event of ['checkContinue', 'checkExpectation'])
+    server.on(event, (req) => req.socket.destroy());
   server.maxConnections = 20;
   return server;
 }
 const noPlanNews = 'Claude Code did not say whether extra usage is off, so the draft was stopped.';
 
 /** The pairing code stays the same after a restart. `--new-code` makes another one. */
-function pairingCode(fresh) {
-  const file = join(process.env.LOCALAPPDATA ?? homedir(), 'clarity-local-ai', 'pairing-code.txt');
-  if (!fresh)
-    try {
-      const saved = readFileSync(file, 'utf8').trim();
-      if (saved.length >= 20) return saved;
-    } catch {
-      // The first start.
-    }
-  const code = randomBytes(18).toString('base64url');
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, code, { mode: 0o600 });
-  return code;
+const codeFile = join(
+  process.env.LOCALAPPDATA ?? homedir(),
+  'clarity-local-ai',
+  'pairing-code.txt',
+);
+function savedCode() {
+  try {
+    return readFileSync(codeFile, 'utf8').trim();
+  } catch {
+    return ''; // The first start.
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const code = pairingCode(process.argv.includes('--new-code'));
+  const saved = savedCode();
+  const keep = saved.length >= 20 && !process.argv.includes('--new-code');
+  const code = keep ? saved : randomBytes(18).toString('base64url');
   // `--dev` lets the local editor in too; `--dev=5188` when that runs on another port.
   const dev = process.argv.find((arg) => /^--dev(=\d+)?$/.test(arg));
   const devPort = dev ? Number(dev.split('=')[1] ?? 5187) : 0;
@@ -349,10 +374,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     .on('error', (error) => {
       const taken = error.code === 'EADDRINUSE';
       console.error(taken ? 'The helper is already running.' : error.message);
-      console.log(`Pairing code: ${code}`);
+      if (taken) console.log(`Pairing code: ${saved}\nStop the helper first to get a new code.`);
       process.exitCode = 1;
     })
-    .listen(port, '127.0.0.1', () =>
-      console.log(`The helper is ready. Keep this window open.\nPairing code: ${code}`),
-    );
+    .listen(port, '127.0.0.1', () => {
+      mkdirSync(dirname(codeFile), { recursive: true });
+      writeFileSync(codeFile, code, { mode: 0o600 });
+      console.log(`The helper is ready. Keep this window open.\nPairing code: ${code}`);
+    });
 }

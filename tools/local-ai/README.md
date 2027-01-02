@@ -11,7 +11,7 @@ instead of an API key. It is one file, and needs only Node.js 24 and a signed-in
 4. Choose "This PC" in Draft with AI.
 
 Close the window to stop it. The code stays the same after a restart. `--new-code` makes another
-one. `--dev` also lets `npm run dev:roles` in (`--dev=5188` for another port).
+one, after you stop the helper. `--dev` also lets `npm run dev:roles` in (`--dev=5188` for another port).
 
 ## Start it with Windows, without a window
 
@@ -25,17 +25,17 @@ To stop it, end `node.exe` in the Task Manager. To see the code, run the helper 
 
 - It listens on `127.0.0.1` only. It hangs up on everything that is not `https://control.d2clarity.com`.
 - Every request needs the pairing code. Browsers ask ahead without it, and learn only that they may ask.
-- Claude gets no tools, MCP servers, settings, hooks, plugins, or memory. The helper reads the
+- Claude gets no tools, MCP servers, settings, hooks, plugins of yours, or memory. The helper reads the
   tool's own start message, and stops the call if it names any tool.
 - It starts Claude Code without a shell, in an empty folder, with a fixed list of arguments.
 - It runs only with a subscription, without any API key, and with extra usage off. To be sure of
-  the last point, it asks Haiku one tiny question before its first draft.
+  the last point, it asks Haiku one tiny question when the last answer is over 5 minutes old.
 - It writes no prompts to disk. It never reads or logs the login.
 - At most 2 drafts at a time, 2 MB for each request, and 10 minutes for each draft.
 
 Claude Code itself tells the model the date, the Windows version, the folder, and the email of the
 account. There is no switch for that. The helper drops a reply that contains the email or the
-home folder.
+home folder, but it can't catch every spelling. So read each draft before you save it.
 
 ## Tests
 

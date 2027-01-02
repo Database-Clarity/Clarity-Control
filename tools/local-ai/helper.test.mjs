@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claudeArgs, cleanEnv, createHelper } from './helper.mjs';
 
 /**
@@ -105,12 +105,15 @@ const call = (path, { method = 'GET', headers = good, body } = {}) =>
 const chat = (body = draft) =>
   call('/v1/chat/completions', { method: 'POST', body: JSON.stringify(body) });
 
+afterEach(() => vi.restoreAllMocks());
+
 describe('who gets an answer', () => {
   it.each([
     ['another origin', { ...good, origin: 'https://evil.example' }],
     ['a look-alike origin', { ...good, origin: `${origin}.evil.example` }],
     ['no origin', { host: good.host, authorization: good.authorization }],
     ['the dev origin without --dev', { ...good, origin: 'http://127.0.0.1:5187' }],
+    ['an Expect header from elsewhere', { ...good, origin: 'null', expect: '100-continue' }],
     ['another host', { ...good, host: `evil.example:${listenPort}` }],
     ['localhost by name', { ...good, host: `localhost:${listenPort}` }],
   ])('hangs up on %s', async (_name, headers) => {
@@ -152,6 +155,7 @@ describe('one draft', () => {
 
   it.each([
     ['an unknown model', { ...draft, model: 'opus --tools Bash' }, 400],
+    ['a model that is not text', { ...draft, model: ['haiku'] }, 400],
     ['a model name every object has', { ...draft, model: 'constructor' }, 400],
     ['an unknown effort', { ...draft, reasoning_effort: '--mcp-config' }, 400],
     ['messages that are not text', { ...draft, messages: [{ role: 'user', content: {} }] }, 400],
@@ -179,6 +183,7 @@ describe('one draft', () => {
     ['extra usage is on', [init, end(), limits({ overageEnabled: true }), done], 'Extra usage'],
     ['the tool says nothing about it', [init, end(), done], 'did not say'],
     ['the tool starts with tools', [{ ...init, tools: ['Bash'] }, end(), limits()], 'with tools'],
+    ['the tool does not say how it started', [text('Hi'), end(), limits()], 'how it started'],
     ['the tool found an API key', [{ ...init, apiKeySource: 'env' }, end()], 'API key'],
   ])('stops when %s', async (_name, lines, message) => {
     plan(lines);
@@ -195,8 +200,33 @@ describe('one draft', () => {
     expect((await chat()).data).toContain('The limit of your Claude plan is reached. It resets on');
   });
 
-  it('drops a draft with the account email in it', async () => {
-    plan([init, text('Write to Person@'), text('example.com'), end(), limits(), done]);
+  it('asks again after 5 minutes, so that extra usage turned on later costs nothing', async () => {
+    await chat();
+    plan([init, text('Hi'), end(), limits({ overageEnabled: true }), done]);
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 6 * 60_000);
+    expect((await chat()).data).toContain('Extra usage');
+    expect(starts()).toHaveLength(3);
+    expect(starts()[2].input).toContain('OK?');
+  });
+
+  it('takes the input tokens from the start, and leaves unknown thinking out', async () => {
+    const usage = { input_tokens: 5, cache_read_input_tokens: 6, cache_creation_input_tokens: 7 };
+    const first = { type: 'stream_event', event: { type: 'message_start', message: { usage } } };
+    const last = end();
+    last.event.usage = { output_tokens: 9 };
+    plan([init, first, text('a\u2028b'), last, limits(), done]);
+    const { data } = await chat();
+    expect(data).toContain('"prompt_tokens":18,"completion_tokens":9');
+    expect(data).toContain('a\u2028b');
+    expect(data).not.toContain('reasoning_tokens');
+  });
+
+  it.each([
+    ['plainly', ['Write to Person@', 'example.com']],
+    ['with JSON escapes', ['Write to person\\u0040example', '\\u002Ecom']],
+  ])('drops a draft with the account email in it, written %s', async (_name, pieces) => {
+    plan([init, ...pieces.map(text), end(), limits(), done]);
     const { data } = await chat();
     expect(data).toContain('private details');
     expect(data).not.toContain('[DONE]');
