@@ -864,6 +864,7 @@ describe('storage census', () => {
     'features/terms/names.ts',
     'features/translations/TranslationsPage.tsx',
     'features/translations/changeSize.worker.ts',
+    'services/ai/thisPc.ts',
     'services/publisher/opStore.ts',
     'services/returnPath.ts',
     'services/session.ts',
